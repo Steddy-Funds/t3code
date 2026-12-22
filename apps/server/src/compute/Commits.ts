@@ -12,7 +12,7 @@ import type * as Semaphore from "effect/Semaphore";
 import type { ComputeActor, ComputeBringRequest, ComputeCommitsRequest } from "./ComputePorts.ts";
 import { failure, fingerprint, publicResult, readBinding, required, written } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+import { checkBound, hidesFrom, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Bound = Pick<ComputeCommitsInput, "threadId" | "bindingRevision">;
 
@@ -101,9 +101,10 @@ export function commitsOut(
     const own = yield* ownBranch(input.threadId, status.work);
     const typed = branch === undefined || branch === own ? {} : { branch };
     const found = yield* read(actor, { ...input, ...typed, own, apply: false });
-    if (!found.applied) return found;
+    const shown = (yield* hidesFrom(ports, actor, input.threadId)).commits(found);
+    if (!found.applied) return shown;
     const { branchState } = yield* workspaces.branch(input.threadId, found.branch);
-    return { ...found, pushed: branchState === "pushed" };
+    return { ...shown, pushed: branchState === "pushed" };
   }, publicResult);
 
   const bringCommits = Effect.fn("ComputeService.bringCommits")(function* (
@@ -139,15 +140,16 @@ export function commitsOut(
       ...(saved === undefined ? {} : { saved }),
       ...(uncommitted === undefined ? {} : { uncommitted }),
     });
-    if (!found.applied) return found;
+    const hide = yield* hidesFrom(ports, actor, threadId);
+    if (!found.applied) return hide.commits(found);
     const note = (before: string | undefined) =>
       mine ? save(bound, before, found.branch, { ...found, commits: [] }, true) : Effect.void;
     // The name is settled before a push that can take minutes.
     yield* note(status.work?.named && own);
-    if (!push) return found;
+    if (!push) return hide.commits(found);
     const pushed = yield* workspaces.push(threadId, found);
     yield* note(found.branch);
-    return { ...found, ...pushed };
+    return hide.commits({ ...found, ...pushed });
   }, publicResult);
 
   /** Keeps what the binding says of the thread's commits current. */

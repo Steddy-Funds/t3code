@@ -8,11 +8,13 @@ import {
   ComputeAdapterId,
   ComputeGrantId,
   ComputeProviderInstanceId,
+  ProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
+  type ComputeProviderCheck,
   type ComputeSandboxTarget,
   type ComputeWorkerFrame,
 } from "@t3tools/contracts";
@@ -32,7 +34,9 @@ import type {
 } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController } from "./Controller.ts";
-import { failure, fingerprint, ref, sameTarget } from "./Core.ts";
+import type { ComputeLocalProviders } from "./Drivers.ts";
+import type { ComputeAccountInput } from "./Instances.ts";
+import { failure, fingerprint, newAdapterId, ref, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { encodeFrame } from "./worker/Frames.ts";
 import { serveWorker } from "./worker/Guest.ts";
@@ -53,6 +57,67 @@ const adapter: ComputeAdapter = {
   environmentId,
   linkId: null,
   capabilities: ["inventory", "channel"],
+};
+
+/** Providers whose accounts are named after their keys. The key `wrong` is refused. */
+export const testProviders = (environmentId: EnvironmentId) => {
+  const accounts = new Map<string, string>();
+  const room = new Map<string, number>();
+  /** Accounts whose plan has no more starts, and until when. */
+  const used = new Map<string, number>();
+  /** Providers with only the starts left that are kept for people's own threads. */
+  const kept = new Set<string>();
+  /** Providers that can't say whether they have a start, and why. */
+  const silent = new Map<string, ComputeFailure>();
+  const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
+  const kinds = [
+    { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
+    {
+      provider: "boat",
+      accounts: true,
+      sizes: [
+        { product: "small", size, hourlyMicros: 60 },
+        { product: "large", hourlyMicros: null },
+      ],
+    },
+  ];
+  const checkOf = (account: string, sizes: ComputeProviderCheck["sizes"] = []) =>
+    account === "wrong"
+      ? Effect.fail(failure("unavailable", "signed_out"))
+      : Effect.sync(() => {
+          const startsAgainAtMs = used.get(account);
+          const left =
+            startsAgainAtMs === undefined ? { canStart: 3 } : { canStart: 0, startsAgainAtMs };
+          return { account, ...left, hoursLeft: null, sizes };
+        });
+  const named = (account: ComputeAccountInput) => (account.by === "key" ? account.key : "machine");
+  const providers: ComputeLocalProviders = {
+    capabilities: ["inventory", "channel", "create", "stop"],
+    kinds: Effect.succeed(
+      kinds.map((kind) => ({ ...kind, label: kind.provider, installed: true })),
+    ),
+    check: (id) => checkOf(accounts.get(id) ?? "machine"),
+    test: (_, account) => checkOf(named(account)),
+    closeBrowser: () => Effect.undefined,
+    room: (id) => Effect.sync(() => room.get(id) ?? 0),
+    noStarts: (id, keepStarts) =>
+      Effect.gen(function* () {
+        const why = silent.get(id);
+        if (why) return yield* why;
+        const startsAgainAtMs = used.get(accounts.get(id) ?? "machine");
+        if (startsAgainAtMs !== undefined) return { startsAgainAtMs };
+        return keepStarts && kept.has(id) ? { startsKept: true } : null;
+      }),
+    use: (id, _, account) =>
+      Effect.sync(() => {
+        accounts.set(newAdapterId(id, environmentId), named(account));
+      }),
+    forget: (id) =>
+      Effect.sync(() => {
+        accounts.delete(newAdapterId(id, environmentId));
+      }),
+  };
+  return { providers, accounts, room, used, kept, silent };
 };
 
 const pipe = Effect.gen(function* () {
@@ -190,6 +255,7 @@ export const makeWorkers = Effect.gen(function* () {
     environmentId,
     store,
     drivers: transport,
+    providers: testProviders(environmentId).providers,
     peers: { ...transport, raw: denied },
     machine: denied,
     verifyClient: () => Effect.void,
@@ -207,16 +273,26 @@ export const makeWorkers = Effect.gen(function* () {
             }),
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
+      projectSandbox: () => Effect.succeed({ docker: false, size: "standard" }),
+      runRequest: () =>
+        Effect.succeed({
+          text: "Build it",
+          attachments: 0,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+        }),
       projectOf: () => Effect.succeed(null),
       isSideChat: () => Effect.succeed(false),
+      isPersons: () => Effect.succeed(true),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      machines: () => Effect.succeed({ mayAsk: false, maySwitch: false, machines: [] }),
+      childrenAtWork: () => Effect.succeed([]),
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),
       keptBytes: () => Effect.succeed(1),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       receive: () => Effect.succeed(null),
+      machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       copyBytes: () => Effect.succeed(0),
@@ -224,9 +300,11 @@ export const makeWorkers = Effect.gen(function* () {
       branch: () => Effect.succeed({ branchState: "none" as const, remote: null }),
       push: () => Effect.succeed({ pushed: false }),
       skillDisabled: () => Effect.succeed(false),
+      savedValues: () => Effect.succeed([]),
       prepare: ({ workspaceId, target }) =>
         Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
       attach: () => Effect.void,
+      attachRunFile: () => Effect.succeed("/attached"),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: ({ workspaceId, policyRevision }) =>
         Effect.succeed({

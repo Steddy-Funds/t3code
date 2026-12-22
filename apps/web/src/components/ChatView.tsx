@@ -104,6 +104,7 @@ import {
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
   type AssistantCitation,
+  type ComputeThreadStart,
   type ResponseContextRecord,
   type ChatFileAttachment,
   type EnvironmentId,
@@ -312,7 +313,11 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computePlace,
+  computePlaceBlocked,
+  computeStartChoices,
+} from "@t3tools/client-runtime/state/compute-start";
 import { sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
 import { useNewThreadPlace, useOpenThreadSandboxed } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
@@ -499,6 +504,7 @@ import {
 } from "./ChatView.logic";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
+const NO_START_OFFER: ComputeThreadStart = { default: "machine" };
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
@@ -1698,6 +1704,8 @@ export default function ChatView(props: ChatViewProps) {
     clientSettingsHydrated &&
     canAutoBalanceDraft &&
     draftThread?.environmentSelection !== "manual" &&
+    // A provider belongs to the machine it was picked on.
+    !draftThread?.sandboxAdapterId &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
     (!draftThread?.branch || draftThread.environmentSelection === "auto") &&
     !draftThread?.worktreePath,
@@ -2812,7 +2820,7 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
-  const placeOffer = useNewThreadPlace(
+  const readOffer = useNewThreadPlace(
     isLocalDraftThread && draftThread && activeProviderInstanceId !== null
       ? {
           environmentId,
@@ -2825,11 +2833,22 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Several models start from a branch each.
   const fromRun = multipleModelSelections === null ? draftThread?.fromRun : undefined;
+  const pickedAdapterId =
+    isLocalDraftThread && activeWorktreePath === null && !fromRun
+      ? draftThread?.sandboxAdapterId
+      : undefined;
+  // The pick is sent also while the offer isn't there: without it the server may start elsewhere.
+  const placeOffer = readOffer ?? (pickedAdapterId ? NO_START_OFFER : null);
   // A run's files are only in its sandbox, so where none can start the server says why.
   const place = fromRun
     ? "sandbox"
     : placeOffer
-      ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
+      ? computePlace(
+          placeOffer,
+          draftThread?.place,
+          activeWorktreePath !== null,
+          pickedAdapterId !== undefined,
+        )
       : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const envMode: DraftThreadEnvMode =
@@ -2842,6 +2861,7 @@ export default function ChatView(props: ChatViewProps) {
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
+  const placeChoices = placeOffer && !fromRun ? computeStartChoices(placeOffer) : [];
   const draftPlace =
     placeOffer && place
       ? {
@@ -2852,6 +2872,9 @@ export default function ChatView(props: ChatViewProps) {
           chosen: draftThread?.place !== undefined,
           base: activeThreadBranch,
           fromRun,
+          choices: placeChoices,
+          pickedId: pickedAdapterId,
+          picked: placeOffer.choices?.find(({ adapterId }) => adapterId === pickedAdapterId),
         }
       : undefined;
   const startFromOrigin = isLocalDraftThread
@@ -3259,7 +3282,8 @@ export default function ChatView(props: ChatViewProps) {
   });
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const sandboxBannerItem = useSandboxBannerItem(
-    sandboxed && !sandboxStartShown ? activeThreadRef : null,
+    isServerThread && !sandboxStartShown ? activeThreadRef : null,
+    isWorking,
   );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
@@ -3751,6 +3775,7 @@ export default function ChatView(props: ChatViewProps) {
     // With several models the server decides for each: not every agent works in a sandbox.
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     fromRun,
+    sandboxAdapterId: pickedAdapterId,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4726,6 +4751,7 @@ export default function ChatView(props: ChatViewProps) {
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
                                 gitCwd={gitCwd}
+                                sandboxed={sandboxed || place === "sandbox"}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
                                 }
@@ -4858,6 +4884,7 @@ export default function ChatView(props: ChatViewProps) {
                                               multipleModelSelections,
                                             )}
                                             cwd={gitCwd}
+                                            sandboxed={place === "sandbox"}
                                             onRuntimeModeChange={handleRuntimeModeChangeStable}
                                           />
                                         ),

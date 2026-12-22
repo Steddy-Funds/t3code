@@ -1,12 +1,13 @@
 // oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- The timer that ages an unreachable server's sandboxes, in an atom outside an Effect runtime.
-import type {
-  ComputeBudget,
-  ComputeHold,
-  ComputeInventory,
-  ComputeSandboxes,
-  ComputeSandboxTarget,
-  ComputeUnsaved,
-  EnvironmentId,
+import {
+  COMPUTE_STOP_AHEAD_MS,
+  type ComputeBudget,
+  type ComputeHold,
+  type ComputeInventory,
+  type ComputeSandboxes,
+  type ComputeSandboxTarget,
+  type ComputeUnsaved,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
@@ -308,7 +309,7 @@ const used = (total: number, available: number) => Math.max(0, total - available
 
 /** Everything else there is to say, a line each. `time` writes a moment as the client does. */
 export function fleetSandboxDetails(
-  { target: { sample, expiresAtMs }, holds, seenAgeMs }: FleetSandbox,
+  { target: { sample, status, expiresAtMs }, holds, seenAgeMs }: FleetSandbox,
   time: (atMs: number) => string,
   resolve: M,
 ): readonly string[] {
@@ -346,7 +347,15 @@ export function fleetSandboxDetails(
           : resolve(msg`Reserved by one thread until ${{ until }}`),
     );
   }
-  if (expiresAtMs) lines.push(resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`));
+  if (expiresAtMs) {
+    const stopsAt = time(expiresAtMs - COMPUTE_STOP_AHEAD_MS);
+    lines.push(
+      // oxlint-disable-next-line effecttsgo/global-date -- Read as the page is drawn, outside any Effect.
+      expiresAtMs <= Date.now() && status !== "stopped"
+        ? resolve(msg`Should have stopped at ${{ time: stopsAt }}`)
+        : resolve(msg`Stops at ${{ time: stopsAt }}`),
+    );
+  }
   return lines;
 }
 

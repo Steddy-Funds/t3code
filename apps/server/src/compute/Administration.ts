@@ -2,7 +2,6 @@ import {
   ComputeFailure,
   ComputeGrantId,
   type ComputeAdapter,
-  type ComputeBinding,
   type ComputeBudget,
   type ComputeConfigureAdapterInput,
   type ComputeGrant,
@@ -10,7 +9,10 @@ import {
   type ComputeRevokeInput,
   type ComputeSetBudgetInput,
   type ComputeStopSandboxInput,
+  type ComputeTargetRef,
   type ComputeThreadInput,
+  type ComputeUnsaved,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -18,8 +20,10 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
-import { observe, reconcileHolds } from "./Accounting.ts";
+import { currentBudget, monthAt, observe, reconcileHolds, reservedSince } from "./Accounting.ts";
+import { productSize } from "./Allowance.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -36,6 +40,7 @@ import {
   required,
   sharedGrantId,
   written,
+  type Store,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView, sandboxesView } from "./Placement.ts";
@@ -46,19 +51,144 @@ import { saveAll } from "./workspace/AutoCapture.ts";
 /** What a thread still does while a save takes longer than this gets one more. */
 const quickSave = 30_000;
 
+/** Names the administrator's own requests. */
+export const administrator = Effect.fn("ComputeController.administrator")(function* (
+  ports: ControllerPorts,
+  actor: ComputeActor,
+) {
+  const client = yield* admin(actor);
+  yield* ports.verifyClient(client);
+  return fingerprint(["compute-admin", client.sessionId]);
+});
+
+/** Whether limits can count at all, now. */
+const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
+  policy: ComputeBudget["policy"],
+) {
+  if (
+    policy.endsAtMs <= policy.startsAtMs ||
+    policy.endsAtMs <= (yield* Clock.currentTimeMillis) ||
+    ![
+      policy.capMicros,
+      policy.endsAtMs,
+      policy.maxTtlSeconds,
+      ...Object.values(policy.quota),
+      ...policy.rates.map((rate) => rate.hourlyMicros),
+    ].every(Number.isSafeInteger) ||
+    new Set(policy.rates.map((r) => fingerprint([r.adapterId, r.product]))).size !==
+      policy.rates.length
+  )
+    return yield* failure("invalid_request", "policy");
+});
+
+/** The clock of who asks may be up to an hour ahead of this one, and then means now. */
+const orNow = (atMs: number, now: number) => (atMs > now && atMs <= now + 3_600_000 ? now : atMs);
+
+/** From when spending starts again every month. An older day than this month's would skip months. */
+export const monthStart = Effect.fn("ComputeController.monthStart")(function* (
+  asked: number | undefined,
+  before: number | undefined,
+) {
+  if (asked === undefined || asked === before) return asked;
+  const now = yield* Clock.currentTimeMillis;
+  const from = orNow(asked, now);
+  if (from > now || monthAt(from, now).startsAtMs !== from)
+    return yield* failure("invalid_request", "policy");
+  return from;
+});
+
+/**
+ * The budget with another policy, and with or without a new start every month. Of a period that is
+ * over only what is reserved for the time since then still counts. A start that lies ahead comes from
+ * a clock that was wrong once, and is none.
+ */
+export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
+  store: Store,
+  budget: ComputeBudget | undefined,
+  asked: ComputeBudget["policy"],
+  month?: ComputeSetBudgetInput["monthlyFromMs"],
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const before: Partial<ComputeBudget> = budget ?? {};
+  const { providers, monthlyFromMs: had, ...rest } = before;
+  const isAhead = ({ countsFromMs = 0 }: Pick<ComputeBudget, "countsFromMs">) => countsFromMs > now;
+  const monthlyFromMs = yield* monthStart(month === undefined ? had : (month ?? undefined), had);
+  const from = isAhead(rest) ? Math.min(asked.startsAtMs, now) : orNow(asked.startsAtMs, now);
+  const { startsAtMs, endsAtMs } =
+    monthlyFromMs === undefined ? { ...asked, startsAtMs: from } : monthAt(monthlyFromMs, now);
+  const policy = { ...asked, startsAtMs: Math.max(from, startsAtMs), endsAtMs };
+  yield* checkPolicy(policy);
+  const endedAtMs = budget?.policy.endsAtMs ?? Infinity;
+  const isOver = now >= endedAtMs && policy.startsAtMs >= endedAtMs;
+  const reservedFrom = yield* reservedSince(store);
+  const counts = isOver || isAhead(rest);
+  const countsFrom = isOver ? { countsFromMs: endedAtMs } : {};
+  const reservedMicros = counts
+    ? reservedFrom(countsFrom.countsFromMs)
+    : (rest.reservedMicros ?? 0);
+  const committedMicros = isOver ? 0 : (rest.committedMicros ?? 0);
+  if (policy.capMicros < reservedMicros + committedMicros)
+    return yield* failure("budget_exceeded", "cap");
+  const next: ComputeBudget = {
+    ...(counts ? { ...Struct.omit(rest, ["countsFromMs"]), ...countsFrom } : rest),
+    policy,
+    reservedMicros,
+    committedMicros,
+    ...(monthlyFromMs !== undefined && { monthlyFromMs }),
+    ...(providers && {
+      providers: providers.map((one) => {
+        const follows = isOver && one.monthlyFromMs === undefined;
+        if (!follows && !isAhead(one)) return one;
+        const own = follows ? { countsFromMs: endedAtMs } : {};
+        const usedMicros = reservedFrom(own.countsFromMs, one.adapterId);
+        return { ...Struct.omit(one, ["countsFromMs"]), ...own, usedMicros };
+      }),
+    }),
+  };
+  return next;
+});
+
+/**
+ * Saves what the threads of a sandbox did, and names those whose work can't be saved. Those in
+ * `withoutSaving` are named again, as the next answer has to cover them too.
+ */
+export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* (
+  store: Store,
+  capture: ComputeService["Service"]["capture"],
+  target: ComputeTargetRef,
+  id: string,
+  withoutSaving: readonly ThreadId[],
+) {
+  const from = yield* Clock.currentTimeMillis;
+  const saves = (id: string) => saveAll(store, capture, target, id, withoutSaving);
+  let left = yield* saves(`stop:${id}`);
+  if (
+    left.every(({ threadId }) => withoutSaving.includes(threadId)) &&
+    (yield* Clock.currentTimeMillis) - from > quickSave
+  )
+    left = yield* saves(`stop-again:${id}`);
+  const unsaved: ComputeUnsaved[] = [];
+  for (const binding of left) {
+    const { threadId } = binding;
+    const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
+    const busy = (yield* ownJobs(store, binding)).length > 0;
+    if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
+    unsaved.push({
+      threadId,
+      ...(last && { savedAtMs: last.atMs }),
+      ...(last?.leftOut && { leftOut: last.leftOut }),
+    });
+  }
+  return unsaved;
+});
+
 export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
 ) {
   const { store, policy } = ports;
-  const authenticate = Effect.fn("ComputeController.administrator")(function* (
-    actor: ComputeActor,
-  ) {
-    const client = yield* admin(actor);
-    yield* ports.verifyClient(client);
-    return fingerprint(["compute-admin", client.sessionId]);
-  });
+  const authenticate = (actor: ComputeActor) => administrator(ports, actor);
 
   const askProviders = refresh(ports, {
     namespace: fingerprint(["compute-pages", ports.environmentId]),
@@ -89,7 +219,13 @@ export function administration(
             ...(idleSinceMs && { idleSinceMs }),
           })),
         );
-        return { ...view, items };
+        const { adapters, budget } = view;
+        const sizes = (budget?.policy.rates ?? []).flatMap(({ adapterId, product }) => {
+          const adapter = adapters.find((one) => one.adapterId === adapterId);
+          const fixed = adapter && productSize(adapter.provider, product);
+          return fixed ? [{ adapterId, product, ...fixed }] : [];
+        });
+        return { ...view, items, sizes };
       }),
     );
   }, publicResult);
@@ -130,6 +266,9 @@ export function administration(
         if (yield* replay(store, receipt)) return (yield* required(previous, "provider")).value;
         if ((previous?.value.revision ?? 0) !== input.expectedRevision)
           return yield* failure("request_conflict", "policy");
+        // Only adding it again looks at which account that takes.
+        if (previous?.value.removed && previous.value.environmentId === ports.environmentId)
+          return yield* failure("not_found", "provider");
         const source = enrolled ?? previous?.value;
         if (
           !source ||
@@ -142,9 +281,13 @@ export function administration(
           return yield* failure("denied", "link");
         if (input.draining && !(input.enabled && previous?.value.enabled))
           return yield* failure("invalid_request", "provider");
-        const { draining: _, ...known } = source;
+        const { draining: _, off: _off, removed, ...known } = source;
+        const kept = previous?.value.removed ? undefined : previous?.value;
+        // Nobody signs in again by turning on what was removed.
+        if (removed && !input.enabled) return yield* failure("not_found", "provider");
         const next: ComputeAdapter = {
           ...known,
+          ...(kept && { name: kept.name, ...(kept.account && { account: kept.account }) }),
           revision: input.expectedRevision + 1,
           enabled: input.enabled,
           ...(input.draining && { draining: true }),
@@ -186,7 +329,7 @@ export function administration(
     const receipt = yield* newReceipt(namespace, "setBudget", input);
     return yield* store.transaction(
       Effect.gen(function* () {
-        const row = yield* store.budget.get(1);
+        const row = yield* currentBudget(store);
         if (yield* replay(store, receipt)) return (yield* required(row, "policy")).value;
         const { policy: next } = input;
         if (
@@ -194,30 +337,7 @@ export function administration(
           next.revision !== input.expectedRevision + 1
         )
           return yield* failure("request_conflict", "policy");
-        if (
-          next.endsAtMs <= next.startsAtMs ||
-          next.endsAtMs <= (yield* Clock.currentTimeMillis) ||
-          ![
-            next.capMicros,
-            next.endsAtMs,
-            next.maxTtlSeconds,
-            ...Object.values(next.quota),
-            ...next.rates.map((rate) => rate.hourlyMicros),
-          ].every(Number.isSafeInteger) ||
-          new Set(next.rates.map((r) => fingerprint([r.adapterId, r.product]))).size !==
-            next.rates.length
-        )
-          return yield* failure("invalid_request", "policy");
-        const reservedMicros = row?.value.reservedMicros ?? 0;
-        const rollover =
-          row &&
-          next.startsAtMs >= row.value.policy.endsAtMs &&
-          (yield* Clock.currentTimeMillis) >= row.value.policy.endsAtMs &&
-          reservedMicros === 0;
-        const committedMicros = rollover ? 0 : (row?.value.committedMicros ?? 0);
-        if (next.capMicros < reservedMicros + committedMicros)
-          return yield* failure("budget_exceeded", "cap");
-        const budget: ComputeBudget = { policy: next, reservedMicros, committedMicros };
+        const budget = yield* withPolicy(store, row?.value, next, input.monthlyFromMs);
         yield* written(
           row
             ? yield* store.budget.replace(budget, row.version)
@@ -325,27 +445,8 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
-      const from = yield* Clock.currentTimeMillis;
-      const given = ({ threadId }: Pick<ComputeBinding, "threadId">) =>
-        withoutSaving.includes(threadId);
-      const saves = (id: string) => saveAll(store, capture, target, id, withoutSaving);
-      let left = yield* saves(`stop:${clientRequestId}`);
-      if (left.every(given) && (yield* Clock.currentTimeMillis) - from > quickSave)
-        left = yield* saves(`stop-again:${clientRequestId}`);
-      const unsaved = [];
-      for (const binding of left) {
-        const { threadId } = binding;
-        const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
-        const busy = (yield* ownJobs(store, binding)).length > 0;
-        if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
-        unsaved.push({
-          threadId,
-          ...(last && { savedAtMs: last.atMs }),
-          ...(last?.leftOut && { leftOut: last.leftOut }),
-        });
-      }
-      // Names the given ones again, as the next answer has to cover them too.
-      if (!unsaved.every(given))
+      const unsaved = yield* unsavedWork(store, capture, target, clientRequestId, withoutSaving);
+      if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
     });
     const stopping = store.transaction(

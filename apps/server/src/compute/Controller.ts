@@ -16,6 +16,7 @@ import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
+import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
@@ -23,6 +24,7 @@ import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { switches } from "./Switch.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(
@@ -64,15 +66,20 @@ function makeAll(
     shared,
     refusals,
   );
+  const administered = administration(ports, deliverCancel, saved.capture);
+  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
-    ...administration(ports, deliverCancel, saved.capture),
+    ...administered,
+    ...providers(ports, administered.stopSandbox, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    thisMachine: ports.policy.thisMachine,
     startPlace,
     startSandbox,
     dropSandbox,
     ...moving,
+    ...switched,
     turnStopped,
     ...saved,
     ...runs(ports),
@@ -155,7 +162,10 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   yield* store.transaction(reconcileHolds(store));
   const active = yield* store.jobs.active();
   const bound = yield* store.bindings.active();
-  const used = active.length + bound.length + (yield* store.holds.active()).length > 0;
+  const holds = yield* store.holds.active();
+  // What has stopped is only settled once a listing says so.
+  const unsettled = yield* store.operations.unsettled();
+  const used = active.length + bound.length + holds.length + unsettled.length > 0;
   if (used)
     yield* refresh(ports, {
       namespace: fingerprint(["compute-monitor", ports.environmentId]),

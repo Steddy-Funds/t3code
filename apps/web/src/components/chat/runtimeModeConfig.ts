@@ -44,6 +44,9 @@ export const runtimeModeConfig: Record<
   },
 };
 
+/** Auto in a sandbox, where no action is ever put to a person. */
+const autoInSandbox = msg("Do everything in its sandbox. It can’t reach a machine.");
+
 export const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
 
 /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */
@@ -101,6 +104,7 @@ export function draftRuntimeModeLimitsInstance<InstanceId extends string>(
 export function resolveRuntimeModeOption(
   mode: RuntimeMode,
   resolve: MessageResolver = mSource,
+  sandboxed = false,
 ): {
   mode: RuntimeMode;
   label: string;
@@ -113,7 +117,7 @@ export function resolveRuntimeModeOption(
     mode,
     ...config,
     label: resolve(config.label),
-    description: resolve(config.description),
+    description: resolve(sandboxed && mode === "auto" ? autoInSandbox : config.description),
   };
 }
 
@@ -141,9 +145,10 @@ export function resolveRuntimeModeOptions(
   managedPolicy: ManagedPolicySummary | undefined,
   resolve: MessageResolver = mSource,
   limits?: ReadonlyArray<ProviderRuntimeModeLimit>,
+  sandboxed?: boolean,
 ) {
   return modes.map((mode) => {
-    const option = resolveRuntimeModeOption(mode, resolve);
+    const option = resolveRuntimeModeOption(mode, resolve, sandboxed);
     const disabledReason =
       runtimeModeDenial(managedPolicy, mode, resolve) ??
       providerRuntimeModeLimitMessage(limits, mode, resolve);

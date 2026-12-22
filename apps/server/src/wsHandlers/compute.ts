@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { answerMachine } from "../compute/MachineAccess.ts";
+import { switchAs } from "../compute/SwitchMessage.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { handlerGroup } from "./handlerGroup.ts";
@@ -32,6 +33,11 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeSetBudget]: (input) => compute.setBudget(computeActor, input),
     [WS_METHODS.computeConfigureAdapter]: (input) => compute.configureAdapter(computeActor, input),
     [WS_METHODS.computeSubscribeInventory]: () => compute.subscribeInventory(computeActor),
+    [WS_METHODS.computeSubscribeProviders]: () => compute.subscribeProviders(computeActor),
+    [WS_METHODS.computeTestProvider]: (input) => compute.testProvider(computeActor, input),
+    [WS_METHODS.computeSaveProvider]: (input) => compute.saveProvider(computeActor, input),
+    [WS_METHODS.computeRemoveProvider]: (input) => compute.removeProvider(computeActor, input),
+    [WS_METHODS.computeOrderProviders]: (input) => compute.orderProviders(computeActor, input),
     [WS_METHODS.computeSubscribeSandboxes]: () => compute.subscribeSandboxes(computeActor),
     [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
     [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
@@ -46,6 +52,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeRun]: (input) => compute.run(computeActor, input),
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
+    [WS_METHODS.computeSwitch]: (input) => switchAs(threads, compute, computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
   });
 });

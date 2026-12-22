@@ -163,7 +163,17 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       Effect.timeout("15 minutes"),
       Effect.mapError(() => failure("unavailable", "protocol")),
     );
-    if (reply.kind === "failure") return yield* reply.failure;
+    if (reply.kind === "failure") {
+      const { code, reason } = reply.failure;
+      // Older servers let only full access create sandboxes and run commands in them.
+      const outdated =
+        code === "denied" &&
+        reason === "permission" &&
+        "command" in message &&
+        message.runtimeMode === "auto" &&
+        message.interactionMode === "default";
+      return yield* outdated ? failure("unsupported_surface", "protocol") : reply.failure;
+    }
     return reply.result;
   }, Effect.scoped);
   const callWorker = Effect.fn("PeerComputeRelay.worker")(function* (

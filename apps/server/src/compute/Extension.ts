@@ -13,7 +13,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { charge } from "./Accounting.ts";
+import { currentBudget, requote } from "./Accounting.ts";
 import { capProblem } from "./Allowance.ts";
 import type { ComputeQuote, ComputeReceipt } from "./ComputeReceipt.ts";
 import {
@@ -45,11 +45,13 @@ export const latestEnd = (
   { adapterId, clientRequestId, createdAtMs }: ComputeReceipt,
 ) => {
   const policy = budget?.policy;
+  // What runs on after a month counts in the next one.
+  const endsAtMs = budget?.monthlyFromMs === undefined ? policy?.endsAtMs : undefined;
   return policy &&
     adapterId &&
     clientRequestId.startsWith(START) &&
     policy.createWithoutAsking?.includes(adapterId)
-    ? Math.min(createdAtMs + Math.min(LONGEST, policy.maxTtlSeconds * 1000), policy.endsAtMs)
+    ? Math.min(createdAtMs + Math.min(LONGEST, policy.maxTtlSeconds * 1000), endsAtMs ?? Infinity)
     : null;
 };
 
@@ -67,28 +69,30 @@ const quoteUntil = (quote: ComputeQuote, createdAtMs: number, validUntilMs: numb
 /** The next time it would get, or what is in the way. Null for one whose end somebody chose. */
 const moreTime = Effect.fn("ComputeExtension.moreTime")(function* (
   store: Store,
-  { expiresAtMs }: ComputeSandboxTarget,
+  { adapterId, expiresAtMs }: ComputeSandboxTarget,
   receipt: ComputeReceipt,
 ) {
-  const { value: budget } = yield* required(yield* store.budget.get(1), "policy");
+  const { value: budget } = yield* required(yield* currentBudget(store), "policy");
   const right = yield* store.grants.get(ComputeGrantId.make(receipt.operationId));
-  const { quote, createdAtMs } = receipt;
+  const { quote, createdAtMs, unsettled } = receipt;
   const latest = latestEnd(budget, receipt);
   if (!quote || !latest || !expiresAtMs || !right || right.value.revokedAtMs !== null) return null;
+  // Its money was counted already, so it has ended. One that costs nothing never has the mark.
+  if (quote.reservedMicros > 0 && !unsettled) return null;
   const grant = right.value;
   const rightEndsAtMs = grant.issuer === "setting" ? Infinity : grant.expiresAtMs;
   const hold = yield* holdOf(store, receipt);
   const endsAtMs = Math.min(expiresAtMs, hold?.value.expiresAtMs ?? Infinity);
   const untilMs = Math.min(endsAtMs + STEP, latest, rightEndsAtMs);
   if (untilMs - endsAtMs < WORTHWHILE) {
-    if (latest === budget.policy.endsAtMs)
+    if (budget.monthlyFromMs === undefined && latest === budget.policy.endsAtMs)
       return { problem: { reason: "limits_ended", limitsEndAtMs: latest } as const };
     const canBeRaised = budget.policy.maxTtlSeconds * 1000 < LONGEST && latest <= rightEndsAtMs;
     return { problem: { reason: canBeRaised ? "time_limit" : "other" } as const };
   }
   if (untilMs <= quote.validUntilMs) return { untilMs, before: quote, next: null };
   const next = quoteUntil(quote, createdAtMs, untilMs);
-  const problem = capProblem(budget, next.reservedMicros - quote.reservedMicros);
+  const problem = capProblem(budget, adapterId, next.reservedMicros - quote.reservedMicros);
   return problem ? { problem } : { untilMs, before: quote, next };
 });
 
@@ -116,7 +120,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
   const follow = Effect.fn("ComputeExtension.follow")(function* (receipt: ComputeReceipt) {
     const right = yield* store.grants.get(ComputeGrantId.make(receipt.operationId));
     if (right?.value.issuer !== "setting" || right.value.revokedAtMs !== null) return;
-    const latest = latestEnd((yield* store.budget.get(1))?.value, receipt);
+    const latest = latestEnd((yield* currentBudget(store))?.value, receipt);
     if (latest && right.value.expiresAtMs < latest)
       yield* written(
         yield* store.grants.replace({ ...right.value, expiresAtMs: latest }, right.version),
@@ -132,12 +136,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     const more = yield* moreTime(store, target, receipt);
     if (!more?.before) return more && { problem: more.problem };
     const { untilMs, before, next } = more;
-    if (next) {
-      const added = next.reservedMicros - before.reservedMicros;
-      yield* charge(store, added, "reserve");
-      yield* charge(store, added, "commit");
-      yield* written(yield* store.operations.replace({ ...receipt, quote: next }, version));
-    }
+    if (next) yield* requote(store, { value: receipt, version }, next);
     const adapter = yield* getAdapter(store, target.adapterId, "create");
     const rights = {
       namespace: receipt.namespace,
@@ -155,8 +154,8 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     const { value: receipt, version } = yield* required(yield* store.operations.get(operationId));
     const { quote } = receipt;
     if (!quote || quote.validUntilMs <= before.validUntilMs) return;
-    yield* charge(store, quote.reservedMicros - before.reservedMicros, "refund");
-    yield* written(yield* store.operations.replace({ ...receipt, quote: before }, version));
+    if (before.reservedMicros > 0 && !receipt.unsettled) return;
+    yield* requote(store, { value: receipt, version }, before);
   });
 
   const record = Effect.fn("ComputeExtension.record")(function* (

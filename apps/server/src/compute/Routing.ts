@@ -11,6 +11,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { reserveOverrun, settleEnded } from "./Accounting.ts";
 import type {
   ComputeActor,
   ComputeAuthority,
@@ -27,9 +28,11 @@ import {
   publicResult,
   required,
   sameTarget,
+  STOP_FAILED_MS,
   written,
   type Store,
 } from "./Core.ts";
+import type { ComputeLocalProviders } from "./Drivers.ts";
 import { averageFree, connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
@@ -40,6 +43,7 @@ export interface ControllerPorts {
   /** The machine this server runs on, as `peers.raw` is a linked one. */
   readonly machine: ComputePeerPort["raw"];
   readonly drivers: ComputeTransport;
+  readonly providers: ComputeLocalProviders;
   readonly workspaces: ComputeWorkspacePort;
   readonly verifyClient: (
     actor: Extract<ComputeActor, { kind: "client" }>,
@@ -67,8 +71,8 @@ export const route = (
 ): ComputeRoute => ({ adapter, namespace, runtimeMode, interactionMode, operationId: id });
 
 /** Whether new sandboxes may be made there. */
-export const takesNew = ({ enabled, draining, capabilities }: ComputeAdapter) =>
-  enabled && !draining && capabilities.includes("create");
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
 
 export const getAdapter = Effect.fn("ComputeController.getAdapter")(function* (
   store: Store,
@@ -162,6 +166,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     sample: isNew ? { ...sample, receivedAtMs } : last,
     ...(recentlyFree && { recentlyFree }),
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
+    listedAtMs: receivedAtMs,
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
   };
   yield* written(
@@ -171,7 +176,14 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   );
 });
 
-const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
+/** When it was last asked to stop. */
+const stopAskedAt = Effect.fnUntraced(function* (store: Store, target: ComputeSandboxTarget) {
+  const receipts = yield* store.operations.ofTarget(target.targetId);
+  return receipts.find(({ value }) => value.verb === "stop")?.value.updatedAtMs ?? 0;
+});
+
+/** Answers whether the provider said what it runs. */
+export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   ports: ControllerPorts,
   adapter: ComputeAdapter,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
@@ -185,10 +197,10 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
       Effect.orElseSucceed(() => null),
     );
   const receivedAtMs = yield* Clock.currentTimeMillis;
-  yield* store.transaction(
+  return yield* store.transaction(
     Effect.gen(function* () {
       const current = (yield* store.adapters.get(adapter.adapterId))?.value;
-      if (!current?.enabled || current.revision !== adapter.revision) return;
+      if (!current?.enabled || current.revision !== adapter.revision) return false;
       const found = new Set<string>();
       for (const target of incoming ?? []) {
         if (found.has(target.targetId)) return yield* failure("unavailable", "protocol");
@@ -196,7 +208,15 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
         const before = known.find((row) => row.value.targetId === target.targetId);
         const row = yield* store.targets.get(target.targetId);
         if (row?.version !== before?.version) continue;
-        if (row?.value.status === "stopping" && target.status === "running") continue;
+        if (
+          row?.value.status === "stopping" &&
+          target.status === "running" &&
+          receivedAtMs - (yield* stopAskedAt(store, row.value)) < STOP_FAILED_MS
+        ) {
+          const listed = { ...row.value, listedAtMs: receivedAtMs };
+          yield* written(yield* store.targets.replace(listed, row.version));
+          continue;
+        }
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
       for (const { value, version } of known) {
@@ -213,6 +233,8 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
             };
         if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
+      if (incoming) yield* reserveOverrun(store, adapter.adapterId, receivedAtMs);
+      return incoming !== null;
     }),
   );
 });
@@ -235,6 +257,7 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
     concurrency: 4,
     discard: true,
   });
+  yield* settleEnded(store);
 }, publicResult);
 
 /** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */

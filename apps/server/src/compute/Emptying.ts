@@ -27,7 +27,7 @@ import {
 import { doneIdleAfter, retryAfter } from "./Limits.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { captureQuietly } from "./workspace/AutoCapture.ts";
+import { captureQuietly, EMPTY } from "./workspace/AutoCapture.ts";
 import { contentDigest } from "./workspace/Manifest.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
@@ -197,7 +197,7 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
       kept.set(workspaceId, { saves, atMs: now });
     });
     const results = yield* Effect.forEach(group, (binding) =>
-      captureQuietly(capture, binding, `empty:${now}`),
+      captureQuietly(capture, binding, `${EMPTY}${now}`),
     );
     if (results.includes("later")) return;
     if (results.some((result) => result !== "saved")) return yield* keep;

@@ -1,4 +1,7 @@
 import {
+  isRuntimeModeAbove,
+  type ModelSelection,
+  type RuntimeMode,
   ContextTransferId,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
@@ -62,6 +65,8 @@ export interface ThreadForkServiceV2Shape {
     readonly targetThreadId: ThreadId;
     readonly title?: string;
     readonly sideChat?: boolean;
+    readonly runtimeMode?: RuntimeMode | undefined;
+    readonly modelSelection?: ModelSelection | undefined;
     /** The group the fork joins: its source's, or one made for both. Not for a side chat. */
     readonly group?: ThreadGroup;
     readonly createdBy: OrchestrationV2Actor;
@@ -115,6 +120,14 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        ...(input.runtimeMode &&
+          isRuntimeModeAbove(inherited.runtimeMode, input.runtimeMode) && {
+            runtimeMode: input.runtimeMode,
+          }),
+        ...(input.modelSelection && {
+          modelSelection: input.modelSelection,
+          providerInstanceId: input.modelSelection.instanceId,
+        }),
         ...(input.group === undefined ? {} : { group: input.group }),
         // PR context follows the conversation; watches and review ownership stay with the source.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(

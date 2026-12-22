@@ -2,12 +2,15 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeMove,
+  ComputeSandboxTarget,
   ComputeTargetRef,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { currentBudget } from "./Accounting.ts";
 import { readBinding, taskParent, type Store } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { getsMoreTime, type Refusals } from "./Extension.ts";
 import { END_NOTICES, LASTS, MOVE_AGAIN_AFTER, NEW_BEFORE_END } from "./Limits.ts";
 import { connectionOf } from "./Placement.ts";
@@ -52,6 +55,10 @@ export const relocation = (at: Situation): Relocation | null => {
 /** How many of the notices before its end are due with this much time left. */
 export const noticesDue = (leftMs: number) => END_NOTICES.filter((at) => leftMs <= at).length;
 
+/** When T3 stops a sandbox, which is a little before its provider would. */
+export const endOf = ({ expiresAtMs }: ComputeSandboxTarget) =>
+  expiresAtMs === null ? null : expiresAtMs - STOP_AHEAD_MS;
+
 /** The start that made a sandbox, where T3 made it by itself and nobody reserved it since. */
 const ownStart = Effect.fn("ComputeRelocate.ownStart")(function* (
   store: Store,
@@ -69,7 +76,7 @@ export const movesByItself = Effect.fn("ComputeRelocate.movesByItself")(function
   { target }: ComputeBinding,
 ) {
   return (
-    (yield* store.budget.get(1))?.value.policy.moveByItself !== false &&
+    (yield* currentBudget(store))?.value.policy.moveByItself !== false &&
     (yield* ownStart(store, target)) !== null
   );
 });
@@ -81,11 +88,11 @@ export const movesByItself = Effect.fn("ComputeRelocate.movesByItself")(function
 export const readRelocation = Effect.fn("ComputeRelocate.read")(function* (
   { store, policy }: Pick<ControllerPorts, "store" | "policy">,
   refusals: Refusals,
-  { threadId, binding, stays, move }: ComputeBindingStatus,
+  { threadId, binding, stays, move, switching }: ComputeBindingStatus,
   failedAtMs: number | null,
 ) {
   if (binding?.state !== "bound" || binding.emptiedAtMs !== undefined) return null;
-  if (move && !move.problem) return null;
+  if ((move && !move.problem) || (switching && !switching.problem)) return null;
   const { target: at, workspaceId } = binding;
   const target = (yield* store.targets.get(at.targetId))?.value;
   const now = yield* Clock.currentTimeMillis;
@@ -96,9 +103,9 @@ export const readRelocation = Effect.fn("ComputeRelocate.read")(function* (
   const situation = {
     now,
     madeByT3: true,
-    mayMove: !stays && (yield* store.budget.get(1))?.value.policy.moveByItself !== false,
+    mayMove: !stays && (yield* currentBudget(store))?.value.policy.moveByItself !== false,
     inParentsFiles: false,
-    endsAtMs: target.expiresAtMs,
+    endsAtMs: endOf(target),
     getsMoreTime: yield* getsMoreTime(store, refusals, target, start),
     emptying: (yield* store.adapters.get(target.adapterId))?.value.draining === true,
     failedAtMs,

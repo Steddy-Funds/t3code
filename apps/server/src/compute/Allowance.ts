@@ -7,6 +7,7 @@ import {
   type ComputeBudget,
   type ComputeCreateGrant,
   type ComputeProvider,
+  type ComputeResources,
   type ComputeStartChoice,
   type ComputeStartProblem,
   type SandboxSize,
@@ -153,6 +154,8 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowance")(function* (
   budget: ComputeBudget,
   { provider, adapterId }: Pick<ComputeAdapter, "provider" | "adapterId">,
   rate: Rate,
+  /** It has this too, of a product that can hold it. */
+  needed?: ComputeResources,
 ) {
   const { policy: limits } = budget;
   const no = (problem: ComputeStartProblem) => ({ problem });
@@ -171,6 +174,10 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowance")(function* (
     ...size,
   };
   const least = { ...(whole ? wanted : LEAST), ...size };
+  for (const key of needed ? dimensions : []) {
+    wanted[key] = Math.max(wanted[key], needed?.[key] ?? 0);
+    least[key] = Math.max(least[key], needed?.[key] ?? 0);
+  }
   if (
     whole &&
     (!holds(provider, rate.product, asked) ||
@@ -199,8 +206,9 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   asked: SandboxSize,
   budget: ComputeBudget,
   { adapter, rate, smaller }: ComputeChoice,
+  needed?: ComputeResources,
 ) {
-  const full = yield* allowanceFor(store, threadId, asked, budget, adapter, rate);
+  const full = yield* allowanceFor(store, threadId, asked, budget, adapter, rate, needed);
   if ("plan" in full) return { rate, plan: full.plan };
   const { reason } = full.problem;
   if (
@@ -209,7 +217,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
     !(yield* taskParent(store, threadId))
   )
     return full;
-  const less = yield* allowanceFor(store, threadId, asked, budget, adapter, smaller);
+  const less = yield* allowanceFor(store, threadId, asked, budget, adapter, smaller, needed);
   return "plan" in less ? { rate: smaller, plan: less.plan } : less;
 });
 
@@ -289,6 +297,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
   /** Only there. */
   picked?: ComputeAdapterId | null,
+  needed?: ComputeResources,
 ) {
   const { store } = ports;
   const { size, docker } = yield* wantedFor(ports, threadId);
@@ -306,7 +315,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     };
   let first: ComputeStartProblem | null = null;
   for (const choice of choices) {
-    const allowed = yield* allowance(store, threadId, size, budget, choice);
+    const allowed = yield* allowance(store, threadId, size, budget, choice, needed);
     if ("plan" in allowed) return { adapter: choice.adapter, docker, ...allowed };
     first ??= allowed.problem;
   }

@@ -75,6 +75,8 @@ import { returnedText } from "../../apps/server/src/compute/Launch.ts";
 import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import { projectSkillIndex } from "../../apps/server/src/compute/skills/Project.ts";
+import { problemText } from "../../apps/server/src/compute/workspace/Commits.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
 import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -422,6 +424,12 @@ export const McpToolUseCase = Schema.Struct({
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
     userInstructions: Schema.optional(Schema.String),
+    /** The project's own skills and commands that a sandboxed thread is told of. */
+    projectSkills: Schema.optional(
+      Schema.Array(
+        Schema.Struct({ name: Schema.String, file: Schema.String, text: Schema.String }),
+      ),
+    ),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -641,7 +649,8 @@ const decodeMode = Schema.decodeUnknownOption(
  * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
  * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits.
+ * `{"$noRoom": <quota>}` says that no other sandbox fits. `{"$committed": ["path"]}` is a push that
+ * T3 refuses for these files.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -669,6 +678,15 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
     return Option.isSome(stopped)
       ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
       : { mock };
+  }
+  if (Array.isArray(mock.$committed)) {
+    const problems = mock.$committed.map((path) =>
+      problemText(
+        { rule: "withheld_file", commit: "4c1f0a92d7be", path: valueText(path) },
+        { branch: "", base: "", commits: [] },
+      ),
+    );
+    return { mock: { pushed: false, problems } };
   }
   if (!isRecord(mock.summary)) return { mock };
   const quota = decodeComputeQuota(mock.summary.$noRoom);
@@ -1005,11 +1023,17 @@ const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
   model: Model,
-  { role, forge = true, sandboxes, sandbox, userInstructions }: CaseSetup,
+  { role, forge = true, sandboxes, sandbox, userInstructions, projectSkills }: CaseSetup,
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
+    ...(projectSkills && {
+      skillIndex: projectSkillIndex(
+        [{ root: SANDBOX.binding.roots[0]!, skills: projectSkills }],
+        [],
+      ),
+    }),
     ...sandbox,
   });
   const cwd = context.binding.roots[0]!;

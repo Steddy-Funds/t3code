@@ -80,6 +80,7 @@ function describe(markdown: string) {
 /** The project's own skills and commands as the sandbox has them now, by root. */
 export const projectSkills = Effect.fn("ComputeWorkspaces.projectSkills")(function* (
   access: ComputeWorkspaceAccess,
+  hide: (text: string) => string,
 ) {
   const roots: Array<{ readonly root: string; readonly skills: ReadonlyArray<ProjectSkill> }> = [];
   for (const root of access.roots) {
@@ -96,7 +97,7 @@ export const projectSkills = Effect.fn("ComputeWorkspaces.projectSkills")(functi
         })
         .pipe(
           Effect.map((result) =>
-            result.kind === "content" ? [{ name, file, text: describe(result.content) }] : [],
+            result.kind === "content" ? [{ name, file, text: describe(hide(result.content)) }] : [],
           ),
           orEmpty,
         );

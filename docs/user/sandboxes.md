@@ -99,6 +99,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 ## What is different in a sandbox
 
 - **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
+- **The project's skills and commands are instructions, nothing more.** The agent reads the ones in `.claude/skills`, `.claude/commands`, and `.agents/skills` when they fit the task or you name one, such as `/deploy`, and runs their commands in the sandbox. Permissions, hooks, and models they set don't apply. The rest of the project's `.claude` and `.codex` folders, such as agents, rules, hooks, and settings, stays on your machine, and the agent is told which files those are.
 - **No system packages.** Commands run without `sudo`, so install tools inside the project or your home folder there. Docker works only in a [sandbox that was made with it](#docker-and-larger-sandboxes).
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
@@ -150,7 +151,7 @@ A sandbox isn't signed in to your Git server. T3 Code takes the commits out and 
 
 T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it.
 
-All commits stay behind if one of them holds a file such as `.env`, an added saved value, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. At most 100 commits go at once.
+All commits stay behind if one of them holds a file such as `.env`, a change to the project's `.claude/skills` or `.claude/commands`, an added saved value, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. Change the project's skills in a thread on your machine instead. At most 100 commits go at once.
 
 If the sandbox has ended, you can still bring the commits from its last snapshot.
 

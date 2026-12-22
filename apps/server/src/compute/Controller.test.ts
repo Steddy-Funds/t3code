@@ -2447,7 +2447,9 @@ it.effect("compares a thread's files once at a time and sends the same answer on
     assert.equal(stopped, 0);
 
     // Only the one it ran for hears why a shared read failed.
-    const [running, refused, sharing] = [yield* ask, yield* ask, yield* ask];
+    const running = yield* ask;
+    yield* settle;
+    const [refused, sharing] = [yield* ask, yield* ask];
     yield* settle;
     yield* Deferred.succeed(begun[2]!, undefined);
     yield* Fiber.join(running);
@@ -3440,13 +3442,13 @@ it.effect("saves an offloaded job's files again until they are brought without a
     assert.isUndefined(branch);
     // The sandbox stays open to the thread, and the files can still be brought.
     const last = yield* offload("last");
+    state.merging = false;
     state.whileSaving = Effect.fail(failure("not_found", "roots"));
     const stopped = yield* bring(merging);
     assert.equal(stopped.branch, "t3-offload/thread");
     assert.include(stopped.note, "conflict marks");
     assert.notProperty(stopped, "problem");
     state.whileSaving = Effect.void;
-    state.merging = false;
 
     // Only so many are kept for a thread that brings none of them.
     for (let at = 1; at < ComputeStore.OFFLOADS_KEPT; at++) yield* offload(`more-${at}`);

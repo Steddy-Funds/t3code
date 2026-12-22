@@ -106,6 +106,13 @@ export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: Compu
   const sorted = files.toSorted((a, b) => a.root - b.root || compareText(a.path, b.path));
   return { leftOut: { count: files.length, files: sorted.slice(0, 100) } };
 }
+/** Whether a person who has seen `shown` has seen everything in `left`. */
+export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
+  shown !== undefined &&
+  left.count <= shown.count &&
+  left.files.every(({ root, path }) =>
+    shown.files.some((file) => file.root === root && file.path === path),
+  );
 /** The manifest without the files that `values` names as holding a saved value. */
 export function withoutFiles(
   manifest: ManifestContent,

@@ -623,6 +623,8 @@ export const ComputeBindingStatus = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Every save fails since. `other` is returned only once that has lasted 15 minutes. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
+  /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
+  untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),

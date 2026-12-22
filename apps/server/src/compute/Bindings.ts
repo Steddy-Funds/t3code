@@ -30,6 +30,7 @@ import {
   readBinding,
   replay,
   required,
+  returned,
   sameTarget,
   ownGrants,
   sandboxScope,
@@ -87,13 +88,14 @@ const lastingProblem = 15 * 60_000;
 /** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
 export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   store: Store,
-  { binding, savedAtMs }: ComputeBindingStatus,
+  { binding, savedAtMs, untold }: ComputeBindingStatus,
 ) {
   if (!binding?.snapshotDigest) return null;
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
   // After a move or a new start, what the snapshot lacks is not in the sandbox either.
-  const leftOut = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
+  const last = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
+  const leftOut = untold?.leftOut ?? last;
   if (atMs === undefined) return null;
   return { atMs, partly: Boolean(snapshot?.refsLeft || leftOut), ...(leftOut && { leftOut }) };
 });
@@ -213,7 +215,7 @@ export function bindings(
     // parent is gone. The answer must not depend on compute rights the thread never had.
     if (!status.binding && !holds.length) {
       if (actor.kind === "client") yield* ports.verifyClient(actor);
-      return status;
+      return returned(status);
     }
     yield* policy.resolve(actor, threadId);
     const place = status.binding?.target;
@@ -222,7 +224,8 @@ export function bindings(
     const connection = place && connectionOf(target, place, now);
     const ended =
       place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
-    const saved = yield* lastSave(store, status);
+    // The last save can still have such a file, so it isn't lost with the sandbox.
+    const saved = yield* lastSave(store, connection === "stopped" ? returned(status) : status);
     // T3 stops a sandbox only once everything in it is saved, but for files it said it can't save.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
     const changedSinceSave =
@@ -234,7 +237,7 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
-    const { continued: _, saveProblem, ...current } = status;
+    const { continued: _, saveProblem, ...current } = returned(status);
     const hide = yield* hidesFrom(ports, actor, threadId);
     const news = yield* continuedNews(store, status);
     const lasts =
@@ -461,7 +464,7 @@ export function bindings(
       yield* store.operations.insert({
         ...receipt,
         target,
-        binding: replace || over ? status : pending,
+        binding: replace || over ? returned(status) : pending,
         ...(actor.kind === "thread" && prior === null ? { ownMove: true } : {}),
       }),
     );

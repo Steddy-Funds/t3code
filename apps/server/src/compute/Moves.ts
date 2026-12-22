@@ -29,14 +29,16 @@ import {
   publicResult,
   readBinding,
   ref,
+  returned,
   sameTarget,
   sandboxScope,
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { isQuiet, ownJobs, wasShown } from "./Reclaim.ts";
+import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import type { ComputeStartFailure, starts } from "./Start.ts";
+import { wasShown } from "./workspace/Manifest.ts";
 import { checkBound, isGone, isTaken } from "./WorkspaceAccess.ts";
 
 type Unsaved = NonNullable<ComputeMove["unsaved"]>;
@@ -293,7 +295,7 @@ export function moves(
       );
       const fiber = taken && running.get(threadId);
       if (fiber) yield* Fiber.interrupt(fiber);
-      return status;
+      return returned(status);
     }
     const known =
       to.kind === "sandbox" ||
@@ -334,7 +336,7 @@ export function moves(
       }),
     );
     if (status.move && !status.move.problem) yield* begin(threadId, status.move.clientRequestId);
-    return status;
+    return returned(status);
   }, publicResult);
 
   /** Goes on with the moves an earlier run of the server left. */

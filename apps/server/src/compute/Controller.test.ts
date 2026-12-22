@@ -236,6 +236,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     foreign: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    file: null as string | null,
     revision: 1,
     refsLost: 0,
     received: [] as string[],
@@ -466,7 +467,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut]),
+            digest: fingerprint([access.workspaceId, state.leftOut, state.file]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
@@ -479,6 +480,22 @@ const fixture = Effect.fn("compute.fixture")(function* (
                 value: { kind: "deleted" },
                 approval: "policy",
               },
+              ...(state.file && !state.leftOut.some(({ path }) => path === state.file)
+                ? [
+                    {
+                      root: 0,
+                      path: state.file,
+                      layer: "worktree" as const,
+                      value: {
+                        kind: "file" as const,
+                        digest: "f".repeat(64),
+                        sizeBytes: 1,
+                        executable: false,
+                      },
+                      approval: "policy" as const,
+                    },
+                  ]
+                : []),
             ],
             ...(state.refsLeft && { refsLeft: state.refsLeft }),
             ...leftOutFields(state.leftOut),
@@ -1738,7 +1755,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)(
+it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] as const)(
   "stops an unused %s sandbox",
   (price) =>
     Effect.gen(function* () {
@@ -1848,19 +1865,33 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       assert.isFalse(yield* at(142));
       assert.equal(tries, price === "free" ? 0 : 1);
       reachable = true;
-      if (price === "started") {
+      const held = price === "started" || price === "told";
+      if (held) {
         // Some of its branches did not fit, so it is not given up.
         partly = true;
         assert.isFalse(yield* at(146));
         assert.equal(tries, 2);
         partly = false;
-        // A file with a saved value never fits. It is given up once the thread has said so.
-        const held = { root: 0, path: "key.txt", reason: "name", savedValue: "KEY" } as const;
-        state.leftOut = [held];
+        const turnEnds = (id: string) =>
+          service.capture({ kind: "t3", threadId }, { ...thread, clientRequestId: `turn:${id}` });
+        const last = Effect.map(service.binding(owner, { threadId }), (shown) => ({
+          digest: shown.binding?.snapshotDigest,
+          leftOut: shown.leftOut?.files,
+        }));
+        state.file = "key.txt";
+        yield* turnEnds("wrote");
+        const { digest } = yield* last;
+        // A file with a saved value never fits. Until a person can know, the save that has it stays.
+        const file = { root: 0, path: "key.txt", reason: "name", savedValue: "KEY" } as const;
+        state.leftOut = [file];
         assert.isFalse(yield* at(152));
         assert.equal(tries, 3);
+        assert.deepEqual(yield* last, { digest, leftOut: [file] });
+        if (price === "told") yield* turnEnds("listed it");
+        else assert.isFalse(yield* at(206));
+        assert.equal((yield* last).digest === digest, price === "started");
       }
-      assert.equal(yield* at(price === "started" ? 158 : 146), price !== "free");
+      assert.equal(yield* at(price === "started" ? 218 : held ? 158 : 146), price !== "free");
       if (price === "free") {
         // A fork that still works here keeps it, from its source's agent too.
         const edge = {
@@ -1896,7 +1927,7 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       assert.isAtLeast(status.ended?.atMs ?? 0, now + 145 * minute);
       // Whoever asks for a sandbox gets no other one without asking again.
       assert.notProperty(status, "continues");
-      assert.equal(status.changedSinceSave ?? false, price === "started");
+      assert.equal(status.changedSinceSave ?? false, held);
       assert.isNotNull(status.binding?.snapshotDigest);
       assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
     }).pipe(Effect.scoped, Effect.provide(layer)),

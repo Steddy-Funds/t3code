@@ -1,7 +1,6 @@
 import type {
   ComputeBinding,
   ComputeJobId,
-  ComputeLeftOut,
   ComputeQuotaUse,
   ComputeSandboxTarget,
   ComputeTargetRef,
@@ -31,7 +30,7 @@ import {
 } from "./Core.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
-import { saveAll } from "./workspace/AutoCapture.ts";
+import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
 
 const idleAfter = 60 * 60_000;
 /** A task is over once its run is, and a sandbox has no work once its threads have left. */
@@ -63,14 +62,6 @@ export const watchPreview = (previews: Previews, jobId: ComputeJobId) => {
 
 type Reason = "idle" | "settled";
 
-/** Whether a person who has seen `shown` has seen everything in `left`. */
-export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
-  shown !== undefined &&
-  left.count <= shown.count &&
-  left.files.every(({ root, path }) =>
-    shown.files.some((file) => file.root === root && file.path === path),
-  );
-
 const lastSaved = Effect.fn("ComputeReclaim.lastSaved")(function* (
   store: Store,
   threadId: ThreadId,
@@ -79,7 +70,7 @@ const lastSaved = Effect.fn("ComputeReclaim.lastSaved")(function* (
   const digest = status?.binding?.snapshotDigest;
   const snapshot = digest && (yield* store.snapshots.get(digest))?.value;
   return snapshot && snapshot.workspaceId === status.binding?.workspaceId
-    ? { atMs: status.savedAtMs ?? 0, refsLeft: snapshot.refsLeft, leftOut: snapshot.leftOut }
+    ? { atMs: status.savedAtMs ?? 0, untold: status.untold, ...snapshot }
     : null;
 });
 
@@ -262,18 +253,16 @@ export function reclaim(
 
   const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
     function* (target: ComputeSandboxTarget, creator: ThreadId, reason: Reason, now: number) {
-      const shown = new Map<ThreadId, ComputeLeftOut | undefined>();
-      for (const threadId of yield* usersOf(target))
-        shown.set(threadId, (yield* lastSaved(store, threadId))?.leftOut);
-      const unsaved = yield* saveAll(store, capture, target, `reclaim:${now}`);
+      const unsaved = yield* saveAll(store, capture, target, `${RECLAIM}${now}`);
       // No later save takes a file with a saved value, so the sandbox would never stop.
       const complete = new Set<ComputeWorkspaceId>();
       for (const { threadId, workspaceId } of unsaved) {
         const saved = yield* lastSaved(store, threadId);
+        if (!isTold(saved?.untold, now)) return false;
         if (!saved?.leftOut || saved.refsLeft || saved.atMs < now) continue;
         const { count, files } = saved.leftOut;
-        if (files.filter(({ savedValue }) => savedValue).length < count) continue;
-        if (wasShown(saved.leftOut, shown.get(threadId))) complete.add(workspaceId);
+        if (files.filter(({ savedValue }) => savedValue).length === count)
+          complete.add(workspaceId);
       }
       if (!unsaved.every(({ workspaceId }) => complete.has(workspaceId))) return false;
       return yield* stop(target, creator, reason, now);

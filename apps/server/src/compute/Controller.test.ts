@@ -268,6 +268,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     uncommitted: 0,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
+    whileBringing: Effect.void as Effect.Effect<void, ComputeFailure>,
   };
   let changes = 1;
   const readFile = { kind: "dispatch", operation: { kind: "read", path: "file" } } as const;
@@ -524,6 +525,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.gen(function* () {
           if ("request" in from)
             yield* from.request({ kind: "commits", start: "a".repeat(40), tip: null });
+          if (apply) yield* state.whileBringing;
           const applied = apply && state.committed;
           if (applied) state.brought.push(branch);
           return {
@@ -1539,6 +1541,9 @@ it.effect("works on the machine from its second turn when the first had nothing 
     const news = returnedText(yield* service.returned(threadId), "/project", null);
     // Whatever the project's folder has checked out by then.
     assert.include(news, `baseRef \`${"a".repeat(40)}\` and startFromOrigin false`);
+    assert.notProperty(yield* service.returned(threadId), "oneWay");
+    yield* TestClock.adjust("1 hour");
+    assert.equal((yield* service.returned(threadId)).oneWay, "limits_ended");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1583,6 +1588,14 @@ it.effect("switches while a command writes, and keeps its save when no sandbox t
     const made = yield* movable;
     const { service, start, state, store, status, send } = made;
     yield* send("server");
+    state.stops = false;
+    yield* switchTo(made, "machine", "a command stays");
+    const held = yield* Effect.forkChild(service.applySwitch(threadId));
+    yield* TestClock.adjust("10 seconds");
+    assert.isNull(yield* Fiber.join(held));
+    assert.isTrue((yield* status).switching?.problem?.jobsEnded);
+
+    state.stops = true;
     let saves = 0;
     state.whileSaving = Effect.suspend(() =>
       ++saves === 1 ? Effect.fail(failure("busy", "workspace")) : Effect.void,
@@ -1696,14 +1709,21 @@ it.effect("keeps a sandbox the user made, which its thread leaves only with all 
       return yield* service.applySwitch(threadId);
     });
     state.uncommitted = 2;
-    assert.deepEqual(yield* service.stranded(threadId), { uncommitted: 2, commitsLeft: false });
+    const why = "not_allowed";
+    const left = { why, uncommitted: 2, commitsLeft: false };
+    assert.deepEqual(yield* service.stranded(threadId), left);
     assert.isNull(yield* leave("early"));
     assert.equal((yield* status).switching?.problem?.reason, "one_way");
 
     state.uncommitted = 0;
+    state.whileBringing = Effect.fail(failure("busy", "workspace"));
+    assert.isNull(yield* leave("not brought"));
+    assert.equal((yield* status).switching?.problem?.reason, "one_way");
+
+    state.whileBringing = Effect.void;
     assert.isNotNull(yield* leave("committed"));
     assert.isNull((yield* status).binding);
-    assert.isTrue((yield* service.returned(threadId)).oneWay);
+    assert.equal((yield* service.returned(threadId)).oneWay, why);
     yield* TestClock.adjust("10 seconds");
     assert.notInclude(calls, "stop");
   }).pipe(Effect.provide(layer)),

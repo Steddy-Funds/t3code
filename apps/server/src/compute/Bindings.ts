@@ -20,7 +20,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
 import { releaseThread } from "./Accounting.ts";
-import { goesOn } from "./Allowance.ts";
+import { goesOn, noWayBack } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -361,13 +361,14 @@ export function bindings(
       threadId,
     )).status;
     const id = onMachine?.workspaceId;
+    const oneWay = onMachine ? yield* noWayBack(ports, threadId) : null;
     const { startCommit: commit, startBranch: from } =
       (id && (yield* store.workspaces.get(id))?.value) || {};
     return {
       machine: yield* policy.thisMachine,
       ...(cameAlong && { cameAlong }),
       ...(onMachine && { switched: onMachine }),
-      ...(onMachine && !(yield* goesOn(ports, threadId)) && { oneWay: true as const }),
+      ...(oneWay && { oneWay }),
       // A sandbox that ended unsaved is followed by one that starts from the thread's own branch.
       ...(commit && { start: { commit, ...(from && from !== work?.branch && { branch: from }) } }),
       ...(takenBack && { takenBack }),

@@ -36,7 +36,7 @@ import type { McpComputeAccess } from "../mcp/McpInvocationContext.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
-import { childrenProblem, NO_WAY_BACK, oneWayProblem } from "./Launch.ts";
+import { childrenProblem, noWayBackProblem, noWayBackText, oneWayProblem } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { RUNS_AT_A_TIME } from "./Runs.ts";
@@ -347,9 +347,7 @@ export const computeTools = [
       return {
         ...("problem" in asked ? {} : { machine: name }),
         ...asked,
-        ...(left && {
-          back: "T3 may not make a sandbox without asking here, so there is no way back by itself.",
-        }),
+        ...(left && { back: noWayBackText(left.why) }),
       };
     }),
   ),
@@ -365,8 +363,8 @@ export const computeTools = [
       const children = yield* s.childrenAtWork(threadId);
       if (children.length)
         return { switched: false, problem: childrenProblem(children, "switch_to_sandbox") };
-      if ((yield* s.binding(a, { threadId })).oneWay)
-        return { switched: false, problem: NO_WAY_BACK };
+      const { oneWay } = yield* s.returned(threadId);
+      if (oneWay) return { switched: false, problem: noWayBackProblem(oneWay) };
       return yield* askSwitch(s, a, { threadId, clientRequestId, to: "sandbox" }, (id) =>
         next(id, continuationPrompt, "Back to a sandbox"),
       );

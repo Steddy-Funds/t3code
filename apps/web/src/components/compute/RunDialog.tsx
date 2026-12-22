@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { stripInlineContextReferences } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type ComputeRunRow,
+  computeRunAgain,
   computeRunEnd,
   computeRunEndLabel,
-  computeRunFilesRemoved,
   computeRunModel,
   computeRunReason,
   computeRunRows,
@@ -310,8 +309,8 @@ function RunFile({
 
 function RunAgain({
   threadRef,
-  attempt: { runId, files, policy },
-  run: { message, modelSelection },
+  attempt,
+  run,
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
@@ -322,14 +321,15 @@ function RunAgain({
   const view = useOwnerWindow();
   const projectId = useThreadShell(threadRef)?.projectId;
   const newThread = useNewThreadHandler();
-  if (files === null || !projectId) return null;
-  if (computeRunFilesRemoved({ files }))
+  const again = computeRunAgain(threadRef.threadId, attempt, run);
+  if (attempt.files === null || !projectId) return null;
+  if (again === null)
     return (
       <p className="me-auto self-center text-sm text-muted-foreground">
         <T>Can’t run again: its files were removed.</T>
       </p>
     );
-  const { environmentId, threadId } = threadRef;
+  const { prompt, modelSelection, runtimeMode, fromRun } = again;
   return (
     <Button
       variant="outline"
@@ -337,21 +337,16 @@ function RunAgain({
       onClick={() => {
         if (view !== window) void window.desktopBridge?.revealWindow();
         onClose();
-        void newThread(scopeProjectRef(environmentId, projectId), {
-          prompt: stripInlineContextReferences(message),
+        void newThread(scopeProjectRef(threadRef.environmentId, projectId), {
+          prompt,
           envMode: "local",
         }).then((opened) => {
           if (opened === null) return;
           const { setDraftThreadContext, setModelSelection } = useComposerDraftStore.getState();
           setDraftThreadContext(opened.draftId, {
             place: "sandbox",
-            runtimeMode: policy.runtimeMode,
-            fromRun: {
-              threadId,
-              runId,
-              files:
-                files.kind === "commit" ? { commit: files.commit } : { savedAtMs: files.savedAtMs },
-            },
+            runtimeMode,
+            fromRun,
           });
           setModelSelection(opened.draftId, modelSelection, { replaceOptions: true });
         });

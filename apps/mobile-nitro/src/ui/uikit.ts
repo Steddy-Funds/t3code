@@ -359,6 +359,9 @@ export function shareUrl(url: string): void {
   native.shareURL(url);
 }
 
+/** What `shareFile` takes through memory; a larger file goes as its link. */
+export const MAX_SHARED_FILE_BYTES = 25 * 1024 * 1024;
+
 /** The system share sheet for bytes as a file; resolves whether the user shared or saved it. */
 export function shareFile(bytes: Uint8Array, fileName: string): Promise<boolean> {
   native ??= new T3UIKit();

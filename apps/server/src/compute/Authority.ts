@@ -4,6 +4,7 @@ import {
   type ComputeDelegation,
   type ComputeGrant,
   type ComputeSandboxPermission,
+  type ComputeTargetRef,
   type OrchestrationV2AppThread,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -17,6 +18,7 @@ import {
   failure,
   fingerprint,
   isShared,
+  mayRunInSandbox,
   ownGrants,
   publicResult,
   sameTarget,
@@ -39,9 +41,69 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
   return thread;
 });
 
+type ReadRuns = Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
+
+export const inTurn = (threads: ReadRuns, threadId: ThreadId) =>
+  threads
+    .getThreadRecords(threadId, ["runs"], {
+      runStatuses: ["preparing", "starting", "running", "waiting"],
+    })
+    .pipe(
+      Effect.map(({ runs }) => runs.length > 0),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
+/** The titles of the threads that this one started and that are in a turn in the files it has. */
+export const childrenAtWork = Effect.fn("ComputePolicy.childrenAtWork")(function* (
+  store: Store,
+  threads: ReadThreads & ReadRuns,
+  threadId: ThreadId,
+) {
+  const workspaceOf = (id: ThreadId) =>
+    Effect.map(store.bindings.get(id), (row) => row?.value.binding?.workspaceId);
+  const { projectId, worktreePath } = yield* readThread(threads, threadId);
+  const workspaceId = yield* workspaceOf(threadId);
+  const titles: string[] = [];
+  for (const { value } of yield* store.delegations.below(threadId)) {
+    if ((yield* workspaceOf(value.threadId)) !== workspaceId) continue;
+    if (!(yield* inTurn(threads, value.threadId))) continue;
+    const child = yield* threads
+      .findThread(value.threadId)
+      .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+    if (!child || child.deletedAt !== null) continue;
+    if (workspaceId || (child.projectId === projectId && child.worktreePath === worktreePath))
+      titles.push(child.title);
+  }
+  return titles;
+}, publicResult);
+
+/** Another thread in a turn on this machine in `folder`. `own` if this one started it. */
+export const atWorkIn = Effect.fn("ComputePolicy.atWorkIn")(function* (
+  store: Store,
+  threads: ReadThreads & ReadRuns & Pick<ProjectionStoreV2["Service"], "getThreadWorktreePaths">,
+  threadId: ThreadId,
+  folder: string,
+) {
+  const all = yield* threads
+    .getThreadWorktreePaths()
+    .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+  for (const { threadId: id, worktreePath } of all) {
+    if (id === threadId || worktreePath !== folder) continue;
+    if ((yield* store.bindings.get(id))?.value.binding) continue;
+    if (!(yield* inTurn(threads, id))) continue;
+    const { title } = yield* readThread(threads, id);
+    const started = yield* store.delegations.below(threadId);
+    return { threadId: id, title, own: started.some(({ value }) => value.threadId === id) };
+  }
+  return null;
+}, publicResult);
+
 /** No guest, workflow or other server answers for it. */
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;
+
+const isForeign = (thread: OrchestrationV2AppThread) =>
+  Boolean(thread.linkOrigin || thread.delegatedFrom || thread.guestShare);
 
 /** A top-level thread of this server that is not a fork, whoever started it. */
 export const ownPrimary = (thread: OrchestrationV2AppThread) =>
@@ -90,9 +152,12 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 ) {
   const binding = (yield* store.bindings.get(threadId))?.value.binding;
   const bound = binding?.state === "blocked" ? null : binding;
+  // With Docker a job becomes root there, and could read or change another thread's work.
+  const closed = (yield* store.targets.all()).flatMap(({ value }) => (value.docker ? [value] : []));
   return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
     const { scope, revokedAtMs } = value;
     if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
+    if (closed.some((target) => sameTarget(target, scope.target))) return [];
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const own = fingerprint(threadId).slice(0, 8);
@@ -107,13 +172,31 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
   ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
 
+/** Whether a thread may also use what it was given outside its own sandbox. */
+export const isFull = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
+  runtimeMode === "full-access" && interactionMode === "default";
+
 function scopeGrants(
-  grants: readonly ComputeGrant[],
+  all: readonly ComputeGrant[],
   mode: RuntimeMode,
   interaction: ProviderInteractionMode,
+  threadId: ThreadId,
+  worksIn: ComputeTargetRef | null | undefined,
 ): ComputeGrant[] {
-  const full = mode === "full-access" && interaction === "default";
-  if (full) return [...grants];
+  if (isFull({ runtimeMode: mode, interactionMode: interaction })) return [...all];
+  // One that works in a sandbox leaves those of the threads above it alone.
+  const grants = all.filter(
+    (grant) =>
+      !worksIn ||
+      grant.scope.kind !== "sandbox" ||
+      grant.threadId === threadId ||
+      sameTarget(grant.scope.target, worksIn),
+  );
+  if (mayRunInSandbox({ runtimeMode: mode, interactionMode: interaction }))
+    return ownGrants(grants, worksIn).filter((grant) => grant.scope.kind !== "raw");
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
   if (interaction !== "plan" && mode !== "approval-required") {
     allowed.add("write");
@@ -145,6 +228,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   const now = yield* Clock.currentTimeMillis;
   const chain: Array<{ thread: OrchestrationV2AppThread; edge: ComputeDelegation | null }> = [];
   const seen = new Set<ThreadId>();
+  let missing = false;
   let id: ThreadId | null = threadId;
   while (id !== null) {
     if (seen.has(id)) return yield* failure("denied", "policy");
@@ -156,7 +240,10 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
         () => Effect.succeed(null),
       ),
     );
-    if (thread === null) break;
+    if (thread === null) {
+      missing = true;
+      break;
+    }
     const edge: ComputeDelegation | null = (yield* store.delegations.get(id))?.value ?? null;
     if (edge && localParent(thread) !== edge.parentThreadId)
       return yield* failure("denied", "policy");
@@ -166,8 +253,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  const worksIn = (yield* store.bindings.get(threadId))?.value.binding?.target;
   const inMode = (all: readonly ComputeGrant[]) =>
-    actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
+    actor.kind === "t3"
+      ? [...all]
+      : scopeGrants(all, runtimeMode, interactionMode, threadId, worksIn);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
   for (const { thread, edge } of chain.reverse()) {
@@ -230,6 +320,9 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     interactionMode,
     grants,
     own,
+    // Nobody can say any more whom a missing one worked for.
+    orphaned: missing,
+    foreign: missing || chain.some(({ thread }) => isForeign(thread)),
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

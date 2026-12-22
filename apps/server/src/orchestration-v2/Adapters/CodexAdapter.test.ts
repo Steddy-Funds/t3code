@@ -3014,6 +3014,46 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    { list: "read", kept: "$HOME" },
+    { list: "unreadable", kept: "$\u2060HOME" },
+  ])(
+    "starts no skill from earlier history or attached context when the skill list is $list",
+    ({ list, kept }) =>
+      Effect.gen(function* () {
+        const { thread, controller } = yield* openCodexHarness({
+          scenario: `codex-attached-skill-${list}`,
+          client: {
+            onRequest: (method, _params, _controller, fallback) =>
+              method !== "skills/list"
+                ? fallback()
+                : list === "read"
+                  ? Effect.succeed({
+                      data: [{ cwd: "/", errors: [], skills: [{ name: "deploy" }] }],
+                    })
+                  : Effect.fail(
+                      new CodexError.CodexAppServerProcessExitedError({ code: 1, pid: 1 }),
+                    ),
+          },
+        });
+        const context = (name: string, variable: string, link: string) =>
+          `\n\n<t3_context version="1">\nx${name} "${name}" €\u2060deploy ${variable} [${link}](~/a/SKILL.md)\n</t3_context>`;
+        const history = (name: string) => `They wrote ${name}.\n\nUser message:\n`;
+        yield* thread.turn(
+          `${history("$deploy")}$deploy it${context("$deploy", "$HOME", "$x").replace("€\u2060", "€")}`,
+          { inlineContextLength: history("$deploy").length },
+        );
+        const sent = controller.requests().find(({ method }) => method === "turn/start")
+          ?.params as {
+          readonly input: ReadonlyArray<{ readonly text?: string }>;
+        };
+        assert.equal(
+          sent.input[0]?.text,
+          `${history("$\u2060deploy")}$deploy it${context("$\u2060deploy", kept, "$\u2060x")}`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #45895 with no effort selected, Codex fell back to config.toml's effort (`none`)
   it.effect(
     "runs an unselected effort at the catalog default and enables background compaction",

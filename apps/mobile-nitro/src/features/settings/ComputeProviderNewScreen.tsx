@@ -7,8 +7,10 @@ import {
   computeAmountReading,
   computeCapNote,
   computeCheckLabel,
+  computeClosesBrowser,
   computeDraftSave,
   computeIsPaid,
+  computeKindBusy,
   computeKindNote,
   computeLastDay,
   computeProviderDraft,
@@ -58,7 +60,7 @@ interface PageProps {
 export function ComputeProviderNewScreen() {
   const m = useMessages();
   const { environmentId } = useRoute().params as SettingsRoutes["ComputeProviderNew"];
-  const machine = useSandboxHostName(environmentId, environmentId);
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(environmentId);
   const [provider, setProvider] = useState<ComputeProvider | null>(null);
   const kinds = compute?.setup?.kinds;
@@ -72,9 +74,11 @@ export function ComputeProviderNewScreen() {
               <ChoiceRow
                 key={option.provider}
                 title={computeProviderName(option.provider, m)}
-                description={computeKindNote(option, machine, m)}
+                description={computeKindNote(option, compute.setup?.docker, machine, m)}
                 selected={option.provider === provider}
-                disabled={option.problem !== undefined}
+                disabled={
+                  option.problem !== undefined || computeKindBusy(option, compute.setup?.docker)
+                }
                 onPress={() => setProvider(option.provider)}
               />
             ))}
@@ -83,6 +87,7 @@ export function ComputeProviderNewScreen() {
             <ProviderForm
               key={kind.provider}
               environmentId={environmentId}
+              machine={machine}
               compute={compute}
               kind={kind}
             />
@@ -143,7 +148,12 @@ function HowToInstall({
   );
 }
 
-function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly kind: Kind }) {
+function ProviderForm({
+  environmentId,
+  machine,
+  compute,
+  kind,
+}: PageProps & { readonly machine: string; readonly kind: Kind }) {
   const m = useMessages();
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
@@ -231,7 +241,7 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
         <ToggleRow
           title={m(msg("Create without asking"))}
           description={m(
-            msg("Any thread with full access may create these sizes, inside the limits."),
+            msg("Any thread in Auto or Full access may create these sizes, inside the limits."),
           )}
           value={draft.createWithoutAsking}
           disabled={pending}
@@ -263,6 +273,7 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
           {capReading === null ? null : <Note>{capReading}</Note>}
         </>
       ) : null}
+      {kind.provider === "sbx" ? <Note>{computeClosesBrowser(machine, m)}</Note> : null}
       {error === null ? null : <Note tone="danger">{error}</Note>}
       <Button
         fullWidth

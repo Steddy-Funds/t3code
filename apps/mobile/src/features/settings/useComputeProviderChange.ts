@@ -3,6 +3,7 @@ import {
   computeOfferedSizes,
   computeProviderChange,
   computeProviderFailureCopy,
+  computeSetUpHolds,
 } from "@t3tools/client-runtime/state/compute-providers";
 import type { ComputeProviderEntry, ComputeProviders, EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
@@ -29,6 +30,7 @@ export function useComputeProviderChange(
   const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
   return {
     ...request,
+    pending: request.pending || computeSetUpHolds(entry, environmentId, compute),
     requests,
     offered,
     save: (

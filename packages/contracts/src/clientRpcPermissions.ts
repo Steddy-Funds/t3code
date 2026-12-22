@@ -54,6 +54,11 @@ const computeRpcScopes = {
   [WS_METHODS.computeList]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeBind]: computeOperationScopes.bind,
   [WS_METHODS.computeUnbind]: [AuthOrchestrationOperateScope],
+  [WS_METHODS.computeReturn]: [
+    AuthSourceControlWriteScope,
+    AuthOrchestrationOperateScope,
+    AuthFilesystemReadScope,
+  ],
   [WS_METHODS.computeGrant]: [AuthComputeAdminScope, AuthAccessWriteScope],
   [WS_METHODS.computeGrants]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeRevoke]: [AuthComputeAdminScope, AuthAccessWriteScope],
@@ -65,6 +70,8 @@ const computeRpcScopes = {
   [WS_METHODS.computeSubscribeProviders]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeTestProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeSaveProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeSetUpProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeCancelSetUp]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeRemoveProvider]: [
     AuthComputeAdminScope,
     AuthSettingsWriteScope,
@@ -89,9 +96,14 @@ const computeRpcScopes = {
     AuthFilesystemReadScope,
   ],
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeFile]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeCommitChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeRun]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
   [WS_METHODS.computeMove]: computeOperationScopes.replace,
+  [WS_METHODS.computeSwitch]: computeOperationScopes.replace,
 } as const satisfies { readonly [M in `compute.${string}`]: ComputeScopes };
 
 /** Incremental client enforcement; the server still authorizes every request. */

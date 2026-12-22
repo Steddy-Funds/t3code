@@ -49,6 +49,9 @@ const sandboxes = createThreadSandboxAtoms({
 });
 
 export const computeAdminAtom = sandboxes.adminAtom;
+export const canUseSandboxAtom = sandboxes.usableAtom;
+export const computeSwitchAtom = sandboxes.switchAtom;
+export const computeReturnAtom = sandboxes.returnAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
@@ -108,16 +111,15 @@ export function useComputeRequest(copy?: (error: unknown) => string | null) {
   return { pending, error, send, clear: () => setError(null) };
 }
 
-/** Names the machine a sandbox runs on, which this app need not be connected to. */
-export function useSandboxHostName(environmentId: EnvironmentId, host: EnvironmentId) {
+/** Names the machines sandboxes run on, which this app need not be connected to. */
+export function useSandboxHostName(environmentId: EnvironmentId) {
   const gt = useGT();
   const linked = useLinkedEnvironments(environmentId);
   const connected = useAtomValue(environmentIdentitiesAtom);
-  return (
+  return (host: EnvironmentId) =>
     connected.find((machine) => machine.environmentId === host)?.label ??
     linked.get(host) ??
-    gt`Another machine`
-  );
+    gt`Another machine`;
 }
 
 /** Names the agent that works in a thread. */
@@ -139,11 +141,15 @@ export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(sandboxes.openSandboxedAtom(threadRef));
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
-export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
+export const useThreadCompute = (threadRef: ScopedThreadRef) =>
+  useThreadComputeQuery(threadRef).data;
+
+/** `useThreadCompute` where a failed read is shown. */
+export function useThreadComputeQuery({ environmentId, threadId }: ScopedThreadRef) {
   const supported = useAtomValue(sandboxes.supportedAtom(environmentId));
   return useEnvironmentQuery(
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
-  ).data;
+  );
 }
 
 const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();

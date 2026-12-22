@@ -1,8 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one Git runner.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
@@ -19,11 +21,14 @@ export interface GitOptions {
   readonly user?: JobUser | undefined;
   readonly input?: string | Uint8Array | NodeStream.Readable;
   readonly gitDir?: string;
-  /** Replaces the empty environment. Only for asking a user's own Git about their settings. */
+  /** Replaces the empty environment. Only where a user's own Git settings have to count. */
   readonly env?: NodeJS.ProcessEnv;
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
   readonly timeoutMs?: number;
+  readonly onWarning?: (line: string) => void;
+  /** Ends the process. */
+  readonly signal?: AbortSignal;
 }
 
 const outputLimit = 1024 ** 3;
@@ -41,23 +46,35 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs">;
+type RunOptions = Omit<GitOptions, "gitDir">;
 
 export async function runTo(
   command: string,
   args: readonly string[],
-  { cwd, user, input, env = environment, allow = [], timeoutMs = 10 * 60_000 }: RunOptions,
+  {
+    cwd,
+    user,
+    input,
+    env = environment,
+    allow = [],
+    timeoutMs = 10 * 60_000,
+    onWarning,
+    signal,
+  }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
   const child = NodeChildProcess.spawn(command, args, {
     cwd,
     env,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: "pipe",
     timeout: timeoutMs,
     // A job can stop a child of its own user, and a stopped process never sees SIGTERM.
     killSignal: "SIGKILL",
+    ...(signal && { signal }),
     ...(user ? { uid: user.uid, gid: user.gid } : {}),
   });
+  if (onWarning) NodeReadline.createInterface({ input: child.stderr }).on("line", onWarning);
+  else child.stderr.resume();
   const exit = new Promise<number>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) => resolve(code ?? -1));
@@ -111,6 +128,38 @@ export async function git(args: readonly string[], options: GitOptions): Promise
     }),
   );
   return code === 0 ? Buffer.concat(chunks) : null;
+}
+
+/** The same repository with another index. */
+export const withIndex = (options: GitOptions, index: string): GitOptions => ({
+  ...options,
+  env: { ...environment, GIT_INDEX_FILE: index },
+});
+
+/** Commits it makes have this date, so that the same content makes the same commit. */
+export const withDate = (options: GitOptions, date: string): GitOptions => ({
+  ...options,
+  env: { ...environment, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+});
+
+/** Passes on the output until `take` has enough of it. */
+export async function gitUntil(
+  args: readonly string[],
+  options: GitOptions,
+  take: (bytes: Buffer) => boolean,
+) {
+  let enough = false;
+  const output = new NodeStream.Writable({
+    write(chunk: Buffer, _encoding, done) {
+      enough = !take(chunk);
+      done(enough ? failure("busy") : null);
+    },
+  });
+  try {
+    await gitTo(args, options, output);
+  } catch (error) {
+    if (!enough) throw error;
+  }
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -230,18 +279,24 @@ export async function gitBlobs(
 }
 
 /**
- * The ids of what a pack outside any repository holds. A large one takes many seconds to go through,
- * so the index stays beside it, at `indexOf`.
+ * Indexes a pack outside any repository. A large one takes many seconds to go through, so the index
+ * stays beside it, at `indexOf`.
  */
+export async function indexPack(pack: string, objectFormat: "sha1" | "sha256") {
+  const index = indexOf(pack);
+  if (NodeFS.existsSync(index)) return index;
+  const made = `${pack}.${NodeCrypto.randomUUID()}.idx`;
+  const args = ["index-pack", `--object-format=${objectFormat}`, "-o", made, pack];
+  await git(["-c", "pack.writeReverseIndex=false", ...args], { cwd: NodePath.dirname(pack) });
+  await NodeFSP.rename(made, index);
+  return index;
+}
+
+/** The ids of what a pack outside any repository holds. */
 export async function packedObjects(pack: string, objectFormat: "sha1" | "sha256") {
   const options = { cwd: NodePath.dirname(pack) };
   const format = `--object-format=${objectFormat}`;
-  const index = indexOf(pack);
-  if (!NodeFS.existsSync(index)) {
-    const made = `${pack}.new.idx`;
-    await git(["index-pack", format, "-o", made, pack], options);
-    await NodeFSP.rename(made, index);
-  }
+  const index = await indexPack(pack, objectFormat);
   const input = NodeFS.createReadStream(index);
   const listed = await gitText(["show-index", format], { ...options, input });
   return new Set((listed ?? "").split("\n").map((line) => line.split(" ", 2)[1] ?? ""));

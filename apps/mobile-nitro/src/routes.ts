@@ -268,6 +268,19 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly mode: "directory" | "project-directory";
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadSandbox: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    /** The machine the thread returns to. */
+    readonly machine: string;
+    readonly step: "commits" | "return";
+  };
+  ThreadSandboxChoice: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    /** Whether the thread is in a sandbox, which it moves from. */
+    readonly bound: boolean;
+  };
   RunDetails: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;

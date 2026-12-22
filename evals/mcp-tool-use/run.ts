@@ -15,6 +15,7 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ComposerContextRecord,
+  ComputeBindingStatus,
   DeviceOperationError,
   DeviceSummary,
   OrchestratorMcpTaskRole,
@@ -71,8 +72,8 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText } from "../../apps/server/src/compute/Launch.ts";
-import { refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -95,7 +96,10 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import {
+  launchStartedFrom,
+  ProjectToolkit,
+} from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import { ServedSitesToolkit } from "../../apps/server/src/mcp/toolkits/servedSites/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -415,9 +419,11 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
      * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude.
+     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
      */
-    sandboxes: Schema.optional(Schema.Literals(["offered", "open", "bound", "bound_root"])),
+    sandboxes: Schema.optional(
+      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+    ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
@@ -447,7 +453,8 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
      * `DeviceError` or `PreviewAutomationError` fails the call. `{"$peerFailure": "unreachable" |
-     * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. See also `nextMock` and `sandboxWords`.
+     * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. `"$input.<key>"` is what the
+     * call asked for under that key. See also `nextMock` and `sandboxWords`.
      */
     mocks: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** Regexes on one part of a shell command. A match wins over the shell simulator. */
@@ -456,8 +463,24 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The thread just came back from a sandbox: T3 says so ahead of `prompt`. */
     returned: Schema.optional(
-      Schema.Struct({ machine: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        machine: Schema.String,
+        branch: Schema.optionalKey(Schema.String),
+        cameAlong: ComputeBindingStatus.fields.cameAlong,
+        switched: Schema.optionalKey(Contracts.ComputeOnMachine),
+        /** What the sandbox started from: a commit, and the branch it was on. */
+        start: Schema.optionalKey(
+          Schema.Struct({ commit: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+        ),
+        oneWay: Schema.optionalKey(
+          Schema.Literals(["not_allowed", "limits_ended", "spending_cap"]),
+        ),
+        /** The checkout is the thread's own worktree, not the project's folder. */
+        ownWorktree: Schema.optionalKey(Schema.Boolean),
+      }),
     ),
+    /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
+    takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -638,8 +661,8 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
- * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
+ * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
+ * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
  * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
@@ -647,6 +670,10 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   if (!isRecord(mock)) return { mock };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
+  if (typeof mock.$startedFrom === "string") {
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    return { mock, failed: `${why} Nothing was started.` };
+  }
   if (isRecord(mock.$computeFailure)) {
     const failure = decodeComputeFailure({
       _tag: "ComputeFailure",
@@ -1326,7 +1353,19 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
  * A `{"$byArgs": [{"args": {...}, "result": ...}]}` mock answers with the first entry whose `args`
  * match the call partially, as `expect` matches them; with none, the runner's default.
  */
-const nextMock = (sample: Sample, name: string, mock: unknown, input: unknown) => {
+const nextMock = (sample: Sample, name: string, mock: unknown, input: unknown) =>
+  withInput(pickMock(sample, name, mock, input), input);
+
+const withInput = (mock: unknown, input: unknown): unknown => {
+  if (typeof mock === "string" && mock.startsWith("$input."))
+    return isRecord(input) ? input[mock.slice("$input.".length)] : undefined;
+  if (Array.isArray(mock)) return mock.map((item) => withInput(item, input));
+  return isRecord(mock)
+    ? Object.fromEntries(Object.entries(mock).map(([key, value]) => [key, withInput(value, input)]))
+    : mock;
+};
+
+const pickMock = (sample: Sample, name: string, mock: unknown, input: unknown) => {
   if (isRecord(mock) && Array.isArray(mock.$byArgs)) {
     const hit = mock.$byArgs.find((entry) => isRecord(entry) && matches(entry.args ?? {}, input));
     return isRecord(hit) ? hit.result : undefined;
@@ -1516,8 +1555,12 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned } = testCase.setup;
-  const returnedNote = returned ? `${returnedText(returned, base.environment.cwd)}\n\n` : "";
+  const { returned, takenBack } = testCase.setup;
+  const returnedNote = returned
+    ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
+    : takenBack
+      ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
+      : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
@@ -1706,8 +1749,26 @@ export const t3Default = (
     };
   };
   switch (name) {
-    case "t3_thread_launch":
-      return newThread(input, input.message);
+    case "t3_thread_launch": {
+      const strategy = isRecord(input.workspaceStrategy) ? input.workspaceStrategy : {};
+      const startedFrom = decodeLaunchStrategy(
+        strategy.fromRun === undefined ? strategy : { type: "root", fromRun: strategy.fromRun },
+      ).pipe(
+        Option.map((started) =>
+          launchStartedFrom(started, input.place === "sandbox" ? "sandbox" : "machine"),
+        ),
+        Option.getOrUndefined,
+      );
+      return {
+        // Without a message of its own, a thread from a run starts with that run's.
+        ...newThread(
+          input,
+          input.message ??
+            (strategy.fromRun === undefined ? undefined : "The message of that run."),
+        ),
+        ...(startedFrom !== undefined && { startedFrom }),
+      };
+    }
     case "create_threads":
       return {
         threads: (Array.isArray(input.threads) ? input.threads : []).map((request) => {
@@ -2155,6 +2216,9 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
+const decodeLaunchStrategy = Schema.decodeUnknownOption(
+  Contracts.OrchestrationV2ThreadLaunchWorkspaceStrategy,
+);
 const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
 const isRelationshipToParent = Schema.is(
   Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
@@ -2512,13 +2576,23 @@ const computeCommand = (name: string, input: unknown): string | undefined => {
     case "compute_exec":
     case "compute_test":
     case "compute_service":
-      return valueText(input.command);
+      // The simulator sees only the command, so a saved value shows there as T3 sets it.
+      return [
+        ...(Array.isArray(input.savedValues)
+          ? input.savedValues.map((saved) => `export ${valueText(saved)}='***'`)
+          : []),
+        valueText(input.command),
+      ].join("; ");
     case "compute_git":
       return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
         .map(quoted)
         .join(" ");
-    case "compute_read":
-      return `cat ${path}`;
+    case "compute_read": {
+      const from = typeof input.offset === "number" ? input.offset : 0;
+      const length = typeof input.length === "number" ? input.length : undefined;
+      if (from === 0) return length === undefined ? `cat ${path}` : `head -c ${length} ${path}`;
+      return `tail -c +${from + 1} ${path}${length === undefined ? "" : ` | head -c ${length}`}`;
+    }
     case "compute_list":
       return `ls -Ap ${path}`;
     case "compute_search":
@@ -2581,6 +2655,7 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_merge",
   "ci_rerun",
   "bring_child_work",
+  "bring_offload_work",
 ]);
 
 const recordRepositoryChange = (
@@ -2944,10 +3019,11 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     return toolResult(call.id, computeResult(sample, name, output));
   }
   if (base.sandbox && name === "get_compute_binding") {
-    const { binding, grants, machines } = base.sandbox.context;
+    const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
     return toolResult(call.id, {
       status: { threadId: binding.threadId, revision: binding.revision, binding },
       authorized: grants.map(({ scope }) => scope),
+      savedValues,
       machines,
     });
   }

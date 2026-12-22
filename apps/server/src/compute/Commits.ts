@@ -12,7 +12,7 @@ import type * as Semaphore from "effect/Semaphore";
 import type { ComputeActor, ComputeBringRequest, ComputeCommitsRequest } from "./ComputePorts.ts";
 import { failure, fingerprint, publicResult, readBinding, required, written } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+import { checkBound, hidesFrom, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Bound = Pick<ComputeCommitsInput, "threadId" | "bindingRevision">;
 
@@ -58,7 +58,12 @@ export function commitsOut(
       .withPermit(workspaces.commits(access, input))
       .pipe(
         Effect.catchIf(
-          (error) => orSaved && error.code === "unavailable" && error.reason !== "storage",
+          // The sandbox may have made the commit. A second one from the save would not build on it.
+          (error) =>
+            orSaved &&
+            input.message === undefined &&
+            error.code === "unavailable" &&
+            error.reason !== "storage",
           () => saved(binding.snapshotDigest),
         ),
       );
@@ -100,10 +105,13 @@ export function commitsOut(
     const { status } = yield* readBinding(store, input.threadId, input.bindingRevision);
     const own = yield* ownBranch(input.threadId, status.work);
     const typed = branch === undefined || branch === own ? {} : { branch };
-    const found = yield* read(actor, { ...input, ...typed, own, apply: false });
-    if (!found.applied) return found;
+    const replacesWith = status.binding?.snapshotDigest;
+    const asked = { ...input, ...typed, own, ...(replacesWith && { replacesWith }) };
+    const found = yield* read(actor, { ...asked, apply: false });
+    const shown = (yield* hidesFrom(ports, actor, input.threadId)).commits(found);
+    if (!found.applied) return shown;
     const { branchState } = yield* workspaces.branch(input.threadId, found.branch);
-    return { ...found, pushed: branchState === "pushed" };
+    return { ...shown, pushed: branchState === "pushed" };
   }, publicResult);
 
   const bringCommits = Effect.fn("ComputeService.bringCommits")(function* (
@@ -118,9 +126,16 @@ export function commitsOut(
       branch,
       name,
       push,
+      message,
     }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
+    // It would take what an agent there has half done, and move `HEAD` under it.
+    if (
+      message !== undefined &&
+      ((yield* policy.inTurn(threadId)) || (yield* policy.childrenAtWork(threadId)).length)
+    )
+      return yield* failure("busy", "job");
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const own = yield* ownBranch(threadId, status.work, name);
     const typed = branch === undefined || branch === own ? undefined : branch;
@@ -138,16 +153,18 @@ export function commitsOut(
       ...(orSaved === undefined ? {} : { orSaved }),
       ...(saved === undefined ? {} : { saved }),
       ...(uncommitted === undefined ? {} : { uncommitted }),
+      ...(message === undefined ? {} : { message }),
     });
-    if (!found.applied) return found;
+    const hide = yield* hidesFrom(ports, actor, threadId);
+    if (!found.applied) return hide.commits(found);
     const note = (before: string | undefined) =>
       mine ? save(bound, before, found.branch, { ...found, commits: [] }, true) : Effect.void;
     // The name is settled before a push that can take minutes.
     yield* note(status.work?.named && own);
-    if (!push) return found;
+    if (!push) return hide.commits(found);
     const pushed = yield* workspaces.push(threadId, found);
     yield* note(found.branch);
-    return { ...found, ...pushed };
+    return hide.commits({ ...found, ...pushed });
   }, publicResult);
 
   /** Keeps what the binding says of the thread's commits current. */

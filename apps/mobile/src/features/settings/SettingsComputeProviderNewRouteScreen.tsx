@@ -5,8 +5,10 @@ import {
   computeAmountReading,
   computeCapNote,
   computeCheckLabel,
+  computeClosesBrowser,
   computeDraftSave,
   computeIsPaid,
+  computeKindBusy,
   computeKindNote,
   computeLastDay,
   computeProviderDraft,
@@ -93,7 +95,7 @@ function AddProvider({
   environmentId,
   machine,
   compute,
-  setup: { budget, kinds },
+  setup: { budget, kinds, docker },
   onCheckAgain,
   onClose,
 }: {
@@ -153,8 +155,8 @@ function AddProvider({
               key={option.provider}
               icon={COMPUTE_PROVIDER_SYMBOL}
               label={computeProviderName(option.provider, m)}
-              description={computeKindNote(option, machine, m)}
-              disabled={option.problem !== undefined}
+              description={computeKindNote(option, docker, machine, m)}
+              disabled={option.problem !== undefined || computeKindBusy(option, docker)}
               onPress={() => {
                 clear();
                 setProvider(option.provider);
@@ -253,7 +255,7 @@ function AddProvider({
       <SettingsSection>
         <SettingsSwitchRow
           label={gt`Create without asking`}
-          subtitle={gt`Any thread with full access may create these sizes, inside the limits.`}
+          subtitle={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
           value={draft.createWithoutAsking}
           disabled={pending}
           onValueChange={(createWithoutAsking) => change({ createWithoutAsking })}
@@ -299,6 +301,11 @@ function AddProvider({
             </Text>
           )}
         </View>
+      ) : null}
+      {kind.provider === "sbx" ? (
+        <Text textRole="footnote" className="px-1 text-foreground-muted">
+          {computeClosesBrowser(machine, m)}
+        </Text>
       ) : null}
     </FitSheet>
   );

@@ -1,8 +1,8 @@
 import { computeShortName } from "@t3tools/client-runtime/state/compute";
 import {
-  COMPUTE_DURATIONS,
   computeDurationLabel,
-} from "@t3tools/client-runtime/state/compute-providers";
+  SANDBOX_DURATIONS,
+} from "@t3tools/client-runtime/state/compute-choice";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -16,7 +16,6 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { UNTIL_STOP } from "./sandbox.logic";
 
 /** A sandbox in a list: its short name, and the full one on hover. */
 export function SandboxName({ name }: { readonly name: string }) {
@@ -40,6 +39,28 @@ export function Fact({
       <dt className="text-muted-foreground">{term}</dt>
       <dd className="min-w-0 wrap-anywhere">{children}</dd>
     </>
+  );
+}
+
+/** The first files of `count`. */
+export function SandboxFiles({
+  files,
+  count,
+}: {
+  readonly files: readonly string[];
+  readonly count: number;
+}) {
+  const gt = useGT();
+  if (files.length === 0) return null;
+  return (
+    <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto font-mono text-xs leading-5">
+      {files.map((path) => (
+        <li key={path} className="wrap-anywhere">
+          <Var>{path}</Var>
+        </li>
+      ))}
+      {count > files.length ? <li>{gt`and ${{ rest: count - files.length }} more`}</li> : null}
+    </ul>
   );
 }
 
@@ -102,10 +123,10 @@ export function DurationField({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const offered = durations ?? COMPUTE_DURATIONS.filter((seconds) => seconds <= maxSeconds);
+  const offered = durations ?? SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds);
   const items = offered.map((seconds) => ({
     value: seconds,
-    label: seconds === UNTIL_STOP ? gt`Until it stops` : computeDurationLabel(seconds, m),
+    label: computeDurationLabel(seconds, m),
   }));
   return (
     <label className="flex items-center justify-between gap-3">

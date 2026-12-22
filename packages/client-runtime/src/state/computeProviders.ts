@@ -7,6 +7,7 @@ import type {
   ComputeSaveProviderInput,
   ComputeSize,
   ComputeStrategy,
+  EnvironmentId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -43,20 +44,6 @@ export const COMPUTE_INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
 };
 
 const HOUR_SECONDS = 3600;
-export const COMPUTE_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
-
-/** The longest a run may take, in whole hours or days. */
-export function computeDurationLabel(seconds: number, resolve: M): string {
-  const days = seconds / (24 * HOUR_SECONDS);
-  if (Number.isInteger(days))
-    return resolve(
-      msg`${plural({ days }, { one: part`${{ days }} day`, other: part`${{ days }} days` })}`,
-    );
-  const hours = Math.round((seconds / HOUR_SECONDS) * 10) / 10;
-  return resolve(
-    msg`${plural({ hours }, { one: part`${{ hours }} hour`, other: part`${{ hours }} hours` })}`,
-  );
-}
 
 /** When the day a person picked as the last one is over, in their time zone. */
 export const computeEndOfDay = (day: Date): number =>
@@ -233,6 +220,12 @@ export const computeChosenSizes = (
     on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
   );
 
+/** Said wherever Docker Sandboxes is turned on, since `computeDraftSave` asks for it. */
+export const computeClosesBrowser = (machine: string, resolve: M) =>
+  resolve(
+    msg`Sandboxes on ${{ machine }} can then no longer open pages in its browser, including those you make yourself.`,
+  );
+
 /** A provider about to be added, as the form holds it. */
 export interface ComputeProviderDraft {
   readonly name: string;
@@ -297,6 +290,7 @@ export function computeDraftSave(
         ...(accounts && { account: draft.signIn }),
         sizes: chosen,
         createWithoutAsking: draft.createWithoutAsking,
+        ...(provider === "sbx" && { closeBrowser: true as const }),
         ...(capMicros !== null && { capMicros }),
         ...(total && { total }),
         ...(!policy && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
@@ -322,6 +316,45 @@ export const computeTurnOn = (
     nowMs,
     undefined,
   ).save;
+
+/**
+ * Docker Sandboxes on a machine without providers, as phones offer it: `kind` once a press turns it
+ * on, and what to know first. Only the web and desktop install it and go on with a set-up.
+ */
+export function computeDockerOffer(
+  setup: ComputeProviders["setup"],
+  machine: string,
+  resolve: M,
+): { readonly kind: Kind | null; readonly notes: readonly string[] } {
+  const kind = setup?.kinds.find(({ provider }) => provider === "sbx");
+  if (setup?.docker?.state)
+    return {
+      kind: null,
+      notes: [
+        resolve(
+          msg("Docker Sandboxes isn’t set up there yet. Go on with it on the web or desktop."),
+        ),
+      ],
+    };
+  if (kind && kind.problem === undefined)
+    return {
+      kind,
+      notes: [
+        resolve(msg("Docker Sandboxes is installed.")),
+        computeClosesBrowser(machine, resolve),
+        ...(setup?.budget?.policy.startInSandbox === false
+          ? []
+          : [resolve(msg("Once it is on, new threads start in a sandbox."))]),
+      ],
+    };
+  return {
+    kind: null,
+    notes:
+      kind?.problem === "not_installed" && setup?.docker?.installer
+        ? [resolve(msg("T3 Code can install Docker Sandboxes there from the web or desktop."))]
+        : [],
+  };
+}
 
 /** What a provider offers: as it last said, or as its kind does while it doesn't answer. */
 export const computeOfferedSizes = (
@@ -399,19 +432,35 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
+/** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */
+export const computeKindBusy = (
+  { provider }: Pick<Kind, "provider">,
+  docker: NonNullable<ComputeProviders["setup"]>["docker"],
+): boolean => provider === "sbx" && docker?.state?.kind === "running";
+
+/** A set-up saves the provider as it was at the press, so nothing else may change it meanwhile. */
+export const computeSetUpHolds = (
+  { provider, environmentId }: Pick<ComputeProviderEntry, "provider" | "environmentId">,
+  asked: EnvironmentId,
+  { setup }: Pick<ComputeProviders, "setup">,
+): boolean => provider === "sbx" && environmentId === asked && Boolean(setup?.docker?.state);
+
 /** Beside a kind on offer: what it costs, or why it can't be added. */
 export const computeKindNote = (
-  { problem, sizes }: Pick<Kind, "problem" | "sizes">,
+  { provider, problem, sizes }: Pick<Kind, "provider" | "problem" | "sizes">,
+  docker: NonNullable<ComputeProviders["setup"]>["docker"],
   machine: string,
   resolve: M,
 ): string =>
-  problem === "not_installed"
-    ? resolve(msg`Not installed on ${{ machine }}`)
-    : problem === "added"
-      ? resolve(msg("Already added"))
-      : computeIsPaid(sizes)
-        ? resolve(msg("Paid by the hour"))
-        : resolve(msg`Free, runs on ${{ machine }}`);
+  computeKindBusy({ provider }, docker)
+    ? resolve(msg("Being set up"))
+    : problem === "not_installed"
+      ? resolve(msg`Not installed on ${{ machine }}`)
+      : problem === "added"
+        ? resolve(msg("Already added"))
+        : computeIsPaid(sizes)
+          ? resolve(msg("Paid by the hour"))
+          : resolve(msg`Free, runs on ${{ machine }}`);
 
 /** What an account answered to a test. */
 export function computeCheckLabel(

@@ -73,7 +73,7 @@ export function SettingsComputeProviderRouteScreen({
   const insets = useSafeAreaInsets();
   const { environmentId, adapterId } = route.params;
   const { data: compute, error } = useComputeProviders(environmentId);
-  const machine = useSandboxHostName(environmentId, environmentId);
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const entry = compute?.providers.find((candidate) => candidate.adapterId === adapterId);
   return (
     <SettingsScreen
@@ -117,7 +117,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   const gt = useGT();
   const m = useMessages();
   const { pending, error, save, offered } = useComputeProviderChange(props);
-  const machine = useSandboxHostName(environmentId, environmentId);
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const own = entry.environmentId === environmentId;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const trouble = computeProviderTrouble(entry, m);
@@ -159,7 +159,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         />
         <SettingsSwitchRow
           label={gt`Create without asking`}
-          subtitle={gt`Any thread with full access may create these sizes, inside the limits.`}
+          subtitle={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
           value={setup.createWithoutAsking}
           disabled={pending}
           onValueChange={(createWithoutAsking) => save({ createWithoutAsking })}

@@ -62,7 +62,7 @@ export function ComputeProviderScreen() {
   const m = useMessages();
   const { environmentId, adapterId } = useRoute().params as SettingsRoutes["ComputeProvider"];
   const { data: compute, error } = useComputeProviders(environmentId);
-  const machine = useSandboxHostName(environmentId, environmentId);
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const entry = compute?.providers.find((candidate) => candidate.adapterId === adapterId);
   return (
     <SettingsPage lazy>
@@ -90,7 +90,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   const { environmentId, compute, entry } = props;
   const m = useMessages();
   const { pending, error, save, offered } = useComputeProviderChange(props);
-  const machine = useSandboxHostName(environmentId, environmentId);
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const trouble = computeProviderTrouble(entry, m);
   const { command } = entry;
@@ -132,7 +132,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         <ToggleRow
           title={m(msg("Create without asking"))}
           description={m(
-            msg("Any thread with full access may create these sizes, inside the limits."),
+            msg("Any thread in Auto or Full access may create these sizes, inside the limits."),
           )}
           value={setup.createWithoutAsking}
           disabled={pending}

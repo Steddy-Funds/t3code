@@ -61,7 +61,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 export const OrchestratorMcpPlace = Schema.optional(
   ComputeStartPlace.annotate({
     description:
-      "Where it runs: its own 'sandbox', or this 'machine'. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them. Otherwise omit it for the user's default, unless the user names one.",
+      "Where it runs: its own 'sandbox', or this 'machine' from the start. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them, or when the user names this machine. Otherwise omit it for the user's default.",
   }),
 );
 /** Older linked environments omit it. */
@@ -69,6 +69,9 @@ export const OrchestratorMcpStartedPlace = {
   place: Schema.optional(ComputeStartPlace),
   placeReason: Schema.optional(Schema.String).annotate({
     description: "Why it runs on the machine though sandboxes are the default.",
+  }),
+  runtimeModeReason: Schema.optional(Schema.String).annotate({
+    description: "What the user's limit for agents' tasks took from it.",
   }),
 };
 
@@ -241,7 +244,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   runtimeMode: Schema.optional(
     OrchestratorMcpRuntimeMode.annotate({
       description:
-        "Omit unless the user asks for a supervised child. Narrow modes pause for human approval, not read-only. Above yours is rejected.",
+        "Omit unless the user asks for a supervised child, or pass 'auto' with `place` 'sandbox' for one that needs no machine, such as to run untrusted code: there it may do everything, but can't use or ask for a machine. On a machine, narrow modes pause for human approval, not read-only. Above yours is rejected.",
     }),
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
@@ -369,7 +372,9 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
   title: Schema.optional(OrchestratorMcpTitle),
   target: Schema.optional(OrchestratorMcpTarget),
-  runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
+  runtimeMode: Schema.optional(
+    OrchestratorMcpRuntimeMode.annotate({ description: "As in `delegate_task`." }),
+  ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
   place: OrchestratorMcpPlace,
 });

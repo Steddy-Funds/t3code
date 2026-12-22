@@ -2,9 +2,9 @@ import type { ComputeBindingStatus, ComputeSandboxTarget, ThreadId } from "@t3to
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { goesOn } from "./Allowance.ts";
+import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
-import { madeByThread, sameTarget } from "./Core.ts";
+import { madeByThread, pickedProvider, sameTarget } from "./Core.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
@@ -32,6 +32,8 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   threadId: ThreadId,
   bound: NonNullable<ComputeBindingStatus["binding"]>["target"],
   target: ComputeSandboxTarget | undefined,
+  /** A person asked for the next one. */
+  asked: boolean,
 ) {
   const { store } = ports;
   const now = yield* Clock.currentTimeMillis;
@@ -41,7 +43,14 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const ended = reasonOf(receipts, target, now);
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
-  const next = creator && madeByThread(creator) ? yield* goesOn(ports, threadId) : null;
+  const next = asked || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
-  return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
+  const fails = "problem" in next;
+  const here = fails ? yield* pickedProvider(store, threadId) : next.adapter.adapterId;
+  const others = yield* otherChoices(ports, threadId, here);
+  return {
+    ended,
+    ...(fails ? { cannotContinue: next.problem } : { continues: true, next: choiceOf(next) }),
+    ...(others.length && { otherChoices: others }),
+  };
 });

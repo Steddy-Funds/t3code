@@ -14,7 +14,7 @@ import { observe } from "./Accounting.ts";
 import { nextSandbox } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
 import { inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { cannotStart } from "./Start.ts";
@@ -33,6 +33,7 @@ const reasonOf = ({ shared, distinctThreads }: ComputeEligibility, current: bool
 export interface ComputeAdvice {
   readonly sandboxes: ReadonlyArray<
     Pick<ComputeEligibility, "available" | "activeJobs" | "roots" | "operations" | "shared"> & {
+      readonly docker?: true;
       readonly target: ComputeTargetRef;
       readonly name: string;
       readonly provider: ComputeProvider;
@@ -55,6 +56,8 @@ export interface ComputeAdvice {
         readonly ttlSeconds: number;
         readonly hourlyUsd: number;
         readonly maxCostMicros: number;
+        /** Its project has Docker in the sandboxes T3 makes. */
+        readonly docker?: true;
       };
 }
 
@@ -98,17 +101,23 @@ export function advice(
         hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
         ...(expiresAtMs !== null && { endsAtMs: expiresAtMs }),
         ...(option.shared && { shared: option.shared }),
+        ...(target.docker && { docker: target.docker }),
         roots,
         operations,
       };
     });
     const { grants } = yield* policy.resolve(actor, threadId);
-    const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
+    const picked = yield* pickedProvider(store, threadId);
+    const rights = grants.flatMap(({ issuer, scope }) =>
+      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
+        ? [scope]
+        : [],
+    );
     const next = yield* nextSandbox(ports, threadId, rights);
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };
-    const { adapter, rate, plan } = next;
+    const { adapter, rate, plan, docker } = next;
     const { resources, ttlSeconds, maxCostMicros } = plan;
     return {
       sandboxes,
@@ -120,6 +129,7 @@ export function advice(
         ttlSeconds,
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
+        ...(docker && { docker: true as const }),
       },
     };
   }, publicResult);

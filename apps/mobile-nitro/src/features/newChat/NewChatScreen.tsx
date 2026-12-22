@@ -8,13 +8,15 @@ import {
 import {
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
-  computePlaceReason,
+  computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
+import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import {
   computeUncommitted,
   computeUncommittedDetail,
   computeUncommittedLabel,
   computeUncommittedShortLabel,
+  savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -71,7 +73,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, dismissKeyboard } from "../../ui/uikit.ts";
+import { alert, confirmAlert, dismissKeyboard } from "../../ui/uikit.ts";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
 import { Composer } from "../thread/Composer.tsx";
@@ -148,13 +150,16 @@ function WorkspaceIcon(props: { readonly worktree: boolean }) {
   );
 }
 
-/** Said before sending: a sandbox starts from a commit, so edits in the checkout stay behind. */
+/** Said before sending: a sandbox starts from a commit, so edits in the checkout come along only if asked. */
 function UncommittedNote(props: {
   readonly project: EnvironmentProject;
   readonly base: string | null;
+  readonly offered: boolean;
+  readonly taken: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const { offered, taken } = props;
   const { environmentId, workspaceRoot } = props.project;
   const status = useOptionalAtomValue(
     workspaceRoot === ""
@@ -166,14 +171,18 @@ function UncommittedNote(props: {
     props.base,
   );
   if (uncommitted === null) return null;
+  const color = taken ? theme.muted : theme.warningForeground;
+  const ask = async () => {
+    const title = computeUncommittedLabel(uncommitted.count, m, taken);
+    const detail = computeUncommittedDetail(uncommitted, m, offered).join("\n");
+    if (!offered) return alert(title, detail);
+    const confirmTitle = taken ? m(msg("Leave them behind")) : m(msg("Take them along"));
+    if (await confirmAlert({ title, message: detail, confirmTitle }))
+      updateNewChat({ uncommitted: !taken });
+  };
   return (
     <Pressable
-      onPress={() =>
-        alert(
-          computeUncommittedLabel(uncommitted.count, m),
-          computeUncommittedDetail(uncommitted, m).join("\n"),
-        )
-      }
+      onPress={() => void ask()}
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -183,15 +192,13 @@ function UncommittedNote(props: {
         paddingRight: 8,
       }}
     >
-      <Icon name="exclamationmark.triangle" size={14} color={theme.warningForeground} />
-      <Text
-        fontSize={14}
-        fontWeight="medium"
-        color={theme.warningForeground}
-        numberOfLines={1}
-        iosRenderer="label"
-      >
-        {computeUncommittedShortLabel(uncommitted.count, m)}
+      <Icon
+        name={taken ? "checkmark.circle" : "exclamationmark.triangle"}
+        size={14}
+        color={color}
+      />
+      <Text fontSize={14} fontWeight="medium" color={color} numberOfLines={1} iosRenderer="label">
+        {computeUncommittedShortLabel(uncommitted.count, m, taken)}
       </Text>
     </Pressable>
   );
@@ -516,15 +523,18 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     </View>
   );
   const inSandbox = place === "sandbox";
+  const { fromRun } = draft;
   const workspaceLabel = inSandbox
-    ? computeNewSandboxLabel(m)
+    ? fromRun
+      ? computeRunAgainLabel(fromRun.files, savedAtLabel, m)
+      : computeNewSandboxLabel(m)
     : worktree
       ? m(msg("New worktree"))
       : m(msg("Current checkout"));
   const workspaceIcon = inSandbox ? "cube" : <WorkspaceIcon worktree={worktree} />;
   const workspaceControls = (
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
-      {placeOffer === null ? (
+      {placeOffer === null && !fromRun ? (
         <InlineControl
           icon={workspaceIcon}
           label={workspaceLabel}
@@ -546,18 +556,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
                 systemImage: "cube",
                 on: inSandbox,
                 group: "",
-                ...(placeOffer.problem
-                  ? {
-                      disabled: true,
-                      subtitle: computePlaceReason(placeOffer.problem, context.runtimeMode, m),
-                    }
-                  : {}),
+                ...(placeOffer && {
+                  subtitle: computePlaceNote(placeOffer, context.runtimeMode, m),
+                }),
+                ...(placeOffer?.problem ? { disabled: true } : {}),
               },
               {
                 id: "local",
                 title: m(msg("Current checkout")),
                 systemImage: "folder",
-                on: !worktree,
+                on: !worktree && !inSandbox,
                 group: "",
               },
               {
@@ -601,7 +609,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       ) : null}
-      {worktree && !gitRepo ? (
+      {fromRun ? null : worktree && !gitRepo ? (
         <View layout={{ height: 44, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}>
           <Text
             fontSize={14}
@@ -621,8 +629,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       )}
-      {inSandbox && project !== null ? (
-        <UncommittedNote project={project} base={baseBranch} />
+      {inSandbox && !fromRun && project !== null ? (
+        <UncommittedNote
+          project={project}
+          base={baseBranch}
+          offered={placeOffer?.takesUncommitted === true}
+          taken={placeOffer?.takesUncommitted === true && draft.uncommitted === true}
+        />
       ) : null}
     </View>
   );

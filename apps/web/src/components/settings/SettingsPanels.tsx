@@ -1,4 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { SANDBOX_DOCKER_TITLE, SANDBOX_SIZE_TITLE } from "@t3tools/client-runtime/state/compute";
+import { NEW_THREAD_PLACE_TITLE } from "@t3tools/client-runtime/state/compute-start";
 
 import { useAtomValue } from "@effect/atom-react";
 import { MachineStressedNotificationSetting, NotificationSettings } from "./NotificationSettings";
@@ -138,6 +140,7 @@ import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/loc
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { AdvancedSettings } from "./AdvancedSettings";
+import { AgentTaskSettings } from "./AgentTaskSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
 import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
@@ -665,8 +668,17 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
       : []),
+    ...(settings.newThreadPlace !== DEFAULT_UNIFIED_SETTINGS.newThreadPlace
+      ? [messages(NEW_THREAD_PLACE_TITLE)]
+      : []),
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
+      : []),
+    ...(settings.sandboxDocker !== DEFAULT_UNIFIED_SETTINGS.sandboxDocker
+      ? [messages(SANDBOX_DOCKER_TITLE)]
+      : []),
+    ...(settings.sandboxSize !== DEFAULT_UNIFIED_SETTINGS.sandboxSize
+      ? [messages(SANDBOX_SIZE_TITLE)]
       : []),
     ...(settings.newWorktreesStartFromOrigin !==
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
@@ -811,7 +823,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
+      newThreadPlace: DEFAULT_UNIFIED_SETTINGS.newThreadPlace,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
+      sandboxDocker: DEFAULT_UNIFIED_SETTINGS.sandboxDocker,
+      sandboxSize: DEFAULT_UNIFIED_SETTINGS.sandboxSize,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
@@ -2346,6 +2361,8 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       <ProjectDefaultsSettings category="general" />
+
+      {!isProjectScope ? <AgentTaskSettings /> : null}
 
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt`Snooze`}>

@@ -2,20 +2,29 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { computeErrorMessage } from "@t3tools/client-runtime/state/compute";
 import {
+  COMMIT_PROMPT,
+  type ComputeCommitsNotice,
+  computeCommitsNotice,
+  computeCommitsState,
+  computeWorkLabel,
+  gitHost,
+  pullRequestPrompt,
+  shortCommit,
+} from "@t3tools/client-runtime/state/compute-work";
+import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
-  ComputeCommitProblem,
   ComputeCommits,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { GitBranchIcon, GitCommitHorizontalIcon, UploadIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -25,6 +34,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   openSandboxDialog,
   sandboxDialog,
   useSandboxHostName,
@@ -34,7 +44,6 @@ import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
-import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -48,44 +57,47 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import {
-  COMMIT_PROMPT,
-  gitHost,
-  fixCommitsPrompt,
-  isTakenBranch,
-  pullRequestPrompt,
-  shortCommit,
-} from "./sandbox.logic";
-import { SandboxView } from "./SandboxView";
+import { SandboxFiles, SandboxView } from "./SandboxView";
+import { StopLookingFor } from "./StopLookingFor";
 import { useSandboxRequest } from "./useSandboxRequest";
 
+const SandboxCommit = lazy(() =>
+  import("./SandboxCommit").then((module) => ({ default: module.SandboxCommit })),
+);
+
 /** What a sandboxed thread has to bring out, where other threads commit and push. */
-export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function SandboxWork({
+  threadRef,
+  onLeave,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** Closes what the rows stand in, before one of them opens something else. */
+  readonly onLeave?: (() => void) | undefined;
+}) {
   const gt = useGT();
+  const m = useMessages();
   const allowed = useAtomValue(
     computeEnvironment.bringCommits.permissionAtom(threadRef.environmentId),
   );
+  const commits = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const work = useThreadCompute(threadRef)?.work;
   if (!work) return null;
-  const { newCommits: count, uncommitted, branch, branchState, remote } = work;
-  if (count > 0 || (remote !== null && branchState === "here"))
+  const { uncommitted, branch, branchState } = work;
+  const label = computeWorkLabel(work, m);
+  if (label !== null)
     return (
-      <ThreadDetailsControl
-        size="xs"
-        variant="ghost"
-        part="row"
+      <Button
+        size="sm"
+        className="w-full"
         disabled={!allowed}
-        onClick={() => openSandboxDialog(threadRef, "commits")}
+        onClick={() => {
+          onLeave?.();
+          openSandboxDialog(threadRef, "commits");
+        }}
       >
-        <UploadIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-        <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-          {count === 0
-            ? gt`Push ${{ branch }}…`
-            : remote === null
-              ? gt`${plural({ count }, { one: part`Get ${{ count }} commit…`, other: part`Get ${{ count }} commits…` })}`
-              : gt`${plural({ count }, { one: part`Push ${{ count }} commit…`, other: part`Push ${{ count }} commits…` })}`}
-        </span>
-      </ThreadDetailsControl>
+        <UploadIcon aria-hidden />
+        <span className="min-w-0 truncate">{label}</span>
+      </Button>
     );
   return (
     <>
@@ -94,7 +106,7 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
           icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
           action={
             branchState === "pushed" ? (
-              <AskForPullRequest threadRef={threadRef} branch={branch} />
+              <AskForPullRequest threadRef={threadRef} branch={branch} onLeave={onLeave} />
             ) : null
           }
         >
@@ -107,13 +119,30 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
         <WorkRow
           icon={<GitCommitHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
           action={
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={() => writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT })}
-            >
-              <T>Ask the agent to commit</T>
-            </Button>
+            commits ? (
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={!allowed}
+                onClick={() => {
+                  onLeave?.();
+                  openSandboxDialog(threadRef, "commits");
+                }}
+              >
+                <T>Commit…</T>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  onLeave?.();
+                  writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT });
+                }}
+              >
+                <T>Ask the agent to commit</T>
+              </Button>
+            )
           }
         >
           {gt`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`}
@@ -133,7 +162,7 @@ function WorkRow({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1 text-xs">
+    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1">
       <span className="flex min-w-0 max-w-full grow items-center gap-1.5 whitespace-nowrap">
         {icon}
         <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 text-ellipsis")}>
@@ -148,9 +177,11 @@ function WorkRow({
 function AskForPullRequest({
   threadRef,
   branch,
+  onLeave,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly branch: string;
+  readonly onLeave: (() => void) | undefined;
 }) {
   const thread = useQuietThreadShell(threadRef);
   const { number } = useThreadDisplayedPullRequest(
@@ -164,7 +195,10 @@ function AskForPullRequest({
     <Button
       variant="outline"
       size="xs"
-      onClick={() => writeHandoffToComposer(threadRef, { prompt: pullRequestPrompt(branch) })}
+      onClick={() => {
+        onLeave?.();
+        writeHandoffToComposer(threadRef, { prompt: pullRequestPrompt(branch) });
+      }}
     >
       <T>Ask for a pull request</T>
     </Button>
@@ -189,6 +223,7 @@ export function SandboxCommits({
   const machine = useSandboxHostName(environmentId)(environmentId);
   const format = useClientSettings((settings) => settings.timestampFormat);
   const allowed = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  const commits = useAtomValue(computeReturnAtom(environmentId));
   const bringCommits = useAtomCommand(computeEnvironment.bringCommits, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const query = useEnvironmentQuery(
@@ -200,20 +235,30 @@ export function SandboxCommits({
   const [refused, setRefused] = useState<ComputeCommits | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
+  const [opened, setOpened] = useState<ComputeCommits["commits"][number] | null>(null);
+  const [typedMessage, setTypedMessage] = useState("");
   const announce = useAnnounceBranch(threadRef);
 
   const found = refused ?? query.data;
-  const branch = (typed ?? found?.branch ?? "").trim();
   const remote = work?.remote ?? null;
   const count = found?.commits.length ?? 0;
-  const taken = found?.problems.some(({ rule }) => isTakenBranch(rule)) ?? false;
-  const blocked =
-    found === null || (found.problems.length > 0 && (!taken || branch === found.branch));
-  const settled =
-    found !== null &&
-    count === 0 &&
-    found.problems.length === 0 &&
-    (found.pushed === true || remote === null || !found.applied);
+  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+    found,
+    typed,
+    work ?? {},
+    typedMessage,
+  );
+  const listed = new Set(found?.commits.map(({ id }) => id));
+  const brought = new Set(found?.brought?.map(({ id }) => id));
+  const rows = [
+    ...(found?.commits ?? []).map((commit) => ({
+      commit,
+      here: found?.applied === true || brought.has(commit.id),
+    })),
+    ...(found?.brought ?? [])
+      .filter(({ id }) => !listed.has(id))
+      .map((commit) => ({ commit, here: true })),
+  ];
 
   const ask = (prompt: string) => {
     writeHandoffToComposer(threadRef, { prompt });
@@ -232,6 +277,7 @@ export function SandboxCommits({
           branch,
           expectedHead: found.head,
           push,
+          ...(message && { message }),
         },
       }),
     );
@@ -292,6 +338,7 @@ export function SandboxCommits({
       </SandboxView>
     );
 
+  const notice = computeCommitsNotice(found, remote, machine, m);
   return (
     <SandboxView
       title={title}
@@ -306,11 +353,11 @@ export function SandboxCommits({
             <Button variant="outline" size="sm" onClick={onClose}>
               {found.applied ? <T context="button that closes the dialog">Close</T> : <T>Cancel</T>}
             </Button>
-            {found.applied ? null : (
+            {found.applied && message === "" ? null : (
               <Button
                 variant={remote === null ? "default" : "outline"}
                 size="sm"
-                disabled={!allowed || pending || blocked || branch === ""}
+                disabled={!allowed || pending || blocked}
                 onClick={() => void bring(false)}
               >
                 {pending && !pushing ? (
@@ -318,6 +365,8 @@ export function SandboxCommits({
                     <Spinner size="xs" />
                     <T context="commits, from a sandbox to a machine">Bringing</T>
                   </>
+                ) : message ? (
+                  gt`Commit and bring to ${{ machine }}`
                 ) : (
                   gt`Bring to ${{ machine }}`
                 )}
@@ -326,7 +375,7 @@ export function SandboxCommits({
             {remote === null ? null : (
               <Button
                 size="sm"
-                disabled={!allowed || pending || blocked || branch === ""}
+                disabled={!allowed || pending || blocked}
                 onClick={() => void bring(true)}
               >
                 {pending && pushing ? (
@@ -336,6 +385,8 @@ export function SandboxCommits({
                   </>
                 ) : found.pushProblem ? (
                   <T>Try again</T>
+                ) : message ? (
+                  gt`Commit and push to ${{ git: gitHost(remote) }}`
                 ) : (
                   gt`Push to ${{ git: gitHost(remote) }}`
                 )}
@@ -345,13 +396,14 @@ export function SandboxCommits({
         )
       }
     >
-      <Refusal
-        found={found}
-        remote={remote}
+      {notice ? <Notice notice={notice} threadRef={threadRef} ask={ask} onClose={onClose} /> : null}
+      <StopLookingFor
         threadRef={threadRef}
-        machine={machine}
-        ask={ask}
-        onClose={onClose}
+        found={found.problems}
+        onDone={() => {
+          setRefused(null);
+          query.refresh();
+        }}
       />
       {found.savedAtMs === undefined ? null : (
         <p className="text-muted-foreground">
@@ -373,41 +425,78 @@ export function SandboxCommits({
             font="mono"
             size="sm"
             value={typed ?? found.branch}
-            // The thread keeps the branch its first commits came out on.
-            readOnly={pending || found.applied || (work?.named === true && !taken)}
+            readOnly={pending || fixed}
             onChange={(event) => setTyped(event.currentTarget.value)}
           />
         </label>
       )}
-      {count === 0 ? null : (
+      {rows.length === 0 ? null : (
         <ul
           className="flex max-h-64 flex-col overflow-y-auto rounded-lg border"
           aria-label={gt`Commits`}
         >
-          {found.commits.map(({ id, subject, files }) => (
-            <li
-              key={id}
-              className="flex min-h-8 shrink-0 items-center gap-3 border-b px-3 text-xs last:border-b-0"
-            >
-              <span className="font-mono text-muted-foreground">{shortCommit(id)}</span>
-              <span className="min-w-0 flex-1 truncate">
-                <Var>{subject}</Var>
-              </span>
-              <span className="shrink-0 text-muted-foreground">
-                {gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })}`}
-              </span>
+          {rows.map(({ commit, here }) => (
+            <li key={commit.id} className="shrink-0 border-b last:border-b-0">
+              <button
+                type="button"
+                disabled={pending}
+                className="flex min-h-8 w-full items-center gap-3 px-3 text-left text-xs -outline-offset-2 enabled:hover:bg-accent"
+                onClick={() => setOpened(commit)}
+              >
+                <span className="font-mono text-muted-foreground">{shortCommit(commit.id)}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <Var>{commit.subject}</Var>
+                </span>
+                {here ? (
+                  <span className="max-w-40 shrink-0 truncate text-muted-foreground">
+                    {gt`On ${{ machine }}`}
+                  </span>
+                ) : null}
+                {commit.merge ? null : (
+                  <span className="shrink-0 text-muted-foreground">
+                    {gt`${plural({ count: commit.files }, { one: part`${{ count: commit.files }} file`, other: part`${{ count: commit.files }} files` })}`}
+                  </span>
+                )}
+              </button>
             </li>
           ))}
         </ul>
       )}
+      {opened === null ? null : (
+        <Suspense>
+          <SandboxCommit
+            threadRef={threadRef}
+            binding={binding}
+            commit={opened}
+            onBack={() => setOpened(null)}
+          />
+        </Suspense>
+      )}
       {found.uncommitted === 0 ? null : (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="min-w-0 flex-1">
-            {gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
-          </span>
-          <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
-            <T>Ask the agent to commit</T>
-          </Button>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1">
+              {message
+                ? gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`
+                : gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
+            </span>
+            <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
+              <T>Ask the agent to commit</T>
+            </Button>
+          </div>
+          {blocked || !commits ? null : (
+            <Input
+              size="sm"
+              aria-label={gt`Commit message`}
+              placeholder={gt`Commit message`}
+              value={typedMessage}
+              readOnly={pending}
+              onChange={(event) => setTypedMessage(event.currentTarget.value)}
+            />
+          )}
+          {blocked || !commits || !found.uncommittedFiles ? null : (
+            <SandboxFiles files={found.uncommittedFiles} count={found.uncommitted} />
+          )}
         </div>
       )}
       {settled || remote === null ? null : (
@@ -463,124 +552,37 @@ function useAnnounceBranch(threadRef: ScopedThreadRef) {
 }
 
 /** Why the commits can't go as they are, with the way on. */
-function Refusal({
-  found,
-  remote,
+function Notice({
+  notice: { tone, title, lines, output, ask: request, signedOut },
   threadRef,
-  machine,
   ask,
   onClose,
 }: {
-  readonly found: ComputeCommits;
-  readonly remote: string | null;
+  readonly notice: ComputeCommitsNotice;
   readonly threadRef: ScopedThreadRef;
-  readonly machine: string;
   readonly ask: (prompt: string) => void;
   readonly onClose: () => void;
 }) {
-  const gt = useGT();
-  const [problem] = found.problems;
-  if (problem) return <ProblemNote problem={problem} found={found} ask={ask} />;
-  if (found.pushProblem) {
-    const { kind, message } = found.pushProblem;
-    const git = remote === null ? "Git" : gitHost(remote);
-    return (
-      <Alert variant="warning">
-        <AlertTitle>
-          {kind === "refused"
-            ? gt`${{ git }} refused the push`
-            : kind === "signed_out"
-              ? gt`${{ machine }} can’t sign in to ${{ git }}`
-              : gt`${{ machine }} can’t reach ${{ git }}`}
-        </AlertTitle>
-        <AlertDescription>
-          {kind === "refused" ? (
-            <span className="max-h-32 overflow-y-auto whitespace-pre-wrap font-mono text-xs wrap-anywhere">
-              {message}
-            </span>
-          ) : null}
-          <span>{gt`The branch is on ${{ machine }}.`}</span>
-        </AlertDescription>
-        {kind === "signed_out" ? <OpenGitSettings threadRef={threadRef} onClose={onClose} /> : null}
-      </Alert>
-    );
-  }
-  if (!found.instead) return null;
   return (
-    <Alert variant="info">
-      <AlertTitle>
-        {found.instead.reason === "diverged"
-          ? gt`These commits replace ones already brought`
-          : gt`The thread’s branch is checked out`}
-      </AlertTitle>
-      <AlertDescription>
-        {gt`The earlier branch stays as it is. These commits go to ${{ branch: found.branch }}.`}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-function ProblemNote({
-  problem: { rule, path, commit, count },
-  found,
-  ask,
-}: {
-  readonly problem: ComputeCommitProblem;
-  readonly found: ComputeCommits;
-  readonly ask: (prompt: string) => void;
-}) {
-  const gt = useGT();
-  const file = path ?? gt`A file`;
-  const inCommit = gt`It is in commit ${{ commit: shortCommit(commit) }}.`;
-  const [title, detail, request] = (() => {
-    switch (rule) {
-      case "diverged":
-        return [gt`${{ branch: found.branch }} has other commits`, gt`Choose another name.`];
-      case "checked_out":
-        return [gt`${{ branch: found.branch }} is checked out`, gt`Choose another name.`];
-      case "too_many":
-        return [
-          count === undefined ? gt`More than 100 commits` : gt`${{ count }} commits`,
-          gt`At most 100 go at once.`,
-          gt`Ask the agent to squash them`,
-        ];
-      case "submodule":
-        return [gt`Submodule changes can’t be brought here`, file, gt`Ask the agent to undo it`];
-      case "lfs_pointer":
-        return [gt`New LFS files can’t be brought here`, file, gt`Ask the agent to undo it`];
-      case "history":
-      case "invalid_object":
-        return [
-          gt`These commits can’t be brought here`,
-          rule === "history"
-            ? gt`They no longer build on the commit the sandbox started from.`
-            : gt`Git’s own check refuses them.`,
-          gt`Ask the agent to make them again`,
-        ];
-      default:
-        return [
-          gt`${{ file }} can’t leave the sandbox`,
-          inCommit,
-          gt`Ask the agent to take it out`,
-        ];
-    }
-  })();
-  const more = isTakenBranch(rule) ? 0 : found.problems.length - 1;
-  return (
-    <Alert variant="warning">
+    <Alert variant={tone}>
       <AlertTitle className="wrap-anywhere">{title}</AlertTitle>
       <AlertDescription>
-        <span className="wrap-anywhere">{detail}</span>
-        {more > 0 ? (
-          <span>
-            {gt`${plural({ count: more }, { one: part`And ${{ count: more }} more like it.`, other: part`And ${{ count: more }} more like it.` })}`}
+        {output === undefined ? null : (
+          <span className="max-h-32 overflow-y-auto whitespace-pre-wrap font-mono text-xs wrap-anywhere">
+            {output}
           </span>
-        ) : null}
+        )}
+        {lines.map((line) => (
+          <span key={line} className="wrap-anywhere">
+            {line}
+          </span>
+        ))}
       </AlertDescription>
+      {signedOut ? <OpenGitSettings threadRef={threadRef} onClose={onClose} /> : null}
       {request ? (
         <AlertAction>
-          <Button variant="outline" size="xs" onClick={() => ask(fixCommitsPrompt(found))}>
-            {request}
+          <Button variant="outline" size="xs" onClick={() => ask(request.prompt)}>
+            {request.label}
           </Button>
         </AlertAction>
       ) : null}

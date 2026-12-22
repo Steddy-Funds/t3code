@@ -339,7 +339,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
 
   const start = Effect.fn("ComputeWorker.start")(function* (
     job: Job,
-    { operation, resources }: ProcessCommand,
+    { operation, resources, environment: savedValues }: ProcessCommand,
   ) {
     const { roots } = job.context;
     // Without limits there is no control group to hold it.
@@ -395,6 +395,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const [file, ...args] = plain;
     const env = {
       ...environment,
+      ...savedValues,
       [JOB_MARKER]: job.marker,
       ...(options.threadVariable && { [options.threadVariable]: job.context.threadId }),
       ...(operation.kind === "git" ? { GIT_TERMINAL_PROMPT: "0" } : {}),

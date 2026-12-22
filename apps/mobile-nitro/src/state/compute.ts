@@ -1,6 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
+  computeErrorMessage,
   type ComputeNewThread,
   computeRequestError,
   createComputeEnvironmentAtoms,
@@ -18,6 +19,7 @@ import type {
   OrchestrationV2Run,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -51,6 +53,9 @@ const sandboxes = createThreadSandboxAtoms({
 
 export const allSandboxesAtom = sandboxes.allAtom;
 export const computeAdminAtom = sandboxes.adminAtom;
+export const canUseSandboxAtom = sandboxes.usableAtom;
+export const computeSwitchAtom = sandboxes.switchAtom;
+export const computeReturnAtom = sandboxes.returnAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
@@ -114,25 +119,20 @@ export function useComputeRequest() {
   return { pending, error, send };
 }
 
-/** Names the machine a sandbox runs on, which this app need not be connected to. */
-export function useSandboxHostName(environmentId: EnvironmentId, host: EnvironmentId): string {
+/** Names the machines sandboxes run on, which this app need not be connected to. */
+export function useSandboxHostName(environmentId: EnvironmentId) {
   const m = useMessages();
-  const connected = useAtomValue(environmentPresentations.presentationAtom(host))?.entry.target
-    .label;
-  const offered = offersLinkedEnvironments(
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.serverConfig,
-  );
+  const connected = useAtomValue(environmentPresentations.presentationsAtom);
   const names = useOptionalAtomValue(
-    connected === undefined && offered
+    offersLinkedEnvironments(connected.get(environmentId)?.serverConfig)
       ? peerLinkEnvironment.names({ environmentId, input: {} })
       : null,
   );
   const links = names === null ? null : AsyncResult.getOrElse(names, () => null);
-  return (
-    connected ??
+  return (host: EnvironmentId) =>
+    connected.get(host)?.entry.target.label ??
     links?.links.find((link) => link.environmentId === host)?.label ??
-    m(msg("Another machine"))
-  );
+    m(msg("Another machine"));
 }
 
 /** Names the agent that works in a thread. */
@@ -161,6 +161,18 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
   );
   return status === null ? null : AsyncResult.getOrElse(status, () => null);
+}
+
+/** Why `useThreadCompute` has no status, or null, and a way to ask again. */
+export function useThreadComputeFailure({ environmentId, threadId }: ScopedThreadRef) {
+  const m = useMessages();
+  const atom = computeEnvironment.binding({ environmentId, input: { threadId } });
+  const read = useAtomValue(atom);
+  return {
+    error: read._tag === "Failure" ? computeErrorMessage(Cause.squash(read.cause), m) : null,
+    pending: read.waiting,
+    refresh: useAtomRefresh(atom),
+  };
 }
 
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */

@@ -7,6 +7,7 @@ import {
   computeOfferedSizes,
   computeProviderChange,
   computeProviderFailureCopy,
+  computeSetUpHolds,
   computeSizeLabel,
   computeSizeName,
   computeSizePrice,
@@ -60,7 +61,7 @@ export function useComputeProviderChange({ environmentId, compute, entry }: Comp
       computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
     );
   return {
-    pending,
+    pending: pending || computeSetUpHolds(entry, environmentId, compute),
     error,
     send: ask,
     requests,

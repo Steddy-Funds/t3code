@@ -9,6 +9,7 @@ import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   WORKTREE_SETUP_STAGE_ORDER,
   type ChatAttachment,
+  type ComputeAdapterId,
   type ComputeRunInput,
   type ComputeStartPlace,
   type MessageId,
@@ -77,6 +78,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+import * as SandboxReturn from "./SandboxReturn.ts";
 import * as SandboxThreadStart from "./SandboxThreadStart.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -91,6 +93,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly branch?: string | undefined;
       /** A sandbox gets the files and skills this run started with. */
       readonly fromRun?: ComputeRunInput | undefined;
+      readonly sandboxAdapterId?: ComputeAdapterId | undefined;
     }
   | {
       readonly type: "existing_worktree";
@@ -102,8 +105,12 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly baseRef: string;
       readonly branch?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
+      /** A sandbox gets the uncommitted changes of the project's checkout. */
+      readonly uncommitted?: true | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly mergesInto?: string | undefined;
+      readonly sandboxAdapterId?: ComputeAdapterId | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -294,6 +301,7 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
 }
 
 type SandboxStart = Effect.Success<typeof SandboxThreadStart.make>;
+type SandboxReturns = Effect.Success<typeof SandboxReturn.make>;
 
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
@@ -354,6 +362,7 @@ export class ThreadLaunchService extends Context.Service<
     readonly threadStart: SandboxStart["threadStart"];
     readonly placeOf: SandboxStart["placeOf"];
     readonly checkRun: SandboxStart["checkRun"];
+    readonly returnToMachine: SandboxReturns["returnToMachine"];
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
@@ -389,6 +398,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sandboxStart = yield* SandboxThreadStart.make;
+  const sandboxReturn = yield* SandboxReturn.make;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -741,7 +751,7 @@ const make = Effect.gen(function* () {
       yield* setupTracker.begin({
         threadId,
         branch: input.workspaceStrategy.branch ?? null,
-        baseRef: input.workspaceStrategy.baseRef,
+        baseRef: input.workspaceStrategy.mergesInto ?? input.workspaceStrategy.baseRef,
         stages: WORKTREE_SETUP_STAGE_ORDER,
         ...(input.projectCheckStartedAt && { projectCheckStartedAt: input.projectCheckStartedAt }),
         fiber: yield* Effect.fiber,
@@ -858,8 +868,9 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
         }
         const requestedBaseRef = input.workspaceStrategy.baseRef;
+        const baseBranch = input.workspaceStrategy.mergesInto ?? requestedBaseRef;
         let startRef = requestedBaseRef;
-        let baseRefName = requestedBaseRef;
+        let baseRefName = baseBranch;
         const remote =
           input.workspaceStrategy.startFromOrigin === true && projectIsRepository
             ? yield* git
@@ -1017,7 +1028,7 @@ const make = Effect.gen(function* () {
                   plan: taskPlan,
                   branch: branch!,
                   projectStart: { refName: startRef, baseRefName },
-                  baseBranch: input.workspaceStrategy.baseRef,
+                  baseBranch,
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
                   projectCommands: projectCommandsNow,
                   projectProgress: progress,
@@ -1423,6 +1434,13 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const isPreparing = (threadId: ThreadId, runId: RunId) =>
+    threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
+      Effect.map(({ runs }) => runs.some((run) => run.id === runId && run.status === "preparing")),
+      // The read can fail in the same outage, which says nothing about the run.
+      Effect.catchCause(() => Effect.succeed(true)),
+    );
+
   const failPreparedRun = (
     input: Pick<PreparationInput, "commandId" | "place">,
     threadId: ThreadId,
@@ -1454,13 +1472,7 @@ const make = Effect.gen(function* () {
         ...(sandbox && { sandbox: sandbox.start }),
       },
     });
-    const runIsPreparing = threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
-      Effect.map((current) =>
-        current.runs.some((run) => run.id === runId && run.status === "preparing"),
-      ),
-      // The read can fail in the same outage, which says nothing about the run.
-      Effect.catchCause(() => Effect.succeed(true)),
-    );
+    const runIsPreparing = isPreparing(threadId, runId);
     return persistFailure.pipe(
       Effect.catchCause((persistCause) =>
         Effect.gen(function* () {
@@ -1569,7 +1581,8 @@ const make = Effect.gen(function* () {
           runId === null && holdsWorkspace && !Cause.hasInterruptsOnly(cause)
             ? setupTracker.failWorkspace(threadId, failureDetail(Cause.squash(cause)))
             : Effect.void,
-          // Ends as a stopped run does, so its card says that it was cancelled.
+          // Ends as a stopped run does, so its card says that it was cancelled. A shutdown has already
+          // put back a run that starts over with the server.
           inSandbox && runId !== null && Cause.hasInterruptsOnly(cause)
             ? threads
                 .dispatch({
@@ -1578,7 +1591,7 @@ const make = Effect.gen(function* () {
                   threadId,
                   runId,
                 })
-                .pipe(Effect.ignoreCause)
+                .pipe(Effect.ignoreCause, Effect.when(isPreparing(threadId, runId)))
             : failPreparedRun(
                 input,
                 threadId,
@@ -2166,6 +2179,7 @@ const make = Effect.gen(function* () {
     threadStart: sandboxStart.threadStart,
     placeOf: sandboxStart.placeOf,
     checkRun: sandboxStart.checkRun,
+    returnToMachine: sandboxReturn.returnToMachine,
   });
 });
 

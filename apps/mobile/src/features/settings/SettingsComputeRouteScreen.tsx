@@ -1,11 +1,14 @@
 import { useNavigation } from "@react-navigation/native";
 import {
-  COMPUTE_DURATIONS,
+  computeDurationLabel,
+  SANDBOX_DURATIONS,
+} from "@t3tools/client-runtime/state/compute-choice";
+import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeCreatesUnasked,
-  computeDurationLabel,
+  computeDockerOffer,
   computeEndOfDay,
   computeLastDay,
   computeLimitChange,
@@ -229,35 +232,30 @@ function Providers({
     void send(orderProviders({ adapterIds, strategy: next })).then(() => setArranged(null));
   };
   const add = () => navigation.navigate("SettingsComputeProviderNew", { environmentId, machine });
-  const docker = setup?.kinds.find(({ provider }) => provider === "sbx");
-  const installed = docker !== undefined && docker.problem === undefined;
+  const docker = computeDockerOffer(setup, machine, m);
   return (
     <View className="gap-6">
       {providers.length === 0 ? (
         <EmptyState
           title={gt`No compute yet`}
-          detail={[
-            gt`Threads run on ${{ machine }}.`,
-            installed ? gt`Docker Sandboxes is installed.` : null,
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          detail={[gt`Threads run on ${{ machine }}.`, ...docker.notes].join(" ")}
           action={
             setup ? (
               <View className="flex-row flex-wrap gap-2">
-                {installed ? (
+                {docker.kind ? (
                   <Button
                     tone="primary"
                     label={gt`Turn on`}
                     loading={pending}
                     onPress={() => {
-                      const save = computeTurnOn(docker, compute, Date.now(), m);
+                      const save =
+                        docker.kind && computeTurnOn(docker.kind, compute, Date.now(), m);
                       if (save) void send(saveProvider(save));
                     }}
                   />
                 ) : null}
                 <Button
-                  tone={installed ? "secondary" : "primary"}
+                  tone={docker.kind ? "secondary" : "primary"}
                   icon="plus"
                   label={gt`Add provider`}
                   onPress={add}
@@ -317,7 +315,7 @@ function ProviderRow(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const { pending, error, save } = useComputeProviderChange(props);
-  const host = useSandboxHostName(environmentId, entry.environmentId);
+  const host = useSandboxHostName(environmentId)(entry.environmentId);
   const name = computeProviderTitle(entry, m);
   const title =
     entry.environmentId === environmentId
@@ -431,7 +429,7 @@ function Limits({
           onPress={() =>
             void Dialog.choose(
               gt`Longest run`,
-              [...new Set([...COMPUTE_DURATIONS, maxTtlSeconds])]
+              [...new Set([...SANDBOX_DURATIONS, maxTtlSeconds])]
                 .sort((a, b) => a - b)
                 .map((seconds) => ({
                   text: computeDurationLabel(seconds, m),

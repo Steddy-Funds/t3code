@@ -1,10 +1,13 @@
 import {
-  COMPUTE_DURATIONS,
+  computeDurationLabel,
+  SANDBOX_DURATIONS,
+} from "@t3tools/client-runtime/state/compute-choice";
+import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeCreatesUnasked,
-  computeDurationLabel,
+  computeDockerOffer,
   computeEndOfDay,
   computeLastDay,
   computeLimitChange,
@@ -204,18 +207,14 @@ function Providers({
     to && !pending
       ? () => arrange(computeMoveProvider(providers, adapterId, to.adapterId), strategy)
       : null;
-  const docker = setup?.kinds.find(({ provider }) => provider === "sbx");
-  const installed = docker !== undefined && docker.problem === undefined;
+  const docker = computeDockerOffer(setup, machine, m);
   return (
     <>
       <GroupedSection title={m(msg("Providers"))}>
         {providers.length === 0 ? (
           <TextBlock
             title={m(msg("No compute yet"))}
-            lines={[
-              m(msg`Threads run on ${{ machine }}.`),
-              installed ? m(msg("Docker Sandboxes is installed.")) : null,
-            ]}
+            lines={[m(msg`Threads run on ${{ machine }}.`), ...docker.notes]}
           />
         ) : null}
         {providers.map((entry, index) => (
@@ -233,13 +232,13 @@ function Providers({
               })}
           />
         ))}
-        {providers.length === 0 && installed ? (
+        {providers.length === 0 && docker.kind ? (
           <ActionRow
             icon="checkmark.circle"
             title={m(msg("Turn on"))}
             busy={pending}
             onPress={() => {
-              const save = computeTurnOn(docker, compute, Date.now(), m);
+              const save = docker.kind && computeTurnOn(docker.kind, compute, Date.now(), m);
               if (save) void send(saveProvider(save));
             }}
           />
@@ -287,7 +286,7 @@ function ProviderRow({
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const { pending, error, save } = useComputeProviderChange(props);
-  const host = useSandboxHostName(environmentId, entry.environmentId);
+  const host = useSandboxHostName(environmentId)(entry.environmentId);
   const name = computeProviderTitle(entry, m);
   // Beside the row and not inside it: on Android a tap also reaches what it is nested in.
   return (
@@ -308,9 +307,7 @@ function ProviderRow({
         />
       </View>
       {entry.setup ? (
-        <View
-          layout={{ flexDirection: "row", alignItems: "center", gap: 6, paddingRight: rem(1) }}
-        >
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 6, paddingRight: rem(1) }}>
           {move ? (
             <>
               <IconActionButton
@@ -368,7 +365,7 @@ function Limits({
       save({ endsAtMs: next, startsAtMs: computePeriodStart(policy, Date.now()) });
   };
   const chooseLongestRun = async () => {
-    const durations = [...new Set([...COMPUTE_DURATIONS, maxTtlSeconds])].sort((a, b) => a - b);
+    const durations = [...new Set([...SANDBOX_DURATIONS, maxTtlSeconds])].sort((a, b) => a - b);
     const chosen =
       durations[
         await chooseOption(

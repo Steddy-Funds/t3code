@@ -3,6 +3,7 @@ import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -54,6 +55,8 @@ const QueuedThreadCreationSchema = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   startFromOrigin: Schema.optional(Schema.Boolean),
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
+  fromRun: Schema.optional(DraftFromRun),
+  uncommitted: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
@@ -92,6 +95,10 @@ export interface QueuedThreadCreation {
   readonly startFromOrigin?: boolean;
   /** Where the thread runs; absent leaves it to the server. */
   readonly place?: "sandbox" | "machine";
+  /** The sandbox run whose files and skills the thread starts with. */
+  readonly fromRun?: DraftFromRun;
+  /** A sandbox takes the checkout's uncommitted changes along. */
+  readonly uncommitted?: boolean;
   readonly pullRequestReference?: string;
   /** Tracked repositories the new worktree takes, by path; absent leaves the choice to the server. */
   readonly repositories?: ReadonlyArray<string>;

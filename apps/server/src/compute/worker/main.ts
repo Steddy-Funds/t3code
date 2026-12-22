@@ -37,12 +37,22 @@ const send = (frame: ComputeWorkerFrame) =>
   );
 
 /** Finds the job account and proves the separation works. Without it, nothing may run here. */
-async function jobAccount(name: string, path: string): Promise<JobAccount> {
+async function jobAccount(name: string, path: string, withDocker: boolean): Promise<JobAccount> {
   const row = (await NodeFSP.readFile("/etc/passwd", "utf8"))
     .split("\n")
     .map((line) => line.split(":"))
     .find(([user]) => user === name);
-  const account = { uid: Number(row?.[2]), gid: Number(row?.[3]), home: row?.[5] ?? "", path };
+  const docker = withDocker
+    ? /^docker:[^:]*:(\d+):/m.exec(await NodeFSP.readFile("/etc/group", "utf8"))?.[1]
+    : undefined;
+  if (withDocker && !docker) throw failure("unsupported_surface", "provider");
+  const account: JobAccount = {
+    uid: Number(row?.[2]),
+    gid: Number(row?.[3]),
+    home: row?.[5] ?? "",
+    path,
+    ...(docker && { docker: Number(docker) }),
+  };
   if (process.getuid?.() !== 0 || !(account.uid > 0) || !(account.gid > 0) || !account.home)
     throw failure("denied", "permission");
   for (const kind of ["hardlinks", "symlinks"])
@@ -50,13 +60,14 @@ async function jobAccount(name: string, path: string): Promise<JobAccount> {
       throw failure("denied", "permission");
   const [file, ...args] = asAccount(account, ["sh", "-c", "id -u; id -G"]);
   const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(file, args);
-  if (stdout !== `${account.uid}\n${account.gid}\n`) throw failure("denied", "permission");
+  if (stdout !== `${account.uid}\n${account.gid}${docker ? ` ${docker}` : ""}\n`)
+    throw failure("denied", "permission");
   await prepareJobGroups();
   return account;
 }
 
 const main = Effect.gen(function* () {
-  const [mode, targetId, generation, jobPath = ""] = process.argv.slice(2);
+  const [mode, targetId, generation, jobPath = "", docker] = process.argv.slice(2);
   const target = yield* readTarget({ targetId, generation: Number(generation) });
   const serve = (supervisor: Effect.Success<ReturnType<typeof makeSupervisor>>) =>
     serveWorker({
@@ -73,7 +84,7 @@ const main = Effect.gen(function* () {
 
   const name = "t3-job";
   const account = yield* Effect.tryPromise({
-    try: () => jobAccount(name, jobPath),
+    try: () => jobAccount(name, jobPath, docker === "docker"),
     catch: () => failure("denied", "permission"),
   });
   const inherited = process.env;

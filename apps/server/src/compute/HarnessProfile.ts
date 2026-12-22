@@ -7,6 +7,7 @@ import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The adapter factory accepts a file system without an Effect Path layer.
 import * as NodePath from "node:path";
 
@@ -48,6 +49,31 @@ export const signsInElsewhere = (provider: Harness) =>
     requiresSignIn: true,
     detail: `This ${label[provider]} provider signs in through a helper command or a cloud platform, which a sandbox thread can’t use. Choose a ${label[provider]} provider with an account sign-in or an API key.`,
   });
+
+/** What the installed harness says it is. A session never starts on one that doesn't say. */
+export const harnessVersion = Effect.fn("Compute.harnessVersion")(function* (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  provider: Harness,
+  binary: string,
+  { cwd, env }: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+) {
+  const options = { cwd, env, extendEnv: false, forceKillAfter: "2 seconds" as const };
+  const version = yield* spawner.string(ChildProcess.make(binary, ["--version"], options)).pipe(
+    Effect.timeout("30 seconds"),
+    // A wrapper may print other versions first.
+    Effect.map(
+      (text) =>
+        (/\d+\.\d+\.\d+(?=\S* \(Claude Code\))/.exec(text) ?? /\d+\.\d+\.\d+/.exec(text))?.[0],
+    ),
+    Effect.orElseSucceed(() => undefined),
+  );
+  return (
+    version ??
+    (yield* new HarnessRefused({
+      detail: `${label[provider]} did not report its version on this server, so the sandbox thread can’t start. Check the ${label[provider]} path in Settings, then send the message again.`,
+    }))
+  );
+});
 
 // Codex's app-server reads no key variable of its own; its model route names the ones it needs.
 const loginVariables = {

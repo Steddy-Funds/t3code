@@ -1,3 +1,4 @@
+import type { computeRunAgain, DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -32,9 +33,14 @@ import {
   restoreDraftAttachments,
 } from "./composerAttachments.ts";
 import {
+  clearComposerDraft,
   type ComposerDraft,
   composerDraftsAtom,
+  flushComposerDrafts,
   forgetNewChatTarget,
+  restoreComposerDraft,
+  setComposerDraftText,
+  setNewChatTarget,
   waitForComposerDraftsLoaded,
 } from "./composerDrafts.ts";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -45,7 +51,9 @@ import { takeReviewComments, waitForReviewCommentsLoaded } from "./reviewComment
 import {
   enqueueNewChat,
   pendingTasksAtom as queuedTasksAtom,
+  type QueuedNewChat,
   startThreadOutbox,
+  takeQueuedChat,
   threadPendingMessageAtom,
 } from "./threadOutbox.ts";
 import { composerSettingsAtom, environmentProjects, environmentThreadShells } from "./threads.ts";
@@ -69,8 +77,12 @@ export type NewChatDraft = {
   readonly repositories: ReadonlyArray<string> | null;
   /** null follows the server's default place for a new thread. */
   readonly place: ComputeStartPlace | null;
+  /** A sandbox takes the checkout's uncommitted changes along, until another branch is picked. */
+  readonly uncommitted?: boolean;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
+  /** The sandbox run whose files the thread starts from, in a new sandbox in place of a branch. */
+  readonly fromRun?: DraftFromRun;
 };
 
 const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
@@ -250,10 +262,71 @@ export function beginNewChatFromPullRequest(input: {
   return draft;
 }
 
+/** Opens a draft with a sandbox run's message, model and permissions, to run it again. */
+export async function beginNewChatFromRun(input: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly again: NonNullable<ReturnType<typeof computeRunAgain>>;
+}): Promise<void> {
+  await waitForComposerDraftsLoaded();
+  const { prompt, modelSelection, runtimeMode, fromRun } = input.again;
+  const draft: NewChatDraft = {
+    ...freshDraft(),
+    environmentId: input.environmentId,
+    projectId: input.projectId,
+    workspaceMode: "local",
+    place: "sandbox",
+    fromRun,
+  };
+  const ref = { environmentId: input.environmentId, threadId: draft.threadId };
+  appAtomRegistry.set(composerSettingsAtom(ref), { modelSelection, runtimeMode });
+  setComposerDraftText(`${ref.environmentId}:${ref.threadId}`, prompt);
+  appAtomRegistry.set(newChatDraftAtom, draft);
+}
+
+/**
+ * Makes a refused "run again" the open draft again, so that it can start from something else than
+ * the run's files. False when it is no longer in the outbox.
+ */
+export async function reopenRunAgain(chat: QueuedNewChat): Promise<boolean> {
+  await waitForComposerDraftsLoaded();
+  const { environmentId, projectId, modelSelection, runtimeMode, attachments, fromRun } = chat;
+  const draft = {
+    ...freshDraft(),
+    environmentId,
+    projectId,
+    workspaceMode: chat.workspaceMode,
+    place: chat.place ?? null,
+    ...(fromRun === undefined ? {} : { fromRun }),
+  };
+  const key = `${environmentId}:${draft.threadId}`;
+  // Saved before the outbox lets go of it, so the message is never in neither.
+  restoreComposerDraft(key, chat.text, chat.context?.records ?? []);
+  setNewChatTarget(draft, { modelSelection, runtimeMode, attachments });
+  await flushComposerDrafts();
+  let taken = false;
+  try {
+    taken = (await takeQueuedChat(chat.messageId)) !== null;
+  } finally {
+    if (!taken) {
+      clearComposerDraft(key);
+      forgetNewChatTarget(key);
+    }
+  }
+  if (!taken) return false;
+  appAtomRegistry.set(composerSettingsAtom({ environmentId, threadId: draft.threadId }), {
+    modelSelection,
+    runtimeMode,
+  });
+  restoreDraftAttachments(key, environmentId, attachments);
+  appAtomRegistry.set(newChatDraftAtom, draft);
+  return true;
+}
+
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, ...rest } = current;
+  const { pullRequestReference, fromRun, uncommitted, ...rest } = current;
   // A pull request belongs to the project it was opened on.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
@@ -261,6 +334,9 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
   appAtomRegistry.set(newChatDraftAtom, {
     ...rest,
     ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
+    // Any other choice of what the thread starts from replaces the run and its sandbox.
+    ...(fromRun === undefined ? {} : { workspaceMode: null, place: null }),
+    ...(sameProject && uncommitted && patch.baseBranch === undefined ? { uncommitted } : {}),
     ...patch,
   });
 }
@@ -269,7 +345,8 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
 export function chooseNewChatWorkspace(choice: "sandbox" | "local" | "worktree"): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, ...rest } = current;
+  const { pullRequestReference, fromRun, ...rest } = current;
+  if (choice === "sandbox" && fromRun !== undefined) return;
   appAtomRegistry.set(newChatDraftAtom, {
     ...rest,
     // A pull request starts in a worktree on the machine.
@@ -373,12 +450,16 @@ export async function startNewChat(input: {
     managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
       ? settings.runtimeMode
       : defaultNewThreadRuntimeMode(config, project);
-  const canWorktree = input.isGitRepo !== false || input.tracksGitRepositories;
+  const canWorktree =
+    draft.fromRun === undefined && (input.isGitRepo !== false || input.tracksGitRepositories);
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
-  const branch =
-    workspaceMode === "worktree" ? (draft.baseBranch ?? input.currentBranch) : input.currentBranch;
+  const branch = draft.fromRun
+    ? null
+    : workspaceMode === "worktree"
+      ? (draft.baseBranch ?? input.currentBranch)
+      : input.currentBranch;
   const startFromOrigin =
     input.isGitRepo !== false &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
@@ -408,6 +489,11 @@ export async function startNewChat(input: {
     branch,
     startFromOrigin,
     ...(draft.place === null ? {} : { place: draft.place }),
+    ...(draft.fromRun === undefined
+      ? draft.place === "sandbox" && draft.uncommitted
+        ? { uncommitted: true }
+        : {}
+      : { fromRun: draft.fromRun }),
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),

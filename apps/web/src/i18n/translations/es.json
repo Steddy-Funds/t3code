@@ -6550,6 +6550,7 @@
   "51739a26cade1165": "No se puede vincular la pull request",
   "18d85c7136c84604": "No se puede desvincular la pull request",
   "4a2528bddfc4b083": "La solicitud falló.",
+  "d6b6e91336ab03ec": "No hay otro sandbox listo para este hilo.",
   "89345e9a975112a8": "Diagrama Mermaid",
   "075797c48575b7e8": "Mostrar el código fuente markdown",
   "20df453ecfaeffbd": "Mostrar el markdown renderizado",
@@ -25396,6 +25397,7 @@
   "ba0d621ecf6c2e7c": "Skills y los archivos que necesitan, uno por línea",
   "1985556666eb4e8a": "Ejecutar en un sandbox",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",
+  "36b31ab8d3fc677a": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "7e7c36c9d3a8ee40": "Este hilo no tiene disponible ningún sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "9f82e3aaa086c191": "En ejecución, sin acceso",
   "597a2dbab28dc273": ["Dar acceso a ", ["sandbox"]],
@@ -25522,8 +25524,6 @@
   "f11dbb811dcbab9d": "Incluir y crear instantánea",
   "78d041e7faab4f71": "El nuevo sandbox empieza desde la última instantánea. Los comandos y terminales en ejecución terminan.",
   "1193d16f4eb0caf2": "Mover",
-  "c93d97f6fb31d9f1": "No hay otro sandbox listo para este hilo.",
-  "86a08e8d5a67fad3": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "98b33cb86baa13d8": "Perder los cambios hechos desde esa instantánea",
   "57b19d739297b46b": ["Permitido en ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido en ", ["machine"], " hasta ", ["time"]],
@@ -26158,7 +26158,7 @@
   "f59da688682937ad": "El proyecto tiene un submódulo.",
   "6ccebdb1e3937eaf": "Han cambiado más de 2 GB.",
   "3a553710af340ba5": "El guardado sigue fallando.",
-  "f154d53a81b76a58": "En la web o el escritorio, el hilo puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
+  "5a07946845b947d8": "El hilo también puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
   "c8d4315ff2c615c6": [
     [
       "count",

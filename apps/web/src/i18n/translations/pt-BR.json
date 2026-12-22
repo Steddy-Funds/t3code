@@ -6557,6 +6557,7 @@
   "51739a26cade1165": "Não foi possível vincular o pull request",
   "18d85c7136c84604": "Não foi possível desvincular o pull request",
   "4a2528bddfc4b083": "A solicitação falhou.",
+  "d6b6e91336ab03ec": "Nenhum outro sandbox está pronto para este thread.",
   "89345e9a975112a8": "Diagrama Mermaid",
   "075797c48575b7e8": "Mostrar o código Markdown",
   "20df453ecfaeffbd": "Mostrar o Markdown renderizado",
@@ -25399,6 +25400,7 @@
   "ba0d621ecf6c2e7c": "Skills e os arquivos de que precisam, um por linha",
   "1985556666eb4e8a": "Executar em um sandbox",
   "c2e60f56d82c0c52": "Nenhum sandbox está em execução.",
+  "36b31ab8d3fc677a": "Nenhum outro sandbox em execução está disponível para este thread. Um administrador precisa configurar um ou dar acesso.",
   "7e7c36c9d3a8ee40": "Nenhum sandbox em execução está disponível para este thread. Um administrador precisa configurar um ou dar acesso.",
   "9f82e3aaa086c191": "Em execução, sem acesso",
   "597a2dbab28dc273": ["Dar acesso a ", ["sandbox"]],
@@ -25525,8 +25527,6 @@
   "f11dbb811dcbab9d": "Incluir e criar snapshot",
   "78d041e7faab4f71": "O novo sandbox começa do último snapshot. Comandos e terminais em execução são encerrados.",
   "1193d16f4eb0caf2": "Mover",
-  "c93d97f6fb31d9f1": "Nenhum outro sandbox está pronto para este thread.",
-  "86a08e8d5a67fad3": "Nenhum outro sandbox em execução está disponível para este thread. Um administrador precisa configurar um ou dar acesso.",
   "98b33cb86baa13d8": "Perder as alterações feitas desde esse snapshot",
   "57b19d739297b46b": ["Permitido em ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido em ", ["machine"], " até ", ["time"]],
@@ -26161,7 +26161,7 @@
   "f59da688682937ad": "O projeto tem um submódulo.",
   "6ccebdb1e3937eaf": "Mais de 2 GB foram alterados.",
   "3a553710af340ba5": "O salvamento continua falhando.",
-  "f154d53a81b76a58": "Na web ou no desktop, a thread pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível.",
+  "5a07946845b947d8": "A thread também pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível.",
   "c8d4315ff2c615c6": [
     [
       "count",

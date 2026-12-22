@@ -6598,6 +6598,7 @@
   "51739a26cade1165": "Impossible d’associer la pull request",
   "18d85c7136c84604": "Impossible de dissocier la pull request",
   "4a2528bddfc4b083": "La requête a échoué.",
+  "d6b6e91336ab03ec": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "89345e9a975112a8": "Diagramme Mermaid",
   "075797c48575b7e8": "Afficher la source Markdown",
   "20df453ecfaeffbd": "Afficher le Markdown rendu",
@@ -25504,6 +25505,7 @@
   "ba0d621ecf6c2e7c": "Skills et fichiers dont ils ont besoin, un par ligne",
   "1985556666eb4e8a": "Exécuter dans un bac à sable",
   "c2e60f56d82c0c52": "Aucun bac à sable n’est actif.",
+  "36b31ab8d3fc677a": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "7e7c36c9d3a8ee40": "Aucun bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "9f82e3aaa086c191": "Actifs, sans accès",
   "597a2dbab28dc273": ["Donner accès à ", ["sandbox"]],
@@ -25630,8 +25632,6 @@
   "f11dbb811dcbab9d": "Inclure et prendre un instantané",
   "78d041e7faab4f71": "Le nouveau bac à sable part du dernier instantané. Les commandes et terminaux en cours s’arrêtent.",
   "1193d16f4eb0caf2": "Déplacer",
-  "c93d97f6fb31d9f1": "Aucun autre bac à sable n’est prêt pour ce fil.",
-  "86a08e8d5a67fad3": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "98b33cb86baa13d8": "Perdre les modifications faites depuis cet instantané",
   "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
   "a32f5dc685d8f177": ["Autorisé sur ", ["machine"], " jusqu’à ", ["time"]],
@@ -26270,7 +26270,7 @@
   "f59da688682937ad": "Le projet contient un sous-module.",
   "6ccebdb1e3937eaf": "Plus de 2 Go ont changé.",
   "3a553710af340ba5": "L’enregistrement échoue à chaque fois.",
-  "f154d53a81b76a58": "Sur le web ou l’ordinateur, le fil peut continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
+  "5a07946845b947d8": "Le fil peut aussi continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
   "c8d4315ff2c615c6": [
     [
       "count",

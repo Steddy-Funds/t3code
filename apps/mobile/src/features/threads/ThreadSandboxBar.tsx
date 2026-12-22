@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import {
   COMPUTE_APPROVAL_NOTE,
   COMPUTE_NOT_SAVED,
@@ -14,7 +15,6 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
-  computeSavedWayOn,
   computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
@@ -52,7 +52,6 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
 import {
-  computeAdminAtom,
   computeEnvironment,
   computeReturnAtom,
   useSandboxHostName,
@@ -114,7 +113,7 @@ function BoundSandbox({
   const [step, setStep] = useState<SandboxStep | null>(null);
   const name = status.targetName;
   const connection = status.connection;
-  const host = useSandboxHostName(threadRef.environmentId, binding.environmentId);
+  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
   const unsaved = connection === "ready" && status.saveProblem !== undefined;
@@ -183,15 +182,13 @@ function SandboxNote({
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const bringsWork = useAtomValue(computeReturnAtom(threadRef.environmentId));
-  const wayOn = bringsWork ? null : computeSavedWayOn(binding, status, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
-      {wayOn ? <Text className="text-xs text-foreground-muted">{wayOn}</Text> : null}
       {lost && !continues ? (
-        <View className="-ml-5">
+        <View className="-ml-5 flex-row flex-wrap">
+          <MoveButton threadRef={threadRef} status={status} binding={binding} />
           <ReturnButton
             environmentId={threadRef.environmentId}
             tone="text"
@@ -202,6 +199,31 @@ function SandboxNote({
       ) : null}
       <StartSandboxAgain threadRef={threadRef} status={status} />
     </View>
+  ) : null;
+}
+
+/** Opens the choice of the sandbox the thread goes on in, for those who may move it. */
+function MoveButton({
+  threadRef,
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const actions = computeActions(binding, status.connection);
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(threadRef.environmentId));
+  return allowed && (actions.has("move") || actions.has("replace")) ? (
+    <Button
+      label={status.connection === "stopped" ? gt`Choose a sandbox…` : gt`Move to another sandbox…`}
+      tone="text"
+      size="compact"
+      disabled={computeMoving(status)}
+      onPress={() => navigation.navigate("ThreadSandboxChoice", threadRef)}
+    />
   ) : null;
 }
 
@@ -443,7 +465,7 @@ function SandboxDetails({
   );
 }
 
-/** What a person can do with the sandbox here. Choosing and sharing one stays on the web. */
+/** What a person can do with the sandbox here. Making and sharing one stays on the web. */
 function SandboxActions({
   threadRef,
   status,
@@ -459,8 +481,6 @@ function SandboxActions({
   const m = useMessages();
   const { environmentId } = threadRef;
   const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
-  // The price and the provider of a new sandbox are an administrator's to see.
-  const admin = useAtomValue(computeAdminAtom(environmentId));
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
@@ -498,15 +518,7 @@ function SandboxActions({
             onPress={() => askAgent(threadRef, pullRequestPrompt(work.branch))}
           />
         ) : null}
-        {admin && computeActions(binding, status.connection).has("move") ? (
-          <Button
-            label={gt`New sandbox…`}
-            tone="text"
-            size="compact"
-            disabled={computeMoving(status)}
-            onPress={() => open("new")}
-          />
-        ) : null}
+        <MoveButton threadRef={threadRef} status={status} binding={binding} />
         <ReturnButton
           environmentId={environmentId}
           tone="text"

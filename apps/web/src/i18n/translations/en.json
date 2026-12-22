@@ -6421,6 +6421,7 @@
   "51739a26cade1165": "Unable to link pull request",
   "18d85c7136c84604": "Unable to unlink pull request",
   "4a2528bddfc4b083": "The request failed.",
+  "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
   "89345e9a975112a8": "Mermaid diagram",
   "075797c48575b7e8": "Show markdown source",
   "20df453ecfaeffbd": "Show rendered markdown",
@@ -25069,6 +25070,7 @@
   "ba0d621ecf6c2e7c": "Skills and the files they need, one a line",
   "1985556666eb4e8a": "Run in a sandbox",
   "c2e60f56d82c0c52": "No sandbox is running.",
+  "36b31ab8d3fc677a": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "7e7c36c9d3a8ee40": "No running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "9f82e3aaa086c191": "Running, without access",
   "597a2dbab28dc273": ["Give access to ", ["sandbox"]],
@@ -25195,8 +25197,6 @@
   "f11dbb811dcbab9d": "Include and take snapshot",
   "78d041e7faab4f71": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "1193d16f4eb0caf2": "Move",
-  "c93d97f6fb31d9f1": "No other sandbox is ready for this thread.",
-  "86a08e8d5a67fad3": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "98b33cb86baa13d8": "Lose the changes made since that snapshot",
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
@@ -25800,7 +25800,7 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
-  "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+  "5a07946845b947d8": "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "c8d4315ff2c615c6": [
     [
       "count",

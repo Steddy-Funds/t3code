@@ -45,21 +45,21 @@ const sandboxes = createThreadSandboxAtoms({
 });
 
 export const computeAdminAtom = sandboxes.adminAtom;
+export const canUseSandboxAtom = sandboxes.usableAtom;
 export const computeSwitchAtom = sandboxes.switchAtom;
 export const computeReturnAtom = sandboxes.returnAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
-/** Names the machine a sandbox runs on, which this app need not be connected to. */
-export function useSandboxHostName(environmentId: EnvironmentId, host: EnvironmentId) {
+/** Names the machines sandboxes run on, which this app need not be connected to. */
+export function useSandboxHostName(environmentId: EnvironmentId) {
   const gt = useGT();
   const linked = useLinkedEnvironments(environmentId);
   const connected = useAtomValue(environmentIdentitiesAtom);
-  return (
+  return (host: EnvironmentId) =>
     connected.find((machine) => machine.environmentId === host)?.label ??
     linked.get(host) ??
-    gt`Another machine`
-  );
+    gt`Another machine`;
 }
 
 /** Names the agent that works in a thread. */

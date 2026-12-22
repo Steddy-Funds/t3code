@@ -1,17 +1,11 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
-  computeCostLabel,
   computeErrorMessage,
-  computeLeftOutLabel,
   computeLeftOutNames,
-  computeMoving,
-  computeProviderName,
-  computeReservesAnother,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { newSandboxes } from "@t3tools/client-runtime/state/compute-start";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
@@ -92,9 +86,10 @@ export function askAgent(threadRef: ScopedThreadRef, prompt: string) {
   queueComposerDraft(threadRef, text === "" ? prompt : `${text}\n\n${prompt}`, "append");
 }
 
-function useSandboxRequest() {
+/** Sends what a sheet asks for, and says there how it ended. */
+export function useSandboxRequest() {
   const m = useMessages();
-  const navigation = useNavigation<Navigation>();
+  const navigation = useNavigation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = async <A, E>(
@@ -153,7 +148,7 @@ export function ReturnFromSandbox({
   ) : null;
 }
 
-/** apps/mobile's SandboxSheet: a sandbox's commits, a new sandbox, or the way back to the machine. */
+/** apps/mobile's SandboxSheet: a sandbox's commits, or the way back to the machine. */
 export function SandboxSheet() {
   const theme = useTheme();
   const m = useMessages();
@@ -202,8 +197,6 @@ export function SandboxSheet() {
         </>
       ) : props === null ? null : step === "commits" ? (
         <Commits {...props} />
-      ) : step === "new" ? (
-        <NewSandbox {...props} />
       ) : bringsWork ? (
         <ReturnWithWork {...props} onCommits={onCommits} onStayed={setStayed} />
       ) : (
@@ -213,7 +206,7 @@ export function SandboxSheet() {
   );
 }
 
-function Line(props: {
+export function Line(props: {
   readonly children: string;
   readonly color?: ColorValue;
   readonly small?: boolean;
@@ -232,7 +225,7 @@ function Line(props: {
   );
 }
 
-function Footer({
+export function Footer({
   error,
   children,
 }: {
@@ -416,23 +409,17 @@ function ReturnWithWork({
             )}
           </Line>
           {found.uncommitted > 0 ? (
-            <View layout={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View layout={{ flex: 1 }}>
-                <Line>
-                  {m(
-                    msg`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`,
-                  )}
-                </Line>
-              </View>
-              <Switch
-                value={changes}
-                disabled={pending}
-                onChange={(value) => {
-                  setChanges(value);
-                  setRefused(null);
-                }}
-              />
-            </View>
+            <SwitchLine
+              label={m(
+                msg`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`,
+              )}
+              value={changes}
+              disabled={pending}
+              onChange={(value) => {
+                setChanges(value);
+                setRefused(null);
+              }}
+            />
           ) : null}
           <Line color={theme.muted}>
             {m(
@@ -463,7 +450,24 @@ function ReturnWithWork({
   );
 }
 
-function useSandboxSnapshot(
+export function SwitchLine(
+  props: { readonly label: string } & Pick<
+    ComponentProps<typeof Switch>,
+    "value" | "disabled" | "onChange"
+  >,
+) {
+  const { label, ...rest } = props;
+  return (
+    <View layout={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View layout={{ flex: 1 }}>
+        <Line>{label}</Line>
+      </View>
+      <Switch {...rest} />
+    </View>
+  );
+}
+
+export function useSandboxSnapshot(
   { environmentId, threadId }: ScopedThreadRef,
   digest: ComputeBinding["snapshotDigest"],
 ) {
@@ -479,7 +483,7 @@ function useSandboxSnapshot(
 }
 
 /** Names the files with credentials, which no snapshot takes. */
-function Withheld({ page }: { readonly page: ComputeSnapshotPage | null }) {
+export function Withheld({ page }: { readonly page: ComputeSnapshotPage | null }) {
   const theme = useTheme();
   const m = useMessages();
   return page && page.snapshot.withheldCount > 0 ? (
@@ -556,120 +560,6 @@ function Return({
           }
         />
         <Button label={m(msg("Cancel"))} fullWidth disabled={request.pending} onPress={onClose} />
-      </Footer>
-    </>
-  );
-}
-
-/** Takes the cheapest sandbox that may be made without asking, as the web's dialog does first. */
-function NewSandbox({
-  threadRef: { environmentId, threadId },
-  status,
-  binding,
-  request,
-  onClose,
-}: StepProps) {
-  const theme = useTheme();
-  const m = useMessages();
-  const inventoryAtom = computeEnvironment.inventory(environmentId);
-  const result = useAtomValue(inventoryAtom);
-  const refresh = useAtomRefresh(inventoryAtom);
-  const inventory = AsyncResult.getOrElse(result, () => null);
-  const failure =
-    inventory === null && result._tag === "Failure"
-      ? computeErrorMessage(Cause.squash(result.cause), m)
-      : null;
-  const page = useSandboxSnapshot({ environmentId, threadId }, binding.snapshotDigest);
-  const { leftOut, sharedWith = [] } = status;
-  const [cheapest] = inventory ? newSandboxes(inventory) : [];
-  const cancel = (
-    <Button label={m(msg("Cancel"))} fullWidth disabled={request.pending} onPress={onClose} />
-  );
-  if (inventory !== null && cheapest === undefined)
-    return (
-      <>
-        <Line>{m(msg("To create one, first turn on a provider and save spending limits."))}</Line>
-        <Footer error={request.error}>{cancel}</Footer>
-      </>
-    );
-  return (
-    <>
-      <Line>
-        {m(
-          msg(
-            "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
-          ),
-        )}
-      </Line>
-      <Line>
-        {sharedWith.length > 0
-          ? m(
-              msg(
-                "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
-              ),
-            )
-          : m(
-              msg(
-                "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-              ),
-            )}
-      </Line>
-      <Withheld page={page} />
-      {leftOut ? (
-        <Line color={theme.warningForeground}>{computeLeftOutLabel(leftOut, m)}</Line>
-      ) : null}
-      {computeReservesAnother(status) ? (
-        <Line>
-          {m(
-            msg(
-              "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
-            ),
-          )}
-        </Line>
-      ) : null}
-      {cheapest ? (
-        <Line color={theme.muted}>
-          {[
-            computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
-            ...(cheapest.hourlyMicros > 0
-              ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
-              : []),
-          ].join(" · ")}
-        </Line>
-      ) : null}
-      {failure === null ? null : <Line color={theme.danger}>{failure}</Line>}
-      <Footer error={request.error}>
-        {failure === null ? (
-          <Button
-            label={m(msg("Start new sandbox"))}
-            tone="primary"
-            fullWidth
-            disabled={request.pending || cheapest === undefined || computeMoving(status)}
-            onPress={() => {
-              if (cheapest === undefined) return;
-              void request.send(
-                runAtomCommand(
-                  appAtomRegistry,
-                  computeEnvironment.move,
-                  {
-                    environmentId,
-                    input: {
-                      threadId,
-                      bindingRevision: binding.revision,
-                      to: { kind: "new", adapterId: cheapest.adapter.adapterId },
-                      ...(leftOut ? { withoutFiles: leftOut } : {}),
-                    },
-                  },
-                  { reportFailure: false },
-                ),
-                onClose,
-              );
-            }}
-          />
-        ) : (
-          <Button label={m(msg("Try again"))} tone="primary" fullWidth onPress={refresh} />
-        )}
-        {cancel}
       </Footer>
     </>
   );
@@ -917,7 +807,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   );
 }
 
-function Field({ children }: { readonly children: ReactNode }) {
+export function Field({ children }: { readonly children: ReactNode }) {
   const theme = useTheme();
   return (
     <View

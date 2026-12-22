@@ -807,6 +807,7 @@
   "768276567a03861e": "Dokończ",
   "aad5a5d9845ece1b": ["Dokończ ", ["title"]],
   "ab1555e69ea98628": "Nowy wątek na gałęzi",
+  "e5af8050272decd4": "Piaskownica…",
   "646a8bc95b317f8c": "Kopiuj wątek",
   "90b4f7b247511d54": "Kopiuj ID wątku",
   "37217296b2d03faf": "Przenieś do projektu…",
@@ -4033,7 +4034,23 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " otwartych · ", ["linked"], " powiązanych"],
+  "486b44785860e453": "Wybierz piaskownicę…",
+  "9b4e02b033afc255": "Przenieś do innej piaskownicy…",
   "5737875718619901": "Piaskownica",
+  "e5392e17260c6c81": "Utwórz ją lub daj temu wątkowi dostęp w przeglądarce lub na komputerze.",
+  "31b87996cd01b9bb": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
+  "a5d2a75e2d91a7f2": "Zacznij od bieżącego commita projektu",
+  "35982e94b93330d6": "Zacznij od innego commita",
+  "ab273d734159cd94": "Zacznij od commita",
+  "a4156e481a1c19b4": "Zacznij od plików, które już są w piaskownicy",
+  "944249d70784fea3": "Pliki początkowe",
+  "f23badd83fd05191": "Pełny hash commita",
+  "377f4d9079ab72e8": "Niezacommitowane zmiany nie są przenoszone.",
+  "1fdc95bd7977652c": "Pliki, które ten wątek zostawił w piaskownicy, trafią do folderu obok nowych.",
+  "decf3a495476b8ff": "Przez",
+  "8e052dbae6bb304d": "Jak długo",
+  "b329b359dcf4ab7a": "Żaden inny wątek nie może jej używać, dopóki nie minie czas albo jej nie zwolnisz.",
+  "a78e4bbde9a45c8c": "Zwolnij",
   "0cbf17448762f387": "Inny komputer",
   "e24e37b097fc521a": ["Otwórz w ", ["editor"]],
   "6e1ce29c65b7790b": [
@@ -8470,6 +8487,27 @@
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
+  "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
+  "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",
+  "36b31ab8d3fc677a": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
+  "7e7c36c9d3a8ee40": "Ten wątek nie ma dostępnej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
+  "bca1d5056c6db56d": ["Wolne: ", ["resources"]],
+  "c64ef5b624fb8d22": "Do zatrzymania",
+  "a753a8b0d716ad3e": "Ten wątek nie może zarezerwować tej piaskownicy. Administrator może na to pozwolić.",
+  "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
+  "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
+  "094f10000dc041fc": [
+    "Najwyżej ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " za godzinę przez ",
+    ["duration"]
+  ],
+  "880193816d293bca": "Zarezerwuj bez dodatkowych kosztów",
+  "71cc7c1572b9a52d": ["Zarezerwuj za ", ["price"]],
+  "ee4780e75f6d2869": ["Zarezerwowano do ", ["until"], " za najwyżej ", ["price"]],
+  "b0852bf093b48b02": ["Zarezerwowano do ", ["until"]],
   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
   "2cab5cc58b8bf952": "Wersje narzędzi urządzenia nie zostały sprawdzone.",
   "faf9a54c3da0cfa0": "Centrum urządzeń",
@@ -16894,6 +16932,8 @@
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
   "7a2f3c01c674b630": "Dziennik agenta",
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
+  "672685c2763f1515": "Polecenia i zmiany plików agenta oraz terminale tego wątku przenoszą się do piaskownicy. Rozmowa zostaje tutaj.",
+  "fbef88b9aac20aa4": "Foldery",
   "48c8ad7a92b2ad76": "Przenieś mimo to",
   "185a4b1a24eabbac": "Dołączyć te pliki do migawki?",
   "cd2411a45dc80342": "Dołącz i utwórz migawkę",
@@ -16914,6 +16954,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "5a07946845b947d8": "Wątek można też kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -16951,8 +16992,9 @@
   "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
   "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
   "20bf98d0d72fad93": "Commity z piaskownicy",
-  "0bf04a4362e635ce": "Kontynuować w nowej piaskownicy?",
   "a24ebe6d3068cc24": ["Wrócić na ", ["machine"], "?"],
+  "eeab50854085cc43": "Przenieś do innej piaskownicy",
+  "1985556666eb4e8a": "Uruchom w piaskownicy",
   "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
@@ -16979,12 +17021,27 @@
     ". Pliki zmienione w piaskownicy zostają w piaskownicy."
   ],
   "556e58b8567a34ff": ["Wróć na ", ["machine"]],
-  "14caa0c330bbffaf": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
   "b24ac369bafb3a7e": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "2466d7f567f2cd39": "Nowa piaskownica zaczyna od ostatniej migawki. Działające polecenia i terminale zostaną zakończone.",
   "9791b1b2b9a47c2d": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "64e0bdb81f3a158b": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
-  "cbf8b077b6e37534": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
-  "7fe1f1465058661e": "Uruchom nową piaskownicę",
+  "9ac1793a6d2941fe": "Ostatnia migawka",
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["at"], ", ", ["count"], " zmienione pliki"],
+        "many": [["at"], ", ", ["count"], " zmienionych plików"],
+        "one": [["at"], ", ", ["count"], " zmieniony plik"],
+        "other": [["at"], ", ", ["count"], " zmienionego pliku"]
+      }
+    ]
+  ],
+  "ee8b50de25065431": "Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
+  "6919b66379108859": "Brak ich w migawce, więc też przepadną:",
+  "0dc0a388878bae94": "Utrać zmiany wprowadzone od tej migawki",
+  "aa7ee7101bcb0460": "Przenieś",
   "abb04a985c76807e": "Zamknij",
   "5db48bed62463610": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
   "5dae4d9080e99a9e": "Nie można przenieść pracy z piaskownicy",
@@ -17058,7 +17115,6 @@
     ]
   ],
   "f17df72edbff1dd4": "Zacommituj…",
-  "67ee306fdfd77cee": "Nowa piaskownica…",
   "0b9ef2fedfa06934": ["Wypchnij ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -17191,6 +17247,9 @@
     ]
   ],
   "9eed094df25366fa": "Uruchom ponownie w nowej piaskownicy…",
+  "89fd0463e36ccf8e": "Polecenia i zmiany plików agenta oraz terminale tego wątku przenoszą się do piaskownicy. Rozmowa zostaje tutaj.",
+  "6e5a9f37b20607ca": "Foldery",
+  "61293d1ce81a6d8c": "Użyj tej piaskownicy",
   "276f30a02e23e13f": "Zapisz",
   "625af5f859fca461": "Pokaż",
   "9313fea9a6aa4268": "Ukryj",
@@ -17199,12 +17258,19 @@
   "b51cd3bbc970bded": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
   "d3cdfb87d690de50": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
   "775f55eefafab661": "Te pliki też nie są przenoszone:",
-  "7b5c76d217b7e4da": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
   "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "78d041e7faab4f71": "Nowa piaskownica zaczyna od ostatniej migawki. Działające polecenia i terminale zostaną zakończone.",
   "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
-  "c3a9dd0735a46898": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
+  "bfa5124be12107ff": "Ostatnia migawka",
+  "4382ef22379bd6f1": "Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
+  "9ebdff3b117e9934": "Brak ich w migawce, więc też przepadną:",
+  "c44244265efa491d": "Utwórz ją lub daj temu wątkowi dostęp w przeglądarce lub na komputerze.",
+  "5af3cce488d3f75c": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
+  "8fedcc748d6b02a4": "Niezacommitowane zmiany nie są przenoszone.",
+  "1272acf24550e47a": "Pliki, które ten wątek zostawił w piaskownicy, trafią do folderu obok nowych.",
+  "98c4241702fd8c7f": "Przez",
+  "db26d851da457c37": "Żaden inny wątek nie może jej używać, dopóki nie minie czas albo jej nie zwolnisz.",
   "d909cc1335ca7bb0": "Gałąź",
-  "232f6f5fc157165f": "Hooki Gita nie są uruchamiane.",
-  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe."
+  "232f6f5fc157165f": "Hooki Gita nie są uruchamiane."
 }

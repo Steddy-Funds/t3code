@@ -6494,6 +6494,7 @@
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",
   "4a2528bddfc4b083": "Begäran misslyckades.",
+  "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "89345e9a975112a8": "Mermaid-diagram",
   "075797c48575b7e8": "Visa Markdown-källa",
   "20df453ecfaeffbd": "Visa renderad Markdown",
@@ -25206,6 +25207,7 @@
   "ba0d621ecf6c2e7c": "Färdigheter och filerna de behöver, en per rad",
   "1985556666eb4e8a": "Kör i en sandlåda",
   "c2e60f56d82c0c52": "Ingen sandlåda körs.",
+  "36b31ab8d3fc677a": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "7e7c36c9d3a8ee40": "Ingen sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "9f82e3aaa086c191": "Körs, utan åtkomst",
   "597a2dbab28dc273": ["Ge åtkomst till ", ["sandbox"]],
@@ -25332,8 +25334,6 @@
   "f11dbb811dcbab9d": "Ta med och ta ögonblicksbild",
   "78d041e7faab4f71": "Den nya sandlådan börjar från den senaste ögonblicksbilden. Kommandon och terminaler som körs avslutas.",
   "1193d16f4eb0caf2": "Flytta",
-  "c93d97f6fb31d9f1": "Ingen annan sandlåda är redo för den här tråden.",
-  "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "98b33cb86baa13d8": "Förlora ändringarna som gjorts sedan den ögonblicksbilden",
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
   "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
@@ -25960,7 +25960,7 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
-  "f154d53a81b76a58": "På webben eller datorn kan tråden fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
+  "5a07946845b947d8": "Tråden kan också fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
   "c8d4315ff2c615c6": [
     [
       "count",

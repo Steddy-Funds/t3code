@@ -733,6 +733,7 @@
   "768276567a03861e": "Concluir",
   "aad5a5d9845ece1b": ["Concluir ", ["title"]],
   "ab1555e69ea98628": "Nova thread no branch",
+  "e5af8050272decd4": "Sandbox…",
   "646a8bc95b317f8c": "Copiar thread",
   "90b4f7b247511d54": "Copiar ID da thread",
   "37217296b2d03faf": "Mover para projeto…",
@@ -3908,7 +3909,23 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " abertos · ", ["linked"], " vinculados"],
+  "486b44785860e453": "Escolher um sandbox…",
+  "9b4e02b033afc255": "Mover para outro sandbox…",
   "5737875718619901": "Sandbox",
+  "e5392e17260c6c81": "Crie um ou dê acesso a esta thread na web ou no desktop.",
+  "31b87996cd01b9bb": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
+  "a5d2a75e2d91a7f2": "Começar do commit atual do projeto",
+  "35982e94b93330d6": "Começar de outro commit",
+  "ab273d734159cd94": "Começar de um commit",
+  "a4156e481a1c19b4": "Começar com os arquivos que já estão no sandbox",
+  "944249d70784fea3": "Arquivos iniciais",
+  "f23badd83fd05191": "Hash completo do commit",
+  "377f4d9079ab72e8": "As alterações sem commit não são incluídas.",
+  "1fdc95bd7977652c": "Os arquivos que esta thread deixou no sandbox vão para uma pasta ao lado dos novos.",
+  "decf3a495476b8ff": "Durante",
+  "8e052dbae6bb304d": "Por quanto tempo",
+  "b329b359dcf4ab7a": "Nenhuma outra thread pode usá-lo até o tempo acabar ou você liberá-lo.",
+  "a78e4bbde9a45c8c": "Liberar",
   "0cbf17448762f387": "Outra máquina",
   "e24e37b097fc521a": ["Abrir no ", ["editor"]],
   "6e1ce29c65b7790b": [
@@ -7729,6 +7746,27 @@
   "b0e6a3f41db36fc2": "Outra alteração de sandbox está em andamento. Tente novamente em instantes.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
+  "d6b6e91336ab03ec": "Nenhum outro sandbox está pronto para esta thread.",
+  "c2e60f56d82c0c52": "Nenhum sandbox está em execução.",
+  "36b31ab8d3fc677a": "Nenhum outro sandbox em execução está disponível para esta thread. Um administrador precisa configurar um ou dar acesso.",
+  "7e7c36c9d3a8ee40": "Nenhum sandbox em execução está disponível para esta thread. Um administrador precisa configurar um ou dar acesso.",
+  "bca1d5056c6db56d": [["resources"], " livres"],
+  "c64ef5b624fb8d22": "Até parar",
+  "a753a8b0d716ad3e": "Esta thread não pode reservar esse sandbox. Um administrador pode permitir.",
+  "04278b7bc6735998": "Esse sandbox está prestes a parar.",
+  "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
+  "094f10000dc041fc": [
+    "No máximo ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " por hora durante ",
+    ["duration"]
+  ],
+  "880193816d293bca": "Reservar sem custo extra",
+  "71cc7c1572b9a52d": ["Reservar por ", ["price"]],
+  "ee4780e75f6d2869": ["Reservado até ", ["until"], " por no máximo ", ["price"]],
+  "b0852bf093b48b02": ["Reservado até ", ["until"]],
   "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
   "2cab5cc58b8bf952": "As versões das ferramentas de dispositivo não foram verificadas.",
   "faf9a54c3da0cfa0": "Hub de dispositivos",
@@ -15717,6 +15755,8 @@
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
+  "672685c2763f1515": "Os comandos e as alterações de arquivos do agente e os terminais desta thread passam para o sandbox. A conversa fica aqui.",
+  "fbef88b9aac20aa4": "Pastas",
   "48c8ad7a92b2ad76": "Mover mesmo assim",
   "185a4b1a24eabbac": "Incluir estes arquivos no snapshot?",
   "cd2411a45dc80342": "Incluir e criar snapshot",
@@ -15737,6 +15777,7 @@
   "f59da688682937ad": "O projeto tem um submódulo.",
   "6ccebdb1e3937eaf": "Mais de 2 GB foram alterados.",
   "3a553710af340ba5": "O salvamento continua falhando.",
+  "5a07946845b947d8": "A thread também pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -15764,8 +15805,9 @@
   "d442b19b5b1051d0": ["Ficaria para trás: ", ["files"], "."],
   "03026405cab70e81": "Agora está tudo salvo. Você pode tentar de novo.",
   "20bf98d0d72fad93": "Commits do sandbox",
-  "0bf04a4362e635ce": "Continuar em um novo sandbox?",
   "a24ebe6d3068cc24": ["Voltar para ", ["machine"], "?"],
+  "eeab50854085cc43": "Mover para outro sandbox",
+  "1985556666eb4e8a": "Executar em um sandbox",
   "4c43b68c424d1ff1": ["Voltar para ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
@@ -15790,12 +15832,25 @@
     ". Os arquivos alterados no sandbox ficam no sandbox."
   ],
   "556e58b8567a34ff": ["Voltar para ", ["machine"]],
-  "14caa0c330bbffaf": "Para criar um, primeiro ative um provedor e salve os limites de gastos.",
   "b24ac369bafb3a7e": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
+  "2466d7f567f2cd39": "O novo sandbox começa do último snapshot. Comandos e terminais em execução são encerrados.",
   "9791b1b2b9a47c2d": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
   "64e0bdb81f3a158b": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Eles se perdem quando este sandbox para depois da mudança.",
-  "cbf8b077b6e37534": "Esta thread tem outro sandbox reservado. Para continuar nele, mova-a na web ou no desktop.",
-  "7fe1f1465058661e": "Iniciar novo sandbox",
+  "9ac1793a6d2941fe": "Último snapshot",
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["at"], ", ", ["count"], " arquivo alterado"],
+        "other": [["at"], ", ", ["count"], " arquivos alterados"]
+      }
+    ]
+  ],
+  "ee8b50de25065431": "A branch atual é levada, com seus últimos 100 commits. As outras branches locais e os stashes também.",
+  "6919b66379108859": "Não estão no snapshot, então estes também se perdem:",
+  "0dc0a388878bae94": "Perder as alterações feitas desde esse snapshot",
+  "aa7ee7101bcb0460": "Mover",
   "abb04a985c76807e": "Fechar",
   "5db48bed62463610": "Nada foi alterado. Um novo worktree mantém os dois.",
   "5dae4d9080e99a9e": "O trabalho do sandbox não pode vir junto",
@@ -15861,7 +15916,6 @@
     ]
   ],
   "f17df72edbff1dd4": "Fazer commit…",
-  "67ee306fdfd77cee": "Novo sandbox…",
   "0b9ef2fedfa06934": ["Fazer push de ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -15978,6 +16032,9 @@
     ]
   ],
   "9eed094df25366fa": "Executar de novo em um novo sandbox…",
+  "89fd0463e36ccf8e": "Os comandos e as alterações de arquivos do agente e os terminais desta thread passam para o sandbox. A conversa fica aqui.",
+  "6e5a9f37b20607ca": "Pastas",
+  "61293d1ce81a6d8c": "Usar este sandbox",
   "276f30a02e23e13f": "Salvar",
   "625af5f859fca461": "Mostrar",
   "9313fea9a6aa4268": "Ocultar",
@@ -15986,12 +16043,19 @@
   "b51cd3bbc970bded": "Nada foi alterado. Um novo worktree mantém os dois.",
   "d3cdfb87d690de50": "Arquivos ignorados pelo Git, outras branches e stashes não são levados. Eles se perdem quando o sandbox para.",
   "775f55eefafab661": "Estes arquivos também não são levados:",
-  "7b5c76d217b7e4da": "Para criar um, primeiro ative um provedor e salve os limites de gastos.",
   "163a524159ca36fa": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
+  "78d041e7faab4f71": "O novo sandbox começa do último snapshot. Comandos e terminais em execução são encerrados.",
   "3f569994b3adf505": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
   "334c7e4f8021db21": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Eles se perdem quando este sandbox para depois da mudança.",
-  "c3a9dd0735a46898": "Esta thread tem outro sandbox reservado. Para continuar nele, mova-a na web ou no desktop.",
+  "bfa5124be12107ff": "Último snapshot",
+  "4382ef22379bd6f1": "A branch atual é levada, com seus últimos 100 commits. As outras branches locais e os stashes também.",
+  "9ebdff3b117e9934": "Não estão no snapshot, então estes também se perdem:",
+  "c44244265efa491d": "Crie um ou dê acesso a esta thread na web ou no desktop.",
+  "5af3cce488d3f75c": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
+  "8fedcc748d6b02a4": "As alterações sem commit não são incluídas.",
+  "1272acf24550e47a": "Os arquivos que esta thread deixou no sandbox vão para uma pasta ao lado dos novos.",
+  "98c4241702fd8c7f": "Durante",
+  "db26d851da457c37": "Nenhuma outra thread pode usá-lo até o tempo acabar ou você liberá-lo.",
   "d909cc1335ca7bb0": "Branch",
-  "232f6f5fc157165f": "Os hooks do Git não são executados.",
-  "f154d53a81b76a58": "Na web ou no desktop, a thread pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível."
+  "232f6f5fc157165f": "Os hooks do Git não são executados."
 }

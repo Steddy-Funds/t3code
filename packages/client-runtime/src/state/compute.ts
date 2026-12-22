@@ -757,7 +757,7 @@ export function computeActions(
   return actions;
 }
 
-/** What a return to the machine ends: the way on that only the web and desktop offer. */
+/** What a return that brings nothing along ends. */
 export function computeSavedWayOn(
   binding: ComputeBinding,
   { connection, continues }: Pick<ComputeBindingStatus, "connection" | "continues">,
@@ -767,23 +767,11 @@ export function computeSavedWayOn(
   return lost && !continues && computeActions(binding, connection).has("replace")
     ? resolve(
         msg(
-          "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+          "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
         ),
       )
     : null;
 }
-
-/** Whether the thread has a sandbox reserved besides the one it is in. */
-export const computeReservesAnother = ({
-  binding,
-  holds = [],
-}: Pick<ComputeBindingStatus, "binding" | "holds">) =>
-  holds.some(
-    ({ kind, state, target }) =>
-      kind === "exclusive" &&
-      (state === "held" || state === "consumed") &&
-      (binding === null || !sameComputeTarget(target, binding.target)),
-  );
 
 /** Whether a move is under way. One that failed waits for a person. */
 export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
@@ -816,6 +804,13 @@ export function createThreadSandboxAtoms(options: {
         environmentId !== null &&
         get(options.config(environmentId))?.environment.capabilities.computeV1 === true,
     ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
+  );
+
+  /** Whether this connection may choose where threads there work. */
+  const usableAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) => get(supportedAtom(environmentId)) && get(compute.bind.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
   );
 
   /** Whether this connection administers sandboxes there. */
@@ -932,6 +927,7 @@ export function createThreadSandboxAtoms(options: {
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
     supportedAtom,
+    usableAtom,
     adminAtom,
     switchAtom,
     returnAtom,

@@ -1,12 +1,17 @@
 import {
   computeCostMicros,
   computeFailureCopy,
-  computeLeaseSeconds,
   computeOutcomeUnknown,
   computeProviderName,
   computeShortName,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
+import {
+  computePriceLabel,
+  computeReservation,
+  computeReserveLabel,
+  UNTIL_STOP,
+} from "@t3tools/client-runtime/state/compute-choice";
 import { takesNew } from "@t3tools/client-runtime/state/compute-start";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type {
@@ -30,7 +35,7 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { isActiveGrant, parseAmount, SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
+import { isActiveGrant, parseAmount } from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -39,13 +44,14 @@ const GIB = 1024 ** 3;
 /** Keeps a running sandbox for this thread alone. Nothing reaches this step but its own button. */
 export function ReserveSandboxForm({
   threadRef: { environmentId, threadId },
-  option: { target, operations },
+  option,
   onBack,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly option: ComputeEligibility;
   readonly onBack: () => void;
 }) {
+  const { target } = option;
   const gt = useGT();
   const m = useMessages();
   const duration = useDurationLabel();
@@ -61,42 +67,27 @@ export function ReserveSandboxForm({
   // Only the same time asks about an attempt whose answer was lost, instead of reserving again.
   const [sent, setSent] = useState<number | null>(null);
   const { cost, expiresAtMs } = target;
-  const { max, untilStop } = computeLeaseSeconds(target, inventory?.budget?.policy, now);
-  const durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= max);
-  if (untilStop !== null && untilStop > 0 && untilStop <= max) durations.push(UNTIL_STOP);
-  const choice = durations.includes(picked) ? picked : durations.at(-1);
-  const seconds = sent ?? (choice === UNTIL_STOP ? untilStop : choice) ?? 0;
-  const price = cost.kind === "metered" ? computeCostMicros(cost.hourlyMicros, seconds) : 0;
-  const allowed = operations.includes("lease");
+  const { durations, choice, seconds, price, problem, input } = computeReservation(
+    option,
+    inventory?.budget?.policy,
+    picked,
+    sent,
+    now,
+    m,
+  );
   return (
     <SandboxView
       title={gt`Reserve ${{ sandbox: computeShortName(target.name) }}`}
       description={<T>No other thread can use it until the time is up or you release it.</T>}
-      error={
-        error ??
-        (!allowed
-          ? gt`This thread may not reserve that sandbox. An admin can allow it.`
-          : seconds > 0
-            ? null
-            : untilStop !== null && untilStop <= 0
-              ? gt`That sandbox is about to stop.`
-              : computeFailureCopy({ code: "budget_exceeded", reason: "ttl" }, m))
-      }
+      error={error ?? problem}
       onBack={onBack}
       footer={
         <Button
           size="sm"
-          disabled={pending || !allowed || seconds <= 0}
+          disabled={pending || input === null}
           onClick={() => {
-            const request = lease({
-              environmentId,
-              input: {
-                threadId,
-                target: { targetId: target.targetId, generation: target.generation },
-                ttlSeconds: seconds,
-                maxCostMicros: price,
-              },
-            });
+            if (input === null) return;
+            const request = lease({ environmentId, input: { threadId, ...input } });
             setSent(seconds);
             void request.then((result) => {
               if (result._tag === "Success" || !computeOutcomeUnknown(result.cause)) setSent(null);
@@ -104,9 +95,7 @@ export function ReserveSandboxForm({
             void send(request, onBack);
           }}
         >
-          {price === 0
-            ? gt`Reserve at no extra cost`
-            : gt`Reserve for ${{ price: formatMicros(price) }}`}
+          {computeReserveLabel(price, m)}
         </Button>
       }
     >
@@ -123,7 +112,12 @@ export function ReserveSandboxForm({
       {cost.kind !== "metered" || choice === undefined ? null : choice === UNTIL_STOP &&
         expiresAtMs !== null ? (
         <p className="tabular-nums">
-          {gt`At most ${{ total: formatMicros(price) }}: ${{ hourly: formatMicros(cost.hourlyMicros) }} an hour until ${{ until: formatDateTimeTimestamp(new Date(expiresAtMs).toISOString(), format) }}`}
+          {computePriceLabel(
+            cost.hourlyMicros,
+            price,
+            { until: formatDateTimeTimestamp(new Date(expiresAtMs).toISOString(), format) },
+            m,
+          )}
         </p>
       ) : (
         <Price hourlyMicros={cost.hourlyMicros} duration={duration(seconds)} total={price} />
@@ -141,12 +135,8 @@ function Price({
   readonly duration: string;
   readonly total: number;
 }) {
-  const gt = useGT();
-  return (
-    <p className="tabular-nums">
-      {gt`At most ${{ total: formatMicros(total) }}: ${{ hourly: formatMicros(hourlyMicros) }} an hour for ${{ duration }}`}
-    </p>
-  );
+  const m = useMessages();
+  return <p className="tabular-nums">{computePriceLabel(hourlyMicros, total, { duration }, m)}</p>;
 }
 
 /** Starts a new sandbox at a price the server's budget names. */

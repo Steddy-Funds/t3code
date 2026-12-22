@@ -4,6 +4,7 @@ import {
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import { isFullCommit } from "@t3tools/client-runtime/state/compute-choice";
 import { takesNew } from "@t3tools/client-runtime/state/compute-start";
 import {
   type ComputeAdapterId,
@@ -39,7 +40,6 @@ import { Textarea } from "../ui/textarea";
 import {
   grantExpiresAtMs,
   isActiveGrant,
-  isFullCommit,
   parseLines,
   RAW_ACCESS_OPERATIONS,
   type RawAccess,

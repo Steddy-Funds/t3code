@@ -7283,6 +7283,7 @@
   "51739a26cade1165": "Nie można powiązać pull requesta",
   "18d85c7136c84604": "Nie można odwiązać pull requesta",
   "4a2528bddfc4b083": "Żądanie nie powiodło się.",
+  "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "89345e9a975112a8": "Diagram Mermaid",
   "075797c48575b7e8": "Pokaż źródło Markdown",
   "20df453ecfaeffbd": "Pokaż wyrenderowany Markdown",
@@ -27114,6 +27115,7 @@
   "ba0d621ecf6c2e7c": "Umiejętności i potrzebne im pliki, po jednym w wierszu",
   "1985556666eb4e8a": "Uruchom w piaskownicy",
   "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",
+  "36b31ab8d3fc677a": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "7e7c36c9d3a8ee40": "Ten wątek nie ma dostępnej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "9f82e3aaa086c191": "Działają, bez dostępu",
   "597a2dbab28dc273": ["Daj dostęp do ", ["sandbox"]],
@@ -27254,8 +27256,6 @@
   "f11dbb811dcbab9d": "Dołącz i utwórz migawkę",
   "78d041e7faab4f71": "Nowa piaskownica zaczyna od ostatniej migawki. Działające polecenia i terminale zostaną zakończone.",
   "1193d16f4eb0caf2": "Przenieś",
-  "c93d97f6fb31d9f1": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
-  "86a08e8d5a67fad3": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "98b33cb86baa13d8": "Utrać zmiany wprowadzone od tej migawki",
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
   "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
@@ -27929,7 +27929,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
-  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
+  "5a07946845b947d8": "Wątek można też kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [
       "count",

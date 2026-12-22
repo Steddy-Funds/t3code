@@ -1,17 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  computeCostLabel,
   computeErrorMessage,
-  computeLeftOutLabel,
   computeLeftOutNames,
-  computeMoving,
-  computeProviderName,
-  computeReservesAnother,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { newSandboxes } from "@t3tools/client-runtime/state/compute-start";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
@@ -57,7 +51,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../state/use-composer-drafts";
 
-export type SandboxStep = "commits" | "new" | "return";
+export type SandboxStep = "commits" | "return";
 
 interface StepProps {
   readonly threadRef: ScopedThreadRef;
@@ -86,7 +80,8 @@ export function askAgent({ environmentId, threadId }: ScopedThreadRef, prompt: s
   setComposerDraftText(draftKey, text === "" ? prompt : `${text}\n\n${prompt}`);
 }
 
-function useSandboxRequest() {
+/** Sends what a sheet asks for, and says there how it ended. */
+export function useSandboxRequest() {
   const gt = useGT();
   const m = useMessages();
   const [pending, setPending] = useState(false);
@@ -152,13 +147,7 @@ export function SandboxSheet({
   const props = { threadRef, status, binding: status.binding, machine, request, onClose };
   return (
     <Sheet
-      title={
-        step === "commits"
-          ? gt`Commits from the sandbox`
-          : step === "new"
-            ? gt`Go on in a new sandbox?`
-            : gt`Return to ${{ machine }}?`
-      }
+      title={step === "commits" ? gt`Commits from the sandbox` : gt`Return to ${{ machine }}?`}
       onClose={onClose}
       // A push can take minutes. How the others end is told in this sheet.
       dismissDisabled={request.pending && step !== "commits"}
@@ -173,8 +162,6 @@ export function SandboxSheet({
       >
         {step === "commits" ? (
           <Commits {...props} go={setStep} />
-        ) : step === "new" ? (
-          <NewSandbox {...props} go={setStep} />
         ) : bringsWork ? (
           <ReturnWithWork {...props} go={setStep} />
         ) : (
@@ -185,7 +172,7 @@ export function SandboxSheet({
   );
 }
 
-function Footer({
+export function Footer({
   error,
   children,
 }: {
@@ -329,8 +316,8 @@ function ReturnWithWork({
             )}
           </Text>
           {found.uncommitted > 0 ? (
-            <TakeUncommitted
-              count={found.uncommitted}
+            <SwitchRow
+              label={gt`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`}
               value={changes}
               disabled={pending}
               onChange={(value) => {
@@ -368,19 +355,17 @@ function ReturnWithWork({
   );
 }
 
-function TakeUncommitted({
-  count,
+export function SwitchRow({
+  label,
   value,
   disabled,
   onChange,
 }: {
-  readonly count: number;
+  readonly label: string;
   readonly value: boolean;
   readonly disabled: boolean;
   readonly onChange: (value: boolean) => void;
 }) {
-  const gt = useGT();
-  const label = gt`${plural({ count }, { one: part`Take ${{ count }} uncommitted file along`, other: part`Take ${{ count }} uncommitted files along` })}`;
   return (
     <View className="flex-row items-center justify-between gap-3">
       <Text className="shrink text-sm text-foreground">{label}</Text>
@@ -394,7 +379,7 @@ function TakeUncommitted({
   );
 }
 
-const useSandboxSnapshot = (
+export const useSandboxSnapshot = (
   { environmentId, threadId }: ScopedThreadRef,
   digest: ComputeBinding["snapshotDigest"],
 ) =>
@@ -408,7 +393,7 @@ const useSandboxSnapshot = (
   ).data;
 
 /** Names the files with credentials, which no snapshot takes. */
-function Withheld({ page }: { readonly page: ComputeSnapshotPage | null }) {
+export function Withheld({ page }: { readonly page: ComputeSnapshotPage | null }) {
   const m = useMessages();
   return page && page.snapshot.withheldCount > 0 ? (
     <Text className="text-sm text-warning-foreground">
@@ -466,107 +451,6 @@ function Return({ threadRef, status, binding, machine, request, go, onClose }: S
             )
           }
         />
-        <Button label={gt`Cancel`} fullWidth disabled={request.pending} onPress={onClose} />
-      </Footer>
-    </>
-  );
-}
-
-/** Takes the cheapest sandbox that may be made without asking, as the web's dialog does first. */
-function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps) {
-  const { environmentId, threadId } = threadRef;
-  const gt = useGT();
-  const m = useMessages();
-  const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
-  const inventory = useEnvironmentQuery(computeEnvironment.inventory(environmentId));
-  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
-  const { leftOut, sharedWith = [] } = status;
-  const [cheapest] = inventory.data ? newSandboxes(inventory.data) : [];
-  if (inventory.data !== null && cheapest === undefined)
-    return (
-      <>
-        <Text className="text-sm text-foreground">
-          <T>To create one, first turn on a provider and save spending limits.</T>
-        </Text>
-        <Footer error={request.error}>
-          <Button label={gt`Cancel`} fullWidth onPress={onClose} />
-        </Footer>
-      </>
-    );
-  return (
-    <>
-      <Text className="text-sm text-foreground">
-        <T>
-          The thread moves once no turn is running, with its files, commits, branches and stashes.
-          Running commands and terminals end.
-        </T>
-      </Text>
-      <Text className="text-sm text-foreground">
-        {sharedWith.length > 0 ? (
-          <T>
-            Files Git ignores and files that hold credentials don’t come along. This sandbox runs on
-            while other threads use it.
-          </T>
-        ) : (
-          <T>
-            Files Git ignores and files that hold credentials don’t come along. They are lost when
-            this sandbox stops after the move.
-          </T>
-        )}
-      </Text>
-      <Withheld page={page} />
-      {leftOut ? (
-        <Text className="text-sm text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
-      ) : null}
-      {computeReservesAnother(status) ? (
-        <Text className="text-sm text-foreground">
-          <T>
-            This thread has another sandbox reserved. To go on there instead, move it on the web or
-            desktop.
-          </T>
-        </Text>
-      ) : null}
-      {cheapest ? (
-        <Text className="text-sm text-foreground-muted">
-          {[
-            computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
-            ...(cheapest.hourlyMicros > 0
-              ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
-              : []),
-          ].join(" · ")}
-        </Text>
-      ) : inventory.error === null ? null : (
-        <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
-          {inventory.error}
-        </Text>
-      )}
-      <Footer error={request.error}>
-        {inventory.data === null && inventory.error !== null ? (
-          <Button label={gt`Try again`} tone="primary" fullWidth onPress={inventory.refresh} />
-        ) : (
-          <Button
-            label={gt`Start new sandbox`}
-            tone="primary"
-            fullWidth
-            loading={request.pending || cheapest === undefined}
-            disabled={computeMoving(status)}
-            onPress={() => {
-              if (cheapest === undefined) return;
-              void request.send(
-                move({
-                  environmentId,
-                  input: {
-                    threadId,
-                    bindingRevision: binding.revision,
-                    to: { kind: "new", adapterId: cheapest.adapter.adapterId },
-                    ...(leftOut ? { withoutFiles: leftOut } : {}),
-                  },
-                }),
-                onClose,
-              );
-            }}
-          />
-        )}
         <Button label={gt`Cancel`} fullWidth disabled={request.pending} onPress={onClose} />
       </Footer>
     </>

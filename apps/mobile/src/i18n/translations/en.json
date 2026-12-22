@@ -724,6 +724,7 @@
   "768276567a03861e": "Settle",
   "aad5a5d9845ece1b": ["Settle ", ["title"]],
   "ab1555e69ea98628": "New thread on branch",
+  "e5af8050272decd4": "Sandbox…",
   "646a8bc95b317f8c": "Copy thread",
   "90b4f7b247511d54": "Copy thread ID",
   "37217296b2d03faf": "Move to project…",
@@ -3848,7 +3849,23 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " open · ", ["linked"], " linked"],
+  "486b44785860e453": "Choose a sandbox…",
+  "9b4e02b033afc255": "Move to another sandbox…",
   "5737875718619901": "Sandbox",
+  "e5392e17260c6c81": "Create one or give this thread access on the web or desktop.",
+  "31b87996cd01b9bb": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+  "a5d2a75e2d91a7f2": "Start from the project’s current commit",
+  "35982e94b93330d6": "Start from another commit",
+  "ab273d734159cd94": "Start from a commit",
+  "a4156e481a1c19b4": "Start from the files already in the sandbox",
+  "944249d70784fea3": "Files to start from",
+  "f23badd83fd05191": "Full commit hash",
+  "377f4d9079ab72e8": "Uncommitted changes don’t come along.",
+  "1fdc95bd7977652c": "Files this thread left in the sandbox move to a folder beside the new ones.",
+  "decf3a495476b8ff": "For",
+  "8e052dbae6bb304d": "How long",
+  "b329b359dcf4ab7a": "No other thread can use it until the time is up or you release it.",
+  "a78e4bbde9a45c8c": "Release",
   "0cbf17448762f387": "Another machine",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
   "6e1ce29c65b7790b": [
@@ -7596,6 +7613,20 @@
   "b0e6a3f41db36fc2": "Another sandbox change is in progress. Try again in a moment.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",
+  "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
+  "c2e60f56d82c0c52": "No sandbox is running.",
+  "36b31ab8d3fc677a": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
+  "7e7c36c9d3a8ee40": "No running sandbox is available to this thread. An administrator has to set one up or give it access.",
+  "bca1d5056c6db56d": [["resources"], " free"],
+  "c64ef5b624fb8d22": "Until it stops",
+  "a753a8b0d716ad3e": "This thread may not reserve that sandbox. An admin can allow it.",
+  "04278b7bc6735998": "That sandbox is about to stop.",
+  "528118b3d676901f": ["At most ", ["total"], ": ", ["hourly"], " an hour until ", ["until"]],
+  "094f10000dc041fc": ["At most ", ["total"], ": ", ["hourly"], " an hour for ", ["duration"]],
+  "880193816d293bca": "Reserve at no extra cost",
+  "71cc7c1572b9a52d": ["Reserve for ", ["price"]],
+  "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
+  "b0852bf093b48b02": ["Reserved until ", ["until"]],
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
   "faf9a54c3da0cfa0": "Device hub",
@@ -15466,6 +15497,8 @@
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],
   "7a2f3c01c674b630": "Agent’s log",
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
+  "672685c2763f1515": "The agent's commands and file changes and this thread's terminals move to the sandbox. The conversation stays here.",
+  "fbef88b9aac20aa4": "Folders",
   "48c8ad7a92b2ad76": "Move anyway",
   "185a4b1a24eabbac": "Include these files in the snapshot?",
   "cd2411a45dc80342": "Include and take snapshot",
@@ -15486,6 +15519,7 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
+  "5a07946845b947d8": "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -15513,8 +15547,9 @@
   "d442b19b5b1051d0": ["It would leave behind ", ["files"], "."],
   "03026405cab70e81": "Everything is saved now. You can try again.",
   "20bf98d0d72fad93": "Commits from the sandbox",
-  "0bf04a4362e635ce": "Go on in a new sandbox?",
   "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
+  "eeab50854085cc43": "Move to another sandbox",
+  "1985556666eb4e8a": "Run in a sandbox",
   "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
@@ -15539,12 +15574,25 @@
     ". Files changed in the sandbox stay in the sandbox."
   ],
   "556e58b8567a34ff": ["Return to ", ["machine"]],
-  "14caa0c330bbffaf": "To create one, first turn on a provider and save spending limits.",
   "b24ac369bafb3a7e": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "2466d7f567f2cd39": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "9791b1b2b9a47c2d": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "64e0bdb81f3a158b": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "cbf8b077b6e37534": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
-  "7fe1f1465058661e": "Start new sandbox",
+  "9ac1793a6d2941fe": "Last snapshot",
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["at"], ", ", ["count"], " changed file"],
+        "other": [["at"], ", ", ["count"], " changed files"]
+      }
+    ]
+  ],
+  "ee8b50de25065431": "The current branch comes along, with its last 100 commits. So do other local branches and stashes.",
+  "6919b66379108859": "Not in the snapshot, so these are lost too:",
+  "0dc0a388878bae94": "Lose the changes made since that snapshot",
+  "aa7ee7101bcb0460": "Move",
   "abb04a985c76807e": "Close",
   "5db48bed62463610": "Nothing was changed. A new worktree keeps both.",
   "5dae4d9080e99a9e": "The sandbox’s work can’t come along",
@@ -15610,7 +15658,6 @@
     ]
   ],
   "f17df72edbff1dd4": "Commit…",
-  "67ee306fdfd77cee": "New sandbox…",
   "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -15723,6 +15770,9 @@
     ]
   ],
   "9eed094df25366fa": "Run again in a new sandbox…",
+  "89fd0463e36ccf8e": "The agent's commands and file changes and this thread's terminals move to the sandbox. The conversation stays here.",
+  "6e5a9f37b20607ca": "Folders",
+  "61293d1ce81a6d8c": "Use this sandbox",
   "276f30a02e23e13f": "Save",
   "625af5f859fca461": "Show",
   "9313fea9a6aa4268": "Hide",
@@ -15731,12 +15781,19 @@
   "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",
   "d3cdfb87d690de50": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
   "775f55eefafab661": "These files don’t come along either:",
-  "7b5c76d217b7e4da": "To create one, first turn on a provider and save spending limits.",
   "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "78d041e7faab4f71": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "c3a9dd0735a46898": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
+  "bfa5124be12107ff": "Last snapshot",
+  "4382ef22379bd6f1": "The current branch comes along, with its last 100 commits. So do other local branches and stashes.",
+  "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
+  "c44244265efa491d": "Create one or give this thread access on the web or desktop.",
+  "5af3cce488d3f75c": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+  "8fedcc748d6b02a4": "Uncommitted changes don’t come along.",
+  "1272acf24550e47a": "Files this thread left in the sandbox move to a folder beside the new ones.",
+  "98c4241702fd8c7f": "For",
+  "db26d851da457c37": "No other thread can use it until the time is up or you release it.",
   "d909cc1335ca7bb0": "Branch",
-  "232f6f5fc157165f": "Git hooks don’t run.",
-  "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t."
+  "232f6f5fc157165f": "Git hooks don’t run."
 }

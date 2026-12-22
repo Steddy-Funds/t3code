@@ -9,15 +9,20 @@ import {
   computeProviderName,
   computeShortName,
   computeWithheldLabel,
-  formatMicros,
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import {
+  computeMoveChoice,
+  computeNoChoiceLabel,
+  computeReservations,
+  computeReservedLabel,
+  computeSandboxChoice,
+} from "@t3tools/client-runtime/state/compute-choice";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import {
   computeMoveNote,
   computeSwitchCost,
-  newSandboxes,
   takesNew,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
@@ -34,7 +39,6 @@ import type {
   ComputeEligibility,
   ComputeHold,
   ComputeInventory,
-  ComputeMoveTo,
   ComputeReturnResult,
   ComputeSandboxTarget,
   ComputeSnapshotPage,
@@ -259,29 +263,10 @@ function useTargets({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQuery(computeEnvironment.targets({ environmentId, input: { threadId } }));
 }
 
-/** Sandboxes that have not answered yet. A new one is known before the inventory lists it. */
-function startingTargets(
-  inventory: ComputeInventory | null,
-  created: ComputeSandboxTarget | null,
-  ready: readonly ComputeEligibility[],
-) {
-  const known = (inventory?.items ?? []).map(({ target }) => target);
-  if (created && !known.some((target) => sameComputeTarget(target, created))) known.push(created);
-  return known.filter(
-    (target) =>
-      (target.status === "starting" ||
-        (target.status === "running" && target.lastPingAtMs === null)) &&
-      !ready.some((option) => sameComputeTarget(option.target, target)),
-  );
-}
-
-/**
- * What the thread may move into, except the sandbox it is in, and which one is chosen. One it
- * reserved comes first, also on the way back from the step that reserved it.
- */
+/** What the thread may move into, asked again until a sandbox that starts has answered. */
 function useSandboxChoice(
   threadRef: ScopedThreadRef,
-  { binding, holds = [] }: ComputeBindingStatus,
+  status: ComputeBindingStatus,
   created: ComputeSandboxTarget | null,
 ) {
   const { environmentId } = threadRef;
@@ -291,23 +276,8 @@ function useSandboxChoice(
     admin ? computeEnvironment.inventory(environmentId) : null,
   );
   const [picked, setPicked] = useState<string | null>(created?.targetId ?? null);
-
-  const options = (targets.data ?? []).filter(
-    ({ target }) => binding === null || !sameComputeTarget(target, binding.target),
-  );
-  const holdOn = (option: ComputeEligibility | undefined) =>
-    holds.find(
-      ({ kind, state, target }) =>
-        kind === "exclusive" &&
-        (state === "held" || state === "consumed") &&
-        option !== undefined &&
-        sameComputeTarget(target, option.target),
-    );
-  const chosen =
-    options.find(({ target }) => target.targetId === picked) ?? options.find(holdOn) ?? options[0];
-  const hold = holdOn(chosen);
-  const starting = startingTargets(inventory, created, targets.data ?? []);
-  const waits = starting.length > 0 && !targets.isPending;
+  const choice = computeSandboxChoice(status, targets.data, inventory, picked, created);
+  const waits = choice.starting.length > 0 && !targets.isPending;
   const checkAgain = useEffectEvent(targets.refresh);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until a starting sandbox answers, which nothing announces
   useEffect(() => {
@@ -315,20 +285,7 @@ function useSandboxChoice(
     const timer = setTimeout(() => checkAgain(), 3000);
     return () => clearTimeout(timer);
   }, [waits]);
-  return {
-    admin,
-    targets,
-    inventory,
-    options,
-    chosen,
-    picked,
-    setPicked,
-    hold,
-    starting,
-    // Using a metered sandbox spends money, so it starts with a reservation whose price was shown.
-    // One made for another thread is paid for already.
-    reserveFirst: chosen?.target.cost.kind === "metered" && !chosen.shared && hold === undefined,
-  };
+  return { ...choice, admin, targets, inventory, picked, setPicked };
 }
 
 function ChooseSandbox({
@@ -340,6 +297,7 @@ function ChooseSandbox({
 }: StepProps & { readonly created: ComputeSandboxTarget | null }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
   const canBind = useAtomValue(computeEnvironment.bind.permissionAtom(environmentId));
   const hostName = useSandboxHostName(environmentId);
   const { admin, targets, inventory, options, chosen, setPicked, hold, starting, reserveFirst } =
@@ -453,11 +411,7 @@ function ChooseSandbox({
           <SandboxStart {...field} />
         </>
       ) : targets.error === null && others.length === 0 && starting.length === 0 ? (
-        <p>
-          {admin
-            ? gt`No sandbox is running.`
-            : gt`No running sandbox is available to this thread. An administrator has to set one up or give it access.`}
-        </p>
+        <p>{computeNoChoiceLabel(false, admin, m)}</p>
       ) : null}
       <StartingSandboxes starting={starting} hostName={hostName} />
       <Reservations threadRef={threadRef} status={status} />
@@ -624,9 +578,7 @@ function Folders({ roots }: { readonly roots: readonly string[] }) {
 
 /** Everything the thread has reserved, also a sandbox it left or may no longer use. */
 function Reservations({ threadRef, status }: Pick<StepProps, "threadRef" | "status">) {
-  const holds = (status.holds ?? []).filter(
-    ({ kind, state }) => kind === "exclusive" && state !== "released",
-  );
+  const holds = computeReservations(status);
   return holds.length === 0 ? null : <ReservationList threadRef={threadRef} holds={holds} />;
 }
 
@@ -663,7 +615,7 @@ function Reservation({
   readonly hold: ComputeHold;
   readonly name: string | undefined;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const format = useClientSettings((settings) => settings.timestampFormat);
   const release = useAtomCommand(computeEnvironment.release, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
@@ -675,9 +627,7 @@ function Reservation({
           {name === undefined ? null : (
             <span className="block truncate font-medium">{computeShortName(name)}</span>
           )}
-          {hold.reservedMicros > 0
-            ? gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`
-            : gt`Reserved until ${{ until }}`}
+          {computeReservedLabel(hold, until, m)}
         </span>
         <Button
           variant="outline"
@@ -1023,58 +973,26 @@ function MoveSandbox({
   onClose,
   created,
 }: BoundProps & { readonly created: ComputeSandboxTarget | null }) {
-  const { environmentId, threadId } = threadRef;
+  const { environmentId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
-  const {
-    admin,
-    targets,
-    inventory,
-    options,
-    chosen,
-    picked,
-    setPicked,
-    hold,
-    starting,
-    reserveFirst,
-  } = useSandboxChoice(threadRef, status, created);
+  const choice = useSandboxChoice(threadRef, status, created);
+  const { admin, targets, inventory, options, picked, setPicked, starting, reserveFirst } = choice;
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const [accepted, setAccepted] = useState(false);
-  const { snapshotDigest, revision: bindingRevision } = binding;
+  const { snapshotDigest } = binding;
   const { leftOut } = status;
-  // While the sandbox answers, everything in it comes along. Otherwise only a snapshot is left.
-  const planned = computeActions(binding, status.connection).has("move");
-  const fresh = planned && inventory ? newSandboxes(inventory) : [];
-  const madeNew =
-    picked === null && hold === undefined ? fresh[0] : fresh.find(({ key }) => key === picked);
-  const existing = madeNew ? undefined : chosen;
-  const target = existing && {
-    targetId: existing.target.targetId,
-    generation: existing.target.generation,
-  };
-  const to: ComputeMoveTo | null = madeNew
-    ? { kind: "new", adapterId: madeNew.adapter.adapterId }
-    : target
-      ? { kind: "sandbox", target }
-      : null;
-  const request = () => {
-    if (planned)
-      return (
-        to &&
-        move({
-          environmentId,
-          input: { threadId, bindingRevision, to, ...(leftOut ? { withoutFiles: leftOut } : {}) },
-        })
-      );
-    return target && snapshotDigest !== null && accepted
-      ? replace({
-          environmentId,
-          input: { threadId, bindingRevision, snapshotDigest, target, acceptRecoveryGap: true },
-        })
-      : null;
-  };
+  const {
+    planned,
+    fresh,
+    existing,
+    value,
+    move: moveInput,
+    replace: replaceInput,
+  } = computeMoveChoice(binding, status, inventory, choice, picked, accepted);
   return (
     <SandboxView
       title={gt`Move to another sandbox`}
@@ -1099,15 +1017,11 @@ function MoveSandbox({
         ) : (
           <Button
             size="sm"
-            disabled={
-              pending ||
-              (planned
-                ? to === null || computeMoving(status)
-                : target === undefined || snapshotDigest === null || !accepted)
-            }
+            disabled={pending || (moveInput === null && replaceInput === null)}
             onClick={() => {
-              const sent = request();
-              if (sent) void send(sent, onClose);
+              if (moveInput) void send(move({ environmentId, input: moveInput }), onClose);
+              else if (replaceInput)
+                void send(replace({ environmentId, input: replaceInput }), onClose);
             }}
           >
             <T context="verb, move the thread to the chosen sandbox">Move</T>
@@ -1122,23 +1036,14 @@ function MoveSandbox({
           <SandboxTargets
             options={options}
             fresh={fresh}
-            value={madeNew?.key ?? existing?.target.targetId}
+            value={value}
             onChange={setPicked}
             hostName={hostName}
           />
           {existing?.shared ? <SharedSandbox /> : null}
         </>
       ) : targets.error === null && starting.length === 0 ? (
-        <p>
-          {admin ? (
-            <T>No other sandbox is ready for this thread.</T>
-          ) : (
-            <T>
-              No other running sandbox is available to this thread. An administrator has to set one
-              up or give it access.
-            </T>
-          )}
-        </p>
+        <p>{computeNoChoiceLabel(true, admin, m)}</p>
       ) : null}
       <StartingSandboxes starting={starting} hostName={hostName} />
       <CreateSandbox

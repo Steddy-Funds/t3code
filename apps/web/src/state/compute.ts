@@ -69,16 +69,8 @@ export const allSandboxesAtom = sandboxes.allAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
-const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
-      get(sandboxes.supportedAtom(environmentId)) &&
-      get(computeEnvironment.bind.permissionAtom(environmentId)),
-  ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
-);
-
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
-  appAtomRegistry.get(canUseSandboxAtom(environmentId));
+  appAtomRegistry.get(sandboxes.usableAtom(environmentId));
 
 /** The servers with sandbox settings: to change, or to read there that an administrator can. */
 export const sandboxSettingsEnvironmentIdsAtom = Atom.make((get) =>

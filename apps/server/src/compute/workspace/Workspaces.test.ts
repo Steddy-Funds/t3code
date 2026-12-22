@@ -40,6 +40,7 @@ import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, readBase } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
+import { runLogName, runLogs } from "./RunLogs.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
   bindingOf,
@@ -275,15 +276,32 @@ describe("ComputeWorkspaces", () => {
           revision: 1,
           binding: bindingOf(threadId, { snapshotDigest: snapshot.digest }),
         });
-        yield* removeUnused(store, blobs, 0);
+        const logs = runLogs(stateDir);
+        const log = NodePath.join(logs, runLogName(run.attemptId));
+        write(logs, "unknown.jsonl", "{}\n");
+        write(logs, NodePath.basename(log), "{}\n");
+        const clean = (beforeMs: number) =>
+          removeUnused(store, blobs, logs, beforeMs).pipe(Effect.provide(NodeServices.layer));
+        yield* clean(0);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
-        yield* removeUnused(store, blobs, Infinity);
+        yield* clean(Infinity);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        assert.deepStrictEqual(NodeFS.readdirSync(logs), [NodePath.basename(log)]);
         assert.isNull(yield* store.snapshots.get(unnamed.digest));
-        // Once the run has ended, only the list of what it started from stays.
-        yield* store.runs.replace({ ...run, endedAtMs: 2, outcome: "succeeded" }, 1);
-        yield* removeUnused(store, blobs, Infinity);
-        assert.isNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        // What an ended run left stays for two weeks. Its files go first when there is no room.
+        const day = 24 * 60 * 60_000;
+        const endedAtMs = 1e13;
+        yield* store.runs.replace({ ...run, endedAtMs, outcome: "succeeded" }, 1);
+        yield* clean(endedAtMs + 13 * day);
+        assert.isAbove((yield* workspaces.keptBytes(later)) ?? 0, 0);
+        assert.strictEqual((yield* workspaces.runFile(run, "log"))?.sizeBytes, 3);
+        NodeFS.truncateSync(log, 5 * 1024 ** 3);
+        yield* clean(endedAtMs + 13 * day);
+        assert.isNull(yield* workspaces.keptBytes(later));
+        assert.isTrue(NodeFS.existsSync(log));
+        yield* clean(endedAtMs + 15 * day);
+        assert.isNull(yield* workspaces.runFile(run, "log"));
+        // The list of what it started from stays.
         assert.deepStrictEqual((yield* store.snapshots.get(later.digest))?.value, later);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(snapshot.digest)));
 

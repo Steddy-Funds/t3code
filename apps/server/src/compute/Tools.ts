@@ -19,9 +19,11 @@ import {
   ComputeThreadInput,
   ComputeInlineOperation,
   type ComputeOperation,
+  NonNegativeInt,
   TrimmedNonEmptyString,
   type ComputeCommits,
   type ComputeFailure,
+  type ComputeRunRecord,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -32,6 +34,7 @@ import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
+import { RUNS_AT_A_TIME } from "./Runs.ts";
 import { problemText } from "./workspace/Commits.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
@@ -99,6 +102,12 @@ function broughtOut(found: ComputeCommits) {
     ...(pushProblem ? { problems: [pushProblem.message] } : {}),
   };
 }
+
+const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
+  ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
+  ...(run.failureCode && { failureCode: run.failureCode }),
+  harness: runtime.driver,
+});
 
 const decodeDispatch = Schema.decodeUnknownEffect(ComputeDispatchInput);
 const dispatchFields = Struct.omit(ComputeDispatchInput.fields, ["operation", "threadId"]);
@@ -244,10 +253,20 @@ export const computeTools = [
     (s, a, i) => s.offload(a, i),
   ),
   tool(
+    "list_compute_runs",
+    `List what ran in sandboxes in this thread and in the threads that do a task for it, newest first, ${RUNS_AT_A_TIME} at a time: when, how it ended, with which harness, and what it cost. Runs on the user's machine are not in it. For older ones, pass the last \`startedAtMs\` as \`beforeMs\`. Use read_compute_run for one of them.`,
+    Schema.Struct({ beforeMs: Schema.optionalKey(NonNegativeInt) }),
+    (s, a, i) => s.runs(a, i).pipe(Effect.map((runs) => ({ runs: runs.map(listedRun) }))),
+  ),
+  tool(
     "read_compute_run",
-    "Read the workspace, skills, policy and outcome recorded for this thread's run.",
-    ComputeRunInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.runRecord(a, i),
+    "Read how one run in a sandbox was set up and ended: the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it. `log` and `instructions` give only a size, since the user downloads them in the thread. For a run of another thread in that list, pass its `threadId` as `childThreadId`.",
+    Schema.Struct({
+      runId: ComputeRunInput.fields.runId,
+      childThreadId: Schema.optionalKey(ThreadId),
+    }),
+    (s, a, { runId, threadId, childThreadId }) =>
+      s.run(a, { runId, threadId: childThreadId ?? threadId }),
   ),
   tool(
     "request_machine_access",
@@ -258,13 +277,18 @@ export const computeTools = [
   ...dispatchTools,
 ];
 
-/** What a thread needs to get into a sandbox. The rest only helps once it has one. */
+/**
+ * What a thread needs to get into a sandbox, and to see what ran in those of its tasks. The rest only
+ * helps once it has one.
+ */
 const entry = new Set([
   "get_compute_binding",
   "list_compute",
   "create_compute",
   "bind_compute",
   "stop_compute",
+  "list_compute_runs",
+  "read_compute_run",
 ]);
 export const isEntryTool = (name: string) => entry.has(name);
 const byName = new Map(computeTools.map((t) => [t.name, t]));

@@ -420,6 +420,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
+      keptBytes: () => Effect.succeed(1),
+      runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       prepare: (access, source) =>
         state.fail
@@ -3114,25 +3116,57 @@ it.effect.each(["sandbox", "raw"] as const)(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("shows a run record only to a session that may use its thread", () =>
-  Effect.gen(function* () {
-    const { store, service } = yield* fixture([docker]);
-    yield* service.bind(owner, bind);
-    const context = yield* service.session(owner, { threadId });
-    if (!context) return assert.fail("a bound thread needs a session");
-    const attemptId = RunAttemptId.make("attempt");
-    yield* admitRun(store, {
-      attempt: { id: attemptId, runId: RunId.make("run") },
-      binding: context.binding,
-      context,
-      ...admission,
-    });
-    const { outcome } = yield* service.runRecord(owner, { threadId, attemptId });
-    assert.equal(outcome, "admitted");
-    const denied = [
-      service.runRecord(other, { threadId, attemptId }),
-      service.runRecord(other, { threadId: otherId, attemptId }),
-    ];
-    for (const read of denied) assert.equal((yield* read.pipe(Effect.flip)).code, "denied");
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "shows a run only to those who operate its thread and to the thread it does a task for",
+  () =>
+    Effect.gen(function* () {
+      const { store, service } = yield* fixture([docker]);
+      yield* service.bind(owner, bind);
+      const context = yield* service.session(owner, { threadId });
+      if (!context) return assert.fail("a bound thread needs a session");
+      const attemptId = RunAttemptId.make("attempt");
+      yield* admitRun(store, {
+        attempt: { id: attemptId, runId: RunId.make("run") },
+        binding: context.binding,
+        context,
+        ...admission,
+      });
+      const run = { threadId, runId: RunId.make("run") };
+      const file = { threadId, attemptId, file: "log" as const };
+      const [first] = (yield* service.run(owner, run)).attempts;
+      assert.equal(first?.outcome, "admitted");
+      assert.equal(first?.sandboxName, docker.name);
+      assert.isUndefined(first?.log);
+      const reader: ComputeActor = {
+        ...admin,
+        scopes: ["orchestration:read", "filesystem:read", "compute:admin"],
+      };
+      const denied = [
+        service.run(other, run),
+        service.run(reader, run),
+        service.runs(other, { threadId }),
+        service.runFile(other, file),
+        service.runFile(reader, file),
+        service.runFile(admin, { ...file, threadId: otherId }),
+      ];
+      for (const read of denied) assert.equal((yield* read.pipe(Effect.flip)).code, "denied");
+      assert.equal(
+        (yield* service.run(other, { ...run, threadId: otherId }).pipe(Effect.flip)).code,
+        "not_found",
+      );
+      assert.equal((yield* service.runFile(admin, file)).path, "/run");
+
+      // The parent of a task reads its runs and finds them in its own list.
+      yield* store.delegations.insert({
+        threadId,
+        parentThreadId: otherId,
+        inheritedGrantIds: [],
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdAtMs: now,
+      });
+      assert.lengthOf((yield* service.run(other, run)).attempts, 1);
+      assert.lengthOf(yield* service.runs(other, { threadId: otherId }), 1);
+      assert.lengthOf(yield* service.runs(other, { threadId: otherId, beforeMs: now }), 0);
+    }).pipe(Effect.provide(layer)),
 );

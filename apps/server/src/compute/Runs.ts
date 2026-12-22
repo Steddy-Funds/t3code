@@ -1,0 +1,137 @@
+import type {
+  ComputeRun,
+  ComputeRunAttempt,
+  ComputeRunInput,
+  ComputeRunKept,
+  ComputeRunRecord,
+  RunAttemptId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+
+import type { ComputeActor } from "./ComputePorts.ts";
+import { failure, lineage, publicResult, required, sameTarget } from "./Core.ts";
+import type { ControllerPorts } from "./Routing.ts";
+
+/** How many runs an agent's list holds at a time. */
+export const RUNS_AT_A_TIME = 50;
+
+export interface ComputeRunsInput {
+  readonly threadId: ThreadId;
+  /** Only runs that started before this. */
+  readonly beforeMs?: number;
+}
+
+export interface ComputeRunFileInput {
+  readonly threadId: ThreadId;
+  readonly attemptId: RunAttemptId;
+  readonly file: "log" | "instructions";
+}
+
+const reachedAgent = ({ outcome }: ComputeRunRecord) =>
+  outcome !== "admitted" && outcome !== "denied";
+
+/** What ran in sandboxes, for the people who operate the thread and for its own agents. */
+export function runs({ environmentId, store, policy, workspaces }: ControllerPorts) {
+  /** An agent reads the runs of its thread and of the threads that do a task for it. */
+  const mayRead = Effect.fnUntraced(function* (actor: ComputeActor, threadId: ThreadId) {
+    if (actor.kind === "client") {
+      if (!actor.scopes.includes("orchestration:operate"))
+        return yield* failure("denied", "permission");
+      return yield* policy.resolve(actor, threadId);
+    }
+    if (!(yield* lineage(store, threadId, "fork")).has(actor.threadId))
+      return yield* failure("denied", "permission");
+    return yield* policy.resolve(actor, actor.threadId);
+  });
+
+  const kept = (file: { readonly sizeBytes: number } | null): ComputeRunKept =>
+    file ? { sizeBytes: file.sizeBytes } : "removed";
+
+  const filesOf = Effect.fnUntraced(function* ({ snapshotDigest, workspaceId }: ComputeRunRecord) {
+    const row = snapshotDigest ? yield* store.snapshots.get(snapshotDigest) : null;
+    if (!row) {
+      const commit = (yield* store.workspaces.get(workspaceId))?.value.startCommit;
+      return commit ? { kind: "commit" as const, commit } : null;
+    }
+    const { value: snapshot } = row;
+    const sizeBytes = yield* workspaces.keptBytes(snapshot);
+    return {
+      kind: "saved" as const,
+      savedAtMs: snapshot.verifiedAtMs,
+      changed: snapshot.entries.length,
+      withheld: snapshot.withheld.slice(0, 100),
+      withheldCount: snapshot.withheldCount,
+      contents: kept(sizeBytes === null ? null : { sizeBytes }),
+    };
+  });
+
+  const attemptOf = Effect.fnUntraced(function* (
+    record: ComputeRunRecord,
+  ): Effect.fn.Return<ComputeRunAttempt, Effect.Error<ReturnType<typeof filesOf>>> {
+    const target = (yield* store.targets.get(record.target.targetId))?.value;
+    const grants = yield* Effect.forEach(record.policy.grantRevisions, ({ grantId }) =>
+      store.grants.get(grantId),
+    );
+    const jobs = yield* Effect.forEach(record.jobs, (id) => store.jobs.get(id));
+    return {
+      ...record,
+      ...(target && sameTarget(target, record.target) && { sandboxName: target.name }),
+      ...(target?.environmentId === environmentId && { machineName: yield* policy.thisMachine }),
+      files: yield* filesOf(record),
+      grants: grants.flatMap((grant) => (grant ? [grant.value.scope] : [])),
+      jobs: jobs.flatMap((job) => {
+        if (!job) return [];
+        const { jobId, kind, state, startedAtMs, exit } = job.value;
+        return [{ jobId, kind, state, startedAtMs, endedAtMs: exit?.confirmedAtMs ?? null }];
+      }),
+      ...(record.instructionsDigest && {
+        instructions: kept(yield* workspaces.runFile(record, "instructions")),
+      }),
+      ...(reachedAgent(record) && { log: kept(yield* workspaces.runFile(record, "log")) }),
+    };
+  });
+
+  return {
+    run: Effect.fn("ComputeService.run")(function* (
+      actor: ComputeActor,
+      { threadId, runId }: ComputeRunInput,
+    ): Effect.fn.Return<ComputeRun, Effect.Error<ReturnType<typeof attemptOf>>> {
+      yield* mayRead(actor, threadId);
+      const records = yield* store.runs.attempts(threadId, runId);
+      if (!records.length) return yield* failure("not_found");
+      return {
+        threadId,
+        runId,
+        attempts: yield* Effect.forEach(records, ({ value }) => attemptOf(value)),
+      };
+    }, publicResult),
+    /** The newest first, with those of the threads that do a task for this one. */
+    runs: Effect.fn("ComputeService.runs")(function* (
+      actor: ComputeActor,
+      { threadId, beforeMs = Number.MAX_SAFE_INTEGER }: ComputeRunsInput,
+    ) {
+      yield* mayRead(actor, threadId);
+      const rows = yield* store.runs.family(threadId, beforeMs, RUNS_AT_A_TIME);
+      return rows.map(({ value }) => value);
+    }, publicResult),
+    /** A file to download. Whoever gets its path may read it. */
+    runFile: Effect.fn("ComputeService.runFile")(function* (
+      actor: ComputeActor,
+      { threadId, attemptId, file }: ComputeRunFileInput,
+    ) {
+      yield* mayRead(actor, threadId);
+      const { value: record } = yield* required(yield* store.runs.get(attemptId));
+      if (record.threadId !== threadId) return yield* failure("denied", "permission");
+      const found = yield* workspaces.runFile(record, file);
+      if (!found) return yield* failure("not_found", "digest");
+      const started = DateTime.formatIso(DateTime.makeUnsafe(record.startedAtMs));
+      const name = `sandbox-run-${started.slice(0, 19).replaceAll(":", "-")}`;
+      return {
+        path: found.path,
+        fileName: file === "log" ? `${name}.jsonl` : `${name}-instructions.md`,
+      };
+    }, publicResult),
+  };
+}

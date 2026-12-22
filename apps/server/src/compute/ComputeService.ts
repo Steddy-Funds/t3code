@@ -36,6 +36,7 @@ import type {
   ComputeMoveInput,
   ComputeReplaceInput,
   ComputeRevokeInput,
+  ComputeRun,
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
@@ -66,6 +67,7 @@ import type {
   ComputeChildWorkInput,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
+import type { ComputeRunFileInput, ComputeRunsInput } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
@@ -191,6 +193,13 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<ComputeSandboxStart, ComputeStartFailure>;
     /** Leaves and stops what `startSandbox` made, for a thread that starts on this machine. */
     readonly dropSandbox: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
-    readonly runRecord: Call<ComputeRunInput, ComputeRunRecord>;
+    readonly run: Call<ComputeRunInput, ComputeRun>;
+    /** The newest first, with those of the threads that do a task for this one. */
+    readonly runs: Call<ComputeRunsInput, ReadonlyArray<ComputeRunRecord>>;
+    /** A run's log or instructions, on this machine. */
+    readonly runFile: Call<
+      ComputeRunFileInput,
+      { readonly path: string; readonly fileName: string }
+    >;
   }
 >()("t3/compute/ComputeService") {}

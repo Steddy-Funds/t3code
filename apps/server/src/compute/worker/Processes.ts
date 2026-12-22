@@ -70,6 +70,8 @@ export interface JobAccount {
   readonly uid: number;
   readonly gid: number;
   readonly home: string;
+  /** Where its jobs look for programs. Root never does: a job may be able to write there. */
+  readonly path: string;
 }
 
 type Command = [string, ...string[]];

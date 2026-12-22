@@ -48,13 +48,16 @@ export const returns = (
       digest ? yield* store.snapshots.get(digest) : null,
       "digest",
     );
-    const { leftOut } = snapshot;
+    // A turn that began meanwhile would go on in the sandbox, after the save.
+    yield* mayLeave(threadId);
+    const { leftOut, withheldCount } = snapshot;
     const done = (left: ComputeBindingStatus, folder?: { path: string; branch: string | null }) => ({
       kind: "returned" as const,
       status: left,
       ...(folder && { worktreePath: folder.path }),
       ...(folder?.branch && { branch: folder.branch }),
       ...(leftOut && { leftOut }),
+      ...(withheldCount && { withheldCount }),
     });
     const go = Effect.fnUntraced(function* (
       folder: { path: string; branch: string | null },

@@ -107,6 +107,29 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
   );
 }
 
+/** For a sandbox that ended and that T3 Code doesn’t replace by itself, since a person made it. */
+export function StartSandboxAgain({ threadRef, status }: SwitchProps) {
+  const gt = useGT();
+  const { allowed, pending, error, switchTo } = useSwitch({ threadRef, status });
+  const asked = status.switching?.to === "sandbox";
+  if (!allowed || status.connection !== "stopped") return null;
+  if (!asked && (status.continues || status.cannotContinue)) return null;
+  return (
+    <View className="gap-0.5">
+      {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
+      <View className="-ml-5 flex-row">
+        <Button
+          label={asked ? gt`Cancel` : gt`Start again`}
+          tone="text"
+          size="compact"
+          disabled={pending}
+          onPress={() => void switchTo(asked ? null : "sandbox")}
+        />
+      </View>
+    </View>
+  );
+}
+
 /** Takes a thread out of its sandbox with its next message. */
 export function SwitchToMachine({ threadRef, status }: SwitchProps) {
   const gt = useGT();

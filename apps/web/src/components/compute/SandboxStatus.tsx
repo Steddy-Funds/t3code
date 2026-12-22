@@ -382,6 +382,30 @@ export function SandboxSwitchActions({
   );
 }
 
+/** For a sandbox that ended and that T3 Code doesn’t replace by itself, since a person made it. */
+function StartAgain({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
+  const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
+  const asked = status.switching?.to === "sandbox";
+  if (!allowed || (!asked && (status.continues || status.cannotContinue))) return null;
+  return (
+    <>
+      {error ? (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      ) : null}
+      <Button
+        size="xs"
+        variant={asked ? "ghost" : "outline"}
+        disabled={pending}
+        onClick={() => switchTo(asked ? null : "sandbox")}
+      >
+        {asked ? <T>Cancel</T> : <T>Start again</T>}
+      </Button>
+    </>
+  );
+}
+
 function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
   const gt = useGT();
@@ -390,6 +414,7 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
   return allowed ? (
     <>
+      {connection === "stopped" ? <StartAgain threadRef={threadRef} status={status} /> : null}
       {!continues && !cannotContinue && computeActions(binding, connection).has("replace") ? (
         <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
           {connection === "stopped" ? <T>Choose a sandbox…</T> : <T>Move to another sandbox…</T>}

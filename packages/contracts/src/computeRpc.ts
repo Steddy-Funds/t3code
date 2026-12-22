@@ -126,6 +126,8 @@ export const ComputeReturnResult = Schema.Union([
     branch: Schema.optionalKey(Schema.String),
     /** What the last save left out. It stays in the sandbox. */
     leftOut: Schema.optionalKey(ComputeLeftOut),
+    /** Files with credentials. They stay there too. */
+    withheldCount: Schema.optionalKey(NonNegativeInt),
   }),
   Schema.Struct({
     kind: Schema.Literal("clash"),

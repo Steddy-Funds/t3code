@@ -1249,6 +1249,39 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("replaces a sandbox that a person made only when they ask for it", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* bySetting();
+    state.targets = [docker];
+    yield* service.list(admin, { threadId });
+    const { revision: bindingRevision } = yield* service.bind(admin, bind);
+    yield* service.capture(admin, { threadId, bindingRevision, clientRequestId: "save" });
+    const input = { threadId, bindingRevision, to: "sandbox" as const };
+    const ask = service.switchTo(admin, { ...input, clientRequestId: "again" });
+    assert.equal((yield* ask.pipe(Effect.flip)).code, "invalid_request");
+
+    state.targets = [];
+    yield* service.list(admin, { threadId });
+    const status = service.binding(admin, { threadId });
+    const ended = yield* status;
+    assert.equal(ended.connection, "stopped");
+    assert.notProperty(ended, "continues");
+    const agent = service.switchTo(owner, { ...input, clientRequestId: "agent" });
+    assert.equal((yield* agent.pipe(Effect.flip)).code, "invalid_request");
+
+    yield* ask;
+    assert.isTrue((yield* status).continues);
+    state.createdName = "next";
+    const next = yield* service.startSandbox({
+      threadId,
+      source: null,
+      onProgress: () => Effect.void,
+    });
+    assert.deepInclude(next, { targetName: "next", restoredAtMs: now });
+    assert.notProperty(yield* status, "switching");
+  }).pipe(Effect.provide(layer)),
+);
+
 const eventually = Effect.fnUntraced(function* <E>(check: Effect.Effect<boolean, E>) {
   for (let second = 0; second < 100; second++) {
     if (yield* check) return;
@@ -2558,6 +2591,17 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     const agent = yield* service.returnToMachine(owner, input, places).pipe(Effect.flip);
     assert.equal(agent.code, "denied");
 
+    // A turn that begins while the files are saved, and then one that already runs.
+    state.whileSaving = Effect.sync(() => void (state.inTurn = true));
+    for (let i = 0; i < 2; i++)
+      assert.equal(
+        (yield* service.returnToMachine(admin, input, places).pipe(Effect.flip)).code,
+        "busy",
+      );
+    assert.deepEqual([...used, ...made], []);
+    state.whileSaving = Effect.void;
+    state.inTurn = false;
+
     const files = Array.from({ length: 60 }, (_, at) => `file-${at}`);
     state.arrival = { kind: "clash", files, diverged: false };
     const clash = yield* service.returnToMachine(admin, input, places);
@@ -2568,7 +2612,12 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     state.arrival = { kind: "arrived", branch: "t3/thread", commits: true, uncommitted: 2 };
     const beside = { ...input, newWorktree: true } as const;
     const returned = yield* service.returnToMachine(admin, beside, places);
-    assert.deepInclude(returned, { kind: "returned", worktreePath: "/new", branch: "t3/thread" });
+    assert.deepInclude(returned, {
+      kind: "returned",
+      worktreePath: "/new",
+      branch: "t3/thread",
+      withheldCount: 5000,
+    });
     assert.deepEqual([made, used], [["t3/thread"], ["/new"]]);
     assert.isNull((yield* service.binding(owner, { threadId })).binding);
     assert.deepInclude(yield* service.returned(threadId), {

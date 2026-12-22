@@ -12,6 +12,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
+import { goesOn } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -148,6 +149,13 @@ export function switches(
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
       return yield* failure("denied", "policy");
+    const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
+    // A person can ask for another sandbox once the one they chose has ended.
+    const again = to === "sandbox" && binding !== null && actor.kind === "client";
+    if (again) {
+      if (!(yield* isGone(store, binding))) return yield* failure("invalid_request", "workspace");
+      if (!(yield* goesOn(ports, threadId))) return yield* failure("denied", "grant");
+    }
     const requestedAtMs = yield* Clock.currentTimeMillis;
     return yield* store.transaction(
       Effect.gen(function* () {
@@ -158,7 +166,7 @@ export function switches(
         if (to) {
           yield* openThread(store, threadId);
           const { binding, move, onMachine } = status;
-          if (to === "machine" ? binding?.state !== "bound" : binding !== null || !onMachine)
+          if (to === "machine" ? binding?.state !== "bound" : binding ? !again : !onMachine)
             return yield* failure("invalid_request", "workspace");
           if (move && !move.problem) return yield* failure("busy", "workspace");
         }

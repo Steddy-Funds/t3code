@@ -50,7 +50,7 @@ import { useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch";
 
 /** Above the composer: the sandbox this thread runs in or left, and nothing on any other thread. */
 export function ThreadSandboxBar({
@@ -125,7 +125,7 @@ function BoundSandbox({
       </Pressable>
       {startShown ? null : (
         <>
-          <SandboxNote status={status} binding={binding} />
+          <SandboxNote threadRef={threadRef} status={status} binding={binding} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
           <SandboxSwitch threadRef={threadRef} status={status} />
         </>
@@ -145,15 +145,19 @@ function BoundSandbox({
 
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
+  threadRef,
   status,
   binding,
 }: {
+  readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
   const { connection, continues = false } = status;
   const m = useMessages();
-  const lost = connection === "stopped" || connection === "unreachable";
+  const lost =
+    connection === "unreachable" ||
+    (connection === "stopped" && status.cannotContinue !== undefined);
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
@@ -164,6 +168,7 @@ function SandboxNote({
           <T>To go on, move or return the thread in T3 Code on the web or desktop.</T>
         </Text>
       ) : null}
+      <StartSandboxAgain threadRef={threadRef} status={status} />
     </View>
   ) : null;
 }

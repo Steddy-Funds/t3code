@@ -57,7 +57,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch.tsx";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch.tsx";
 
 /** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in or left, and nothing on other threads. */
 export function ThreadSandboxBar({
@@ -144,7 +144,7 @@ function BoundSandbox({
       </Pressable>
       {startShown ? null : (
         <>
-          <SandboxNote status={status} binding={binding} />
+          <SandboxNote threadRef={threadRef} status={status} binding={binding} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
           <SandboxSwitch threadRef={threadRef} status={status} />
         </>
@@ -163,16 +163,20 @@ function BoundSandbox({
 
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
+  threadRef,
   status,
   binding,
 }: {
+  readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
   const { connection, continues = false } = status;
   const theme = useTheme();
   const m = useMessages();
-  const lost = connection === "stopped" || connection === "unreachable";
+  const lost =
+    connection === "unreachable" ||
+    (connection === "stopped" && status.cannotContinue !== undefined);
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
   return note ? (
     <View layout={{ gap: 2, paddingLeft: 20 }}>
@@ -183,6 +187,7 @@ function SandboxNote({
           {m(msg("To go on, move or return the thread in T3 Code on the web or desktop."))}
         </Detail>
       ) : null}
+      <StartSandboxAgain threadRef={threadRef} status={status} />
     </View>
   ) : null;
 }

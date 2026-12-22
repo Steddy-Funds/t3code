@@ -76,6 +76,12 @@ export async function arrive(
   const touched = new Set([...moved, ...wanted.keys()]);
   const status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=no"];
   const changed = new Set((await gitRecords(status, own)).map((record) => record.slice(3)));
+  // Git was told to say nothing about these, so a change in one shows only here.
+  const quiet = new Set(
+    (await gitRecords(["ls-files", "-v", "-z"], { cwd }))
+      .filter((record) => /^[a-zS]/.test(record))
+      .map((record) => record.slice(2)),
+  );
   const tracked = new Set(
     await gitRecords(["ls-tree", "-r", "-z", "--name-only", "--full-tree", here], { cwd }),
   );
@@ -86,6 +92,7 @@ export async function arrive(
       for (const known of [value, first.get(path)])
         if (known && (await isValue(file, known))) return true;
     if (changed.has(path) || (value && newer.has(path))) return false;
+    if (quiet.has(path) && (await statOf(file))) return false;
     if (tracked.has(path)) return true;
     // Neither may be replaced: a file Git ignores or doesn't know, or one where a folder has to be.
     for (let at = path; at !== "."; at = NodePath.dirname(at)) {

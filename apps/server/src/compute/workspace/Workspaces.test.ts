@@ -1185,6 +1185,9 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       assert.strictEqual(status(project), mine);
       assert.strictEqual(text(project, "same.txt"), "mine\r\n");
       assert.strictEqual(text(project, "run.sh"), "echo from here\n");
+      git(project, "update-index", "--assume-unchanged", "same.txt");
+      assert.deepEqual(yield* back, clash);
+      git(project, "update-index", "--no-assume-unchanged", "same.txt");
 
       git(project, "checkout", "-q", "--", "same.txt");
       NodeFS.rmSync(NodePath.join(project, "new.md"));

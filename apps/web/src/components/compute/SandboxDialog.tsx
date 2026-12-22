@@ -1257,13 +1257,19 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
 
   const onReturned = (result: ComputeReturnResult) => {
     if (result.kind !== "returned") return setRefused(result);
-    if (result.leftOut) {
-      const { count, files } = result.leftOut;
+    const { leftOut, withheldCount = 0 } = result;
+    const count = (leftOut?.count ?? 0) + withheldCount;
+    if (count) {
+      const names = (leftOut?.files ?? []).map((file) => computeLeftOutFile(file, m));
+      if (withheldCount)
+        names.push(
+          gt`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials`, other: part`${{ count: withheldCount }} files with credentials` })}`,
+        );
       toastManager.add(
         stackedThreadToast({
           type: "warning",
           title: gt`${plural({ count }, { one: part`${{ count }} file stayed in the sandbox`, other: part`${{ count }} files stayed in the sandbox` })}`,
-          description: files.map((file) => computeLeftOutFile(file, m)).join("\n"),
+          description: names.join("\n"),
         }),
       );
     }

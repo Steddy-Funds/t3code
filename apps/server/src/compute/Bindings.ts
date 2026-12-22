@@ -243,7 +243,9 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
+      place && connection === "stopped"
+        ? yield* readEnded(ports, threadId, place, target, status.switching?.to === "sandbox")
+        : null;
     const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
@@ -613,6 +615,7 @@ export function bindings(
       return yield* failure("busy", "job");
   });
   const mayLeave = Effect.fn("ComputeController.mayLeave")(function* (threadId: ThreadId) {
+    if (yield* policy.inTurn(threadId)) return yield* failure("busy", "job");
     yield* checkIdle(threadId, yield* notRunning(yield* store.jobs.forThread(threadId)));
   });
 

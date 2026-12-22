@@ -496,6 +496,8 @@ export function computeSwitchNote(
   formatTime: (atMs: number) => string,
   resolve: M,
 ): ComputeSwitchNote | null {
+  // What is said about its ended sandbox tells that a new one comes.
+  if (binding && switching?.to === "sandbox") return null;
   if (switching && !switching.onwardTo) {
     if (switching.problem)
       return {

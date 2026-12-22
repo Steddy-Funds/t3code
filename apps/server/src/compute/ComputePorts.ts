@@ -29,7 +29,6 @@ import type {
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxTarget,
-  ComputeSessionContext,
   ComputeSkillSource,
   ComputeSnapshotManifest,
   ComputeSnapshotSummary,

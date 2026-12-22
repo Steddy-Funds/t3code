@@ -4631,8 +4631,12 @@ it.effect.each(["free", "into the next month"] as const)(
         clientRequestId: "build",
         operation: { kind: "exec", cwd: ".", command: "build" },
       });
-      yield* reclaim(ports, new Map(), new Map(), () =>
-        Effect.fail(failure("unavailable", "channel")),
+      yield* reclaim(
+        ports,
+        new Map(),
+        new Map(),
+        () => Effect.fail(failure("unavailable", "channel")),
+        () => Effect.succeed([]),
       ).stopUnused.pipe(Effect.forkScoped);
       const at = Effect.fnUntraced(function* (hours: number) {
         const time = Math.round(from + hours * hour);

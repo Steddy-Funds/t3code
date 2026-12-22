@@ -146,7 +146,7 @@ export class ComputeService extends Context.Service<
         /** Why the way back that was asked for last did not happen. */
         readonly problem?: ComputeSwitchProblem;
         /** Those whose files it never brought from its second sandbox. */
-        readonly leftJobs?: ComputeSessionContext["leftJobs"];
+        readonly leftJobs?: NonNullable<ComputeSessionContext["leftJobs"]>;
       },
       ComputeFailure
     >;

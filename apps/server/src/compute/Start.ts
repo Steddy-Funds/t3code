@@ -556,7 +556,10 @@ export function starts(
         if (binding && sameTarget(binding.target, made)) return true;
         // Made for an earlier start or move, so its project may have asked for something else then.
         if ((made.docker === true) !== docker) return false;
-        if (least && (has.cpuMillicores < least.cpuMillicores || has.memoryBytes < least.memoryBytes))
+        if (
+          least &&
+          (has.cpuMillicores < least.cpuMillicores || has.memoryBytes < least.memoryBytes)
+        )
           return false;
         // The thread's own files would take the place of what its jobs do or left there.
         const jobs = yield* store.jobs.forThread(threadId);

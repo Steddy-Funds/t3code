@@ -30,6 +30,7 @@ A Boat key is kept on the machine that runs T3 Code and isn't shown again. When 
 A Boat plan includes a number of starts a day and hours a month. The provider's row shows what is left, and when the hours will be used up if you go on as in the last 24 hours. An hour of a small sandbox counts as half an hour of the plan, and an hour of a large one as two.
 
 When 100 starts of the day are left, T3 Code keeps them for threads you start yourself, also when the agent goes on or creates a sandbox there. Agents' tasks, threads that agents or schedules start and threads of linked machines use the next provider in your list. If none has a start, they fail with the reason, and with the time of the next start where the provider tells. Write in such a thread and it starts again, with one of the kept starts. On a plan with fewer than 200 starts a day, half of them are kept.
+
 ### Install Docker Sandboxes
 
 T3 Code installs Docker Sandboxes on the machine it runs on, with Docker's own packages. That works on Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, and Windows 11 on an Intel or AMD processor. The page says what it installs and what runs with administrator rights before you start, and the installation goes on if you leave it.

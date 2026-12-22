@@ -77,7 +77,7 @@ export interface JobAccount {
 type Command = [string, ...string[]];
 
 const CONTROL_GROUPS = "/sys/fs/cgroup";
-const JOB_GROUPS = `${CONTROL_GROUPS}/t3-compute`;
+export const JOB_GROUPS = `${CONTROL_GROUPS}/t3-compute`;
 
 /** A kernel control group. Only root can move a process out of it, whatever the process does. */
 export interface JobGroup {

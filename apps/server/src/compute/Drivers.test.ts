@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
@@ -62,7 +63,7 @@ const host = Effect.fn(function* () {
     "sbx",
     `case "$2" in
       daemon) cat daemon.json ;;
-      ls) cat sbx.json ;;
+      ls) [ ! -e slow ] || sleep 2; cat sbx.json ;;
       create)
         [ -e refuse ] && exit 1
         state=running; [ -e asleep ] && state=stopped
@@ -74,7 +75,8 @@ const host = Effect.fn(function* () {
         [ -e boot ] || exit 125
         cat boot >&2
         read -r line && echo "released $line" >> calls
-        exit 1 ;;
+        [ -e worker.mjs ] || exit 1
+        exec '${process.execPath}' worker.mjs "$*" ;;
     esac`,
   );
   yield* script(
@@ -131,15 +133,52 @@ const host = Effect.fn(function* () {
         }),
     };
   });
+  /** Ends the stand-in worker, as a broken connection would. */
+  const dropPipe = Effect.promise(async () =>
+    process.kill(Number(await NodeFSP.readFile(file("pid"), "utf8")), "SIGKILL"),
+  );
   return {
     start,
     write,
     script,
+    dropPipe,
     calls,
     called,
     list: yield* list.pipe(Effect.provide(ServerConfig.layerTest(folder, folder))),
   };
 });
+
+/** A guest that installs and answers, in place of the real one. It lives as long as its pipe. */
+const WORKER = `
+import * as fs from "node:fs";
+const script = process.argv[2];
+const [, targetId, generation] = /supervise (\\S+) (\\d+)/.exec(script) ?? [];
+if (!targetId) {
+  process.stdin.resume().on("end", () => {
+    fs.appendFileSync("calls", "installed\\n");
+    if (!fs.existsSync("stuck")) process.exit(0);
+  });
+  setInterval(() => {}, 1000);
+} else {
+  const target = { targetId, generation: Number(generation) };
+  const say = (frame) => console.log(JSON.stringify(frame));
+  fs.writeFileSync("pid", String(process.pid));
+  say({ kind: "ready", version: 1, target });
+  let held = "";
+  process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
+    const lines = (held + data).split("\\n");
+    held = lines.pop();
+    for (const line of lines) {
+      const { version, operationId } = JSON.parse(line);
+      const total = { cpuMillicores: 1000, memoryBytes: 1024, diskBytes: 1024 };
+      const sample = { sampledAtMs: 1, receivedAtMs: 1, total, available: total };
+      say({ kind: "result", version, operationId, target, result: { kind: "sample", sample } });
+    }
+  });
+}
+`;
+const bootOf = (id: string, uptime = 9999) =>
+  `t3-boot ${id}d0f081b-6b5f-4811-ad95-e963dae24b7a ${uptime.toFixed(2)}\n`;
 
 type Drivers = Effect.Success<ReturnType<typeof make>>;
 const routeTo = Effect.fn(function* (drivers: Drivers, provider: ComputeProvider) {
@@ -237,21 +276,19 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         yield* called(`sbx --no-input stop ${target.name} --json`);
         const before = (yield* calls).length;
         const [stopped] = yield* drivers.inventory(route);
-        assert.deepInclude(stopped, { status: "stopped", managed: true, channelReady: false });
-        assert.equal((yield* failed(drivers.channel(route, target))).reason, "channel");
+        assert.deepInclude(stopped, { status: "stopped", managed: true, connection: "lost" });
+        assert.equal((yield* failed(drivers.channel(route, target))).reason, "generation");
 
         const restarted = yield* start;
         const [known] = yield* restarted.inventory(route);
         assert.deepInclude(known, { targetId: target.targetId, generation: 1, managed: true });
-        assert.equal((yield* failed(restarted.channel(route, target))).reason, "channel");
+        assert.equal((yield* failed(restarted.channel(route, target))).reason, "generation");
         for (const call of (yield* calls).slice(before)) assert.match(call, READ_ONLY);
       }),
   );
 
   it.effect("runs nothing in a sandbox that stopped or restarted during its create", () =>
     Effect.gen(function* () {
-      const boot = (uptime: number) =>
-        `t3-boot 7d0f081b-6b5f-4811-ad95-e963dae24b7a ${uptime.toFixed(2)}\n`;
       const attempt = Effect.fn(function* (files: Record<string, string>) {
         const { start, write, calls, called } = yield* host();
         for (const [name, value] of Object.entries(files)) yield* write(name, value);
@@ -261,20 +298,118 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const stop = `sbx --no-input stop ${name} --json`;
         return { calls, stopped: called(stop) };
       });
-      const older = yield* attempt({ boot: boot(9999) });
+      const older = yield* attempt({ boot: bootOf("7") });
       yield* older.stopped;
       assert.include(yield* older.calls, "released go");
 
       // Its exec started it: the guest booted after the listing that called it running.
-      const woken = yield* attempt({ boot: boot(0) });
+      const woken = yield* attempt({ boot: bootOf("7", 0) });
       yield* woken.stopped;
       const seen = yield* woken.calls;
       assert.equal(seen.filter((call) => call.includes(" exec ")).length, 1);
       assert.isFalse(seen.some((call) => call.startsWith("released")));
 
-      const asleep = yield* attempt({ boot: boot(9999), asleep: "" });
+      const asleep = yield* attempt({ boot: bootOf("7"), asleep: "" });
       yield* asleep.stopped.pipe(Effect.timeoutOption("1 second"));
       assert.isFalse((yield* asleep.calls).some((call) => call.includes(" exec ")));
+    }),
+  );
+
+  /** A Docker sandbox whose worker was ready when its server ended. */
+  const interrupted = Effect.fn(function* () {
+    const parts = yield* host();
+    const { start, write } = parts;
+    yield* write("worker.mjs", WORKER);
+    yield* write("boot", bootOf("7"));
+    const { target, name } = yield* Effect.gen(function* () {
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      const target = yield* drivers.create(route, yield* provision("sbx"));
+      assert.equal(target.connection, "connecting");
+      yield* drivers.channel(route, target);
+      const [row] = yield* drivers.inventory(route);
+      assert.deepInclude(row, { channelReady: true, connection: "ready" });
+      return { target, name: target.name };
+    }).pipe(Effect.scoped);
+    const row = { id: "sb-new", name, status: "running", created_at: "2026-12-21T22:00:00Z" };
+    const before = (yield* parts.calls).length;
+    const since = parts.calls.pipe(Effect.map((all) => all.slice(before)));
+    const attach = Effect.gen(function* () {
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      return { drivers, route, channel: drivers.channel(route, target) };
+    });
+    return { ...parts, target, row, before, since, attach };
+  });
+  const count = (all: readonly string[], line: string) =>
+    all.filter((call) => call === line).length;
+
+  it.effect("attaches once to a sandbox that still runs, after a restart and after a drop", () =>
+    Effect.gen(function* () {
+      const { target, since, attach, called, calls, dropPipe } = yield* interrupted();
+      const { drivers, route, channel } = yield* attach;
+      const [first, second] = yield* Effect.all([channel, channel], { concurrency: 2 });
+      assert.strictEqual(first, second);
+      assert.equal(count(yield* since, "installed"), 1);
+      const [row] = yield* drivers.inventory(route);
+      assert.deepInclude(row, { generation: target.generation, connection: "ready" });
+
+      const connected = (yield* calls).length;
+      yield* dropPipe;
+      yield* called("installed", connected);
+      assert.notStrictEqual(yield* channel, first);
+      assert.equal(count(yield* since, "installed"), 2);
+      assert.isFalse((yield* since).some((call) => / (?:create|stop) /.test(call)));
+    }),
+  );
+
+  it.effect("says that it is connecting from the start, also while the provider is slow", () =>
+    Effect.gen(function* () {
+      const { attach, write } = yield* interrupted();
+      yield* write("slow", "");
+      const { drivers, route } = yield* attach;
+      const [row] = yield* drivers.inventory(route);
+      assert.deepInclude(row, { status: "running", channelReady: false, connection: "connecting" });
+    }),
+  );
+
+  it.effect("never wakes a sandbox that stopped, nor uses one that was started again", () =>
+    Effect.gen(function* () {
+      const asleep = yield* interrupted();
+      yield* asleep.write("sbx.json", [{ ...asleep.row, status: "stopped" }]);
+      const later = yield* interrupted();
+      yield* later.write("boot", bootOf("8"));
+      // It stops after the listing, so the exec itself starts it.
+      const between = yield* interrupted();
+      yield* between.write("boot", bootOf("8", 0));
+      for (const { attach, since, target, write, row } of [asleep, later, between]) {
+        const { drivers, route, channel } = yield* attach;
+        assert.deepEqual(yield* failed(channel), { code: "unavailable", reason: "generation" });
+        const calls = yield* since;
+        assert.isFalse(calls.some((call) => /^(?:released|installed)/.test(call)));
+        const at = [asleep, later, between].findIndex((one) => one.target === target);
+        assert.equal(calls.filter((call) => call.includes(" exec ")).length, at === 0 ? 0 : 1);
+        assert.equal(count(calls, `sbx --no-input stop ${target.name} --json`), at === 2 ? 1 : 0);
+        yield* write("sbx.json", [row]);
+        const [found] = yield* drivers.inventory(route);
+        assert.deepInclude(found, { status: "running", managed: true, connection: "lost" });
+      }
+    }),
+  );
+
+  it.effect("stops a sandbox while it attaches, and tries nothing after that", () =>
+    Effect.gen(function* () {
+      const { attach, write, called, before, since, target } = yield* interrupted();
+      yield* write("stuck", "");
+      const { drivers, route, channel } = yield* attach;
+      const waiting = yield* Effect.forkChild(failed(channel));
+      yield* called("installed", before);
+      yield* drivers.stop(route, target);
+      assert.equal((yield* Fiber.join(waiting)).reason, "generation");
+      const [found] = yield* drivers.inventory(route);
+      assert.deepInclude(found, { status: "stopped", connection: "lost" });
+      assert.equal(count(yield* since, `sbx --no-input stop ${target.name} --json`), 1);
+      assert.equal(count(yield* since, "installed"), 1);
     }),
   );
 
@@ -324,8 +459,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const before = (yield* calls).length;
       yield* start;
       yield* called(`sbx --no-input stop ${first.name} --json`, before);
-      const rest = (yield* calls).slice(before).filter((call) => !call.includes(" stop "));
-      for (const call of rest) assert.match(call, READ_ONLY);
+      assert.isFalse((yield* calls).slice(before).some((call) => call.includes(" create ")));
     }),
   );
 

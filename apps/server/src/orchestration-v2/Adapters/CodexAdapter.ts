@@ -4784,7 +4784,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             .request("skills/list", cwd === null ? {} : { cwds: [cwd] })
             .pipe(
               Effect.timeout("5 seconds"),
-              Effect.map(({ data }) => data.flatMap(({ skills }) => skills.map(({ name }) => name))),
+              Effect.map(({ data }) =>
+                data.flatMap(({ skills }) => skills.map(({ name }) => name)),
+              ),
               Effect.orElseSucceed(() => undefined),
             );
           return replaceAttachedContext(

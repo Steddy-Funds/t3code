@@ -153,8 +153,7 @@ export const breakFileReferences = (text: string) => text.replace(/(?<!\w)@/gu, 
  * For text its sender didn't write: neither `@path` nor `$skill` does anything. Codex reads
  * `$skill` in the middle of a word too.
  */
-export const breakMentions = (text: string) =>
-  text.replace(/(?<!\w)@|\p{Sc}(?=\S)/gu, "$&\u2060");
+export const breakMentions = (text: string) => text.replace(/(?<!\w)@|\p{Sc}(?=\S)/gu, "$&\u2060");
 
 /** The same for a path, URL or branch. An agent copies those, so an `@` changes only where it counts. */
 export const breakMentionsInName = (name: string) =>

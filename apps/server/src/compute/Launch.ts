@@ -74,7 +74,7 @@ function tailnetText({ tailnet }: ComputeSessionContext) {
       ? ""
       : "This sandbox should be on the user's tailnet, but isn't now, so their own devices can't open its pages by name. T3 shows the user why.";
   return [
-    `This sandbox is on the user's tailnet as \`${current.name}\`. A server you start on localhost opens on their own devices at http://${current.name}:<port>: give them that address when they want to see it.`,
+    `This sandbox is on the user's tailnet as \`${current.name}\`. A server you start on localhost opens on their own devices at http://${current.name}:<port>: give them that address when they want to see it. Keep servers on localhost: a sandbox can have a public address too.`,
     current.level === "full"
       ? "From here you also reach the machines on their tailnet, by name or address. A login there is still the user's to give."
       : "Nothing else on their tailnet can be reached from here.",

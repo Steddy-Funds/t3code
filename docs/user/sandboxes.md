@@ -166,6 +166,40 @@ When an agent in a sandbox needs something only a machine has, such as a tool, a
 
 A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads started by a thread with full access get the same access.
 
+## Put a sandbox on your tailnet
+
+With [Tailscale](https://tailscale.com/), a thread's sandbox can join your tailnet as a machine of its own. A page the agent serves then opens on your phone or laptop at an address like `http://t3-1a2b3c4d:3000`. You choose how much the sandbox gets:
+
+- **Limited**: your devices reach the sandbox. It can't reach any of them.
+- **Full**: it also reaches your other machines, as far as your Tailscale policy allows. Logins there are still yours to give.
+
+Set it up once, as an administrator:
+
+1. In your Tailscale policy, add the two tags, and allow only the second one to reach other machines. A rule that allows everything to everyone would give Limited as much as Full, so replace it. Servers with tags of their own that relied on it need a rule too.
+
+   ```json
+   "tagOwners": {
+     "tag:t3-sandbox": ["autogroup:admin"],
+     "tag:t3-sandbox-full": ["autogroup:admin"]
+   },
+   "grants": [
+     { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+     { "src": ["tag:t3-sandbox-full"], "dst": ["*"], "ip": ["*"] }
+   ]
+   ```
+
+2. In Tailscale, create an OAuth client with the scope `auth_keys` and both tags.
+3. In **Settings → Environments → Sandboxes**, enter its ID and secret and choose **Save client**. The secret stays on the T3 Code server. A sandbox only gets a key that works once and for five minutes.
+
+Then right-click a thread, choose **Sandbox…**, and set **On your tailnet**. It holds for each sandbox the thread moves to, under a new name each time, until you set it to **Off**.
+
+- **The mode sets the most it can have.** Full access allows Full, and Auto allows Limited. In any other mode, and in plan mode, the sandbox isn't on your tailnet. When several threads work in it, the one that may do the least decides. A change takes effect before that thread's next turn, or within half a minute.
+- **It isn't shared with other threads.** Only the thread and its tasks work there. If other threads are already in the sandbox, it doesn't join until you move the thread to a new one.
+- **Everyone on your tailnet can open its pages** if your policy lets them reach every machine, as the one above does.
+- **Docker Sandboxes are slower to reach.** Their connections always go through one of Tailscale's relays, never directly.
+
+Set it to **Off**, or stop the sandbox, and the machine disappears from your tailnet within seconds. Removing the client keeps new sandboxes from joining, but doesn't take off those that are on it.
+
 ## Watch use and cost
 
 **Machines** lists every sandbox with the machines: its load, the threads in it, running jobs, and when it last responded. This includes idle sandboxes and ones that stopped responding. Everyone who can work in threads there sees them. Select one to see all of its threads.

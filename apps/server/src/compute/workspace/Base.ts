@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
-import type { Blobs } from "./Blobs.ts";
+import { sizeLimit, type Blobs } from "./Blobs.ts";
 import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
@@ -160,7 +160,9 @@ async function packFor(
     const lacking = objects.filter((id) => !held.has(id));
     if (!lacking.length) return { pack: earlier };
     const added = await create(lacking);
-    if (added.sizeBytes <= earlier.sizeBytes / 2) return { pack: earlier, added };
+    // What the full one has and nobody needs any more also counts towards the limit.
+    const fits = earlier.sizeBytes + added.sizeBytes <= sizeLimit * 0.75;
+    if (fits && added.sizeBytes <= earlier.sizeBytes / 2) return { pack: earlier, added };
   }
   return { pack: await create(objects) };
 }

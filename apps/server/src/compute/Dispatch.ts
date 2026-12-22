@@ -85,7 +85,11 @@ export function dispatches(
     if (!target) return yield* failure("denied", "grant");
     if (binding) yield* checkBound(ports, authority, bindingRevision);
     const { grant, raw, roots } = yield* authorizeOperation(authority, target, operation);
-    if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : Boolean(binding) === Boolean(byUser?.here))
+    if (
+      raw
+        ? !input.target || input.holdId || !sameTarget(raw, target)
+        : Boolean(binding) === Boolean(byUser?.here)
+    )
       return yield* failure("denied", "grant");
     const selected =
       binding && sameTarget(binding.target, target)

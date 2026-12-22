@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Files are read the way the standalone guest reads them.
 import * as NodeFSP from "node:fs/promises";
 
 import { failure, fingerprint } from "../Core.ts";

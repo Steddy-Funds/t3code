@@ -349,12 +349,17 @@ it("tells the agent once, in a line, how each command the user ran elsewhere end
       compactionMessageIds: new Set(),
     });
   const before = run(1, claudeThread, { requestedAt: at(1) });
-  assert.deepEqual(elsewhereCommandsNote(pending([before])).split("\n").slice(1), [
-    "- npm test (on box): exit code 1",
-    "- sleep 9 (on box): they stopped it",
-    "- make (on box): it was cut off",
-    "- ls (on box): it did not start",
-  ]);
+  assert.deepEqual(
+    elsewhereCommandsNote(pending([before]))
+      .split("\n")
+      .slice(1),
+    [
+      "- npm test (on box): exit code 1",
+      "- sleep 9 (on box): they stopped it",
+      "- make (on box): it was cut off",
+      "- ls (on box): it did not start",
+    ],
+  );
   assert.deepEqual(pending([before, run(2, codexThread, { requestedAt: at(3) })]), []);
 });
 

@@ -66,11 +66,7 @@ export function SandboxChoice({
   const gt = useGT();
   const m = useMessages();
   return (
-    <Choice
-      value={target.targetId}
-      name={<SandboxName name={target.name} />}
-      cost={target.cost}
-    >
+    <Choice value={target.targetId} name={<SandboxName name={target.name} />} cost={target.cost}>
       <span className="text-muted-foreground text-xs wrap-anywhere">
         {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
       </span>

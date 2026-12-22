@@ -112,9 +112,7 @@ function ElsewhereDialog({
       <DialogPopup className="max-w-lg">
         <SandboxView
           title={gt`Run a command in a sandbox`}
-          description={
-            <T>The thread stays where it is. The output appears in the conversation.</T>
-          }
+          description={<T>The thread stays where it is. The output appears in the conversation.</T>}
           error={error ?? query.error}
           footer={
             <>
@@ -135,8 +133,8 @@ function ElsewhereDialog({
           <Textarea
             aria-label={gt`Command`}
             autoFocus
-            className="font-mono"
             maxLength={COMMAND_MAX_CHARS}
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- example shell command
             placeholder="npm test"
             rows={1}
             spellCheck={false}
@@ -162,13 +160,13 @@ function ElsewhereDialog({
             <p className="text-muted-foreground text-xs wrap-anywhere">
               {chosen.folder === null ? (
                 <T>
-                  It gets a copy of this thread&apos;s files as they are now, except very large ones
+                  It gets a copy of this thread’s files as they are now, except very large ones
                   and those that may hold credentials. Files it changes stay in the sandbox.
                 </T>
               ) : (
                 <T>
-                  It runs in <Var>{chosen.folder}</Var> on that machine. This thread&apos;s files
-                  aren&apos;t copied, and files it changes stay there.
+                  It runs in <Var>{chosen.folder}</Var> on that machine. This thread’s files
+                  aren’t copied, and files it changes stay there.
                 </T>
               )}
             </p>

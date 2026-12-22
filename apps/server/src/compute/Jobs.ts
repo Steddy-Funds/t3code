@@ -389,7 +389,8 @@ export function jobs(ports: ControllerPorts) {
   ) {
     const { authority, job, scope, byUser } = yield* access(actor, input, previewPort);
     // The worker still has the output of a person's command that ended while nobody followed it.
-    const over = (current: ComputeJob) => complete(current) && !(byUser && command.kind === "events");
+    const over = (current: ComputeJob) =>
+      complete(current) && !(byUser && command.kind === "events");
     if (over(job)) return yield* failure("unavailable", "job");
     const { connection, request } = yield* connect(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {

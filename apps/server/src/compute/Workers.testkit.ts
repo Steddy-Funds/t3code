@@ -9,6 +9,7 @@ import {
   ComputeGrantId,
   ComputeProviderInstanceId,
   ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   ThreadId,
   type ComputeAdapter,
@@ -32,7 +33,7 @@ import type {
 } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController } from "./Controller.ts";
-import { failure, fingerprint, ref, sameTarget } from "./Core.ts";
+import { failure, fingerprint, publicResult, ref, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { encodeFrame } from "./worker/Frames.ts";
 import { serveWorker } from "./worker/Guest.ts";

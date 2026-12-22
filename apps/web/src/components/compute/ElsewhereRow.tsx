@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { computeErrorMessage, computeFailureCopy } from "@t3tools/client-runtime/state/compute";
-import { isAtomCommandInterrupted, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeElsewhereCommand,
   EnvironmentId,
@@ -62,7 +65,9 @@ function problemOf({ failure, jobId }: OrchestrationV2CommandElsewhere, resolve:
     return resolve(msg("The answer was lost, so nobody knows whether it ran."));
   if (code === "approval_required")
     return resolve(
-      msg("It didn’t start: some of the thread’s files have to be approved before they are copied."),
+      msg(
+        "It didn’t start: some of the thread’s files have to be approved before they are copied.",
+      ),
     );
   if (code === "unavailable" && reason === "job") return resolve(msg("It didn’t start."));
   const why = computeFailureCopy(failure, resolve);

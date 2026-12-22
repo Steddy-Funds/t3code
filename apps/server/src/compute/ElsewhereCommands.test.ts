@@ -1,11 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The commands are real shells in a real folder.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   type ComputeElsewhereCommand,
   type OrchestrationV2ServerCommand,
-  type OrchestrationV2TurnItem,
+  ProjectId,
+  ProviderInstanceId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -16,9 +20,14 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 
-import { CommandOutputHub } from "../orchestration-v2/CommandOutputHub.ts";
-import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ElsewhereCommands from "./ElsewhereCommands.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
@@ -27,43 +36,65 @@ type RecordCommand = Extract<
   OrchestrationV2ServerCommand,
   { readonly type: "elsewhere_command.record" }
 >;
-type CommandItem = Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>;
 
 const threadId = ThreadId.make("person");
 
-/** A server that keeps only the rows. Each `start` is the server after a restart. */
+const makeThreadsLayer = () => {
+  const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
+  return ThreadManagement.layer.pipe(
+    Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        ProjectionStore.layer.pipe(Layer.provide([NodeCrypto.layer, layerDatabase])),
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "elsewhere-commands" },
+          ProviderAdapterRegistry.layerFromAdapters([]),
+          { databaseLayer: layerDatabase, runEffectWorker: false },
+        ),
+        ServerSettings.layerTest(),
+      ),
+    ),
+  );
+};
+
+/** Real workers and one real thread. Each `start` is the server after a restart. */
 const makeServer = Effect.gen(function* () {
   const workers = yield* makeWorkers;
-  const rows = new Map<TurnItemId, CommandItem>();
+  const orchestration = yield* Layer.build(makeThreadsLayer());
+  const threads = Context.get(orchestration, ThreadManagement.ThreadManagementService);
+  yield* threads.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("create"),
+    threadId,
+    projectId: ProjectId.make("project"),
+    title: "Person",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
   const records = yield* Queue.unbounded<RecordCommand>();
-  const keep = (row: Pick<RecordCommand, "turnItemId" | "command" | "elsewhere" | "status">) =>
-    rows.set(row.turnItemId, {
-      id: row.turnItemId,
-      type: "command_execution",
-      input: row.command,
-      status: row.status,
-      elsewhere: row.elsewhere,
-    } as CommandItem);
   const layer = ElsewhereCommands.layer.pipe(
     Layer.provide([
       layerStub(workers.service),
-      Layer.mock(CommandOutputHub)({ append: () => Effect.void, finish: () => Effect.void }),
-      Layer.mock(ThreadManagementService)({
+      Layer.succeed(ThreadManagement.ThreadManagementService, {
+        ...threads,
         dispatch: (command) =>
-          Effect.gen(function* () {
-            if (command.type !== "elsewhere_command.record")
-              return yield* Effect.die("unexpected command");
-            keep(command);
-            yield* Queue.offer(records, command);
-            return { sequence: rows.size, storedEvents: [] };
-          }),
-      }),
-      Layer.mock(ProjectionStoreV2)({
-        getTurnItem: ({ itemId }) => Effect.sync(() => rows.get(itemId) ?? null),
-        getRecoveryThreadIds: () => Effect.sync(() => (rows.size > 0 ? [threadId] : [])),
-        getThreadRecords: () => Effect.sync(() => ({ turnItems: [...rows.values()] }) as never),
+          threads
+            .dispatch(command)
+            .pipe(
+              Effect.tap(() =>
+                command.type === "elsewhere_command.record"
+                  ? Queue.offer(records, command)
+                  : Effect.void,
+              ),
+            ),
       }),
     ]),
+    Layer.provide(Layer.succeedContext(orchestration)),
   );
   const start = Effect.gen(function* () {
     const scope = yield* Scope.fork(yield* Effect.scope);
@@ -89,8 +120,8 @@ const makeServer = Effect.gen(function* () {
     place: { kind: "sandbox" as const, target: workers.second },
     command,
   });
-  return { ...workers, keep, start, next, request };
-});
+  return { ...workers, threads, start, next, request };
+}).pipe(Effect.provide(NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer))));
 
 const sent = ({ elsewhere }: RecordCommand) => elsewhere.jobId !== undefined;
 const over = ({ status }: RecordCommand) => status !== "running";
@@ -131,14 +162,17 @@ it.live("a person's command runs to its end or their Stop while the thread stays
 
 it.live("after a restart a person's command is followed to its end, and an unsent one ends", () =>
   Effect.gen(function* () {
-    const { client, root, keep, start, next, request } = yield* makeServer;
+    const { client, root, threads, start, next, request } = yield* makeServer;
     const before = yield* start;
     const command = "echo before; until [ -e go ]; do sleep 0.05; done; echo after";
     const row = yield* before.commands.run(client, request("long", command));
     yield* next(row, sent);
     yield* before.quit;
     const unsent = { itemId: TurnItemId.make("unsent") };
-    keep({
+    yield* threads.dispatch({
+      type: "elsewhere_command.record",
+      commandId: CommandId.make("unsent"),
+      threadId,
       turnItemId: unsent.itemId,
       command: "true",
       elsewhere: { place: "worker-b" },

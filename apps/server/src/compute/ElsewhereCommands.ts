@@ -180,9 +180,9 @@ const make = Effect.gen(function* () {
     const { jobId, unsure } = start;
     yield* sent(jobId);
     if (live.stopped)
-      yield* compute.cancel(itself(row.threadId), { threadId: row.threadId, jobId }).pipe(
-        Effect.ignore,
-      );
+      yield* compute
+        .cancel(itself(row.threadId), { threadId: row.threadId, jobId })
+        .pipe(Effect.ignore);
     yield* follow(row, jobId, unsure);
   });
 

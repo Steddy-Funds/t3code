@@ -408,6 +408,21 @@ export const ComputeGrantScope = Schema.Union([
 ]);
 export type ComputeGrantScope = typeof ComputeGrantScope.Type;
 
+/** A machine beside the sandboxes, and what a thread may do on it now. */
+export const ComputeMachine = Schema.Struct({
+  environmentId: EnvironmentId,
+  name: Id,
+  access: Schema.NullOr(
+    Schema.Struct({
+      target: ComputeTargetRef,
+      operations: ComputeRawScope.fields.operations,
+      folders: ComputeRoots,
+      expiresAtMs: PositiveInt,
+    }),
+  ),
+});
+export type ComputeMachine = typeof ComputeMachine.Type;
+
 /** What a thread asked a machine for. The request itself gives nothing. */
 export const ComputeMachineRequest = Schema.Struct({
   /** This server's own id means the machine it runs on. */
@@ -570,6 +585,11 @@ export const ComputeSessionContext = Schema.Struct({
   ),
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
+  /** What the user calls the sandbox and the machine that runs it. */
+  sandboxName: Schema.optionalKey(Id),
+  hostName: Schema.optionalKey(Id),
+  /** Those the thread may use now, and those it may ask for. */
+  machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
   endedJobs: Schema.optionalKey(
     Schema.Array(

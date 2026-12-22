@@ -37,7 +37,7 @@ import {
   type Store,
 } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
-import { channel, type ControllerPorts } from "./Routing.ts";
+import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
@@ -246,7 +246,7 @@ export function jobs(ports: ControllerPorts) {
     };
     const connection =
       scope.kind === "raw"
-        ? ports.peers.raw(authority, scope.target)
+        ? rawChannel(ports, authority, scope.target)
         : channel(ports, authority, job.target, id);
     return connection.pipe(Effect.map((worker) => ({ connection: worker, request })));
   };

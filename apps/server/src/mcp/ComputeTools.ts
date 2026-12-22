@@ -15,6 +15,7 @@ import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
+import { askForMachine } from "../compute/MachineAccess.ts";
 import { refusal } from "../compute/Refusals.ts";
 import {
   computeTools,
@@ -175,7 +176,11 @@ export const registrations = Effect.gen(function* () {
               );
             }
             const { threadId } = current.thread;
-            return invoke(service, { kind: "thread", threadId }, payload, queue(threadId)).pipe(
+            const actor = { kind: "thread", threadId } as const;
+            return invoke(service, actor, payload, {
+              next: queue(threadId),
+              ask: (input) => askForMachine(threads, service, actor, input),
+            }).pipe(
               Effect.match({
                 onFailure: (error) =>
                   new McpSchema.CallToolResult({

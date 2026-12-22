@@ -58,6 +58,9 @@ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/Code
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { refusal } from "../../apps/server/src/compute/Refusals.ts";
+import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
@@ -381,6 +384,12 @@ export const McpToolUseCase = Schema.Struct({
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
+    /**
+     * The thread may create sandboxes, so T3 lists its compute tools: `offered` by the setting,
+     * `open` by access that the thread was given. A mock `{"$computeFailure": {"code": …}}`
+     * refuses the call in T3's own words.
+     */
+    sandboxes: Schema.optional(Schema.Literals(["offered", "open"])),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -565,6 +574,24 @@ const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map((tool) => ({
   description: Tool.getDescription(tool) ?? "",
   input_schema: advertisedJsonSchema(tool),
 }));
+const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
+  name: `${T3_PREFIX}${tool.name}`,
+  description: tool.description,
+  input_schema: tool.inputSchema,
+}));
+const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
+const sandboxRefusal = (name: string, mock: unknown) =>
+  isRecord(mock) && isRecord(mock.$computeFailure)
+    ? Option.map(
+        decodeComputeFailure({
+          _tag: "ComputeFailure",
+          operationId: "refused",
+          message: "",
+          ...mock.$computeFailure,
+        }),
+        (failure) => JSON.stringify(refusal(name, failure)),
+      ).pipe(Option.getOrUndefined)
+    : undefined;
 // T3 gates these on the `preview` capability, which agent browser access decides.
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) =>
@@ -582,14 +609,17 @@ const enabledWhen = (predicate: () => boolean) =>
       .map((tool) => `${T3_PREFIX}${tool.name}`),
   );
 // Claude Code loads a tool whose `_meta` sets anthropic/alwaysLoad up front instead of deferring it.
-const alwaysLoaded = new Set(
-  t3SourceTools
+const alwaysLoaded = new Set([
+  ...t3SourceTools
     .filter((tool) => {
       const meta = Context.getOrUndefined(tool.annotations, Tool.Meta);
       return meta !== undefined && meta["anthropic/alwaysLoad"] === true;
     })
     .map((tool) => `${T3_PREFIX}${tool.name}`),
-);
+  ...sandboxTools
+    .filter((tool) => "_meta" in toolMeta(tool.name.slice(T3_PREFIX.length)))
+    .map((tool) => tool.name),
+]);
 // Refs whose request_secret takes `value` save a secret the user already pasted, with no card.
 export const savesPastedSecrets = t3Tools.some(
   (tool) =>
@@ -625,15 +655,20 @@ const visibleT3Tools = (options: {
   readonly subagent?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
+  readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
   readonly arm?: Arm;
-}) =>
-  t3Tools.filter(
+}) => [
+  ...t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
-  );
+  ),
+  ...sandboxTools.filter((tool) =>
+    permitted(options.sandboxes, "tools/list", tool.name.slice(T3_PREFIX.length)),
+  ),
+];
 
 /**
  * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` and
@@ -761,6 +796,7 @@ export const buildBase = (
     readonly browserAccess?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
+    readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
   },
 ) => {
@@ -861,6 +897,7 @@ const buildCodexBase = (
     readonly browserAccess?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
+    readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
   },
 ): Base => {
@@ -2586,6 +2623,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const failure = peerFailure(mock.$peerFailure);
     if (failure !== undefined) return failed(valueText(failure));
   }
+  const refused = sandboxRefusal(name, mock);
+  if (refused !== undefined) return failed(refused);
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
@@ -3586,6 +3625,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
+    sandboxes?: McpToolUseCase["setup"]["sandboxes"],
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3599,6 +3639,7 @@ const main = Effect.gen(function* () {
               deviceAccess,
               browserAccess,
               agentFeedback,
+              sandboxes,
               arm: flags.arm,
             }),
           ),
@@ -3614,6 +3655,7 @@ const main = Effect.gen(function* () {
               deviceAccess,
               browserAccess,
               agentFeedback,
+              sandboxes,
               arm: flags.arm,
             });
             return role === "native-subagent"
@@ -3625,14 +3667,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off", base]]);
+  const bases = new Map<string, Base>([["top:true:true:true:off:", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback] = key.split(":") as [
+    const [role, device, browser, forge, feedback, sandboxes] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3646,6 +3689,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
+        (sandboxes || undefined) as McpToolUseCase["setup"]["sandboxes"],
       ),
     );
   }

@@ -41,7 +41,7 @@ import {
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
 import { fits, unreserved } from "./Placement.ts";
 import { addRunJob } from "./records/RunRecords.ts";
-import { awaitConnection, channel, type ControllerPorts } from "./Routing.ts";
+import { awaitConnection, channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 import { restoreOffload } from "./Snapshots.ts";
 import { checkBound, verifyAccess, workspaceId } from "./WorkspaceAccess.ts";
 
@@ -180,7 +180,7 @@ export function dispatches(
     const selected = offload ? workspaceId() : initial.selected;
     if (!raw) yield* awaitConnection(ports, authority, target);
     const worker = raw
-      ? yield* ports.peers.raw(authority, raw)
+      ? yield* rawChannel(ports, authority, raw)
       : yield* channel(ports, authority, target, operationId);
     const abortPreparation = (error: ComputeFailure) =>
       offload

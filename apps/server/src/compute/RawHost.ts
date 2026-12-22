@@ -1,12 +1,31 @@
-import { ComputeRawPeerRequest } from "@t3tools/contracts";
+import { ComputeRawPeerRequest, type ComputeWorkerRequest } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { Receiver } from "../peer/ComputeReceiver.ts";
-import type { ComputeWorkerChannel } from "./ComputePorts.ts";
+import { rawEnvelope } from "../peer/PeerComputeRelay.ts";
+import type { ComputePeerPort, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { failure, fingerprint, sameTarget } from "./Core.ts";
 import { files } from "./worker/Files.ts";
+
+/** The machine this server runs on, held to the grant that a linked one would check. */
+export const ownMachine =
+  (open: Receiver["raw"]): ComputePeerPort["raw"] =>
+  (authority, target) => {
+    const channelFor = (request: ComputeWorkerRequest) =>
+      rawEnvelope(authority, target, request).pipe(
+        Effect.flatMap((message) => open("own", message)),
+      );
+    const channel: ComputeWorkerChannel = {
+      request: (request) =>
+        channelFor(request).pipe(Effect.flatMap((worker) => worker.request(request))),
+      events: (request) =>
+        Stream.unwrap(Effect.map(channelFor(request), (worker) => worker.events(request))),
+      tunnel: () => Stream.fail(failure("denied", "permission")),
+    };
+    return Effect.succeed(channel);
+  };
 
 const raw = Schema.is(ComputeRawPeerRequest);
 

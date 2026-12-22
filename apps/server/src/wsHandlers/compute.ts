@@ -1,9 +1,15 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS, type ComputeAnswerMachineInput } from "@t3tools/contracts";
 
 import type { ComputeActor } from "../compute/ComputePorts.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
+import { answerMachine } from "../compute/MachineAccess.ts";
+import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 
-export function computeHandlers(compute: ComputeService["Service"], actor: ComputeActor) {
+export function computeHandlers(
+  compute: ComputeService["Service"],
+  threads: ThreadManagementService["Service"],
+  actor: ComputeActor,
+) {
   const handle =
     <I, R>(call: (actor: ComputeActor, input: I) => R) =>
     (input: I) =>
@@ -17,6 +23,8 @@ export function computeHandlers(compute: ComputeService["Service"], actor: Compu
     [WS_METHODS.computeGrant]: handle(compute.grant),
     [WS_METHODS.computeGrants]: handle(compute.grants),
     [WS_METHODS.computeRevoke]: handle(compute.revoke),
+    [WS_METHODS.computeAnswerMachine]: (input: ComputeAnswerMachineInput) =>
+      answerMachine(threads, compute, actor, input),
     [WS_METHODS.computeSetBudget]: handle(compute.setBudget),
     [WS_METHODS.computeConfigureAdapter]: handle(compute.configureAdapter),
     [WS_METHODS.computeInventory]: () => compute.inventory(actor),

@@ -194,13 +194,13 @@ export function hub(
   const make = Effect.fn("ComputeHub.make")(function* (
     from: Borrower,
     id: ComputeOperationId,
-    { resources, docker, ttlSeconds, validUntilMs, keepStarts, whole = false }: ComputeProvision,
+    { resources, docker, ttlSeconds, validUntilMs, keepStarts, whole }: ComputeProvision,
     only?: Pick<ComputeProvision, "adapterId" | "product">,
   ) {
     const { link, namespace } = from;
     // T3's own choice on that machine, so it can be smaller here as it can there.
     const isShared = dimensions.every((key) => resources[key] === SHARED_SIZE[key]);
-    const wanted = { size: isShared ? SHARED_SIZE : resources, whole };
+    const wanted = { size: isShared ? SHARED_SIZE : resources, whole: whole === true };
     const found = yield* readChoices(
       ports,
       wanted.size,

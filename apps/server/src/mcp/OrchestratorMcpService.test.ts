@@ -3531,7 +3531,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           input: {
             readonly isolation?: "shared" | "worktree";
             readonly place?: ComputeStartPlace;
-            readonly runtimeMode?: "auto";
+            readonly runtimeMode?: "auto" | "auto-accept-edits";
           },
         ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
         const prompt = "Start work.";

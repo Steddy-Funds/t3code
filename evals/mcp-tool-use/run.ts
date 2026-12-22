@@ -659,11 +659,9 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
- * machine, with `$linkEnded: true` once its link is over) and `$sandboxStopped: {ended}`, with
- * `$cutOff: true` if it had been sent, fail a call.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval. Others
- * there are `{"$noRoom": <quota>}` and `{"$startsKept": <time>}`, for a task without a sandbox.
+ * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
+ * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };

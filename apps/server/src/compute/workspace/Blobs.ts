@@ -26,7 +26,10 @@ export interface Blobs {
   /** Reads and verifies the whole blob. */
   readonly read: (id: ComputeDigest) => Promise<Buffer>;
   readonly verify: (id: ComputeDigest) => Promise<void>;
-  readonly chunk: (id: ComputeDigest, offset: number) => Promise<{ bytes: Buffer; final: boolean }>;
+  readonly chunk: (
+    id: ComputeDigest,
+    offset: number,
+  ) => Promise<{ bytes: Buffer; final: boolean; total: number }>;
   /** Chunks may come in any order, but the final one last: it checks the whole. */
   readonly stage: (
     id: ComputeDigest,
@@ -151,7 +154,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     chunk: async (id, offset) => {
       const total = await size(id);
       if (total === null || offset > total) throw failure("not_found", "digest");
-      return readChunk(path(id), total, offset);
+      return { ...(await readChunk(path(id), total, offset)), total };
     },
     stage: (id, ...chunk) => {
       const key = path(id);

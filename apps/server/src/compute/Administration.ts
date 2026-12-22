@@ -1,6 +1,8 @@
 import {
+  ComputeFailure,
   ComputeGrantId,
   type ComputeAdapter,
+  type ComputeBinding,
   type ComputeBudget,
   type ComputeConfigureAdapterInput,
   type ComputeGrant,
@@ -17,6 +19,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { observe, reconcileHolds } from "./Accounting.ts";
+import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -27,19 +30,20 @@ import {
   newAdapterId,
   newReceipt,
   publicResult,
+  readBinding,
   replay,
   required,
-  sameTarget,
   sharedGrantId,
   written,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView } from "./Placement.ts";
-import { idleSince } from "./Reclaim.ts";
+import { idleSince, ownJobs } from "./Reclaim.ts";
 import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
-import { captureQuietly } from "./workspace/AutoCapture.ts";
+import { saveAll } from "./workspace/AutoCapture.ts";
 
-const saveWithin = "2 minutes";
+/** What a thread still does while a save takes longer than this gets one more. */
+const quickSave = 30_000;
 
 export function administration(
   ports: ControllerPorts,
@@ -281,7 +285,7 @@ export function administration(
     actor: ComputeActor,
     input: ComputeStopSandboxInput,
   ) {
-    const { target, clientRequestId } = input;
+    const { target, clientRequestId, withoutSaving = [] } = input;
     const namespace = yield* authenticate(actor);
     const receipt = yield* newReceipt(namespace, "stop", input);
     /** Null once it is stopped or stopping, by this request or another. */
@@ -293,15 +297,24 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
-      const bound = (yield* store.bindings.forTarget(target.targetId)).flatMap(
-        ({ value: { binding } }) =>
-          binding?.state === "bound" && sameTarget(binding.target, target) ? [binding] : [],
-      );
-      yield* Effect.forEach(
-        bound,
-        (binding) => captureQuietly(capture, binding, `stop:${clientRequestId}`),
-        { concurrency: "unbounded", discard: true },
-      );
+      const from = yield* Clock.currentTimeMillis;
+      const given = ({ threadId }: Pick<ComputeBinding, "threadId">) =>
+        withoutSaving.includes(threadId);
+      const saves = (id: string) => saveAll(store, capture, target, id, withoutSaving);
+      let left = yield* saves(`stop:${clientRequestId}`);
+      if (left.every(given) && (yield* Clock.currentTimeMillis) - from > quickSave)
+        left = yield* saves(`stop-again:${clientRequestId}`);
+      const unsaved = [];
+      for (const binding of left) {
+        const { threadId } = binding;
+        const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
+        const busy = (yield* ownJobs(store, binding)).length > 0;
+        if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
+        unsaved.push({ threadId, ...(last && { savedAtMs: last.atMs }) });
+      }
+      // Names the given ones again, as the next answer has to cover them too.
+      if (!unsaved.every(given))
+        return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
     });
     const stopping = store.transaction(
       Effect.gen(function* () {
@@ -318,9 +331,8 @@ export function administration(
     const row = yield* running;
     if (!row) return;
     yield* getAdapter(store, row.value.adapterId, "stop");
-    // Confirmed by a person, so neither a snapshot that hangs nor a closed window keeps it running.
+    // Confirmed by a person, so a window closed meanwhile does not keep it running.
     const fiber = yield* save.pipe(
-      Effect.timeoutOption(saveWithin),
       Effect.andThen(stopping),
       Effect.flatMap((sent) => (sent ? stopTarget(ports, sent, target) : Effect.void)),
       Effect.forkDetach,

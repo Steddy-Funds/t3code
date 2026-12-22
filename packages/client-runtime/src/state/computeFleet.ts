@@ -251,9 +251,31 @@ export const fleetSandboxStopNote = ({ threadIds }: FleetSandbox, resolve: M) =>
     ? resolve(msg("It cannot be started again from here."))
     : resolve(
         msg(
-          "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
+          "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
         ),
       );
+
+/** Above the threads whose work could not be saved, each with its `fleetUnsavedLoss`. */
+export const fleetUnsavedNote = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`Not stopped: the work of ${{ count }} thread couldn’t be saved. Stopping without saving loses:`,
+        other: part`Not stopped: the work of ${{ count }} threads couldn’t be saved. Stopping without saving loses:`,
+      },
+    )}`,
+  );
+
+/** `savedAtMs`: when all of the thread's work was last saved, if it ever was. */
+export const fleetUnsavedLoss = (
+  savedAtMs: number | undefined,
+  time: (atMs: number) => string,
+  resolve: M,
+) =>
+  savedAtMs === undefined
+    ? resolve(msg("everything it did there"))
+    : resolve(msg`everything since ${{ time: time(savedAtMs) }}`);
 
 export const fleetBudgetLabel = (
   { committedMicros, reservedMicros, policy }: ComputeBudget,

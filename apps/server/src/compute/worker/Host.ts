@@ -81,8 +81,8 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
 
   yield* decodeFrames(pipe.incoming).pipe(
     Stream.runForEach(route),
-    Effect.exit,
-    Effect.flatMap((exit) =>
+    // Also when the scope closes: a call still waiting then must fail instead of hanging.
+    Effect.onExit((exit) =>
       Effect.gen(function* () {
         open = false;
         const error =
@@ -94,6 +94,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
         yield* Deferred.succeed(closed, undefined);
       }),
     ),
+    Effect.ignore,
     Effect.forkScoped,
   );
 

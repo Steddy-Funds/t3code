@@ -25845,7 +25845,6 @@
   "ed2a49ba479f0c69": "Cada modelo empieza en su propio sandbox, o en su propio worktree si su agente no puede ejecutarse en uno.",
   "6da7fbd1a94d55d5": "Hilos en este sandbox",
   "b2f0b69f3005fa52": "No se puede volver a iniciar desde aquí.",
-  "0a4b085e95686882": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos si es posible, lo que puede tardar dos minutos.",
   "16d131ad0de999e7": "Detener sandbox",
   "ecbe1d22c00cc6cf": "No con varios repositorios",
   "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
@@ -25881,5 +25880,28 @@
   "1d943aa083cb9b14": "El proveedor se está vaciando",
   "4f8dcb3b829c667c": [["provider"], " se está vaciando"],
   "40850512b9d574cf": "No acepta sandboxes nuevos.",
-  "bb4d0c3327ec1af6": "Los hilos nuevos se inician en la máquina mientras vacías el proveedor de arriba."
+  "bb4d0c3327ec1af6": "Los hilos nuevos se inician en la máquina mientras vacías el proveedor de arriba.",
+  "b2ad7ce8c6cf5aab": "No se detuvo: parte del trabajo de ese sandbox no se pudo guardar.",
+  "31510330c09c50fd": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos, lo que puede tardar 10 minutos en un proyecto grande. Si algo no se puede guardar, el sandbox no se detiene y tú decides.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "No se detuvo: el trabajo de ",
+          ["count"],
+          " hilo no se pudo guardar. Si lo detienes sin guardar, se pierde:"
+        ],
+        "other": [
+          "No se detuvo: el trabajo de ",
+          ["count"],
+          " hilos no se pudo guardar. Si lo detienes sin guardar, se pierde:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "todo lo que hizo allí",
+  "ab2a77238dcb6be9": ["todo desde: ", ["time"]],
+  "65fc0d85916969fc": "Detener sin guardar"
 }

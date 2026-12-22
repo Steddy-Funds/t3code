@@ -80,6 +80,8 @@ export const ComputeFailureReason = Schema.Literals([
   "signed_out",
   /** T3 keeps a file of this name back, whatever it holds. */
   "withheld",
+  /** A person has to decide whether to lose work that can't be saved. `unsaved` says whose. */
+  "unsaved",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -99,12 +101,20 @@ export const ComputeQuotaUse = Schema.Struct({
 });
 export type ComputeQuotaUse = typeof ComputeQuotaUse.Type;
 
+/** A thread whose work since `savedAtMs`, or all of it where that is absent, is in no snapshot. */
+export const ComputeUnsaved = Schema.Struct({
+  threadId: ThreadId,
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+});
+export type ComputeUnsaved = typeof ComputeUnsaved.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
   reason: Schema.optionalKey(ComputeFailureReason),
   operationId: Schema.optionalKey(ComputeOperationId),
   quota: Schema.optionalKey(ComputeQuotaUse),
+  unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;

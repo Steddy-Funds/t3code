@@ -205,9 +205,9 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a subagent starts in its parent's sandbox at the parent's binding revision", () =>
+it.effect("a subagent, fork or side chat starts in its source's sandbox at its revision", () =>
   Effect.gen(function* () {
-    const { create, store } = yield* family;
+    const { create, remove, resolve, store } = yield* family;
     const scope = {
       kind: "sandbox" as const,
       target: ref(target),
@@ -230,13 +230,44 @@ it.effect("a subagent starts in its parent's sandbox at the parent's binding rev
       skillDigest: null,
     };
     yield* store.bindings.insert({ threadId: owner, revision: 3, binding });
-    const late = ThreadId.make("late");
-    yield* create(late, owner);
-    assert.deepEqual((yield* store.bindings.get(late))?.value, {
-      threadId: late,
-      revision: 3,
-      binding: { ...binding, threadId: late },
+    const start = Effect.fnUntraced(function* (
+      name: string,
+      origin: Partial<OrchestrationV2AppThread>,
+    ) {
+      const id = ThreadId.make(name);
+      yield* create(id, owner, true, origin);
+      const fork = (yield* store.delegations.get(id))?.value.fork;
+      return { id, fork, status: (yield* store.bindings.get(id))?.value };
     });
+    const lineage = {
+      rootThreadId: owner,
+      parentThreadId: owner,
+      relationshipToParent: "fork" as const,
+    };
+    const fork = yield* start("fork", { lineage });
+    const shared = [
+      yield* start("late", {}),
+      yield* start("side", { lineage: { ...lineage, sideChat: true } }),
+      fork,
+    ];
+    for (const { id, status } of shared)
+      assert.deepEqual(status, {
+        threadId: id,
+        revision: 3,
+        binding: { ...binding, threadId: id },
+      });
+    // Only the fork is a thread of its own.
+    assert.deepEqual(
+      shared.map((thread) => thread.fork),
+      [undefined, undefined, true],
+    );
+    const elsewhere = yield* start("elsewhere", { lineage, worktreePath: "/other" });
+    assert.equal(elsewhere.status?.binding?.state, "blocked");
+    // The sandbox was the source's to share.
+    assert.lengthOf((yield* resolve(fork.id)).grants, 2);
+    yield* remove(owner);
+    assert.deepEqual((yield* resolve(fork.id)).grants, []);
+    assert.equal((yield* store.bindings.get(fork.id))?.value.binding?.state, "bound");
   }).pipe(Effect.provide(layer)),
 );
 

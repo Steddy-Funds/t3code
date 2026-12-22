@@ -3,6 +3,7 @@ import {
   ComputeFailure,
   ComputeOperationId,
   type ComputeBindingStatus,
+  type ComputeDelegation,
   type ComputeFailureCode,
   type ComputeFailureReason,
   type ComputeGrantScope,
@@ -101,16 +102,18 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
-/** The thread and every thread above it. */
+/** The thread and every thread above it, or only up to the fork or thread it works for. */
 export const lineage = Effect.fn("ComputeController.lineage")(function* (
   store: Store,
   threadId: ThreadId,
+  upTo: "root" | "fork" = "root",
 ) {
   const seen = new Set<ThreadId>();
   let id: ThreadId | undefined = threadId;
   while (id !== undefined && !seen.has(id)) {
     seen.add(id);
-    id = (yield* store.delegations.get(id))?.value.parentThreadId;
+    const edge: ComputeDelegation | undefined = (yield* store.delegations.get(id))?.value;
+    id = upTo === "fork" && edge?.fork ? undefined : edge?.parentThreadId;
   }
   return seen;
 });

@@ -205,6 +205,7 @@ export function delegation(
       childInteraction: interactionMode,
       nowMs,
     }),
+    ...(child.lineage.relationshipToParent === "fork" && !child.lineage.sideChat && { fork: true }),
     createdAtMs: nowMs,
   };
 }

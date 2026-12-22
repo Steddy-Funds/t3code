@@ -8,7 +8,6 @@ import type {
   ComputeSnapshotManifest,
   ComputeSnapshotSummary,
   ComputeWorkspaceId,
-  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";

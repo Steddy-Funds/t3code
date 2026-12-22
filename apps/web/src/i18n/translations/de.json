@@ -318,6 +318,49 @@
   "961568ec31c542e9": [["first"], " und ", ["second"]],
   "ece098da718ddc46": [["first"], " und ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
+  "57b19d739297b46b": ["Auf ", ["machine"], " erlaubt"],
+  "a32f5dc685d8f177": ["Auf ", ["machine"], " erlaubt bis ", ["time"]],
+  "d33e80c428053b38": [["agent"], " möchte Befehle auf ", ["machine"], " ausführen"],
+  "21889300c6d5d2bd": [
+    "Befehle laufen als der Benutzer, unter dem T3 Code auf ",
+    ["machine"],
+    " läuft, und erreichen alles, was dieser Benutzer erreicht. Sie starten in:"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " möchte Dateien auf ", ["machine"], " lesen"],
+  "50c5ede6420baa16": "Er kann diese Ordner lesen, aber nichts ändern und nichts ausführen:",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Für ", ["days"], " Tag erlauben"],
+        "other": ["Für ", ["days"], " Tage erlauben"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Für ", ["hours"], " Stunde erlauben"],
+        "other": ["Für ", ["hours"], " Stunden erlauben"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Für ", ["minutes"], " Minute erlauben"],
+        "other": ["Für ", ["minutes"], " Minuten erlauben"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Das kann nur ein Administrator von ", ["machine"], " erlauben."],
+  "653d148492ea23c3": "Diese Anfrage wurde bereits beantwortet.",
+  "2df8816af84c97ae": "Dieser Thread ist nicht mehr im Vollzugriff. Stelle ihn wieder um und versuche es erneut.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " an"],
   "c3ebf54d06929c29": [["label"], " aus"],
@@ -3596,12 +3639,13 @@
   "146383b2e0d8d552": "Nur Codex und Claude",
   "b819cb41cf8e4dc8": "Braucht ein neueres Codex",
   "d0affc656f713e9d": ["Braucht Codex ", ["version"], " oder neuer"],
-  "1b7f8fcbc6e32eaf": "Braucht einen API-Schlüssel oder ein Token für Claude",
+  "a399d366309d62aa": "Braucht einen API-Schlüssel oder ein Token",
   "bb5974dfb898bb6e": ["Nicht mit „", ["mode"], "“"],
   "1c77d7322f52f372": "Nicht im Planmodus",
   "a1d8d8d6db9babad": "Braucht ein Git-Repository",
   "0270c948591b5cf3": "Braucht einen ersten Commit",
   "6a610553c231bfa0": "Nicht mit Git-Submodulen",
+  "609ca6c067258cb9": "Nur der oberste Ordner eines Repositorys",
   "7d761d9c26b5742e": "Ausgabenlimits abgelaufen",
   "31f7174f9ad464b3": ["Ausgabenlimits am ", ["day"], " abgelaufen"],
   "133d5146c6edbcc4": "Für diesen Thread nicht verfügbar",
@@ -3653,7 +3697,8 @@
   "e000e7d0c7c1b778": [["branch"], " konnte nicht kopiert werden"],
   "85131faaedecb059": [["agent"], " kann nicht in einer Sandbox laufen"],
   "b8fe07e5a1ee79fc": "Das können nur Codex und Claude.",
-  "075529ec18d5c6d9": "Die Anmeldung liegt im Schlüsselbund des Mac, den eine Sandbox nicht nutzen kann. Füge in den Einstellungen einen API-Schlüssel oder ein Token hinzu.",
+  "959f850435cd70af": "Seine Anmeldung kann nicht in eine Sandbox. Füge ihm in den Einstellungen einen API-Schlüssel oder ein Token hinzu.",
+  "49c201af45696f67": "Bisher kann nur der oberste Ordner eines Repositorys in eine Sandbox.",
   "d802f935285037a1": ["Das kann ein Administrator von ", ["machine"], " ändern."],
   "40471d6820e5cc7c": [
     [
@@ -3666,6 +3711,7 @@
     ]
   ],
   "0dc834eefaf503ca": "Arbeitet",
+  "933b66a83d91e2cc": "Ungenutzt",
   "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
   "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
@@ -6232,6 +6278,7 @@
   "680804065f42e3a9": "Thread erstellt",
   "40a7e6fe2f6fce24": "Feedback für das T3-Team",
   "fd895c390f33d87d": "Diesen Thread verschieben",
+  "02f2e77507c17fc2": "Zugriff auf Rechner",
   "804788512db53b4b": [["target"], " verknüpfen"],
   "3731506899160dae": "Tool-Aufruf",
   "16f96e4020f1904a": "Vorgeschlagener Plan",
@@ -10897,6 +10944,7 @@
     }
   ],
   "bfd87730c78a6387": "Set priority Normal",
+  "034c7e16b16c6e4f": "Dieser Agent",
   "40feda290b02e463": ["Sprache: ", ["language"]],
   "851e344cd1d660bb": "Zeilenumbruch deaktivieren",
   "7680872380257a67": "Zeilen umbrechen",
@@ -12181,6 +12229,7 @@
     ["scriptName"],
     ". Fortschritt anzeigen."
   ],
+  "93bd3e7a9f0be2ca": "Sandbox wird erstellt",
   "ff6edf13509031be": "Worktree wird eingerichtet…",
   "eb06160a98c4dd18": [
     "Arbeitet seit ",
@@ -13271,7 +13320,7 @@
   ],
   "6a9b0023221920d3": "Commits werden geladen",
   "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
-  "d7d8811687d95cf2": ["Nach ", ["remote"], " pushen"],
+  "8681280df55ea9d4": ["Zu ", ["git"], " pushen"],
   "183f730e10aa2148": ["Aus den zuletzt gespeicherten Dateien (", ["time"], ")"],
   "4aac3df10e042338": "Alles ist gepusht.",
   "0767caf4e3351687": ["Alles ist auf ", ["machine"], "."],
@@ -13494,7 +13543,6 @@
   "1272acf24550e47a": "Dateien, die dieser Thread in der Sandbox zurückgelassen hat, kommen in einen Ordner neben den neuen.",
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
   "52a9e566676cab87": ["Auf ", ["machine"], " ausführen"],
-  "034c7e16b16c6e4f": "Dieser Agent",
   "8664629518d1d573": "Limits ändern",
   "4613958e305723c0": [["more"], " weitere"],
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],

@@ -59,6 +59,7 @@ import {
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
 import { LinkRequestCard } from "./LinkRequestCard";
+import { MachineRequestCard } from "./MachineRequestCard";
 import { ReviewNoteCard, ReviewReplyCard } from "./ReviewNoteCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
@@ -298,6 +299,7 @@ import {
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
   isLinkRequestActivityGroup,
+  isMachineRequestActivityGroup,
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isSecretRequestActivityGroup,
@@ -2414,6 +2416,16 @@ function renderFeedEntry(
   if (entry.type === "activity-group" && isHandoffRequestActivityGroup(entry)) {
     return (
       <HandoffRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
+  if (entry.type === "activity-group" && isMachineRequestActivityGroup(entry)) {
+    return (
+      <MachineRequestCard
         environmentId={props.environmentId}
         projectedItem={entry.activities[0]!.projectedItem}
         iconColor={iconSubtleColor}

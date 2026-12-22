@@ -318,6 +318,49 @@
   "961568ec31c542e9": [["first"], " et ", ["second"]],
   "ece098da718ddc46": [["first"], " et ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
+  "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
+  "a32f5dc685d8f177": ["Autorisé sur ", ["machine"], " jusqu’à ", ["time"]],
+  "d33e80c428053b38": [["agent"], " demande à exécuter des commandes sur ", ["machine"]],
+  "21889300c6d5d2bd": [
+    "Les commandes s’exécutent avec l’utilisateur de T3 Code sur ",
+    ["machine"],
+    " et accèdent à tout ce à quoi il a accès. Elles démarrent dans :"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " demande à lire des fichiers sur ", ["machine"]],
+  "50c5ede6420baa16": "Il peut lire ces dossiers, sans rien modifier ni exécuter :",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Autoriser pendant ", ["days"], " jour"],
+        "other": ["Autoriser pendant ", ["days"], " jours"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Autoriser pendant ", ["hours"], " heure"],
+        "other": ["Autoriser pendant ", ["hours"], " heures"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Autoriser pendant ", ["minutes"], " minute"],
+        "other": ["Autoriser pendant ", ["minutes"], " minutes"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Seul un administrateur de ", ["machine"], " peut l’autoriser."],
+  "653d148492ea23c3": "Cette demande a déjà reçu une réponse.",
+  "2df8816af84c97ae": "Ce fil n’est plus en Accès complet. Réactivez-le et réessayez.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activé"],
   "c3ebf54d06929c29": [["label"], " désactivé"],
@@ -3595,12 +3638,13 @@
   "146383b2e0d8d552": "Codex et Claude uniquement",
   "b819cb41cf8e4dc8": "Nécessite un Codex plus récent",
   "d0affc656f713e9d": ["Nécessite Codex ", ["version"], " ou ultérieur"],
-  "1b7f8fcbc6e32eaf": "Nécessite une clé API ou un jeton pour Claude",
+  "a399d366309d62aa": "Nécessite une clé API ou un jeton",
   "bb5974dfb898bb6e": ["Pas en mode ", ["mode"]],
   "1c77d7322f52f372": "Pas en mode Plan",
   "a1d8d8d6db9babad": "Nécessite un dépôt Git",
   "0270c948591b5cf3": "Nécessite un premier commit",
   "6a610553c231bfa0": "Pas avec des sous-modules Git",
+  "609ca6c067258cb9": "Uniquement le dossier racine d’un dépôt",
   "7d761d9c26b5742e": "Limites de dépenses expirées",
   "31f7174f9ad464b3": ["Limites de dépenses expirées le ", ["day"]],
   "133d5146c6edbcc4": "Indisponible pour ce fil",
@@ -3652,7 +3696,8 @@
   "e000e7d0c7c1b778": ["Impossible de copier ", ["branch"]],
   "85131faaedecb059": [["agent"], " ne peut pas s’exécuter dans un bac à sable"],
   "b8fe07e5a1ee79fc": "Seuls Codex et Claude le peuvent.",
-  "075529ec18d5c6d9": "Sa connexion se trouve dans le Trousseau du Mac, qu’un bac à sable ne peut pas utiliser. Ajoutez une clé API ou un jeton dans les réglages.",
+  "959f850435cd70af": "Sa connexion ne peut pas aller dans un bac à sable. Ajoutez-lui une clé API ou un jeton dans les réglages.",
+  "49c201af45696f67": "Pour l’instant, seul le dossier racine d’un dépôt peut aller dans un bac à sable.",
   "d802f935285037a1": ["Un administrateur de ", ["machine"], " peut modifier cela."],
   "40471d6820e5cc7c": [
     [
@@ -3665,6 +3710,7 @@
     ]
   ],
   "0dc834eefaf503ca": "En cours",
+  "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
@@ -6204,6 +6250,7 @@
   "680804065f42e3a9": "Fil créé",
   "40a7e6fe2f6fce24": "Retour pour l'équipe T3",
   "fd895c390f33d87d": "Déplacer ce fil",
+  "02f2e77507c17fc2": "Accès à la machine",
   "804788512db53b4b": ["Associer ", ["target"]],
   "3731506899160dae": "Appel d’outil",
   "16f96e4020f1904a": "Plan proposé",
@@ -10882,6 +10929,7 @@
     }
   ],
   "bfd87730c78a6387": "Set priority Normal",
+  "034c7e16b16c6e4f": "Cet agent",
   "40feda290b02e463": ["Langage : ", ["language"]],
   "851e344cd1d660bb": "Désactiver le retour à la ligne",
   "7680872380257a67": "Retour à la ligne",
@@ -12133,6 +12181,7 @@
     ["scriptName"],
     ". Afficher la progression."
   ],
+  "93bd3e7a9f0be2ca": "Création d’un bac à sable",
   "ff6edf13509031be": "Configuration du worktree…",
   "eb06160a98c4dd18": [
     "Travaille depuis ",
@@ -13238,7 +13287,7 @@
   ],
   "6a9b0023221920d3": "Chargement des commits",
   "a58daaf61fb23163": ["Récupérer sur ", ["machine"]],
-  "d7d8811687d95cf2": ["Pousser vers ", ["remote"]],
+  "8681280df55ea9d4": ["Pousser vers ", ["git"]],
   "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
   "4aac3df10e042338": "Tout est poussé.",
   "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
@@ -13468,7 +13517,6 @@
   "1272acf24550e47a": "Les fichiers que ce fil a laissés dans le bac à sable sont déplacés dans un dossier à côté des nouveaux.",
   "478c57c99bcac1a1": "Préparation du bac à sable",
   "52a9e566676cab87": ["Exécuter sur ", ["machine"]],
-  "034c7e16b16c6e4f": "Cet agent",
   "8664629518d1d573": "Modifier les limites",
   "4613958e305723c0": [["more"], " de plus"],
   "71b92dfc83a9577d": [["title"], " et ", ["others"], " de plus"],

@@ -56,12 +56,13 @@ import {
   layer as controllerLayer,
   makeController,
   reconcile,
+  recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
 import { failure, fingerprint, ref } from "./Core.ts";
 import { recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
-import { rawHost } from "./RawHost.ts";
+import { ownMachine, rawHost } from "./RawHost.ts";
 import { stopUnused, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -213,6 +214,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
   const requests: ComputeWorkerRequest[] = [];
   const state = {
     unknown: false,
+    silent: null as ComputeProvider | null,
     title: "thread",
     brought: [] as string[],
     pushed: [] as string[],
@@ -277,16 +279,17 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unlisted) return yield* failure("unavailable", "provider");
         return state.targets.filter((t) => t.adapterId === route.adapter.adapterId);
       }),
-    create: (_, input) =>
+    create: ({ adapter: { provider } }, input) =>
       Effect.gen(function* (): Effect.fn.Return<ComputeSandboxTarget, ComputeFailure> {
         calls.push("create");
         yield* state.whileCreating;
-        if (state.unknown) return yield* failure("unavailable", "provider");
+        if (state.unknown || state.silent === provider)
+          return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
         const { validUntilMs, policyRevision } = input;
         const { hourlyMicros } = state;
         const created: ComputeSandboxTarget = {
-          ...target(state.createdName),
+          ...target(state.createdName, provider),
           expiresAtMs: validUntilMs,
           ...(hourlyMicros !== null && {
             cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
@@ -294,6 +297,13 @@ const fixture = Effect.fn("compute.fixture")(function* (
         };
         state.targets = [...state.targets, created];
         return created;
+      }),
+    recover: ({ adapter: { provider } }) =>
+      Effect.suspend(() => {
+        const made = state.targets.find((row) => row.targetId === state.createdName);
+        if (state.unknown || state.silent === provider)
+          return Effect.fail(failure("unavailable", "provider"));
+        return made ? Effect.succeed(made) : Effect.fail(failure("not_found", "provider"));
       }),
     stop: () =>
       Effect.gen(function* () {
@@ -345,28 +355,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
     environmentId,
     store,
     drivers: transport,
-    peers: {
-      ...transport,
-      raw: ({ namespace, grants }) =>
-        Effect.sync(() => {
-          namespaces.add(namespace);
-          const granted = grants.find(({ scope }) => scope.kind === "raw");
-          if (!machine || granted?.scope.kind !== "raw") return worker;
-          const { scope, grantId, revision, expiresAtMs } = granted;
-          const open = rawHost(true, machine.processes);
-          return {
-            ...worker,
-            request: (request) =>
-              open("session", {
-                namespace,
-                grantId,
-                grantRevision: revision,
-                expiresAtMs,
-                scope,
-                request,
-              }).pipe(Effect.flatMap((channel) => channel.request(request))),
-          };
-        }),
+    peers: { ...transport, raw: () => Effect.die("no machine is linked") },
+    machine: (authority, target) => {
+      namespaces.add(authority.namespace);
+      return machine
+        ? ownMachine(rawHost(true, machine.processes))(authority, target)
+        : Effect.succeed(worker);
     },
     verifyClient: () => Effect.void,
     policy: {
@@ -390,6 +384,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           };
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
+      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
       authorize: authorizeOperation,
     },
     workspaces: {
@@ -657,7 +652,7 @@ const nextBudget = {
 /** A thread the user started, with nothing granted: the setting alone lets it have a sandbox. */
 const bySetting = Effect.fn("compute.bySetting")(function* () {
   const made = yield* fixture([]);
-  const { ports, store } = made;
+  const { store } = made;
   yield* revokeCreate(store);
   const at = yield* DateTime.now;
   const instanceId = ProviderInstanceId.make("codex");
@@ -687,13 +682,14 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     lastVisitedAt: null,
   };
   const threads = { findThread: () => Effect.succeed(thread) };
-  const service = makeController({
-    ...ports,
+  const ports: ControllerPorts = {
+    ...made.ports,
     policy: {
-      ...ports.policy,
+      ...made.ports.policy,
       resolve: (actor, id) => effectiveAuthority(store, threads, actor, id),
     },
-  });
+  };
+  const service = makeController(ports);
   yield* service.setBudget(admin, {
     ...budget,
     policy: {
@@ -710,7 +706,7 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     source: { commit: "a".repeat(40), branch: "main" },
     onProgress: () => Effect.void,
   });
-  return { ...made, service, start };
+  return { ...made, ports, service, start };
 });
 
 const revokeCreate = Effect.fn(function* (store: ComputeStore.ComputeStore["Service"]) {
@@ -784,6 +780,72 @@ it.effect("starts a thread in a sandbox by the setting alone, and runs its comma
       clientRequestId: "command",
       operation,
     });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["made", "never made"] as const)(
+  "goes on within one try after a create without an answer, its sandbox %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const { start, state, calls, ports, store } = yield* bySetting();
+      state.unknown = true;
+      assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_answer");
+      yield* recoverCreates(ports);
+      assert.lengthOf(yield* store.operations.pending(), 1);
+      state.unknown = false;
+      if (outcome === "made")
+        state.targets = [{ ...target("created"), expiresAtMs: now + 100_000 }];
+      yield* recoverCreates(ports);
+      assert.lengthOf(yield* store.operations.pending(), 0);
+      assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
+      assert.equal((yield* start).targetName, "created");
+      assert.lengthOf(
+        calls.filter((call) => call === "create"),
+        outcome === "made" ? 1 : 2,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts with the next provider when the first doesn't answer", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store } = yield* bySetting();
+    const { policy } = budget;
+    yield* service.setBudget(admin, {
+      ...nextBudget,
+      policy: {
+        ...nextBudget.policy,
+        capMicros: 10,
+        endsAtMs: now + 600_000,
+        quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
+        rates: [...policy.rates, { ...policy.rates[0]!, adapterId: boat.adapterId }],
+        createWithoutAsking: [docker.adapterId, boat.adapterId],
+      },
+    });
+    state.silent = "sbx";
+    assert.deepInclude(yield* start, { provider: "boat", targetName: "created" });
+    assert.lengthOf(yield* store.operations.pending(), 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("stops a start without waiting for its create, whose sandbox is then ended", () =>
+  Effect.gen(function* () {
+    const { start, state, calls } = yield* bySetting();
+    const creating = yield* Deferred.make<void>();
+    const answer = yield* Deferred.make<void>();
+    state.whileCreating = Deferred.succeed(creating, undefined).pipe(
+      Effect.andThen(Deferred.await(answer)),
+    );
+    const first = yield* Effect.forkChild(start);
+    yield* Deferred.await(creating);
+    yield* Fiber.interrupt(first);
+    assert.deepEqual(calls, ["create"]);
+    state.whileCreating = Effect.sync(() => {
+      state.createdName = "second";
+    });
+    const second = yield* Effect.forkChild(start);
+    yield* Deferred.succeed(answer, undefined);
+    assert.equal((yield* Fiber.join(second)).targetName, "second");
+    assert.include(calls, "stop");
   }).pipe(Effect.provide(layer)),
 );
 

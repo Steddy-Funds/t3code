@@ -161,6 +161,7 @@ export const makeWorkers = Effect.gen(function* () {
     enrolled: () => Effect.succeed(adapter),
     inventory: () => inventory,
     create: denied,
+    recover: denied,
     stop: denied,
     channel: (_, target) => {
       const worker = workers.find((candidate) => sameTarget(candidate.target, target));
@@ -190,6 +191,7 @@ export const makeWorkers = Effect.gen(function* () {
     store,
     drivers: transport,
     peers: { ...transport, raw: denied },
+    machine: denied,
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>
@@ -204,6 +206,7 @@ export const makeWorkers = Effect.gen(function* () {
               grants: state.revoked ? [] : grants.map((grant) => ({ ...grant, threadId: id })),
             }),
       grantScope: denied,
+      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
       authorize: (authority) =>
         authority.grants.length
           ? Effect.succeed({ raw: null, roots: [root] })

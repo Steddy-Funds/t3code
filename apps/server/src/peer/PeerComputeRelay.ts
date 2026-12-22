@@ -63,7 +63,7 @@ function envelope(route: ComputeRoute, command: ComputeAdapterCommand): ComputeP
   };
 }
 
-const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
+export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   authority: ComputeAuthority,
   target: ComputeRawTarget,
   request: ComputeWorkerRequest,
@@ -234,6 +234,14 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     create: Effect.fn("PeerComputeRelay.create")(function* (route, request) {
       const result = yield* call(
         envelope(route, { kind: "create", request }),
+        route.adapter.linkId,
+      );
+      if (result.kind !== "created") return yield* failure("unavailable", "protocol");
+      return result.target;
+    }),
+    recover: Effect.fn("PeerComputeRelay.recover")(function* (route, request) {
+      const result = yield* call(
+        envelope(route, { kind: "recover", request }),
         route.adapter.linkId,
       );
       if (result.kind !== "created") return yield* failure("unavailable", "protocol");

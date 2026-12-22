@@ -48,6 +48,7 @@ const pair = Effect.gen(function* () {
         return [];
       }),
     create: () => Effect.die("unexpected provisioning"),
+    recover: () => Effect.die("unexpected provisioning"),
     stop: () =>
       Effect.sync(() => {
         calls.push("stop");

@@ -1,6 +1,7 @@
 import type {
   ChatAttachment,
   ComputeAdapter,
+  ComputeAskMachineInput,
   ComputeBindInput,
   ComputeBindingStatus,
   ComputeBudget,
@@ -26,6 +27,8 @@ import type {
   ComputeJobInput,
   ComputeLeaseInput,
   ComputeListInput,
+  ComputeMachine,
+  ComputeMachineRequest,
   ComputeOffloadInput,
   ComputePlaceInput,
   ComputeReleaseInput,
@@ -80,6 +83,10 @@ export class ComputeService extends Context.Service<
     /** What the thread may do now, for this server's own checks. */
     readonly authority: Call<ComputeThreadInput, ComputeAuthority>;
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
+    /** Those the thread may use now, and those it may ask the user for. */
+    readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
+    /** What a card would ask the user for. Records nothing and gives nothing. */
+    readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
     readonly session: Call<ComputeThreadInput, ComputeSessionContext | null>;
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;

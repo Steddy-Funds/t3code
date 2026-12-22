@@ -17,6 +17,7 @@ import type {
   ComputeGrantScope,
   ComputeInlineOperation,
   ComputeJobEvent,
+  ComputeMachine,
   ComputeOperation,
   ComputeOperationId,
   ComputeProvision,
@@ -80,6 +81,10 @@ export interface ComputeAuthority {
 export interface ComputePolicyPort {
   readonly resolve: (actor: ComputeActor, threadId: ThreadId) => Result<ComputeAuthority>;
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
+  /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
+  readonly machines: (
+    authority: ComputeAuthority,
+  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
   readonly authorize: (
     authority: ComputeAuthority,
     target: ComputeTargetRef,
@@ -114,6 +119,11 @@ export interface ComputeTransport {
   ) => Result<ComputeAdapter>;
   readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
+  /**
+   * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
+   * `provider` says that there is none, and one that still turns up is then stopped.
+   */
+  readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
   readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
 }

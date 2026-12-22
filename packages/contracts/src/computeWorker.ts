@@ -219,6 +219,8 @@ export const ComputeAdapterCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment") }),
   Schema.Struct({ kind: Schema.Literal("inventory") }),
   Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
+  /** What became of a create whose answer was lost. It never creates. */
+  Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
   Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),
   Schema.Struct({ kind: Schema.Literal("worker"), request: ComputeWorkerRequest }),
 ]);
@@ -240,7 +242,7 @@ export const ComputePeerRequest = Schema.Struct({
 }).check(
   Schema.makeFilter(
     ({ command, adapterId, operationId }) => {
-      if (command.kind === "create") {
+      if (command.kind === "create" || command.kind === "recover") {
         return (
           command.request.adapterId === adapterId && command.request.operationId === operationId
         );

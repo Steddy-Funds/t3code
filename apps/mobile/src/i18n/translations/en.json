@@ -3832,6 +3832,9 @@
   "65a50986c7272583": "Read-only",
   "4004d4b5a854dac4": ["On ", ["label"], " via ", ["via"], " · Working"],
   "bff148052d4f9ff3": ["On ", ["label"], " via ", ["via"]],
+  "02f2e77507c17fc2": "Machine access",
+  "26ae99e654c28a70": "This machine",
+  "034c7e16b16c6e4f": "This agent",
   "ef2f7c9e97179446": ["Allow ", ["server"], " to run ", ["tool"], "?"],
   "a7ca66ab2f3d308b": "Allow",
   "7348d094f5e809cd": ["Open a link from ", ["server"], "?"],
@@ -3937,11 +3940,9 @@
   "2ac326714c36ea39": "Stop",
   "fab1b6c87b210073": "Dismiss without answering",
   "c6fddc4b4b84daae": "This connection cannot submit answers.",
-  "26ae99e654c28a70": "This machine",
   "ab3dd925953b6d78": "This thread’s files are in its sandbox.",
   "759755bea6d644e7": [["machine"], "’s copy doesn’t have its changes."],
   "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
-  "034c7e16b16c6e4f": "This agent",
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "54346cbaeca965aa": "Copy",
   "09a369936c59b5bf": ["Return to ", ["machine"], " on the web or desktop."],
@@ -5011,6 +5012,49 @@
   "961568ec31c542e9": [["first"], " and ", ["second"]],
   "ece098da718ddc46": [["first"], ", and ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
+  "57b19d739297b46b": ["Allowed on ", ["machine"]],
+  "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
+  "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
+  "21889300c6d5d2bd": [
+    "Commands run as the user T3 Code runs as on ",
+    ["machine"],
+    ", and reach everything that user can. They start in:"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " asks to read files on ", ["machine"]],
+  "50c5ede6420baa16": "It can read these folders, change nothing and run nothing:",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Allow for ", ["days"], " day"],
+        "other": ["Allow for ", ["days"], " days"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Allow for ", ["hours"], " hour"],
+        "other": ["Allow for ", ["hours"], " hours"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Allow for ", ["minutes"], " minute"],
+        "other": ["Allow for ", ["minutes"], " minutes"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Only an administrator of ", ["machine"], " can allow this."],
+  "653d148492ea23c3": "This request was already answered.",
+  "2df8816af84c97ae": "This thread is no longer in Full access. Switch it back and try again.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " On"],
   "c3ebf54d06929c29": [["label"], " Off"],
@@ -8164,12 +8208,13 @@
   "146383b2e0d8d552": "Only Codex and Claude",
   "b819cb41cf8e4dc8": "Needs a newer Codex",
   "d0affc656f713e9d": ["Needs Codex ", ["version"], " or later"],
-  "1b7f8fcbc6e32eaf": "Needs an API key or token for Claude",
+  "a399d366309d62aa": "Needs an API key or a token",
   "bb5974dfb898bb6e": ["Not in ", ["mode"]],
   "1c77d7322f52f372": "Not in Plan mode",
   "a1d8d8d6db9babad": "Needs a Git repository",
   "0270c948591b5cf3": "Needs a first commit",
   "6a610553c231bfa0": "Not with Git submodules",
+  "609ca6c067258cb9": "Only a repository’s top folder",
   "7d761d9c26b5742e": "Spending limits ended",
   "31f7174f9ad464b3": ["Spending limits ended ", ["day"]],
   "133d5146c6edbcc4": "Not available for this thread",
@@ -8214,7 +8259,8 @@
   "e000e7d0c7c1b778": ["Couldn’t copy ", ["branch"]],
   "85131faaedecb059": [["agent"], " can’t run in a sandbox"],
   "b8fe07e5a1ee79fc": "Only Codex and Claude can.",
-  "075529ec18d5c6d9": "Its sign-in is in the Mac’s Keychain, which a sandbox can’t use. Add an API key or a token to it in Settings.",
+  "959f850435cd70af": "Its sign-in can’t go into a sandbox. Add an API key or a token to it in Settings.",
+  "49c201af45696f67": "Only a repository’s top folder can go into a sandbox yet.",
   "d802f935285037a1": ["An administrator of ", ["machine"], " can change this."],
   "40471d6820e5cc7c": [
     [
@@ -8227,6 +8273,7 @@
     ]
   ],
   "0dc834eefaf503ca": "Working",
+  "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",

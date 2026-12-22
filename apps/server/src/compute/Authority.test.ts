@@ -12,6 +12,7 @@ import {
   EventId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type ComputeBudget,
   type ComputeGrant,
@@ -34,7 +35,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { delegation, effectiveAuthority, trustedPrimary } from "./Authority.ts";
+import { delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref } from "./Core.ts";
@@ -128,9 +129,9 @@ const family = Effect.gen(function* () {
       })
       .pipe(Effect.as(thread));
   };
-  assert.isTrue(trustedPrimary(yield* create(owner, null)));
+  yield* create(owner, null);
   yield* store.grants.insert(grant);
-  assert.isFalse(trustedPrimary(yield* create(child, owner)));
+  yield* create(child, owner);
   yield* create(restricted, owner, false);
   yield* create(grandchild, restricted);
   const resolve = (threadId: ThreadId) =>
@@ -432,6 +433,33 @@ it.effect("lets full-access threads create without a grant only while the budget
     yield* setTo([adapterId]);
     yield* TestClock.setTime(400_000);
     assert.deepEqual(yield* scopes(helper), []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets any top-level thread of this server hold a machine, and no other thread", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store } = yield* family;
+    const holds = Effect.fnUntraced(function* (
+      name: string,
+      origin: Partial<OrchestrationV2AppThread>,
+      parent: ThreadId | null = null,
+    ) {
+      const threadId = ThreadId.make(name);
+      yield* create(threadId, parent, true, origin);
+      const held = ComputeGrantId.make(name);
+      yield* store.grants.insert({ ...grant, threadId, grantId: held });
+      return (yield* resolve(threadId)).grants.some(({ grantId }) => grantId === held);
+    });
+    const session = AuthSessionId.make("session");
+    assert.isTrue(yield* holds("agent", { createdBy: "agent", creationSource: "mcp" }));
+    assert.isTrue(yield* holds("schedule", { createdBy: "system", creationSource: "server" }));
+    assert.isFalse(yield* holds("own child", {}, owner));
+    assert.isFalse(
+      yield* holds("fork", {
+        forkedFrom: { type: "run", threadId: owner, runId: RunId.make("run") },
+      }),
+    );
+    assert.isFalse(yield* holds("linked", { linkOrigin: { sessionId: session, label: "Peer" } }));
   }).pipe(Effect.provide(layer)),
 );
 

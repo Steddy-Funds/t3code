@@ -182,7 +182,13 @@ export function bindings(
         ? [{ jobId: value.jobId, kind: value.kind, endedAtMs: value.exit.confirmedAtMs }]
         : [],
     );
+    const { mayAsk, machines } = yield* policy.machines(live);
+    const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
+    const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
+      ...(sandbox && { sandboxName: sandbox.name }),
+      ...(host && { hostName: host.name }),
+      machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(endedJobs.length && { endedJobs }),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: live.grants.map(({ grantId, revision, scope }) => ({ grantId, revision, scope })),

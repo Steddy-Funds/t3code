@@ -1,22 +1,24 @@
 import {
+  type ComputeAdapter,
   type ComputeCreateInput,
   ComputeFailure,
-  type ComputeGrant,
   ComputeGrantId,
-  type ComputeHold,
   ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
   type ComputeOperationId,
   type ComputePlaceInput,
+  type ComputeProvision,
   type ComputeReleaseInput,
   type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
   type ComputeStopInput,
   type ComputeTargetRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import {
   charge,
@@ -75,20 +77,6 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "stop",
 ];
 
-/** Keeps a provider's refusal and undoes what was reserved for it. Anything else may have run. */
-const providerFailed =
-  <E, R>(store: Store, id: ComputeOperationId, undo: Effect.Effect<void, E, R>) =>
-  (error: ComputeFailure) =>
-    refused(error)
-      ? store
-          .transaction(
-            undo.pipe(
-              Effect.andThen(updateReceipt(store, id, { state: "failed", failure: error })),
-            ),
-          )
-          .pipe(Effect.andThen(Effect.fail(error)))
-      : unknownOutcome(store, id);
-
 /** Ends a stop that failed or whose answer was lost. The next listing says what became of it. */
 export const notStopping = Effect.fn("ComputeController.notStopping")(function* (
   store: Store,
@@ -114,7 +102,13 @@ export const stopTarget = Effect.fn("ComputeController.stopTarget")(function* (
     .stop(route, target)
     .pipe(
       Effect.tapError((error) => ended(refused(error) ? "running" : "unknown")),
-      Effect.catch(providerFailed(store, operationId, Effect.void)),
+      Effect.catch((error) =>
+        refused(error)
+          ? updateReceipt(store, operationId, { state: "failed", failure: error }).pipe(
+              Effect.andThen(Effect.fail(error)),
+            )
+          : unknownOutcome(store, operationId),
+      ),
       Effect.onInterrupt(() =>
         ended("unknown").pipe(Effect.andThen(unknownOutcome(store, operationId)), Effect.ignore),
       ),
@@ -240,21 +234,163 @@ export function capacity(
     );
   }, publicResult);
 
+  const createGrant = (
+    { grants }: ComputeAuthority,
+    { adapterId, product }: Pick<ComputeProvision, "adapterId" | "product">,
+  ) =>
+    grants.find(
+      ({ scope }) =>
+        scope.kind === "create" &&
+        scope.adapterId === adapterId &&
+        scope.products.includes(product),
+    );
+
+  /** Null once the create has ended, which another look for the same sandbox may have done. */
+  const waiting = Effect.fn("ComputeController.waiting")(function* (id: ComputeOperationId) {
+    const { value } = yield* required(yield* store.operations.get(id), "idempotency");
+    return value.state === "dispatched" || value.state === "unknown" ? value : null;
+  });
+
+  /** Gives the thread what the provider made for it, with the money it reserved already spent. */
+  const recordCreated = Effect.fn("ComputeController.recordCreated")(function* (
+    actor: ComputeActor,
+    threadId: ThreadId,
+    adapter: ComputeAdapter,
+    { operationId, product, resources, maxCostMicros, validUntilMs }: ComputeProvision,
+    target: ComputeSandboxTarget,
+  ) {
+    const { expiresAtMs } = target;
+    if (
+      target.product !== product ||
+      target.adapterId !== adapter.adapterId ||
+      !target.managed ||
+      expiresAtMs === null ||
+      expiresAtMs > validUntilMs
+    )
+      return yield* unknownOutcome(store, operationId);
+    const skills = yield* ports.workspaces.approvedSkills(threadId);
+    yield* store
+      .transaction(
+        Effect.gen(function* () {
+          if (!(yield* waiting(operationId))) return;
+          // A listing during the create may have recorded it already. Another create must not have.
+          const now = yield* Clock.currentTimeMillis;
+          const others = yield* store.operations.provisions(now);
+          if (others.some(({ value }) => value.target && sameTarget(value.target, target)))
+            return yield* failure("request_conflict", "generation");
+          yield* recordTarget(store, adapter, target, now);
+          yield* getTarget(store, target);
+          yield* charge(store, maxCostMicros, "commit");
+          // Revoked or switched off while the provider was creating: nothing more comes from it.
+          const grant = yield* policy.resolve(actor, threadId).pipe(
+            Effect.map((authority) =>
+              createGrant(authority, { adapterId: adapter.adapterId, product }),
+            ),
+            Effect.orElseSucceed(() => undefined),
+          );
+          if (grant) {
+            yield* written(
+              yield* store.grants.insert({
+                grantId: ComputeGrantId.make(operationId),
+                threadId,
+                issuer: grant.issuer,
+                revision: 1,
+                scope: {
+                  kind: "sandbox",
+                  target: ref(target),
+                  roots: [CREATED_ROOT],
+                  operations: skills ? [...CREATED_OPERATIONS, "skills"] : CREATED_OPERATIONS,
+                  ...(skills && { skills }),
+                },
+                expiresAtMs: Math.min(grant.expiresAtMs, expiresAtMs),
+                revokedAtMs: null,
+              }),
+            );
+            // The create paid for the whole sandbox until its end, so its reservation costs nothing more.
+            if (target.cost.kind === "metered")
+              yield* written(
+                yield* store.holds.insert({
+                  holdId: ComputeHoldId.make(operationId),
+                  threadId,
+                  target: ref(target),
+                  kind: "exclusive",
+                  state: "held",
+                  resources,
+                  reservedMicros: 0,
+                  operationId,
+                  createdAtMs: now,
+                  expiresAtMs,
+                }),
+              );
+          }
+          yield* updateReceipt(store, operationId, { state: "succeeded", target: ref(target) });
+        }),
+      )
+      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
+    return target;
+  });
+
+  /** Frees the quota and the money of a create that made nothing. Anything else may have run. */
+  const createFailed = Effect.fn("ComputeController.createFailed")(function* (
+    { operationId, maxCostMicros }: ComputeProvision,
+    error: ComputeFailure,
+  ) {
+    if (!refused(error)) return yield* unknownOutcome(store, operationId);
+    yield* store.transaction(
+      Effect.gen(function* () {
+        if (!(yield* waiting(operationId))) return;
+        yield* charge(store, maxCostMicros, "release");
+        yield* updateReceipt(store, operationId, { state: "failed", failure: error });
+      }),
+    );
+    return yield* error;
+  });
+
+  /** Looks for the sandbox of a create without an answer. Only `not_found` says there is none. */
+  const lookUp = Effect.fn("ComputeController.lookUp")(function* (
+    route: ComputeRoute,
+    provision: ComputeProvision,
+  ) {
+    return yield* transport(ports, route.adapter.environmentId)
+      .recover(route, provision)
+      .pipe(
+        Effect.timeoutOrElse({
+          duration: "20 seconds",
+          orElse: () => Effect.fail(failure("outcome_unknown", "provider")),
+        }),
+        Effect.mapError((error) =>
+          error.code === "not_found" ? error : failure("outcome_unknown", "provider"),
+        ),
+      );
+  });
+
+  const provide = Effect.fn("ComputeController.provide")(function* (
+    actor: ComputeActor,
+    threadId: ThreadId,
+    route: ComputeRoute,
+    provision: ComputeProvision,
+  ) {
+    const target = yield* transport(ports, route.adapter.environmentId)
+      .create(route, provision)
+      .pipe(
+        Effect.catchIf(
+          (error) => !refused(error),
+          () => lookUp(route, provision),
+        ),
+        Effect.catch((error) => createFailed(provision, error)),
+      );
+    return yield* recordCreated(actor, threadId, route.adapter, provision, target);
+  });
+
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
   ) {
     const { threadId, adapterId, product, ttlSeconds, resources } = input;
-    const state = yield* store.transaction(
+    const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
-        const grant = authority.grants.find(
-          ({ scope }) =>
-            scope.kind === "create" &&
-            scope.adapterId === adapterId &&
-            scope.products.includes(product),
-        );
-        if (!grant) return yield* failure("denied", "grant");
+        if (!createGrant(authority, input)) return yield* failure("denied", "grant");
         const receipt = yield* newReceipt(authority.namespace, "create", input);
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
@@ -275,100 +411,82 @@ export function capacity(
         if (isFailure(quote)) return yield* quote;
         yield* charge(store, quote.reservedMicros, "reserve");
         yield* written(
-          yield* store.operations.insert({ ...receipt, state: "dispatched", adapterId, quote }),
+          yield* store.operations.insert({
+            ...receipt,
+            state: "dispatched",
+            adapterId,
+            product,
+            quote,
+          }),
         );
-        return { receipt, quote, adapter, authority, grant } as const;
+        const { operationId } = receipt;
+        const provision: ComputeProvision = {
+          operationId,
+          adapterId,
+          product,
+          resources,
+          ttlSeconds,
+          maxCostMicros: quote.reservedMicros,
+          validUntilMs: quote.validUntilMs,
+          policyRevision: quote.policyRevision,
+        };
+        return { route: route(adapter, authority, operationId), provision } as const;
       }),
     );
-    if (state.existing) return state.existing;
-    const {
-      receipt: { operationId },
-      quote,
-      adapter,
-      authority,
-      grant,
-    } = state;
-    const creating = transport(ports, adapter.environmentId)
-      .create(route(adapter, authority, operationId), {
-        operationId,
-        adapterId,
-        product,
-        resources,
-        ttlSeconds,
-        maxCostMicros: quote.reservedMicros,
-        validUntilMs: quote.validUntilMs,
-        policyRevision: quote.policyRevision,
-      })
-      .pipe(
-        Effect.catch(
-          providerFailed(store, operationId, charge(store, quote.reservedMicros, "release")),
-        ),
-      );
-    const [target, skills] = yield* Effect.all(
-      [creating, ports.workspaces.approvedSkills(threadId)],
-      { concurrency: "unbounded" },
+    // Once sent it runs to its end, whoever stops waiting for it.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const sent = yield* dispatch;
+        if (sent.existing) return sent.existing;
+        const fiber = yield* provide(actor, threadId, sent.route, sent.provision).pipe(
+          Effect.forkDetach,
+        );
+        return yield* restore(Fiber.join(fiber));
+      }),
     );
-    if (
-      target.product !== product ||
-      target.adapterId !== adapterId ||
-      !target.managed ||
-      target.expiresAtMs === null ||
-      target.expiresAtMs > quote.validUntilMs
-    )
-      return yield* unknownOutcome(store, operationId);
-    const created: ComputeGrant = {
-      grantId: ComputeGrantId.make(operationId),
-      threadId,
-      issuer: grant.issuer,
-      revision: 1,
-      scope: {
-        kind: "sandbox",
-        target: ref(target),
-        roots: [CREATED_ROOT],
-        operations: skills ? [...CREATED_OPERATIONS, "skills"] : CREATED_OPERATIONS,
-        ...(skills && { skills }),
-      },
-      expiresAtMs: Math.min(grant.expiresAtMs, target.expiresAtMs),
-      revokedAtMs: null,
+  }, publicResult);
+
+  /**
+   * Ends a create whose answer was lost: with its sandbox, or with null when it made none. Fails
+   * while the provider can't tell.
+   */
+  const recoverCreate = Effect.fn("ComputeController.recoverCreate")(function* (
+    id: ComputeOperationId,
+  ) {
+    const { value: receipt } = yield* required(yield* store.operations.get(id), "idempotency");
+    const { threadId, adapterId, product, quote, namespace, state, target } = receipt;
+    if (target) return yield* getTarget(store, target);
+    if (state === "failed") return null;
+    if (state !== "unknown" || !threadId || !adapterId || !product || !quote)
+      return yield* failure("outcome_unknown", "provider");
+    const adapter = yield* getAdapter(store, adapterId, "create");
+    const provision: ComputeProvision = {
+      operationId: id,
+      adapterId,
+      product,
+      resources: quote.resources,
+      ttlSeconds: quote.ttlSeconds,
+      maxCostMicros: quote.reservedMicros,
+      validUntilMs: quote.validUntilMs,
+      policyRevision: quote.policyRevision,
     };
-    // The create paid for the whole sandbox until its end, so its reservation costs nothing more.
-    const paid: ComputeHold = {
-      holdId: ComputeHoldId.make(operationId),
-      threadId,
-      target: ref(target),
-      kind: "exclusive",
-      state: "held",
-      resources,
-      reservedMicros: 0,
-      operationId,
-      createdAtMs: yield* Clock.currentTimeMillis,
-      expiresAtMs: target.expiresAtMs,
-    };
-    yield* store
-      .transaction(
-        Effect.gen(function* () {
-          // A listing during the create may have recorded it already. Another create must not have.
-          const now = yield* Clock.currentTimeMillis;
-          const others = yield* store.operations.provisions(now);
-          if (others.some(({ value }) => value.target && sameTarget(value.target, target)))
-            return yield* failure("request_conflict", "generation");
-          yield* recordTarget(store, adapter, target, now);
-          yield* getTarget(store, target);
-          yield* charge(store, quote.reservedMicros, "commit");
-          // Revoked or switched off while the provider was creating: nothing more comes from it.
-          const stillAllowed = yield* policy.resolve(actor, threadId).pipe(
-            Effect.map(({ grants }) => grants.some(({ grantId }) => grantId === grant.grantId)),
-            Effect.orElseSucceed(() => false),
-          );
-          if (stillAllowed) {
-            yield* written(yield* store.grants.insert(created));
-            if (target.cost.kind === "metered") yield* written(yield* store.holds.insert(paid));
-          }
-          yield* updateReceipt(store, operationId, { state: "succeeded", target: ref(target) });
-        }),
-      )
-      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
-    return target;
+    // Its create was allowed. This only asks what became of it.
+    const asked = route(
+      adapter,
+      { namespace, runtimeMode: "full-access", interactionMode: "default" },
+      id,
+    );
+    const found = yield* lookUp(asked, provision).pipe(
+      Effect.catch((error) => createFailed(provision, error)),
+      Effect.catchIf(
+        (error) => isFailure(error) && error.code === "not_found",
+        () => Effect.succeed(null),
+      ),
+    );
+    return (
+      found &&
+      (yield* recordCreated({ kind: "thread", threadId }, threadId, adapter, provision, found))
+    );
   }, publicResult);
 
   const stop = Effect.fn("ComputeService.stop")(function* (
@@ -426,5 +544,5 @@ export function capacity(
     if (state) yield* stopTarget(ports, state, target);
   }, publicResult);
 
-  return { list, place: allocate, lease: allocate, release, create, stop };
+  return { list, place: allocate, lease: allocate, release, create, recoverCreate, stop };
 }

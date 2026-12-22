@@ -11,6 +11,7 @@ import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
+import { machineAccess } from "./MachineAccess.ts";
 import { connectionOf } from "./Placement.ts";
 import { stopUnused, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
@@ -21,13 +22,13 @@ import { captureUnattended } from "./workspace/AutoCapture.ts";
 export function makeController(ports: ControllerPorts, previews: Previews = new Map()) {
   const { access, deliverCancel, notRunning, job, cancel, terminal, jobEvents, tunnel, service } =
     jobs(ports);
-  const sandboxes = capacity(ports, notRunning);
+  const { recoverCreate, ...sandboxes } = capacity(ports, notRunning);
   const { leave, ...bound } = bindings(ports, notRunning);
   return ComputeService.of({
     ...administration(ports, deliverCancel),
     ...sandboxes,
     ...bound,
-    ...starts(ports, sandboxes, { ...bound, leave }),
+    ...starts(ports, { ...sandboxes, recoverCreate }, { ...bound, leave }),
     ...snapshots(ports),
     job,
     cancel,
@@ -40,6 +41,7 @@ export function makeController(ports: ControllerPorts, previews: Previews = new 
         ),
       ),
     service,
+    ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
 }
@@ -55,7 +57,7 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
       yield* updateReceipt(store, receipt.operationId, { state: "failed", failure: error });
     if (receipt.verb === "bind" || receipt.verb === "replace")
       yield* abandon(store, receipt.operationId, error);
-    if (receipt.state === "dispatched" && receipt.verb !== "create" && !receipt.jobId)
+    if (receipt.state === "dispatched" && !receipt.jobId)
       yield* updateReceipt(store, receipt.operationId, {
         state: "unknown",
         failure: failure("outcome_unknown"),
@@ -73,6 +75,19 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
           { ...value, channelReady: false, connection: "connecting" },
           version,
         );
+}, publicResult);
+
+/** Asks what became of creates whose answer was lost, so that none keeps its quota and money. */
+export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(function* (
+  ports: ControllerPorts,
+) {
+  const { recoverCreate } = capacity(ports, jobs(ports).notRunning);
+  const creates = yield* ports.store.operations.provisions(yield* Clock.currentTimeMillis);
+  yield* Effect.forEach(
+    creates.filter(({ value }) => value.state === "unknown"),
+    ({ value }) => recoverCreate(value.operationId).pipe(Effect.ignore),
+    { discard: true, concurrency: 4 },
+  );
 }, publicResult);
 
 /** Answers whether a sandbox in use is still connecting, so that the next look comes soon. */
@@ -128,6 +143,12 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           ),
         ),
         Effect.flatMap((connecting) => Effect.sleep(connecting ? "2 seconds" : "30 seconds")),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+      yield* recoverCreates(ports).pipe(
+        Effect.ignore,
+        Effect.andThen(Effect.sleep("30 seconds")),
         Effect.forever,
         Effect.forkScoped,
       );

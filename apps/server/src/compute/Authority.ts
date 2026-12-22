@@ -34,20 +34,12 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;
 
-/** A top-level thread of this server that is not a fork. */
-const ownPrimary = (thread: OrchestrationV2AppThread) =>
+/** A top-level thread of this server that is not a fork, whoever started it. */
+export const ownPrimary = (thread: OrchestrationV2AppThread) =>
   thread.lineage.parentThreadId === null &&
   thread.lineage.rootThreadId === thread.id &&
   !thread.forkedFrom &&
   isLocal(thread);
-
-export function trustedPrimary(thread: OrchestrationV2AppThread) {
-  return (
-    thread.createdBy === "user" &&
-    ownPrimary(thread) &&
-    (thread.creationSource === "web" || thread.creationSource === "mobile")
-  );
-}
 
 /** What the budget lets every own thread create. Never stored, so switching it off ends it. */
 const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(function* (
@@ -151,7 +143,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     const direct = yield* store.grants.forThread(thread.id);
     for (const { value: grant } of direct) {
       if (grant.revokedAtMs !== null || grant.expiresAtMs <= now) continue;
-      if (grant.scope.kind === "raw" && (!trustedPrimary(thread) || edge)) continue;
+      if (grant.scope.kind === "raw" && (!ownPrimary(thread) || edge)) continue;
       grants.push(grant);
     }
     own = edge ? own && edge.fork === true && isLocal(thread) : ownPrimary(thread);

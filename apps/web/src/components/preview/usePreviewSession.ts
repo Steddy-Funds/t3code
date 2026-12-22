@@ -98,7 +98,7 @@ export function createPreviewSessionSyncAtom<EList = unknown, EEvents = unknown>
               id: `preview-sandboxed:${threadKey}`,
               type: "info",
               title: m(msg("The browser tab on the server was closed")),
-              description: m(msg("Open the page again to see it from the sandbox.")),
+              description: m(msg("This thread now runs in a sandbox.")),
             }),
           );
         }

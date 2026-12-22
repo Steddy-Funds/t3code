@@ -1,3 +1,4 @@
+import type * as NodeDns from "node:dns";
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -134,6 +135,22 @@ const publicAddresses = async (
 export const resolvesPublicly = async (host: string) =>
   (await publicAddresses(host, new Map(), NodeOS.networkInterfaces)) !== undefined;
 
+const pinned = (host: string, addresses: ReadonlyArray<NodeDns.LookupAddress>) => ({
+  host,
+  // Try all checked addresses so broken IPv6 routes do not block IPv4 access.
+  autoSelectFamily: true,
+  lookup: ((_host, options, callback) =>
+    options.all
+      ? callback(null, [...addresses])
+      : callback(null, addresses[0]!.address, addresses[0]!.family)) as NodeNet.LookupFunction,
+});
+
+/** How this machine connects to `host`, or undefined unless all its addresses are public. */
+export const publicRoute = async (host: string) => {
+  const addresses = await publicAddresses(host, new Map(), NodeOS.networkInterfaces);
+  return addresses && pinned(host, addresses);
+};
+
 // SOCKS5 (RFC 1928) replies: success, refused by rule, host unreachable, command unsupported.
 export const socksReply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);
 
@@ -161,22 +178,22 @@ const readRequest = (data: Buffer) => {
   return { command: data[1], host, port: data.readUInt16BE(end - 2), rest: data.subarray(end) };
 };
 
-/** Takes over a client that asked for `host` and answers its request, or returns false. */
-type Intercept = (
+/** Takes over a client that asked for `host` and answers its request. */
+type Carry = (
   client: NodeNet.Socket,
   request: { readonly host: string; readonly port: number; readonly rest: Buffer },
-) => boolean;
+) => void;
 
 /**
- * Reaches public addresses only. `admits` decides on each connection before it is answered, and
- * `intercept` sees each request first.
+ * Reaches public addresses only. `admits` decides on each connection before it is answered. With
+ * `carry` this machine connects to nothing itself.
  */
 export const makePublicProxy = Effect.fn("publicProxy.make")(function* ({
   admits,
-  intercept,
+  carry,
 }: {
   readonly admits?: (client: NodeNet.Socket) => Promise<boolean>;
-  readonly intercept?: Intercept;
+  readonly carry?: Carry;
 } = {}) {
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   return yield* Effect.acquireRelease(
@@ -217,7 +234,7 @@ export const makePublicProxy = Effect.fn("publicProxy.make")(function* ({
           if (request === undefined || request.command !== 1 || request.port === 0) {
             return refuse(client, 7);
           }
-          if (intercept?.(client, request)) return;
+          if (carry) return carry(client, request);
           const early: Array<Buffer> = [request.rest];
           let earlyBytes = request.rest.length;
           const holdEarly = (chunk: Buffer) => {
@@ -231,17 +248,8 @@ export const makePublicProxy = Effect.fn("publicProxy.make")(function* ({
             client.off("data", holdEarly);
             if (addresses === undefined) return refuse(client, 2);
             client.pause();
-            // Try all checked addresses so broken IPv6 routes do not block IPv4 access.
             const upstream = track(
-              NodeNet.connect({
-                host: request.host,
-                port: request.port,
-                autoSelectFamily: true,
-                lookup: (_host, options, callback) =>
-                  options.all
-                    ? callback(null, addresses)
-                    : callback(null, addresses[0]!.address, addresses[0]!.family),
-              }),
+              NodeNet.connect({ ...pinned(request.host, addresses), port: request.port }),
             );
             upstream.once("connect", () => {
               const { remoteAddress = "" } = upstream;

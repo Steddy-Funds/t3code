@@ -1532,9 +1532,6 @@ const make = Effect.gen(function* () {
     const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
     adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
     const sandboxed = snapshot.sandboxed === true;
-    // The popup lives in its opener's context, which reaches what the thread could before it moved.
-    if (adopted && adopted.opener.sandboxed !== sandboxed)
-      throw new Error("The thread moved while its popup opened.");
     const desktop =
       adopted === undefined && (await desktopRenders(snapshot))
         ? await connectDesktop(snapshot)
@@ -2245,6 +2242,8 @@ const make = Effect.gen(function* () {
         ...(opener.profileId === undefined ? {} : { profileId: opener.profileId }),
         colorScheme: opener.colorScheme,
         openerTabId: opener.tabId,
+        // The popup lives in its opener's context, which reaches what the thread could then.
+        sandboxed: opener.sandboxed,
         ...(opener.control.agentId === null
           ? {}
           : { automationOwner: opener.control.agentId, reveal: false }),

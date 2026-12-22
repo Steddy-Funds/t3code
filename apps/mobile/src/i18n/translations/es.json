@@ -279,6 +279,7 @@
   "4cf9eaf8ed18f1b3": "Este hilo ahora trabaja en un sandbox",
   "8704f39d281db71e": "Vuelve a abrir la página para cargarla desde allí.",
   "b55a46e7bc8068f6": [["environment"], " no comparte su localhost"],
+  "c7c97ea02df4e108": "El túnel de vista previa está desactivado allí.",
   "82bcca755b3375da": "El túnel de vista previa está desactivado allí, así que sus servidores locales solo se abren en el navegador transmitido.",
   "02149a5e94cf92b9": "Este dispositivo no puede abrir páginas de localhost",
   "01e9eeba94f16e47": [["reason"], " Aún puedes usar el navegador transmitido para esta pestaña."],

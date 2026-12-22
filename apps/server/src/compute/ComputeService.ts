@@ -159,6 +159,12 @@ export class ComputeService extends Context.Service<
       },
       outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
     ) => Stream.Stream<Uint8Array, ComputeFailure>;
+    /** Connects from inside the bound thread's sandbox, as its jobs would, to a public address. */
+    readonly connect: (
+      actor: ComputeActor,
+      input: { readonly threadId: ThreadId; readonly host: string; readonly port: number },
+      outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
+    ) => Stream.Stream<Uint8Array, ComputeFailure>;
     readonly capture: Call<ComputeCaptureInput, ComputeCaptureResult>;
     /** What `bringCommits` would bring now. Changes nothing. */
     readonly commits: Call<ComputeCommitsInput, ComputeCommits>;

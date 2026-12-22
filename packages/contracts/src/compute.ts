@@ -169,6 +169,9 @@ export const ComputeBudgetPolicy = Schema.Struct({
       hourlyMicros: NonNegativeInt,
     }),
   ).check(Schema.isMaxLength(256)),
+  createWithoutAsking: Schema.optionalKey(
+    Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
+  ),
 });
 export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 

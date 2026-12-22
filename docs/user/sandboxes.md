@@ -19,7 +19,9 @@ With administrator access:
 
 1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the largest sandbox you allow, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. For one billed by the hour, also let it reserve the sandbox. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is also reserved for that thread. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+
+To skip that access step, save a price for a kind of sandbox, then turn on **Create without asking** for its provider in the same settings. Every thread with full access on this T3 Code server, and the threads it starts, can then create sandboxes at your saved prices and work in them. Your spending cap and other limits still apply. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 

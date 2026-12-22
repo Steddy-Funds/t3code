@@ -16,6 +16,7 @@ import { type ReactNode, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { computeEnvironment, useSandboxHostName } from "~/state/compute";
+import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
@@ -125,6 +126,8 @@ export function CreateSandboxForm({
   const now = useNowMinuteMs();
   const duration = useDurationLabel();
   const hostName = useSandboxHostName(environmentId);
+  const fullAccess =
+    useQuietThreadShell({ environmentId, threadId })?.runtimeMode === "full-access";
   const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));
   const grants = useEnvironmentQueryData(
     computeEnvironment.grants({ environmentId, input: { threadId } }),
@@ -168,13 +171,14 @@ export function CreateSandboxForm({
   const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) : 0;
   const allowed =
     chosen !== undefined &&
-    (grants ?? []).some(
-      (grant) =>
-        isActiveGrant(grant, now) &&
-        grant.scope.kind === "create" &&
-        grant.scope.adapterId === chosen.rate.adapterId &&
-        grant.scope.products.includes(chosen.rate.product),
-    );
+    ((fullAccess && policy?.createWithoutAsking?.includes(chosen.rate.adapterId)) ||
+      (grants ?? []).some(
+        (grant) =>
+          isActiveGrant(grant, now) &&
+          grant.scope.kind === "create" &&
+          grant.scope.adapterId === chosen.rate.adapterId &&
+          grant.scope.products.includes(chosen.rate.product),
+      ));
 
   return (
     <SandboxView

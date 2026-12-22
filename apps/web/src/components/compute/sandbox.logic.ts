@@ -130,5 +130,6 @@ export function budgetPolicy(
     maxTtlSeconds: draft.maxTtlSeconds,
     quota: { cpuMillicores, memoryBytes, diskBytes },
     rates,
+    ...(current?.createWithoutAsking ? { createWithoutAsking: current.createWithoutAsking } : {}),
   };
 }

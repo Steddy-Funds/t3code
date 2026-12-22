@@ -1526,9 +1526,7 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     for (const entry of seen.providers) assert.notProperty(entry, "setup");
 
     // Here the account's name is its key, so only the name may hold it.
-    const [{ value }] = (yield* store.adapters.all()).filter(
-      (row) => row.value.adapterId === work.adapterId,
-    ) as [{ value: ComputeAdapter }];
+    const { value } = (yield* store.adapters.get(work.adapterId))!;
     assert.deepEqual(value.account, { by: "key", name: key });
     const sql = yield* SqlClient.SqlClient;
     const receipts = yield* sql`SELECT * FROM compute_operations`;
@@ -1661,7 +1659,7 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
     );
     assert.deepEqual(yield* remove("yes", true), left);
     const { policy } = (yield* store.budget.get(1))!.value;
-    assert.notInclude(policy.createWithoutAsking, adapterId);
+    assert.isFalse(policy.createWithoutAsking?.includes(adapterId));
     assert.isFalse(policy.rates.some((rate) => rate.adapterId === adapterId));
     assert.deepInclude((yield* store.adapters.get(adapterId))!.value, {
       name: "Docker",

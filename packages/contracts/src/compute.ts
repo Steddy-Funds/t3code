@@ -407,6 +407,29 @@ export const ComputeGrantScope = Schema.Union([
 ]);
 export type ComputeGrantScope = typeof ComputeGrantScope.Type;
 
+/** What a thread asked a machine for. The request itself gives nothing. */
+export const ComputeMachineRequest = Schema.Struct({
+  /** This server's own id means the machine it runs on. */
+  environmentId: EnvironmentId,
+  machineName: Id,
+  /** What for, in the agent's words. */
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  /** `run` is a shell as the user T3 runs as there, and reaches everything that user can. */
+  access: Schema.Literals(["read", "run"]),
+  /** The only folders `read` opens. `run` starts in them and can leave them. */
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineRequestStatus = Schema.Literals([
+  "pending",
+  "allowed",
+  "declined",
+  "cancelled",
+]);
+export type ComputeMachineRequestStatus = typeof ComputeMachineRequestStatus.Type;
+
 export const ComputeGrant = Schema.Struct({
   grantId: ComputeGrantId,
   threadId: ThreadId,

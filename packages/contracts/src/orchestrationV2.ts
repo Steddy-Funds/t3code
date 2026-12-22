@@ -51,7 +51,13 @@ import {
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
-import { ComputeSandboxStart, ComputeStartPlace } from "./compute.ts";
+import {
+  ComputeGrantId,
+  ComputeMachineRequest,
+  ComputeMachineRequestStatus,
+  ComputeSandboxStart,
+  ComputeStartPlace,
+} from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
@@ -2238,6 +2244,16 @@ const OrchestrationV2HandoffRequestFields = {
   failure: Schema.optional(Schema.String),
 } as const;
 
+/** An agent asked to use a machine from its sandbox. An administrator's yes makes the grant. */
+const OrchestrationV2MachineRequestFields = {
+  type: Schema.Literal("machine_request"),
+  request: ComputeMachineRequest,
+  machineStatus: ComputeMachineRequestStatus,
+  /** `allowed`: the grant, which can end earlier when it is revoked. */
+  grantId: Schema.optionalKey(ComputeGrantId),
+  expiresAtMs: Schema.optionalKey(PositiveInt),
+} as const;
+
 /**
  * A report the user asked the agent to send to the T3 team, shown for approval. Send stores and
  * sends exactly `preview`, with `conversationTrace` as its trace if the user included the
@@ -2468,6 +2484,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     ...OrchestrationV2HandoffRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2MachineRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3533,6 +3553,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2HandoffRequestFields,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...OrchestrationV2MachineRequestFields,
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -4738,6 +4762,27 @@ const OrchestrationV2InternalCommand = Schema.Union([
      * them, so the link leaves them open; never stored on a card.
      */
     answeringTurnItemIds: Schema.optional(Schema.Array(TurnItemId)),
+    /** Tells the agent how the card ended, in the same commit that closes it. */
+    wake: Schema.optional(
+      Schema.Struct({
+        messageId: MessageId,
+        text: Schema.String,
+        notification: OrchestrationV2Notification,
+      }),
+    ),
+  }),
+  /** Internal so no client can mark a machine allowed without its grant. */
+  Schema.Struct({
+    type: Schema.Literal("machine_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    request: ComputeMachineRequest,
+    machineStatus: ComputeMachineRequestStatus,
+    grantId: Schema.optionalKey(ComputeGrantId),
+    expiresAtMs: Schema.optionalKey(PositiveInt),
     /** Tells the agent how the card ended, in the same commit that closes it. */
     wake: Schema.optional(
       Schema.Struct({

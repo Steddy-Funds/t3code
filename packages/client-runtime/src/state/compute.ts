@@ -169,6 +169,7 @@ export function createComputeEnvironmentAtoms<R, E>(
           if (
             tag === WS_METHODS.computeGrant ||
             tag === WS_METHODS.computeRevoke ||
+            tag === WS_METHODS.computeAnswerMachine ||
             tag === WS_METHODS.computeCreate
           )
             registry.refresh(grants(target));
@@ -213,6 +214,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     stop: command(WS_METHODS.computeStop),
     grant: command(WS_METHODS.computeGrant),
     revoke: command(WS_METHODS.computeRevoke),
+    answerMachine: command(WS_METHODS.computeAnswerMachine),
     setBudget: command(WS_METHODS.computeSetBudget),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
   };

@@ -168,8 +168,13 @@ export function providers(
   ) {
     const { adapterId, provider, name, account = { by: "machine" }, revision } = adapter;
     const checked = yield* checkOf(adapter, recent).pipe(Effect.result);
-    const state = Result.isSuccess(checked) ? "ready" : stateOf(checked.failure, adapter);
     const check = Result.isSuccess(checked) ? checked.success : null;
+    const startsAgainAtMs = check?.startsAgainAtMs;
+    const state = Result.isFailure(checked)
+      ? stateOf(checked.failure, adapter)
+      : startsAgainAtMs === undefined
+        ? "ready"
+        : "no_starts";
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
     const renewsAtMs = own ? renewalOf(own) : null;
@@ -180,6 +185,7 @@ export function providers(
       name,
       enabled: adapter.enabled && !adapter.draining && !adapter.off,
       state,
+      ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: (yield* runningAt(adapterId)).count,
       ...(forAdmin && {
@@ -386,8 +392,7 @@ export function providers(
         const gone = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
           const running = yield* runningAt(existing.value.adapterId, gone);
-          if (running.count > 0 || (yield* isUnsettled(existing.value.adapterId)))
-            return yield* isRunning(running);
+          if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
       }

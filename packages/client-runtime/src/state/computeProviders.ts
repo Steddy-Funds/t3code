@@ -13,6 +13,8 @@ import {
   computeFailureCopy,
   computeFailureOf,
   computeGiB,
+  computeLinkedOf,
+  computeNoStartsLabel,
   computeProviderName,
   formatHourly,
   formatMicros,
@@ -234,7 +236,12 @@ export const computeStartsInSandbox = (compute: ComputeProviders) =>
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(
-  { state, setup }: Pick<ComputeProviderEntry, "state" | "setup">,
+  {
+    provider,
+    state,
+    setup,
+    startsAgainAtMs,
+  }: Pick<ComputeProviderEntry, "provider" | "state" | "setup" | "startsAgainAtMs">,
   resolve: M,
 ): string | null {
   switch (state) {
@@ -244,6 +251,8 @@ export function computeProviderTrouble(
       return setup?.account?.by === "key"
         ? resolve(msg("Key expired or revoked"))
         : resolve(msg("Signed out"));
+    case "no_starts":
+      return computeNoStartsLabel(computeProviderName(provider, resolve), startsAgainAtMs, resolve);
     case "no_answer":
       return resolve(msg("No answer"));
     case "not_running":
@@ -265,6 +274,17 @@ export function computeProviderFailureCopy(
 ): string | null {
   const failure = computeFailureOf(error);
   if (failure === null) return null;
+  const linked = computeLinkedOf(error);
+  if (linked) {
+    const sandboxes = linked
+      .map(({ machine, name }) =>
+        name === undefined
+          ? resolve(msg`one still being made (${{ machine }})`)
+          : `${name} (${machine})`,
+      )
+      .join(", ");
+    return resolve(msg`Stop these on the machine that made them first: ${{ sandboxes }}`);
+  }
   const name = computeProviderName(provider, resolve);
   switch (failure.reason) {
     case "signed_out":

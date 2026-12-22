@@ -243,20 +243,21 @@ export const settle = Effect.fn("ComputeController.settle")(function* (
 });
 
 /**
- * Settles what has verifiably ended. Only a listing of the provider proves that a sandbox has. The
- * answer to a stop and a lost line don't. Without that proof all of it counts once its time is up.
+ * Settles what has verifiably ended. Only a listing that shows a sandbox as stopped proves that. The
+ * answer to a stop and a lost line don't, nor does one that is missing: the provider's command may be
+ * signed in to another account by now. Without that proof all of it counts once its time is up.
  */
 export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* (store: Store) {
   const now = yield* Clock.currentTimeMillis;
   for (const { value } of yield* store.operations.unsettled()) {
     const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
-    const gone = made?.status === "stopped" || made?.status === "deleted";
+    const stopped = made?.status === "stopped";
     const released =
       value.verb !== "create" &&
       made?.status === "running" &&
       made.connection !== "lost" &&
       (yield* store.holds.get(ComputeHoldId.make(value.operationId)))?.value.state === "released";
-    if (!gone && !released && value.quote && value.quote.validUntilMs > now) continue;
+    if (!stopped && !released && value.quote && value.quote.validUntilMs > now) continue;
     yield* store
       .transaction(settle(store, value, now))
       .pipe(Effect.catch((error) => Effect.logWarning("Could not count what was used", { error })));

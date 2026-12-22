@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
 import type {
   ComputeAuthority,
@@ -117,6 +118,16 @@ const isTooOld = (capabilities: ExecutionEnvironmentCapabilities, message: Compu
   const delivery = ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind);
   return delivery && !capabilities.computeDeployV1;
 };
+
+/** The request as the peer knows it. An older one gives a job's output only once it ended. */
+function understood(
+  request: ComputeWorkerRequest,
+  { capabilities }: { readonly capabilities: ExecutionEnvironmentCapabilities },
+): ComputeWorkerRequest {
+  const { command } = request;
+  if (capabilities.computeJobOutput || !("output" in command)) return request;
+  return { ...request, command: Struct.omit(command, ["output"]) };
+}
 
 const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   "operationId" in frame &&
@@ -291,13 +302,13 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     }),
     channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
       const { linkId } = route.adapter;
-      yield* resolve(route.adapter.environmentId, linkId);
+      const peer = yield* resolve(route.adapter.environmentId, linkId);
       const message = (request: ComputeWorkerRequest) =>
         envelope({ ...route, operationId: request.operationId }, { kind: "worker", request });
       const channel: ComputeWorkerChannel = {
         request: (request) =>
           sameTarget(request.target, target)
-            ? callWorker(message(request), linkId)
+            ? callWorker(message(understood(request, peer)), linkId)
             : Effect.fail(failure("denied", "generation")),
         events: (request) =>
           sameTarget(request.target, target)
@@ -316,10 +327,10 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       return channel;
     }),
     raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
-      yield* resolve(target.environmentId, target.linkId);
+      const peer = yield* resolve(target.environmentId, target.linkId);
       const channel: ComputeWorkerChannel = {
         request: (request) =>
-          rawEnvelope(authority, target, request).pipe(
+          rawEnvelope(authority, target, understood(request, peer)).pipe(
             Effect.flatMap((message) => callWorker(message, target.linkId)),
           ),
         events: (request) =>

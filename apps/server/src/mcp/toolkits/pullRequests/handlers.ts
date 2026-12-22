@@ -755,6 +755,7 @@ const make = Effect.gen(function* () {
    */
   const sandboxBranches = Effect.fn("PullRequestsToolkit.sandboxBranches")(function* (
     threadId: ThreadId,
+    number?: number,
   ) {
     const { compute } = yield* McpInvocationContext.McpInvocationContext;
     if (!McpInvocationContext.isComputeBound(compute)) return undefined;
@@ -766,7 +767,9 @@ const make = Effect.gen(function* () {
     return yield* new PullRequestForgeError({
       local: "sandbox-branch",
       detail:
-        "This thread's commits are still only in its sandbox. Commit there, then call push_compute_commits, then try again.",
+        number === undefined
+          ? "This thread's commits are still only in its sandbox. Commit there, then call push_compute_commits, then try again."
+          : "A thread in a sandbox only reaches the pull request of its own branch, and this one has none yet.",
     });
   });
 
@@ -808,7 +811,7 @@ const make = Effect.gen(function* () {
     if (project === undefined) {
       return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
     }
-    const own = yield* sandboxBranches(thread.id);
+    const own = yield* sandboxBranches(thread.id, input.number);
     if (own !== undefined) return { thread, project, ...(yield* locateOwn(thread, own, input)) };
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.

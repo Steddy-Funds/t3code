@@ -403,8 +403,12 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
 
   it.effect("fences a thread's older bindings but still lets them stop their jobs", () =>
     Effect.gen(function* () {
-      const { channel, message, root, exec } = yield* worker;
-      const { jobId } = yield* exec("sleep 60", { detached: true });
+      const { channel, message, root, exec, events } = yield* worker;
+      const { jobId } = yield* exec("echo started; sleep 60", { detached: true });
+      yield* events(jobId).pipe(Stream.take(1), Stream.runDrain);
+      const inspected = yield* channel.request(message({ kind: "inspect", jobId, output: 8_000 }));
+      assert(inspected.kind === "job" && inspected.status.state === "running");
+      assert.equal(inspected.status.output?.stdout, "started\n");
       const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;
       yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 9 }));
       // A policy revision is a hash, so a newer one can be the lower number.
@@ -586,7 +590,13 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
       );
       // Root starts every job with the real `choom`, not the one on the job's PATH.
-      assert.equal(yield* output("echo $PATH; choom"), `${JOB_PATH}\nran as 4321\n`);
+      assert.equal(
+        yield* output("echo $PATH; choom"),
+        `${ACCOUNT}/.local/bin:${JOB_PATH}\nran as 4321\n`,
+      );
+      const sampled = yield* channel.request(message({ kind: "sample" }));
+      assert(sampled.kind === "sample");
+      assert.equal(`v${sampled.sample.node}\n`, yield* output("node --version"));
       assert.equal(yield* output("cat /proc/self/oom_score_adj"), "1000\n");
       assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
       assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
@@ -657,7 +667,12 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
       assert.equal(late.status.exit.kind, "terminated");
       assert.equal(large.status.exit.kind, "terminated");
-      assert.include(large.status.output?.stderr, "more memory than it is allowed");
+      assert.deepEqual(large.status.exit.outOfMemory?.limit, {
+        of: "job",
+        bytes: 64 * 1024 * 1024,
+      });
+      assert.include(large.status.output?.stderr, "more than the 0.1 GB of memory it may use");
+      assert.isUndefined(late.status.exit.outOfMemory);
       assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {

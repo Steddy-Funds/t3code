@@ -281,7 +281,12 @@ export function sandboxStageDetail(
   sandbox: ComputeSandboxStart,
   resolve: M,
 ): string | null {
-  if (id === "fetch" && sandbox.provider !== undefined) return providerName(sandbox, resolve);
+  if (id === "fetch" && sandbox.provider !== undefined) {
+    const provider = providerName(sandbox, resolve);
+    return sandbox.downloadsImage
+      ? resolve(msg`${{ provider }} · likely downloading a new image`)
+      : provider;
+  }
   return id === "checkout" ? (sandbox.commit?.slice(0, 8) ?? null) : null;
 }
 

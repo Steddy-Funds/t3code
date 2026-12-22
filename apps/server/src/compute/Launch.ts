@@ -16,6 +16,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
+import { projectToolsText } from "./workspace/ProjectTools.ts";
 
 export const launchBinding = Effect.gen(function* () {
   const { bindings } = yield* ComputeStore;
@@ -101,6 +102,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     maySwitch,
     savedValues,
     machinesForDeploy,
+    tools,
   } = context;
   const location = {
     provider: binding.provider,
@@ -122,10 +124,14 @@ export function computeInstructions(context: ComputeSessionContext) {
       : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "A running command holds up nothing in the sandbox, but a call you make after one that you wait for starts only when that one is done. Start anything longer than a few seconds with `detached`, and go on reading, searching and using Git. Writes happen in the order you make them.",
     `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
-    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
+    `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length && !machinesForDeploy ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
+    "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
+    projectToolsText(tools),
     machinesForDeploy && machines?.length
       ? "`machines` below are the user's own, outside this sandbox. In this thread's mode you can only put files on them, and only in a folder the user allows: call request_machine_access with `deploy` for that folder, then compute_deploy once they said yes. Go on with the rest until the answer comes."
       : machines?.some(({ access }) => !access || access.deploy)
@@ -490,12 +496,12 @@ export const returnedText = (
     .join(" ");
 };
 
-/** Said once, on the first turn after they ended. The agent may still count on them. */
+/** Said once, on the next turn. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {
   if (!endedJobs?.length) return "";
   const jobs = endedJobs.map(
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
 }

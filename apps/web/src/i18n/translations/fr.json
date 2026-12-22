@@ -26025,6 +26025,7 @@
   "16e73dea6ac14140": "Restaurer les fichiers",
   "1c1f6a7782fe141d": "Copier le projet",
   "f39cd41fb306c90f": ["Copier ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · télécharge probablement une nouvelle image"],
   "fd9f22f821fc72e3": ["Nouveau bac à sable prêt · fichiers de ", ["time"]],
   "10e1f71186a33649": "Nouveau bac à sable prêt · le travail non enregistré est perdu",
   "0b9356f3d96dddc2": "Nouveau bac à sable prêt · le travail de l’ancien est perdu",

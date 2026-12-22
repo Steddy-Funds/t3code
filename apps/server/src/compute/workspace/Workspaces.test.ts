@@ -52,6 +52,7 @@ import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
+import { projectToolsText } from "./ProjectTools.ts";
 import { removeUnused } from "./Retention.ts";
 import { forgetRetiredValues } from "./RetiredValues.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
@@ -2200,6 +2201,9 @@ describe("ComputeWorkspaces context", () => {
       write(root, "docs/agents.md", "Worker rules. See @docs/more.md and `@docs/code.md`.\n");
       write(root, "docs/more.md", "Imported rules.\n");
       write(root, "docs/code.md", "Not imported.\n");
+      write(root, ".nvmrc", "v26.1\n");
+      const manifest = { engines: { node: ">=20" }, packageManager: "pnpm@12.26.0+sha512.ab" };
+      write(root, "package.json", JSON.stringify(manifest));
       write(NodePath.join(dir, "project"), "AGENTS.md", "Host rules.\n");
 
       yield* Effect.gen(function* () {
@@ -2216,6 +2220,21 @@ describe("ComputeWorkspaces context", () => {
         assert.notInclude(context.instructions, "Host rules.");
         assert.include(context.skillIndex, "- build: Use build: now");
         assert.notInclude(context.skillIndex, "- off");
+        const { projects = [] } = context;
+        const install = (node: string) =>
+          /`npm install [^`]+`/.exec(projectToolsText({ node, projects }))?.[0];
+        const manager = "`npm install -g --prefix ~/.local pnpm@12.26.0`";
+        assert.equal(install("20.20.2"), manager.replace("pnpm", "node@v26.1 pnpm"));
+        assert.equal(install("26.1.3"), manager);
+        const fits = (version: string) =>
+          !projectToolsText({
+            node: "22.9.0",
+            projects: [{ root: "/work", node: { version, file: "package.json" } }],
+          });
+        for (const version of ["20 || 22.x", ">=22.x", "<=22", "<= 22.9", ">20.x <=22.x"])
+          assert.isTrue(fits(version), version);
+        for (const version of ["<=21", "<=22.8.x", ">22", ">=23.x"])
+          assert.isFalse(fits(version), version);
         const { skillDigest } = context;
         if (!skillDigest) throw new Error("Expected a bundle");
 

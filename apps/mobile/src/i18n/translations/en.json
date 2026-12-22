@@ -15580,6 +15580,7 @@
   "16e73dea6ac14140": "Restore files",
   "1c1f6a7782fe141d": "Copy the project",
   "f39cd41fb306c90f": ["Copy ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · likely downloading a new image"],
   "fd9f22f821fc72e3": ["New sandbox ready · files of ", ["time"]],
   "10e1f71186a33649": "New sandbox ready · unsaved work is gone",
   "0b9356f3d96dddc2": "New sandbox ready · the old one’s work is gone",

@@ -720,5 +720,7 @@ export const ComputeEligibility = Schema.Struct({
   activeJobs: NonNegativeInt,
   distinctThreads: NonNegativeInt,
   operations: Schema.Array(ComputeSandboxPermission),
+  /** T3 made it for another thread. It is used as it is, files included, and needs no reservation. */
+  shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeEligibility = typeof ComputeEligibility.Type;

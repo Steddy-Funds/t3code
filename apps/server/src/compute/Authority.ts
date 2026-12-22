@@ -14,7 +14,15 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
-import { failure, fingerprint, publicResult, type Store } from "./Core.ts";
+import {
+  failure,
+  fingerprint,
+  isShared,
+  ownGrants,
+  publicResult,
+  sharedGrantId,
+  type Store,
+} from "./Core.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 
 export type ReadThreads = Pick<ProjectionStoreV2["Service"], "findThread">;
@@ -67,6 +75,24 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
   return grants;
 });
 
+/** To stop or reserve a shared sandbox stays with the thread that has it. */
+const KEPT = new Set<ComputeSandboxPermission>(["lease", "stop"]);
+
+/** The running sandboxes the setting made for other threads. */
+const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
+  store: Store,
+  threadId: ThreadId,
+  now: number,
+) {
+  return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
+    const { scope, revokedAtMs } = value;
+    if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
+    const operations = scope.operations.filter((op) => !KEPT.has(op));
+    const grantId = sharedGrantId(value.grantId);
+    return [{ ...value, threadId, grantId, scope: { ...scope, operations } }];
+  });
+});
+
 const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
   ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
 
@@ -83,7 +109,7 @@ function scopeGrants(
     allowed.add("capture");
   }
   return grants.flatMap((grant): ComputeGrant[] => {
-    if (grant.scope.kind !== "sandbox") return [];
+    if (grant.scope.kind !== "sandbox" || isShared(grant)) return [];
     const operations = grant.scope.operations.filter((op) => allowed.has(op));
     return operations.length ? [{ ...grant, scope: { ...grant.scope, operations } }] : [];
   });
@@ -150,9 +176,13 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     if (own) {
       // Only the right to create ends with the setting. A sandbox made by it stays usable.
       grants = grants.filter(
-        ({ issuer, scope }) => issuer !== "setting" || scope.kind !== "create",
+        (grant) =>
+          !isShared(grant) && (grant.issuer !== "setting" || grant.scope.kind !== "create"),
       );
-      grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
+      grants.push(
+        ...(yield* createWithoutAsking(store, thread.id, now)),
+        ...(yield* sharedGrants(store, thread.id, now)),
+      );
     }
     grants = scopeGrants(grants, runtimeMode, interactionMode);
   }
@@ -168,10 +198,12 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
         ? ["schedule", threadId, actor.taskId]
         : ["thread", threadId],
   );
+  // The sandboxes of other threads come and go, which changes nothing for this thread's own work.
+  const lasting = ownGrants(grants, null);
   const revision = fingerprint([
     runtimeMode,
     interactionMode,
-    grants.map((g) => [g.grantId, g.revision]).sort(),
+    lasting.map((g) => [g.grantId, g.revision]).sort(),
   ]);
   return {
     threadId,

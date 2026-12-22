@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { delegation, effectiveAuthority, localParent } from "./Authority.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { failure, publicResult, sandboxScope, written } from "./Core.ts";
+import { failure, ownGrants, publicResult, sandboxScope, written } from "./Core.ts";
 
 // Commit the ceiling with thread.created. A child cannot gain a later grant by changing modes.
 export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(function* (
@@ -37,7 +37,8 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
       grants: [],
     })),
   );
-  const edge = delegation(authority, child, yield* Clock.currentTimeMillis);
+  const grants = ownGrants(authority.grants, current?.target);
+  const edge = delegation({ ...authority, grants }, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
   if (!current || separate) return;
   const safe =

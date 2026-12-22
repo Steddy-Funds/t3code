@@ -54,6 +54,9 @@ export const ensureComputeTables = Effect.gen(function* () {
     )
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS compute_grants_owner ON compute_grants (thread_id)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS compute_grants_setting
+    ON compute_grants (json_extract(record_json, '$.expiresAtMs'))
+    WHERE json_extract(record_json, '$.issuer') = 'setting'`;
   yield* sql`
     CREATE TABLE IF NOT EXISTS compute_budgets (
       budget_id INTEGER NOT NULL UNIQUE DEFAULT 1 CHECK (budget_id = 1),

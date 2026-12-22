@@ -33,6 +33,7 @@ import {
   replay,
   required,
   sameTarget,
+  ownGrants,
   sandboxScope,
   type Store,
   updateReceipt,
@@ -187,8 +188,14 @@ export function bindings(
 
   const authority = (actor: ComputeActor, { threadId }: ComputeThreadInput) =>
     policy.resolve(actor, threadId);
-  const authorized = (actor: ComputeActor, input: ComputeThreadInput) =>
-    authority(actor, input).pipe(Effect.map(({ grants }) => grants.map((g) => g.scope)));
+  const authorized = Effect.fn("ComputeService.authorized")(function* (
+    actor: ComputeActor,
+    input: ComputeThreadInput,
+  ) {
+    const { grants } = yield* authority(actor, input);
+    const { binding } = (yield* readBinding(store, input.threadId)).status;
+    return ownGrants(grants, binding?.target).map((g) => g.scope);
+  }, publicResult);
 
   const session = Effect.fn("ComputeService.session")(function* (
     actor: ComputeActor,
@@ -234,7 +241,11 @@ export function bindings(
       ...(endedJobs.length && { endedJobs }),
       ...(continued && (lastRun?.startedAtMs ?? 0) < continued.atMs && { continued }),
       binding: { ...current, policyRevision: live.policyRevision },
-      grants: live.grants.map(({ grantId, revision, scope }) => ({ grantId, revision, scope })),
+      grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
+        grantId,
+        revision,
+        scope,
+      })),
       instructions: context.instructions,
       skillIndex: context.skillIndex,
     };

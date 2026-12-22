@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
-import { git, gitText, gitTo, objectSizes, type GitOptions } from "./Git.ts";
+import { git, gitText, objectSizes, packObjects, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -210,13 +210,7 @@ export async function exportBase(
   for (const [id, size] of await objectSizes([], { ...options, input: `${hidden.join("\n")}\n` }))
     if (size < 0) objects.add(id);
   const pack = objects.size
-    ? await blobs.create(async (temporary) => {
-        await gitTo(
-          ["pack-objects", "--stdout", "--threads=1", "--delta-base-offset", "-q"],
-          { ...options, input: `${[...objects].join("\n")}\n` },
-          NodeFS.createWriteStream(temporary, { mode: 0o600 }),
-        );
-      })
+    ? await blobs.create((temporary) => packObjects([...objects], options, temporary))
     : null;
   const base = {
     git: true,

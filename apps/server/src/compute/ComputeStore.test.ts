@@ -203,10 +203,7 @@ layer("ComputeStore", (it) => {
       };
       assert.isTrue(yield* store.snapshots.insert(snapshot));
       assert.isFalse(yield* store.snapshots.insert({ ...snapshot, digest: "2".repeat(64) }));
-      assert.deepStrictEqual(
-        (yield* store.snapshots.latest(snapshot.workspaceId))?.value,
-        snapshot,
-      );
+      assert.deepStrictEqual((yield* store.snapshots.get(snapshot.digest))?.value, snapshot);
     }),
   );
 

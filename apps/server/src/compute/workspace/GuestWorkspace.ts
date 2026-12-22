@@ -99,7 +99,7 @@ export interface GuestWorkspaceOptions {
 }
 
 export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
-  const { stateDir, skillsDir, attachmentsDir } = options;
+  const { stateDir, skillsDir, attachmentsDir, user } = options;
   let last: Promise<unknown> = Promise.resolve();
   const exclusive = <A>(run: () => Promise<A>): Promise<A> => {
     const next = last.then(run, run);
@@ -110,15 +110,6 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     NodePath.join(stateDir, "workspaces", digest(context.workspaceId));
   const statePath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "state.json");
   const claimPath = (root: string) => NodePath.join(stateDir, "roots", `${digest(root)}.json`);
-
-  // Without a configured user, a privileged supervisor still never runs Git as itself.
-  const ownerOf = async (root: string): Promise<JobUser | undefined> => {
-    if (options.user || process.getuid?.() !== 0) return options.user;
-    for (let path = root; ; path = NodePath.dirname(path)) {
-      const stats = await NodeFSP.lstat(path).catch(() => null);
-      if (stats) return stats.uid === 0 ? undefined : { uid: stats.uid, gid: stats.gid };
-    }
-  };
 
   const loadState = async (context: ComputeWorkerContext): Promise<WorkspaceState> => {
     const state = await readRecord(statePath(context), readState);
@@ -141,10 +132,9 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const read = async () => {
       const result = [];
       for (const root of roots) {
-        const user = await ownerOf(root);
         const found = await readRoot(root, user, cache);
         const refs = found.git ? await refsBeside({ cwd: root, user }, found.commit, start) : [];
-        result.push({ root, user, state: found, refs });
+        result.push({ root, state: found, refs });
       }
       return result;
     };
@@ -166,7 +156,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       return { kind: "approval", exceptions };
     checkSize({ entries }, []);
     const bases: WorkspaceBase[] = [];
-    for (const { root, user, state: found, refs } of before) {
+    for (const { root, state: found, refs } of before) {
       await saveChanges(root, user, found, blobs);
       const { commit, branch } = found;
       const wanted = refs.length ? fingerprint(refs) : undefined;
@@ -272,14 +262,13 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const scratch = NodePath.join(stateDir, "restore");
     await NodeFSP.rm(scratch, { recursive: true, force: true });
     await NodeFSP.mkdir(scratch, { recursive: true, mode: 0o700 });
-    for (const { root } of pending) await clearStaging(root, await ownerOf(root));
+    for (const { root } of pending) await clearStaging(root, user);
     const staged: Array<StagedRoot & { root: string }> = [];
     try {
       for (const { root, at } of pending) {
         const base = bases[at];
         if (!base) throw failure("snapshot_mismatch", "workspace");
         const entries = manifest.entries.filter((entry) => entry.root === at);
-        const user = await ownerOf(root);
         const copy = await stageRoot(scratch, root, base, entries, blobs, user, command.author);
         staged.push({ root, ...copy });
       }
@@ -315,7 +304,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           await rootDirectory([root], root);
           await loadState(context);
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
-          const repository = { cwd: root, user: await ownerOf(root) };
+          const repository = { cwd: root, user };
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });

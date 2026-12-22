@@ -68,7 +68,6 @@ export const ComputeReceipt = Schema.Struct({
   quote: Schema.optionalKey(ComputeQuote),
   peerSession: Schema.optionalKey(ComputeDigest),
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
-  providerRequestId: Schema.optionalKey(TrimmedNonEmptyString),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   product: Schema.optionalKey(TrimmedNonEmptyString),
   target: Schema.optionalKey(ComputeTargetRef),

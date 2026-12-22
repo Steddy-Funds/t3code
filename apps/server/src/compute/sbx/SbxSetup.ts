@@ -124,7 +124,7 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
       ...(current?.kind === "running" && current.stopping && { stopping: true }),
     }));
 
-  /** Null if it couldn't start or took too long. No input: what asks a question gets no answer. */
+  /** Null if it couldn't start or took too long. Every program here is told not to ask anything. */
   const run = (
     program: string,
     args: ReadonlyArray<string>,
@@ -139,7 +139,6 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
         command: program,
         args,
         env: { ...env, NONINTERACTIVE: "1", HOMEBREW_NO_ENV_HINTS: "1" },
-        stdin: "",
         timeout: "1 minute",
         ...options,
       })
@@ -193,7 +192,8 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
     const script = path.join(folder, "get-docker.sh");
     yield* install("curl", ["-fsSL", "--retry", "3", "-o", script, "https://get.docker.com"]);
     // An installation of anything that was cut short blocks every later one until this.
-    yield* toItsEnd(asRoot(["dpkg", "--configure", "-a"]));
+    const keep = ["--force-confdef", "--force-confold"];
+    yield* toItsEnd(asRoot(["dpkg", ...keep, "--configure", "-a"]));
     yield* toItsEnd(asRoot(["REPO_ONLY=1", "sh", script]));
     // Apart from the installation and without root, so that a person can cancel the long part.
     yield* install("apt-get", ["download", "docker-sbx"], { cwd: folder });

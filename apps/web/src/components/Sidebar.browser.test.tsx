@@ -773,7 +773,7 @@ describe("sidebar thread click", () => {
 });
 
 describe("sidebar thread menu", () => {
-  it("opens Use a sandbox… from the menu itself, also next to Continue on another machine…", async () => {
+  it("opens Sandbox… from the menu itself, also next to Continue on another machine…", async () => {
     using stack = new DisposableStack();
     const activeProject = project("active");
     const thread = threadShell(activeProject.id, 0);
@@ -813,7 +813,7 @@ describe("sidebar thread menu", () => {
     );
 
     await userEvent.click(screen.getByText("Thread 0").first(), { button: "right" });
-    await userEvent.click(page.getByRole("menuitem", { name: "Use a sandbox…" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Sandbox…" }));
 
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(sandboxDialog.atom)?.threadRef).toEqual(threadRef),

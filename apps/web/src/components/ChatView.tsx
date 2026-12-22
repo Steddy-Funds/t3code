@@ -104,6 +104,7 @@ import {
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
   type AssistantCitation,
+  type ComputeThreadStart,
   type ResponseContextRecord,
   type ChatFileAttachment,
   type EnvironmentId,
@@ -503,6 +504,7 @@ import {
 } from "./ChatView.logic";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
+const NO_START_OFFER: ComputeThreadStart = { default: "machine" };
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
@@ -1702,6 +1704,8 @@ export default function ChatView(props: ChatViewProps) {
     clientSettingsHydrated &&
     canAutoBalanceDraft &&
     draftThread?.environmentSelection !== "manual" &&
+    // A provider belongs to the machine it was picked on.
+    !draftThread?.sandboxAdapterId &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
     (!draftThread?.branch || draftThread.environmentSelection === "auto") &&
     !draftThread?.worktreePath,
@@ -2816,7 +2820,7 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
-  const placeOffer = useNewThreadPlace(
+  const readOffer = useNewThreadPlace(
     isLocalDraftThread && draftThread && activeProviderInstanceId !== null
       ? {
           environmentId,
@@ -2829,11 +2833,20 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Several models start from a branch each.
   const fromRun = multipleModelSelections === null ? draftThread?.fromRun : undefined;
+  const pickedAdapterId =
+    activeWorktreePath === null && !fromRun ? draftThread?.sandboxAdapterId : undefined;
+  // The pick is sent also while the offer isn't there: without it the server may start elsewhere.
+  const placeOffer = readOffer ?? (pickedAdapterId ? NO_START_OFFER : null);
   // A run's files are only in its sandbox, so where none can start the server says why.
   const place = fromRun
     ? "sandbox"
     : placeOffer
-      ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
+      ? computePlace(
+          placeOffer,
+          draftThread?.place,
+          activeWorktreePath !== null,
+          pickedAdapterId !== undefined,
+        )
       : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const envMode: DraftThreadEnvMode =
@@ -2847,11 +2860,6 @@ export default function ChatView(props: ChatViewProps) {
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
   const placeChoices = placeOffer && !fromRun ? computeStartChoices(placeOffer) : [];
-  // Kept when the provider is gone: the thread then doesn't start at another, which may cost money.
-  const pickedAdapterId =
-    place === "sandbox" && placeOffer?.choices && !fromRun
-      ? draftThread?.sandboxAdapterId
-      : undefined;
   const draftPlace =
     placeOffer && place
       ? {

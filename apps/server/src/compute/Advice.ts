@@ -105,8 +105,7 @@ export function advice(
     const { grants } = yield* policy.resolve(actor, threadId);
     const picked = yield* pickedProvider(store, threadId);
     const rights = grants.flatMap(({ issuer, scope }) =>
-      scope.kind === "create" &&
-      (issuer !== "setting" || !picked || scope.adapterId === picked)
+      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
         ? [scope]
         : [],
     );

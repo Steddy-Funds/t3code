@@ -26,7 +26,7 @@ import { useQuietThreadShell, useThreadShell } from "./entities";
 import { useEnvironmentIdentities, useEnvironmentProviders } from "./environments";
 import { useLinkedEnvironments } from "./peerLinks";
 import { environmentSummaries } from "./presentation";
-import { useEnvironmentQueryData } from "./query";
+import { useEnvironmentQuery, useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails } from "./threads";
 
@@ -128,19 +128,22 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
   return useEnvironmentQueryData(thread !== null && supported ? sandboxes.startAtom(thread) : null);
 }
 
-/** The providers a new sandbox for this thread can be made at now, the first one tried first. */
-export function useNewSandboxChoices({ environmentId, threadId }: ScopedThreadRef) {
+/**
+ * Where a new sandbox for a sandboxed thread can be made now. The server runs Git for each answer,
+ * so ask only while it is shown.
+ */
+export function useNewSandboxOffer({ environmentId, threadId }: ScopedThreadRef) {
   const shell = useQuietThreadShell({ environmentId, threadId });
-  const start = useNewThreadPlace(
-    shell && {
-      environmentId,
-      projectId: shell.projectId,
-      providerInstanceId: shell.modelSelection.instanceId,
-      runtimeMode: shell.runtimeMode,
-      interactionMode: shell.interactionMode,
-    },
+  return useEnvironmentQuery(
+    shell &&
+      sandboxes.startAtom({
+        environmentId,
+        projectId: shell.projectId,
+        providerInstanceId: shell.modelSelection.instanceId,
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+      }),
   );
-  return start?.problem === undefined ? (start?.choices ?? []) : [];
 }
 
 export type SandboxDialogStep =

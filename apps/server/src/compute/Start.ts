@@ -335,7 +335,8 @@ export function starts(
             Effect.orElseSucceed((): ComputeStartProblem => ({ reason: "other" })),
           )
         : { reason: found ? "emptying" : "other" };
-      const there = only && (yield* store.adapters.get(only).pipe(Effect.orElseSucceed(() => null)));
+      const there =
+        only && (yield* store.adapters.get(only).pipe(Effect.orElseSucceed(() => null)));
       return yield* cannotStart(problem, {
         ...start,
         ...(there && { provider: there.value.provider, adapterName: there.value.name }),

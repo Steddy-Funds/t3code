@@ -1567,7 +1567,10 @@ it.effect("keeps a thread at its picked provider until a person picks another", 
   Effect.gen(function* () {
     const { service, state, store } = yield* bySetting();
     const { value: first, version: firstVersion } = (yield* store.budget.get(1))!;
-    const rates = [docker, boat].map(({ adapterId }) => ({ ...budget.policy.rates[0]!, adapterId }));
+    const rates = [docker, boat].map(({ adapterId }) => ({
+      ...budget.policy.rates[0]!,
+      adapterId,
+    }));
     yield* store.budget.replace({ ...first, policy: { ...first.policy, rates } }, firstVersion);
     const allow = Effect.fnUntraced(function* (...createWithoutAsking: ComputeAdapterId[]) {
       const { value, version } = (yield* store.budget.get(1))!;

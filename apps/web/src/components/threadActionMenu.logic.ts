@@ -288,11 +288,6 @@ function withShortcutDetails(
   });
 }
 
-const sandboxMenuLabel = (
-  { sandboxed }: Pick<ThreadActionMenuState, "sandboxed">,
-  resolve: MessageResolver,
-) => (sandboxed ? resolve(msg("Sandbox…")) : resolve(msg("Use a sandbox…")));
-
 function hostFolderAction(
   state: Pick<ThreadActionMenuState, "sandboxed" | "isRunning">,
   resolve: MessageResolver,
@@ -535,7 +530,7 @@ export function buildSidebarThreadMenuItems(
           ]
         : []),
       ...(state.canUseSandbox
-        ? [{ id: "sandbox" as const, label: sandboxMenuLabel(state, resolve) }]
+        ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")) }]
         : []),
       ...submenuOrSingle(
         {
@@ -692,7 +687,7 @@ export function buildThreadActionMenuItems(
       : []),
     ...forkMenuItems("hand-off", state, resolve),
     ...(state.canUseSandbox
-      ? [{ id: "sandbox" as const, label: sandboxMenuLabel(state, resolve), icon: "box" }]
+      ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")), icon: "box" }]
       : []),
     ...(state.canTurnIntoProject
       ? [

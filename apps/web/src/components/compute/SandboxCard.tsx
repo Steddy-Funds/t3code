@@ -11,11 +11,13 @@ import {
   computeNeedsAttention,
   computeProviderName,
   computeSharedLabel,
+  computeShortName,
   computeStateLabel,
   computeTimeLeft,
+  computeWithheldLabel,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMoveNote, computeNextLabel } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -35,7 +37,6 @@ import {
   computeEnvironment,
   openSandboxDialog,
   type SandboxDialogStep,
-  useNewSandboxChoices,
   useOpenThreadSandboxed,
   useSandboxHostName,
   useThreadCompute,
@@ -55,8 +56,10 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   AskAgain,
   LastSaved,
+  OtherProviders,
   SandboxMoveActions,
   SaveToo,
+  useSandboxSnapshot,
   useSandboxTime,
   useSaveProblem,
 } from "./SandboxStatus";
@@ -296,25 +299,12 @@ export function SandboxCard({
     <div className="flex flex-col gap-3">
       <div className="flex flex-col divide-y divide-border/65 *:py-2 *:first:pt-0 *:last:pb-0">
         <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate">{place}</span>
           {targetName ? (
-            <SharedTooltipTrigger
-              label={
-                <>
-                  {targetName}
-                  {binding.roots.map((root) => (
-                    <span key={root} className="block font-mono">
-                      {root}
-                    </span>
-                  ))}
-                </>
-              }
-              render={<span className="truncate" />}
-            >
-              {place}
-            </SharedTooltipTrigger>
-          ) : (
-            <span className="truncate">{place}</span>
-          )}
+            <span className="text-muted-foreground wrap-anywhere">
+              {[computeShortName(targetName), ...binding.roots].join(" · ")}
+            </span>
+          ) : null}
           {targetName && connection !== "stopped" ? (
             <span className="text-muted-foreground tabular-nums">
               {computeCostLabel(
@@ -337,12 +327,9 @@ export function SandboxCard({
         ) : null}
         {connection === "ready" && leftOut ? (
           <div className="flex min-w-0 items-center justify-between gap-3">
-            <SharedTooltipTrigger
-              label={computeLeftOutLabel(leftOut, m)}
-              render={<span className="min-w-0 truncate text-warning-foreground" />}
-            >
+            <span className="min-w-0 text-warning-foreground wrap-anywhere">
               {computeLeftOutLabel(leftOut, m)}
-            </SharedTooltipTrigger>
+            </span>
             <SaveToo
               threadRef={threadRef}
               status={status}
@@ -351,6 +338,7 @@ export function SandboxCard({
             />
           </div>
         ) : null}
+        <WithheldLine threadRef={threadRef} digest={binding.snapshotDigest} />
         {sharedWith[0] ? (
           <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
         ) : null}
@@ -384,7 +372,7 @@ export function SandboxCard({
   );
 }
 
-/** What happened to a sandbox that is not ready. Why it ended is on hover. */
+/** Why a sandbox that is not ready isn't, and what the thread's next message does. */
 function Happened({
   threadRef,
   status,
@@ -405,19 +393,22 @@ function Happened({
       </p>
     ) : null;
   const blocked = status.cannotContinue?.reason;
+  const next = computeNextLabel(status, m);
   const limited = blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
   return (
-    <div className="flex items-start justify-between gap-3">
-      <SharedTooltipTrigger
-        label={reason}
-        disabled={reason === null}
-        render={<p role="status" className="min-w-0 text-muted-foreground wrap-anywhere" />}
-      >
-        {note.detail}
-      </SharedTooltipTrigger>
-      {status.connection === "unreachable" ? (
+    <div className="flex flex-col items-start gap-2">
+      <div className="flex w-full items-start justify-between gap-3">
+        <div
+          role="status"
+          className="flex min-w-0 flex-col gap-0.5 text-muted-foreground wrap-anywhere"
+        >
+          {reason ? <span>{reason}</span> : null}
+          <span>{note.detail}</span>
+          {next ? <span>{next}</span> : null}
+        </div>
+        {status.connection === "unreachable" ? (
         <AskAgain threadRef={threadRef} />
-      ) : admin && (limited || blocked === "emptying") ? (
+      ) : admin && (limited || blocked === "emptying" || blocked === "provider_off") ? (
         <Button
           size="xs"
           variant="outline"
@@ -426,6 +417,14 @@ function Happened({
         >
           {limited ? gt`Change limits` : gt`Open settings`}
         </Button>
+      ) : null}
+      </div>
+      {status.otherChoices ? (
+        <OtherProviders
+          threadRef={threadRef}
+          bindingRevision={status.revision}
+          choices={status.otherChoices}
+        />
       ) : null}
     </div>
   );
@@ -481,6 +480,28 @@ function SavedLine({
   );
 }
 
+/** Files with credentials that no save takes, also once the sandbox has ended. */
+function WithheldLine({
+  threadRef,
+  digest,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly digest: ComputeBinding["snapshotDigest"];
+}) {
+  const m = useMessages();
+  const page = useSandboxSnapshot(threadRef, digest);
+  if (!page?.snapshot.withheldCount) return null;
+  return (
+    <p className="text-muted-foreground wrap-anywhere">
+      {computeWithheldLabel(
+        page.snapshot.withheldCount,
+        page.withheld.map(({ path }) => path),
+        m,
+      )}
+    </p>
+  );
+}
+
 function SharedLine({
   environmentId,
   first,
@@ -526,7 +547,6 @@ function WaysOn({
   const gt = useGT();
   const machine = useSandboxHostName(environmentId)(environmentId);
   const admin = useAtomValue(computeAdminAtom(environmentId));
-  const choices = useNewSandboxChoices(threadRef);
   const { copyToClipboard } = useCopyToClipboard({ target: NAME_TARGET });
   const actions = computeActions(binding, connection);
   const moves = !computeMoving(status) && (actions.has("move") || actions.has("replace"));
@@ -539,7 +559,7 @@ function WaysOn({
           <Button size="sm" variant="outline" onClick={() => onShow("move")}>
             <T>Choose a sandbox…</T>
           </Button>
-        ) : actions.has("move") && choices.length > 0 ? (
+        ) : actions.has("move") ? (
           <Button size="sm" variant="outline" disabled={!moves} onClick={() => onShow("new")}>
             <T>New sandbox…</T>
           </Button>

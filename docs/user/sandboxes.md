@@ -159,10 +159,10 @@ Ask the agent, for example, "run the migrations against the database on my-mac, 
 The thread details list the open ports, on phones and tablets above the composer. Choose **Close** there to cut one off. A port also closes when T3 Code restarts, when the thread leaves the sandbox, and when it may no longer use the machine.
 
 - For the machine, these connections come from T3 Code on it. A program that lets anyone on that machine in without a login, as many databases do, lets this thread in too.
-- Only this thread reaches the port, not the others in the sandbox.
+- Other threads in the sandbox don't reach the port, except tasks that work in the same folder. If one of those may not use the machine, T3 Code closes the port.
 - Logins stay as they are. For SSH, the sandbox needs a key of its own, and a certificate still names the real host instead of `localhost`.
 - It carries TCP only. T3 Code itself can't be reached this way, and neither can Windows machines yet.
-- Everything passes through the machine T3 Code runs on, so large files into a Boat sandbox can take long.
+- Everything passes through the machine T3 Code runs on, so large files into a Boat sandbox can take long. With a linked machine, a connection that stays silent for 5 minutes is cut.
 - All machines involved need a version of T3 Code that can do this.
 
 ## Move or go back

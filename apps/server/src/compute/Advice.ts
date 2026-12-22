@@ -102,9 +102,8 @@ export function advice(
       };
     });
     const { grants } = yield* policy.resolve(actor, threadId);
-    const next = grants.some(({ scope }) => scope.kind === "create")
-      ? yield* nextSandbox(store, threadId)
-      : null;
+    const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
+    const next = yield* nextSandbox(store, threadId, rights);
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };

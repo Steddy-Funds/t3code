@@ -1,6 +1,7 @@
 import type {
   ComputeAdapter,
   ComputeBudget,
+  ComputeCreateGrant,
   ComputeProvider,
   ComputeStartProblem,
   ThreadId,
@@ -25,14 +26,26 @@ const SPARE_SECONDS = 5;
 export const productSize = (provider: ComputeProvider, product: string) =>
   provider === "boat" ? boatSize(product) : null;
 
-/** The cheapest product of each provider that may be used without asking, in their fixed order. */
-export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (store: Store) {
+/**
+ * The cheapest product of each provider, in their fixed order: of those `rights` name, or else of
+ * those that may be used without asking.
+ */
+export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
+  store: Store,
+  rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+) {
   const budget = (yield* store.budget.get(1))?.value;
   const choices = [];
-  for (const adapterId of budget?.policy.createWithoutAsking ?? []) {
+  const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
+  for (const adapterId of new Set(adapterIds)) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
     const [rate] = (budget?.policy.rates ?? [])
-      .filter((rate) => rate.adapterId === adapterId)
+      .filter(
+        (rate) =>
+          rate.adapterId === adapterId &&
+          (rights?.some((r) => r.adapterId === adapterId && r.products.includes(rate.product)) ??
+            true),
+      )
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
     if (adapter?.enabled && adapter.capabilities.includes("create") && rate)
       choices.push({ adapter, rate });
@@ -90,8 +103,9 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   store: Store,
   threadId: ThreadId,
+  rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
-  const found = yield* readChoices(store);
+  const found = yield* readChoices(store, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {

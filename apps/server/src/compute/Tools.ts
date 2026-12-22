@@ -165,8 +165,7 @@ const dispatchTools = ops.map((schema) => {
 const HAS_FILES =
   "This thread worked in a sandbox before and goes on with the files that one had, so it takes no `baseRef`. Call again without it, and merge what the work needs there.";
 const NAMED_FILES = 10;
-export const HAPPENS_AT_END =
-  "It happens when this turn ends. End it now, without further work.";
+export const HAPPENS_AT_END = "It happens when this turn ends. End it now, without further work.";
 const REPLACED = "This call replaces your earlier one in this turn.";
 const NOT_ITS_OWN =
   "Only a thread the user started, with full access and outside plan mode, can move itself. Where a task runs is up to the thread that gave it.";

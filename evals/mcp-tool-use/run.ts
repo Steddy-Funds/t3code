@@ -654,7 +654,10 @@ const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
 const decodeStartProblem = Schema.decodeUnknownOption(Contracts.ComputeStartProblem);
-/** What `ThreadLaunchService.checkMove` finds, as far as a case says it. */
+/**
+ * What switch_to_sandbox answers: `{"$firstSandbox": {"starts": …}}` with what
+ * `ThreadLaunchService.checkMove` found, or `{"$cannotStart": {"reason": …}}`.
+ */
 const decodeFirstSandbox = Schema.decodeUnknownOption(
   Schema.Struct({
     starts: Schema.Struct({
@@ -682,9 +685,7 @@ const decodeMode = Schema.decodeUnknownOption(
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
  * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits. For switch_to_sandbox,
- * `{"$firstSandbox": {"starts": …}}` is a move that will happen, `{"$cannotStart": {"reason": …}}`
- * one that can't.
+ * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
 const sandboxWords = (
   name: string,
@@ -699,7 +700,7 @@ const sandboxWords = (
     const baseRef =
       isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
     return {
-      mock: firstSandboxAnswer(move, baseRef, { continues: true, next: HAPPENS_AT_END }),
+      mock: firstSandboxAnswer({ ...move, stays: [...move.stays] }, baseRef, { continues: true, next: HAPPENS_AT_END }),
     };
   }
   const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));

@@ -4,6 +4,7 @@ import {
   type AuthSessionState,
   ComputeBinding,
   ComputeFailure,
+  type ComputeInventory,
   ComputeProviderInstanceId,
   EnvironmentId,
   type OrchestrationV2Run,
@@ -40,6 +41,7 @@ import {
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
+import { createSandboxFleetAtom } from "./computeFleet.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
 const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
@@ -289,4 +291,63 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
     "That no longer exists.",
   );
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
+});
+
+it("counts on how long ago a sandbox was seen while its server can't be reached", () => {
+  vi.useFakeTimers({ now: 1_000_000 });
+  const registry = AtomRegistry.make();
+  try {
+    const environmentId = EnvironmentId.make("env");
+    // The server's clock is not this client's.
+    const observedAtMs = 5_000;
+    const inventory = {
+      observedAtMs,
+      items: [
+        {
+          target: {
+            targetId: "sandbox",
+            environmentId,
+            provider: "sbx",
+            name: "sandbox",
+            status: "running",
+            lastPingAtMs: observedAtMs - 2_000,
+            sample: null,
+          },
+          holds: [],
+          threadIds: [],
+          activeJobs: 0,
+          distinctThreads: 0,
+        },
+      ],
+      adapters: [],
+      budget: null,
+    } as unknown as ComputeInventory;
+    const unreachable = Atom.make(false);
+    const received = Atom.make(AsyncResult.success(inventory));
+    const fleet = createSandboxFleetAtom({
+      serversAtom: Atom.make([{ environmentId, label: "Server" }]),
+      asks: () => Atom.make(true),
+      unreachable: () => unreachable,
+      inventory: () => received,
+    });
+    registry.mount(received);
+    registry.mount(fleet);
+    const shown = () => {
+      const [sandbox] = registry.get(fleet).sandboxes;
+      return [sandbox?.state, sandbox?.seenAgeMs, sandbox?.source.reading?.sampleAgeMs];
+    };
+    vi.advanceTimersByTime(45_000);
+    expect(shown()).toEqual(["idle", 2_000, 0]);
+    registry.set(unreachable, true);
+    expect(shown()).toEqual(["silent", 47_000, 0]);
+    vi.advanceTimersByTime(15_000);
+    expect(shown()).toEqual(["silent", 62_000, 0]);
+    vi.advanceTimersByTime(60_000);
+    expect(shown()).toEqual(["silent", 122_000, 0]);
+    registry.set(unreachable, false);
+    expect(shown()).toEqual(["idle", 2_000, 0]);
+  } finally {
+    registry.dispose();
+    vi.useRealTimers();
+  }
 });

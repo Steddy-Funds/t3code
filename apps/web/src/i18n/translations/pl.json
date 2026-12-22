@@ -14125,8 +14125,10 @@
   "52090fd4fcc62bc6": "Nieznany",
   "8eedbdc840fa6dc1": ["Zarezerwuj ", ["sandbox"]],
   "a753a8b0d716ad3e": "Ten wątek nie może zarezerwować tej piaskownicy. Administrator może na to pozwolić.",
+  "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "880193816d293bca": "Zarezerwuj bez dodatkowych kosztów",
   "71cc7c1572b9a52d": ["Zarezerwuj za ", ["price"]],
+  "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
   "094f10000dc041fc": [
     "Najwyżej ",
     ["total"],
@@ -14158,6 +14160,7 @@
   "1ab8d563622ed34e": "To kopia z głównego komputera. Zmiany wątku są w jego piaskownicy.",
   "5e21f3a8755f865d": "Zarządzaj",
   "bca1d5056c6db56d": ["Wolne: ", ["resources"]],
+  "c64ef5b624fb8d22": "Do zatrzymania",
   "8e052dbae6bb304d": "Jak długo",
   "a58f34fd5523a6b8": "Wstecz",
   "98c4241702fd8c7f": "Przez",

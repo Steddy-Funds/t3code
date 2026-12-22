@@ -13154,8 +13154,10 @@
   "52090fd4fcc62bc6": "Inconnu",
   "8eedbdc840fa6dc1": ["Réserver ", ["sandbox"]],
   "a753a8b0d716ad3e": "Ce fil ne peut pas réserver ce bac à sable. Un administrateur peut l’autoriser.",
+  "04278b7bc6735998": "Ce bac à sable est sur le point de s’arrêter.",
   "880193816d293bca": "Réserver sans coût supplémentaire",
   "71cc7c1572b9a52d": ["Réserver pour ", ["price"]],
+  "528118b3d676901f": ["Au plus ", ["total"], " : ", ["hourly"], " par heure jusqu’au ", ["until"]],
   "094f10000dc041fc": [
     "Au plus ",
     ["total"],
@@ -13187,6 +13189,7 @@
   "1ab8d563622ed34e": "Ceci est la copie de la machine principale. Les modifications du fil sont dans son bac à sable.",
   "5e21f3a8755f865d": "Gérer",
   "bca1d5056c6db56d": [["resources"], " libres"],
+  "c64ef5b624fb8d22": "Jusqu’à son arrêt",
   "8e052dbae6bb304d": "Combien de temps",
   "a58f34fd5523a6b8": "Retour",
   "98c4241702fd8c7f": "Pendant",

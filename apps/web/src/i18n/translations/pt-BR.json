@@ -13104,8 +13104,10 @@
   "52090fd4fcc62bc6": "Desconhecido",
   "8eedbdc840fa6dc1": ["Reservar ", ["sandbox"]],
   "a753a8b0d716ad3e": "Este thread não pode reservar esse sandbox. Um administrador pode permitir.",
+  "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "880193816d293bca": "Reservar sem custo extra",
   "71cc7c1572b9a52d": ["Reservar por ", ["price"]],
+  "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
   "094f10000dc041fc": [
     "No máximo ",
     ["total"],
@@ -13137,6 +13139,7 @@
   "1ab8d563622ed34e": "Esta é a cópia da máquina principal. As alterações do thread estão no sandbox dele.",
   "5e21f3a8755f865d": "Gerenciar",
   "bca1d5056c6db56d": [["resources"], " livres"],
+  "c64ef5b624fb8d22": "Até parar",
   "8e052dbae6bb304d": "Por quanto tempo",
   "a58f34fd5523a6b8": "Voltar",
   "98c4241702fd8c7f": "Durante",

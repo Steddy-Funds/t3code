@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { answerMachine } from "../compute/MachineAccess.ts";
+import { switchAs } from "../compute/SwitchMessage.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { handlerGroup } from "./handlerGroup.ts";
@@ -46,7 +47,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeRun]: (input) => compute.run(computeActor, input),
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
-    [WS_METHODS.computeSwitch]: (input) => compute.switchTo(computeActor, input),
+    [WS_METHODS.computeSwitch]: (input) => switchAs(threads, compute, computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
   });
 });

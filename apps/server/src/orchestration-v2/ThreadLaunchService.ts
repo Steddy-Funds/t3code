@@ -104,6 +104,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly mergesInto?: string | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -741,7 +742,7 @@ const make = Effect.gen(function* () {
       yield* setupTracker.begin({
         threadId,
         branch: input.workspaceStrategy.branch ?? null,
-        baseRef: input.workspaceStrategy.baseRef,
+        baseRef: input.workspaceStrategy.mergesInto ?? input.workspaceStrategy.baseRef,
         stages: WORKTREE_SETUP_STAGE_ORDER,
         ...(input.projectCheckStartedAt && { projectCheckStartedAt: input.projectCheckStartedAt }),
         fiber: yield* Effect.fiber,
@@ -858,8 +859,9 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
         }
         const requestedBaseRef = input.workspaceStrategy.baseRef;
+        const baseBranch = input.workspaceStrategy.mergesInto ?? requestedBaseRef;
         let startRef = requestedBaseRef;
-        let baseRefName = requestedBaseRef;
+        let baseRefName = baseBranch;
         const remote =
           input.workspaceStrategy.startFromOrigin === true && projectIsRepository
             ? yield* git
@@ -1017,7 +1019,7 @@ const make = Effect.gen(function* () {
                   plan: taskPlan,
                   branch: branch!,
                   projectStart: { refName: startRef, baseRefName },
-                  baseBranch: input.workspaceStrategy.baseRef,
+                  baseBranch,
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
                   projectCommands: projectCommandsNow,
                   projectProgress: progress,

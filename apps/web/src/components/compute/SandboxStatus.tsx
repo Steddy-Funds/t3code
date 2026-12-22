@@ -37,6 +37,7 @@ import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import {
   computeEnvironment,
+  computeSwitchAtom,
   openSandboxDialog,
   useSandboxHostName,
   useThreadCompute,
@@ -338,7 +339,7 @@ export function useSandboxSwitch(
   { environmentId, threadId }: ScopedThreadRef,
   { revision }: Pick<ComputeBindingStatus, "revision">,
 ) {
-  const allowed = useAtomValue(computeEnvironment.switch.permissionAtom(environmentId));
+  const allowed = useAtomValue(computeSwitchAtom(environmentId));
   const change = useAtomCommand(computeEnvironment.switch, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const switchTo = (
@@ -361,8 +362,9 @@ export function useSandboxSwitch(
 /** Takes a switch back, tries one that failed again, or ends the work on the machine. */
 function SandboxSwitchActions({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
-  const { switching, onMachine } = status;
-  if (!allowed || (!switching && !onMachine)) return null;
+  const { switching, onMachine, oneWay } = status;
+  // Nothing would start there for it.
+  if (!allowed || (!switching && (!onMachine || oneWay))) return null;
   const held = switching?.problem?.reason === "children";
   return (
     <>

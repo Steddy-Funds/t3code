@@ -48,6 +48,8 @@ export const ComputeWorkspace = Schema.Struct({
   snapshotDigest: Schema.NullOr(ComputeDigest),
   /** The project's commit it was first filled from. What comes after it was made in a sandbox. */
   startCommit: Schema.optionalKey(ComputeCommit),
+  /** The project's branch that commit was picked from. */
+  startBranch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
   /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
   parentSnapshot: Schema.optionalKey(ComputeDigest),
   /** Other branches and stashes that its restore did not bring back. */

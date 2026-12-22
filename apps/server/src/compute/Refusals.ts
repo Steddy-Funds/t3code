@@ -191,7 +191,7 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
 
 const NO_SWITCH: Record<string, string> = {
   switch_to_machine: "This thread already works on a machine.",
-  return_to_sandbox:
+  switch_to_sandbox:
     "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
 };
 

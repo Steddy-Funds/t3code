@@ -140,9 +140,10 @@ const make = Effect.gen(function* () {
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
-    const { startCommit, parentSnapshot } = source ?? {};
+    const { startCommit, startBranch, parentSnapshot } = source ?? {};
     const origin = {
       ...(startCommit && { startCommit }),
+      ...(startBranch && { startBranch }),
       ...(parentSnapshot && { parentSnapshot }),
     };
     const lost = result.refsLost && { refsLost: result.refsLost };
@@ -194,7 +195,9 @@ const make = Effect.gen(function* () {
     };
     const workspace = yield* restore(access, snapshot);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
-    return base.commit ? { ...workspace, startCommit: base.commit } : workspace;
+    if (!base.commit) return workspace;
+    const { commit: startCommit, branch: startBranch } = base;
+    return { ...workspace, startCommit, ...(startBranch && { startBranch }) };
   });
 
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (

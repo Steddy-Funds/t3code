@@ -737,7 +737,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows"
+        "computeV1" | "computeSandboxRows" | "computeSwitch"
       >;
     };
   } | null>;
@@ -762,6 +762,15 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  /** Whether this connection may switch threads there between their sandbox and the machine. */
+  const switchAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
+        get(compute.switch.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -856,6 +865,7 @@ export function createThreadSandboxAtoms(options: {
   return {
     supportedAtom,
     adminAtom,
+    switchAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,

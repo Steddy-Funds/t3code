@@ -110,6 +110,12 @@ export class ComputeService extends Context.Service<
         readonly branch?: string;
         /** Set where it switched, and can go back to what it left. */
         readonly switched?: ComputeOnMachine;
+        /** What its sandbox started from: the project's commit, and the branch that was picked. */
+        readonly start?: { readonly commit: string; readonly branch?: string };
+        /** T3 may not make a sandbox for it to go back to. */
+        readonly oneWay?: true;
+        /** Set where a person took back the switch it asked for last. */
+        readonly takenBack?: ComputeBindingStatus["takenBack"];
         /** Why the way back that was asked for last did not happen. */
         readonly problem?: ComputeSwitchProblem;
       },
@@ -198,6 +204,14 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<ComputeBindingStatus, ComputeFailure>;
     /** Whether the thread's agent may ask for a switch: the user's own, with full access. */
     readonly maySwitch: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /**
+     * What an agent that switches would leave for good, where T3 may not make a sandbox to come back
+     * to. Null where it may.
+     */
+    readonly stranded: (threadId: ThreadId) => Effect.Effect<
+      { readonly uncommitted: number; readonly commitsLeft: boolean } | null,
+      ComputeFailure
+    >;
     /**
      * Before a turn starts, or as a move to a linked machine begins: takes the thread to this
      * machine if it has to go there now. A turn that starts instead of the move calls that off.

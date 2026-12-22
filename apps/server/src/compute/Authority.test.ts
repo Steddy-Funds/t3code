@@ -692,12 +692,12 @@ it.effect(
           permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
-      assert.deepEqual(listed("return_to_sandbox"), ["switched"]);
+      assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
       assert.sameMembers(
         all.filter((name) => permitted("switched", "tools/list", name)),
-        [...ordinary, "return_to_sandbox", "list_compute_runs", "read_compute_run"],
+        [...ordinary, "switch_to_sandbox", "list_compute_runs", "read_compute_run"],
       );
       for (const name of [
         "t3_worktree_handoff",

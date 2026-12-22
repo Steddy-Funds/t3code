@@ -1,10 +1,4 @@
-import {
-  CommandId,
-  MessageId,
-  type ComputeFailure,
-  type ComputeGrant,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ComputeFailure, ComputeGrant, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -18,6 +12,7 @@ import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts
 import { failure, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
+import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
   isBoundTool,
@@ -150,13 +145,11 @@ export const registrations = Effect.fnUntraced(function* ({
 }: Pick<ThreadHandoff["Service"], "propose">) {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
-  const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) => {
-    const id = `mcp:${encodeURIComponent(threadId)}:bind-compute:${encodeURIComponent(requestId)}`;
-    return threads
+  const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) =>
+    threads
       .dispatch({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:${id}`),
-        messageId: MessageId.make(`message:${id}`),
+        ...nextMessageIds(threadId, requestId),
         threadId,
         text,
         attachments: [],
@@ -179,7 +172,6 @@ export const registrations = Effect.fnUntraced(function* ({
           ),
         ),
       );
-  };
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
     decodeTool({ name, description, inputSchema, ...toolMeta(name) }).pipe(
       Effect.orDie,

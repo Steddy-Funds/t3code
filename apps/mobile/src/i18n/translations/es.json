@@ -15380,6 +15380,10 @@
   "921fc5ec4c3fb92d": ["Detenido el ", ["time"], " porque nadie lo usaba."],
   "9b3f4da5650c4eca": ["Detenido el ", ["time"], " en T3 Code."],
   "6f47c94508a62c91": ["Detenido el ", ["time"], " al resolverse sus hilos."],
+  "b03cee2b5edecfd7": "No puede seguir más tiempo porque se alcanzó el límite de gasto.",
+  "864c5656e0b9d1cc": "No puede seguir más tiempo porque los límites de gasto terminan entonces.",
+  "a33c97f96246a133": "No puede seguir más tiempo porque su proveedor no tiene la sesión iniciada.",
+  "a7963ac9c686b3d4": "No puede seguir más tiempo.",
   "fa9c4fc3506bab15": ["Quedan ", ["minutes"], " min"],
   "649ae71a167b27d1": ["Quedan ", ["hours"], " h ", ["minutes"], " min"],
   "34875a61fa45e389": [

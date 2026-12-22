@@ -163,16 +163,15 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
   return seen;
 });
 
-/** The provider a person picked for the thread, or for the one it does a task for. */
+/**
+ * The provider a person picked for the thread. It has its own from the start, as its parent's was
+ * then, and only a person's press changes it.
+ */
 export const pickedProvider = Effect.fn("ComputeController.pickedProvider")(function* (
   store: Store,
   threadId: ThreadId,
 ) {
-  for (const id of yield* lineage(store, threadId, "fork")) {
-    const { pickedAdapterId } = (yield* readBinding(store, id)).status;
-    if (pickedAdapterId) return pickedAdapterId;
-  }
-  return null;
+  return (yield* readBinding(store, threadId)).status.pickedAdapterId ?? null;
 });
 
 export const pickProvider = Effect.fn("ComputeController.pickProvider")(function* (

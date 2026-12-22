@@ -1,6 +1,5 @@
 import type {
   ChatAttachment,
-  ComputeAdapterId,
   ComputeBinding,
   ComputeBindingStatus,
   ComputeBindInput,
@@ -79,17 +78,6 @@ type Preparing = {
 /** The thread keeps its branch in another sandbox, without the work of this one. */
 const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
   work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
-
-/** A person who puts the thread into a sandbox elsewhere picks that provider in place of the last. */
-const pickAfter = (
-  { pickedAdapterId, move }: ComputeBindingStatus,
-  adapterId: ComputeAdapterId,
-  byPerson: boolean,
-): Pick<ComputeBindingStatus, "pickedAdapterId"> => {
-  const chosen = byPerson && (pickedAdapterId || (move && !move.problem && move.to.kind === "new"));
-  const picked = chosen ? adapterId : pickedAdapterId;
-  return picked ? { pickedAdapterId: picked } : {};
-};
 
 /** T3 connects again and tries a save once more by itself, so a short fault is no news. */
 const lastingProblem = 15 * 60_000;
@@ -171,7 +159,9 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   const { binding } = status;
   if (row && binding && status.revision === receipt.binding.revision) {
     if (binding.state === "replacing")
-      yield* written(yield* store.bindings.replace(receipt.binding, row.version));
+      yield* written(
+        yield* store.bindings.replace({ ...status, binding: receipt.binding.binding }, row.version),
+      );
     if (binding.state === "preparing")
       yield* written(
         yield* store.bindings.replace(
@@ -517,7 +507,7 @@ export function bindings(
       ...(snapshot && status.work ? { work: status.work } : carried(status)),
       ...from,
       ...(continued && { continued }),
-      ...pickAfter(status, target.adapterId, planned || actor.kind === "client"),
+      ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
       threadId: next.threadId,
       revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },

@@ -151,14 +151,19 @@ export const make = Effect.gen(function* () {
       : null;
   });
 
+  const threadProblem = Effect.fn("SandboxThreadStart.threadProblem")(function* (
+    input: ComputeThreadStartInput,
+  ) {
+    return (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId));
+  });
+
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
     input: ComputeThreadStartInput,
   ) {
     const place = yield* compute.startPlace();
     if (!place) return null;
-    const problem =
-      (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
+    const problem = (yield* threadProblem(input)) ?? place.problem;
     const start: ComputeThreadStart = { ...place, ...(problem && { problem }) };
     return start;
   });
@@ -296,9 +301,16 @@ export const make = Effect.gen(function* () {
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const { binding, ended } = yield* compute
+    const { binding, ended, pickedAdapterId } = yield* compute
       .binding({ kind: "thread", threadId }, { threadId })
-      .pipe(Effect.orElseSucceed(() => ({ binding: null, ended: undefined })));
+      .pipe(
+        Effect.orElseSucceed(() => ({
+          binding: null,
+          ended: undefined,
+          pickedAdapterId: undefined,
+        })),
+      );
+    const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
       ended ? { continues: true, ...start } : start;
     const show = (start: ComputeSandboxStart) =>
@@ -324,7 +336,12 @@ export const make = Effect.gen(function* () {
       const project = Option.getOrUndefined(yield* projects.getById(projectId));
       if (!thread || !project) return yield* cannotStart({ reason: "other" });
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
-      const start = yield* threadStart({ ...thread, projectId });
+      const input = { ...thread, projectId };
+      const start =
+        (pickedAdapterId ?? only)
+          ? // What is wrong with a picked provider is said, with its name, where it would make one.
+            { problem: yield* threadProblem(input) }
+          : yield* threadStart(input);
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
       const snapshotDigest = yield* compute.parentFiles(threadId);
       const fromCommit = readSource(strategy, project.workspaceRoot).pipe(
@@ -343,7 +360,6 @@ export const make = Effect.gen(function* () {
               ),
             )
           : null;
-      const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
       const starting = compute.startSandbox({
         threadId,
         ...(only && { only }),

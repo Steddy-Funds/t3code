@@ -394,6 +394,8 @@ function Happened({
     ) : null;
   const blocked = status.cannotContinue?.reason;
   const next = computeNextLabel(status, m);
+  const provider =
+    blocked === "emptying" || blocked === "provider_off" || blocked === "provider_asks";
   const limited = blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
   return (
     <div className="flex flex-col items-start gap-2">
@@ -408,7 +410,7 @@ function Happened({
         </div>
         {status.connection === "unreachable" ? (
           <AskAgain threadRef={threadRef} />
-        ) : admin && (limited || blocked === "emptying" || blocked === "provider_off") ? (
+        ) : admin && (limited || provider) ? (
           <Button
             size="xs"
             variant="outline"

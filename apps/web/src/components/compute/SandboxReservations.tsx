@@ -180,23 +180,37 @@ export function NotReserved(props: NotReservedProps) {
     status.connection === "ready" &&
     (status.hourlyMicros ?? 0) > 0 &&
     !covered ? (
-    <ReserveAgain {...props} />
+    <ReserveAgain
+      {...props}
+      ending={status.holds?.some(
+        ({ kind, state, target }) =>
+          kind === "exclusive" && state === "draining" && sameComputeTarget(target, binding.target),
+      )}
+    />
   ) : null;
 }
 
-function ReserveAgain({ threadRef, binding, onReserve }: NotReservedProps) {
+function ReserveAgain({
+  threadRef,
+  binding,
+  onReserve,
+  ending = false,
+}: Omit<NotReservedProps, "status"> & {
+  /** Its last job still ends. Until then the server offers the sandbox to nobody. */
+  readonly ending: boolean | undefined;
+}) {
   const allowed = useAtomValue(computeEnvironment.lease.permissionAtom(threadRef.environmentId));
   const option = useTargets(threadRef).data?.find(({ target }) =>
     sameComputeTarget(target, binding.target),
   );
   // One that a parent reserved, or that T3 made for another thread, lets this one in as well.
-  if (option === undefined || option.shared || option.reserved.cpuMillicores > 0) return null;
+  if (!ending && (!option || option.shared || option.reserved.cpuMillicores > 0)) return null;
   return (
     <div className="flex items-center justify-between gap-3">
       <span role="status" className="min-w-0 text-warning-foreground">
         <T>The reservation is over, so messages don’t run here.</T>
       </span>
-      {allowed ? (
+      {allowed && option && !ending ? (
         <Button variant="outline" size="xs" onClick={() => onReserve(option)}>
           <T context="button that opens a step with the price">Reserve…</T>
         </Button>

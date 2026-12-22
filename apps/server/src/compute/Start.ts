@@ -85,6 +85,8 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   needs_setting: "The sandbox provider needs a setting.",
   copy: "The project couldn't be copied to the sandbox.",
   provider_off: "The provider picked for this thread's sandboxes is switched off or removed.",
+  provider_asks:
+    "The provider picked for this thread's sandboxes no longer creates any without asking.",
   other: "The sandbox wasn't created.",
 };
 
@@ -110,6 +112,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
     const { reason = "other", startsAgainAtMs, adapterName } = this.start.problem ?? {};
     if (adapterName && reason === "provider_off")
       return `${adapterName}, the provider picked for this thread's sandboxes, is switched off or removed.`;
+    if (adapterName && reason === "provider_asks")
+      return `${adapterName}, the provider picked for this thread's sandboxes, no longer creates any without asking.`;
     return reason === "no_starts" ? noStartsText(startsAgainAtMs) : TEXT[reason];
   }
 }
@@ -542,10 +546,10 @@ export function starts(
     const only = yield* store
       .transaction(
         Effect.gen(function* () {
-          const { pickedAdapterId } = (yield* readBinding(store, threadId)).status;
           // A person may have picked another one after the first start failed.
-          if (input.only && !pickedAdapterId) yield* pickProvider(store, threadId, input.only);
-          return (yield* pickedProvider(store, threadId)) ?? undefined;
+          const picked = yield* pickedProvider(store, threadId);
+          if (!picked && input.only) yield* pickProvider(store, threadId, input.only);
+          return picked ?? input.only;
         }),
       )
       .pipe(Effect.mapError(() => cannotStart({ reason: "other" })));

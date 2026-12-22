@@ -106,12 +106,12 @@ export function computeChoiceLabel(choice: ComputeStartChoice, resolve: M): stri
   return cost === null ? choice.name : `${choice.name} · ${cost}`;
 }
 
-/** Where the next message makes a new sandbox, once that costs money or somebody picked the place. */
+/** Where the next message makes a new sandbox, once that costs money or there was a choice. */
 export const computeNextLabel = (
-  { continues, next, pickedAdapterId }: ComputeBindingStatus,
+  { continues, next, pickedAdapterId, otherChoices }: ComputeBindingStatus,
   resolve: M,
 ): string | null =>
-  continues && next && (next.maxCostMicros > 0 || pickedAdapterId)
+  continues && next && (next.maxCostMicros > 0 || pickedAdapterId || otherChoices?.length)
     ? resolve(msg`Next sandbox: ${{ sandbox: computeChoiceLabel(next, resolve) }}`)
     : null;
 
@@ -165,6 +165,8 @@ export function computePlaceReason(
       return resolve(msg("The provider is being emptied"));
     case "provider_off":
       return resolve(msg("The picked provider is switched off or removed"));
+    case "provider_asks":
+      return resolve(msg("The picked provider creates none without asking"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -338,6 +340,16 @@ export function sandboxStartCopy(
     case "provider_off":
       return copy(
         resolve(msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
+    case "provider_asks":
+      return copy(
+        resolve(
+          msg`${{ provider: problem.adapterName ?? provider }} no longer creates sandboxes without asking`,
+        ),
         {
           fix: "settings",
           line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),

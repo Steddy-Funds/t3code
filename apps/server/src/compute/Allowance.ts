@@ -149,7 +149,10 @@ export const pickedProblem = Effect.fn("ComputeAllowance.pickedProblem")(functio
   const problem: ComputeStartProblem =
     adapter?.draining && takesNew({ ...adapter, draining: false })
       ? { reason: "emptying" }
-      : { reason: "provider_off", ...(adapter && { adapterName: adapter.name }) };
+      : {
+          reason: adapter && takesNew(adapter) ? "provider_asks" : "provider_off",
+          ...(adapter && { adapterName: adapter.name }),
+        };
   return problem;
 });
 
@@ -162,16 +165,31 @@ export const choiceOf = ({
   plan: { maxCostMicros, ttlSeconds },
 }: Next): ComputeStartChoice => ({ adapterId, provider, name, maxCostMicros, ttlSeconds });
 
-/** Where else than at `picked` the thread could have one now. Only a person can choose it. */
-export const otherChoices = Effect.fn("ComputeAllowance.otherChoices")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers">,
+/** Where T3 may make one for the thread. A subagent keeps the rights it was made with. */
+const rightsOf = Effect.fn("ComputeAllowance.rightsOf")(function* (
+  { policy }: Pick<ControllerPorts, "policy">,
   threadId: ThreadId,
-  picked: ComputeAdapterId,
 ) {
-  const found = yield* readChoices(ports);
+  const authority = yield* policy
+    .resolve({ kind: "thread", threadId }, threadId)
+    .pipe(Effect.orElseSucceed(() => null));
+  const rights = (authority?.grants ?? []).flatMap(({ issuer, scope }) =>
+    issuer === "setting" && scope.kind === "create" ? [scope] : [],
+  );
+  return { authority, rights };
+});
+
+/** Where else than at `here` the thread could have one now. Only a person can choose it. */
+export const otherChoices = Effect.fn("ComputeAllowance.otherChoices")(function* (
+  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
+  threadId: ThreadId,
+  here: ComputeAdapterId | null,
+) {
+  const { rights } = yield* rightsOf(ports, threadId);
+  const found = yield* readChoices(ports, rights);
   const others: ComputeStartChoice[] = [];
   for (const { adapter, rate } of found?.choices ?? []) {
-    if (!found || adapter.adapterId === picked) continue;
+    if (!found || adapter.adapterId === here) continue;
     const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
     if ("plan" in allowed) others.push(choiceOf({ adapter, plan: allowed.plan }));
   }
@@ -215,14 +233,8 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   const picked = yield* pickedProvider(ports.store, threadId);
   const next = yield* nextSandbox(ports, threadId, undefined, picked);
   if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
-  const authority = yield* ports.policy
-    .resolve({ kind: "thread", threadId }, threadId)
-    .pipe(Effect.orElseSucceed(() => null));
+  const { authority, rights } = yield* rightsOf(ports, threadId);
   if (!authority) return null;
-  // A subagent keeps the rights it was made with, so it may lack one that others have.
-  const rights = authority.grants.flatMap(({ issuer, scope }) =>
-    issuer === "setting" && scope.kind === "create" ? [scope] : [],
-  );
   if (rights.length) return yield* nextSandbox(ports, threadId, rights, picked);
   if (authority.interactionMode === "plan")
     return { problem: { reason: "interaction_mode" } as const };

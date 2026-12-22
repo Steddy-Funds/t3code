@@ -265,7 +265,8 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       snapshotDigest: null,
       skillDigest: null,
     };
-    yield* store.bindings.insert({ threadId: owner, revision: 3, binding });
+    const pickedAdapterId = ComputeAdapterId.make("picked");
+    yield* store.bindings.insert({ threadId: owner, revision: 3, binding, pickedAdapterId });
     const start = Effect.fnUntraced(function* (
       name: string,
       origin: Partial<OrchestrationV2AppThread>,
@@ -291,11 +292,17 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
         threadId: id,
         revision: 3,
         binding: { ...binding, threadId: id },
+        pickedAdapterId,
       });
     // One that gets files of its own waits for them, and is still held to its parent's rights.
     const separate = ThreadId.make("separate");
     yield* create(separate, owner, true, {}, { type: "worktree", baseRef: "main" });
-    assert.isNull(yield* store.bindings.get(separate));
+    assert.deepEqual((yield* store.bindings.get(separate))?.value, {
+      threadId: separate,
+      revision: 0,
+      binding: null,
+      pickedAdapterId,
+    });
     assert.equal((yield* store.delegations.get(separate))?.value.parentThreadId, owner);
     // Only the fork is a thread of its own.
     assert.deepEqual(

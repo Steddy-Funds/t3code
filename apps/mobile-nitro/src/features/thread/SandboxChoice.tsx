@@ -226,9 +226,7 @@ function ChooseSandbox({ threadRef, status, request, onClose }: ChoiceProps) {
           label={m(msg("Use this sandbox"))}
           tone="primary"
           fullWidth
-          disabled={
-            request.pending || choice.loading || chosen === undefined || source === null
-          }
+          disabled={request.pending || choice.loading || chosen === undefined || source === null}
           onPress={() => {
             if (chosen === undefined || source === null) return;
             const { targetId, generation } = chosen.target;

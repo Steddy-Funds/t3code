@@ -1571,7 +1571,9 @@ effectIt.effect.each([
       const projection = harness.projection();
       const run = projection.runs[0]!;
       const fromRun = { threadId: ThreadId.make("source"), runId: RunId.make("source") };
-      const asked = { type: "user_message", runId: run.id, messageId: run.userMessageId, fromRun };
+      const messageId =
+        named === "its message" ? run.userMessageId : MessageId.make("earlier-message");
+      const asked = { type: "user_message", runId: run.id, messageId, fromRun };
       harness.setProjection({
         ...projection,
         ...(named === "a message that never got to the agent" && { providerTurns: [] }),

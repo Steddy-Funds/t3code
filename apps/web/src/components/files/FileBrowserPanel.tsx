@@ -78,6 +78,8 @@ interface FileBrowserPanelProps {
   hostFolder?: boolean;
   /** Lists the files of this thread's sandbox, where `cwd` is. Nothing here can change them. */
   sandbox?: ComputeChangesInput;
+  /** Told the time of the oldest save that a listed folder comes from, or null when none does. */
+  onSavedAt?: (savedAtMs: number | null) => void;
   onRefreshSelectedFile?: () => void;
   workspaceMutationId: string | null;
   answersPanelFind?: boolean;
@@ -255,6 +257,7 @@ export default function FileBrowserPanel({
   onRefreshSelectedFile,
   workspaceMutationId,
   sandbox,
+  onSavedAt,
   hostFolder = sandbox !== undefined,
   answersPanelFind = false,
   projectPane,
@@ -279,7 +282,7 @@ export default function FileBrowserPanel({
     isPending,
     loadingDirectories,
     truncated,
-  } = useDirectoryEntries(environmentId, cwd, sandbox);
+  } = useDirectoryEntries(environmentId, cwd, sandbox, onSavedAt);
   const rootRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const rebuildingTreeRef = useRef(false);

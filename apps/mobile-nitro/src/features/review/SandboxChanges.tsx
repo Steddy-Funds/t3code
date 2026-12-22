@@ -87,6 +87,7 @@ export function SandboxChanges(screen: SandboxScreenProps) {
   const atom = revisionedQuery(
     computeEnvironment.changes({ environmentId, input: { threadId, bindingRevision } }),
     useSandboxFilesRevision(screen),
+    { queued: true },
   );
   const result = useAtomValue(atom);
   const refresh = () => appAtomRegistry.refresh(atom);

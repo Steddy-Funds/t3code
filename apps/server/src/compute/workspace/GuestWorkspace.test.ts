@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as NodeChildProcess from "node:child_process";
-import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
@@ -415,8 +414,8 @@ describe("GuestWorkspace", () => {
       const reading = yield* attempt((signal) =>
         runTo("sh", long, { cwd: "/", signal }, left),
       ).pipe(Effect.forkChild);
-      yield* Effect.promise(() => NodeEvents.once(left, "readable"));
-      const closed = NodeEvents.once(left.resume(), "close");
+      yield* Effect.promise(() => new Promise((resolve) => left.once("readable", resolve)));
+      const closed = new Promise((resolve) => left.resume().once("close", resolve));
       yield* Fiber.interrupt(reading);
       yield* Effect.promise(() => closed);
     }),

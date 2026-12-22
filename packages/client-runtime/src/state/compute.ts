@@ -174,8 +174,22 @@ export function createComputeEnvironmentAtoms<R, E>(
     tag: WS_METHODS.computeChanges,
     staleTimeMs: 0,
     idleTtlMs: 0,
+    since: {
+      ask: (input, { digest }) => (digest ? { ...input, known: digest } : input),
+      complete: (answer, previous) => {
+        if (!answer.unchanged) return answer;
+        const { savedAtMs: _, ...same } = previous;
+        return {
+          ...same,
+          ...(answer.savedAtMs !== undefined && { savedAtMs: answer.savedAtMs }),
+        };
+      },
+    },
   });
-  /** The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. */
+  /**
+   * The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. `top`
+   * has the oldest `savedAtMs` of them all.
+   */
   const folders = (
     environmentId: EnvironmentId,
     sandbox: ComputeChangesInput,
@@ -194,6 +208,7 @@ export function createComputeEnvironmentAtoms<R, E>(
         let truncated = false;
         let failure: Cause.Cause<unknown> | null = null;
         let top: ComputeFiles | null = null;
+        let oldest = Infinity;
         for (const { path, atom } of reads) {
           const result = get(atom);
           // The folder it is in may no longer have it.
@@ -202,12 +217,15 @@ export function createComputeEnvironmentAtoms<R, E>(
           if (AsyncResult.isFailure(result)) failure ??= result.cause;
           const found = AsyncResult.getOrElse(result, () => null);
           truncated ||= found?.truncated === true;
+          oldest = Math.min(oldest, found?.savedAtMs ?? Infinity);
           for (const { name, kind } of found?.entries ?? []) {
             const at = path === "" ? name : `${path}/${name}`;
             entries.set(at, { path: at, kind: kind === "directory" ? kind : "file" });
           }
           if (path === "") top = found;
         }
+        // Each folder can come from the last save by itself, and one title speaks for all.
+        if (top !== null && oldest < Infinity) top = { ...top, savedAtMs: oldest };
         return { top, entries: [...entries.values()], loading, truncated, failure };
       },
       (refresh) => reads.forEach(({ atom }) => refresh(atom)),

@@ -333,6 +333,7 @@ export function SandboxChanges(props: SandboxScreenProps) {
     revisionedQuery(
       computeEnvironment.changes({ environmentId, input: { threadId, bindingRevision } }),
       revision,
+      { queued: true },
     ),
   );
   const key = `sandbox:${scopedThreadKey(threadRef)}`;

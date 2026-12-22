@@ -26,6 +26,7 @@ export function useDirectoryEntries(
   environmentId: EnvironmentId,
   cwd: string,
   sandbox?: ComputeChangesInput,
+  onSavedAt?: (savedAtMs: number | null) => void,
 ) {
   const m = useMessages();
   const [directories, setDirectories] = useState(new Map<string, readonly ProjectEntry[]>());
@@ -45,6 +46,8 @@ export function useDirectoryEntries(
   const requested = useRef(new Set<string>());
   // Listed folders a refresh has not read again yet. `revalidate` reads one once it is on screen.
   const stale = useRef(new Set<string>());
+  // Folders that come from the last save, and when that was.
+  const savedAt = useRef(new Map<string, number>());
   const active = useRef(true);
   const running = useRef(0);
   const waiting = useRef<Array<() => void>>([]);
@@ -93,6 +96,9 @@ export function useDirectoryEntries(
             return parent === directoryPath ? [entry] : [];
           });
           if (result.value.truncated) setTruncated(true);
+          if ("savedAtMs" in result.value && result.value.savedAtMs !== undefined)
+            savedAt.current.set(directoryPath, result.value.savedAtMs);
+          else savedAt.current.delete(directoryPath);
           const listed = listings.current.get(directoryPath);
           const next = new Map(listings.current).set(directoryPath, children);
           const childDirectories = new Set(
@@ -108,6 +114,7 @@ export function useDirectoryEntries(
             loaded.current.delete(path);
             requested.current.delete(path);
             stale.current.delete(path);
+            savedAt.current.delete(path);
             const detachedRequest = requests.current.get(path);
             if (detachedRequest) detachedRequests.current.set(path, detachedRequest);
             requests.current.delete(path);
@@ -143,6 +150,11 @@ export function useDirectoryEntries(
             return remaining;
           });
           if (directoryPath === "") setRootFailure(null);
+          // One that is not on screen is read again before it is.
+          const times = [...savedAt.current].flatMap(([path, atMs]) =>
+            stale.current.has(path) ? [] : [atMs],
+          );
+          onSavedAt?.(times.length > 0 ? Math.min(...times) : null);
         } else {
           loaded.current.delete(directoryPath);
           const cause = Cause.squash(result.cause);

@@ -12,7 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { BoxIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -86,16 +86,15 @@ export function SandboxFiles({
   const gt = useGT();
   const [root = ""] = binding.roots;
   const sandbox = { threadId, bindingRevision: binding.revision };
-  const top = useEnvironmentQuery(
-    computeEnvironment.files({ environmentId, input: { ...sandbox, path: "" } }),
-  );
+  const key = `${threadId}:${binding.revision}`;
+  const [source, setSource] = useState<{ readonly key: string; readonly savedAtMs?: number }>();
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <PanelTitle title={gt`Files`} status={status} source={top.data}>
+      <PanelTitle title={gt`Files`} status={status} source={source?.key === key ? source : null}>
         {hostCopy}
       </PanelTitle>
       <FileBrowserPanel
-        key={`${threadId}:${binding.revision}`}
+        key={key}
         environmentId={environmentId}
         cwd={root}
         projectName={basenameOfPath(root)}
@@ -105,6 +104,7 @@ export function SandboxFiles({
         onOpenFile={onOpenFile}
         answersPanelFind
         workspaceMutationId={computeFilesRevision(activity, status)}
+        onSavedAt={(savedAtMs) => setSource({ key, ...(savedAtMs !== null && { savedAtMs }) })}
       />
     </div>
   );
@@ -129,6 +129,7 @@ export function SandboxChanges({
         input: { threadId, bindingRevision: binding.revision },
       }),
       computeFilesRevision(activity, status),
+      { queued: true },
     ),
   );
   const gaps = data === null ? null : computeChangesGaps(data, m);

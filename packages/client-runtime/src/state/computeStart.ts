@@ -476,6 +476,52 @@ export const computeSandboxesLeft = (
     ),
   );
 
+type SwitchStatus = Pick<
+  ComputeBindingStatus,
+  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay"
+>;
+
+/** What a switch to the machine means for the thread's sandbox, said before a person asks for it. */
+export function computeSwitchCost(
+  { connection, savedAtMs, changedSinceSave, leftOut, oneWay }: SwitchStatus,
+  machine: string,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const loses = connection === "stopped" && changedSinceSave;
+  return [
+    loses
+      ? resolve(msg`The next message runs on ${{ machine }}.`)
+      : resolve(
+          msg`The next message runs on ${{ machine }}. The sandbox is saved for when the thread goes back.`,
+        ),
+    loses ? lostWork({ savedAtMs, leftOut }, formatTime, resolve) : null,
+    oneWay ? resolve(NO_WAY_BACK) : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const NO_WAY_BACK = msg("It can go back to a sandbox once Create without asking is on.");
+
+function lostWork(
+  {
+    savedAtMs,
+    leftOut,
+  }: { readonly savedAtMs?: number | undefined; readonly leftOut?: ComputeLeftOut | undefined },
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  if (savedAtMs === undefined)
+    return resolve(msg("Its sandbox ended before anything was saved, so its files are lost."));
+  const saved = resolve(
+    msg`Its sandbox ended and is saved up to ${{ time: formatTime(savedAtMs) }}. Later changes are lost.`,
+  );
+  return leftOut
+    ? `${saved} ${resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)}`
+    : saved;
+}
+
 export interface ComputeSwitchNote {
   readonly kind: "waiting" | "failed" | "machine";
   readonly title: string;
@@ -491,7 +537,8 @@ export function computeSwitchNote(
     binding,
     switching,
     onMachine,
-  }: Pick<ComputeBindingStatus, "binding" | "switching" | "onMachine">,
+    oneWay,
+  }: Pick<ComputeBindingStatus, "binding" | "switching" | "onMachine" | "oneWay">,
   machine: string,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -521,9 +568,10 @@ export function computeSwitchNote(
         };
   }
   if (binding || !onMachine) return null;
-  const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft } = onMachine;
-  const saved =
-    savedAtMs === undefined
+  const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft, lost } = onMachine;
+  const saved = lost
+    ? `${resolve(msg("Not in a sandbox."))} ${lostWork({ savedAtMs, leftOut: lost.leftOut }, formatTime, resolve)}`
+    : savedAtMs === undefined
       ? resolve(msg("Not in a sandbox."))
       : resolve(
           msg`Not in a sandbox. Its last one is saved from ${{ time: formatTime(savedAtMs) }}.`,
@@ -535,7 +583,7 @@ export function computeSwitchNote(
           msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file is back when it returns.`, other: part`${{ count: uncommitted }} uncommitted files are back when it returns.` })}`,
         )
       : null;
-  const lost =
+  const withheld =
     withheldCount > 0
       ? resolve(
           msg`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials was not saved.`, other: part`${{ count: withheldCount }} files with credentials were not saved.` })}`,
@@ -544,11 +592,18 @@ export function computeSwitchNote(
   return {
     kind: "machine",
     title: resolve(msg`Works on ${{ machine: onMachine.name }}`),
-    detail: [saved, kept, lost].filter(Boolean).join(" "),
+    detail: [saved, kept, withheld, oneWay ? resolve(NO_WAY_BACK) : null].filter(Boolean).join(" "),
   };
 }
 
-function switchProblem({ reason, children = [] }: ComputeSwitchProblem, resolve: M): string {
+function switchProblem(problem: ComputeSwitchProblem, resolve: M): string {
+  const why = switchProblemReason(problem, resolve);
+  return problem.jobsEnded
+    ? `${why} ${resolve(msg("Its commands and services there have ended."))}`
+    : why;
+}
+
+function switchProblemReason({ reason, children = [] }: ComputeSwitchProblem, resolve: M): string {
   switch (reason) {
     case "unsaved":
       return resolve(msg("Not everything in its sandbox could be saved, so it stays there."));
@@ -559,6 +614,12 @@ function switchProblem({ reason, children = [] }: ComputeSwitchProblem, resolve:
     case "children":
       return resolve(
         msg`Still at work in the same files: ${{ threads: children.join(", ") }}. What they change after the switch doesn’t come along.`,
+      );
+    case "one_way":
+      return resolve(
+        msg(
+          "Some of its work is in no commit, and it could not go back for it while Create without asking is off.",
+        ),
       );
     case "other":
       return resolve(msg("It goes on in its sandbox."));

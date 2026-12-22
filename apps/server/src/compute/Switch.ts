@@ -2,6 +2,7 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeFailure,
+  ComputeOnMachine,
   ComputeSwitch,
   ComputeSwitchInput,
   ComputeSwitchProblem,
@@ -30,6 +31,7 @@ import {
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
+import { isSpare } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
@@ -128,11 +130,11 @@ export const bringMachineWork = Effect.fn("ComputeSwitch.bringMachineWork")(func
  */
 export function switches(
   ports: ControllerPorts,
-  { leave }: Pick<ReturnType<typeof bindings>, "leave">,
+  { leave, binding: read }: Pick<ReturnType<typeof bindings>, "leave" | "binding">,
   { settled }: Pick<ReturnType<typeof moves>, "settled">,
   { stop }: Pick<ReturnType<typeof capacity>, "stop">,
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
-  { capture, bringCommits }: Pick<Service, "capture" | "bringCommits">,
+  { capture, commits, bringCommits }: Pick<Service, "capture" | "commits" | "bringCommits">,
 ) {
   const { store, policy } = ports;
 
@@ -162,6 +164,31 @@ export function switches(
     return (yield* policy.machines(authority)).mayAsk;
   }, publicResult);
 
+  /**
+   * What the thread's agent would leave for good, where T3 may not make a sandbox to come back to.
+   * Null where it may.
+   */
+  const stranded = Effect.fn("ComputeService.stranded")(function* (threadId: ThreadId) {
+    if (yield* goesOn(ports, threadId)) return null;
+    const none = { uncommitted: 0, commitsLeft: false };
+    const { binding } = (yield* readBinding(store, threadId)).status;
+    if (!binding || (yield* isGone(store, binding))) return none;
+    return yield* commits(
+      { kind: "t3", threadId },
+      { threadId, bindingRevision: binding.revision },
+    ).pipe(
+      Effect.map(({ uncommitted, problems }) => ({
+        uncommitted,
+        commitsLeft: problems.length > 0,
+      })),
+      // Its worker filled it, so its commits have no place in the project.
+      Effect.catchIf(
+        ({ code }) => code === "unsupported_surface",
+        () => Effect.succeed({ uncommitted: 0, commitsLeft: true }),
+      ),
+    );
+  }, publicResult);
+
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
     { threadId, bindingRevision, clientRequestId, to, reason, withChildren }: ComputeSwitchInput,
@@ -182,9 +209,10 @@ export function switches(
     return yield* store.transaction(
       Effect.gen(function* () {
         const { row, status } = yield* readBinding(store, threadId, bindingRevision);
-        const { switching, ...rest } = status;
-        if (!row || (!to && !switching) || switching?.clientRequestId === clientRequestId)
-          return status;
+        const { switching, takenBack: _, ...rest } = status;
+        // One that failed is asked for again, also under its old id.
+        const asked = switching?.clientRequestId === clientRequestId && !switching.problem;
+        if (!row || (!to && !switching) || asked) return status;
         if (to) {
           yield* openThread(store, threadId);
           const { binding, move, onMachine } = status;
@@ -200,24 +228,30 @@ export function switches(
                 to,
                 requestedAtMs,
                 ...(reason && { reason }),
+                // What a move goes on with is its own, and ends with it.
+                ...(actor.kind !== "client" && !onwardTo && { byAgent: true }),
                 ...(onwardTo && { onwardTo }),
                 ...(withChildren && { withChildren }),
                 ...(problem && { problem }),
               },
             }
-          : rest;
+          : {
+              ...rest,
+              ...(actor.kind === "client" &&
+                switching?.byAgent &&
+                !switching.problem && { takenBack: { to: switching.to, atMs: requestedAtMs } }),
+            };
         yield* written(yield* store.bindings.replace(next, row.version));
         return next;
       }),
     );
   }, publicResult);
 
-  /** One that others work in ends once nobody needs it. */
   const stopOld = Effect.fn("ComputeSwitch.stopOld")(function* ({
     threadId,
     target,
   }: ComputeBinding) {
-    if ((yield* store.bindings.forTarget(target.targetId)).length) return;
+    if (!(yield* isSpare(store, target))) return;
     yield* stop(
       { kind: "t3", threadId },
       { threadId, target: ref(target), clientRequestId: operationId() },
@@ -238,6 +272,7 @@ export function switches(
   const toMachine = Effect.fn("ComputeSwitch.toMachine")(function* (
     threadId: ThreadId,
     { clientRequestId, reason }: ComputeSwitch,
+    onJobsEnded: () => void,
   ): Effect.fn.Return<Reason | null, ComputeFailure | ComputeStoreError> {
     const actor = { kind: "t3", threadId } as const;
     // An agent asked under full access, which the user can have taken away since.
@@ -245,8 +280,22 @@ export function switches(
     const { binding } = (yield* readBinding(store, threadId)).status;
     if (!binding) return "other";
     let withheldCount = 0;
-    if (!(yield* isGone(store, binding))) {
+    let lost: ComputeOnMachine["lost"];
+    if (yield* isGone(store, binding)) {
+      const { changedSinceSave, leftOut } = yield* read(actor, { threadId });
+      const { snapshotDigest } = binding;
+      const last = snapshotDigest && (yield* store.snapshots.get(snapshotDigest))?.value;
+      if (last) ({ withheldCount } = last);
+      if (changedSinceSave)
+        lost = {
+          ...(leftOut && { leftOut }),
+          ...(last && last.refsLeft && { refsLeft: last.refsLeft }),
+        };
+    } else {
       yield* awaitConnection(ports, yield* policy.resolve(actor, threadId), binding.target);
+      // It asked with everything committed, and can have changed files since.
+      const left = reason ? yield* stranded(threadId) : null;
+      if (left?.uncommitted || left?.commitsLeft) return "one_way";
       const first = yield* save(binding).pipe(
         // A command that keeps writing ends before the last save.
         Effect.catchIf(
@@ -257,6 +306,7 @@ export function switches(
       if (first === "unsaved") return first;
       const running = yield* store.jobs.forThread(threadId);
       yield* endJobs(running);
+      if (running.length) onJobsEnded();
       const last = running.length || first === "changing" ? yield* save(binding) : first;
       if (last === "unsaved") return last;
       ({ withheldCount } = last);
@@ -280,6 +330,7 @@ export function switches(
       ...(out?.uncommitted && { uncommitted: out.uncommitted }),
       ...(withheldCount && { withheldCount }),
       ...(saved && (!out || out.problems.length > 0) && { commitsLeft: true as const }),
+      ...(lost && { lost }),
       ...(reason && { reason }),
     };
     yield* leave(
@@ -331,7 +382,10 @@ export function switches(
       yield* fail(threadId, wanted, held);
       return null;
     }
-    const reason = yield* toMachine(threadId, wanted).pipe(
+    let jobsEnded = false as boolean;
+    const reason = yield* toMachine(threadId, wanted, () => {
+      jobsEnded = true;
+    }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not switch a thread to the machine", { threadId, error }).pipe(
           Effect.as(reasonOf(error)),
@@ -339,7 +393,11 @@ export function switches(
       ),
     );
     if (!reason) return { machine: yield* policy.thisMachine, asked: wanted.reason !== undefined };
-    yield* fail(threadId, wanted, { reason, atMs: yield* Clock.currentTimeMillis });
+    yield* fail(threadId, wanted, {
+      reason,
+      atMs: yield* Clock.currentTimeMillis,
+      ...(jobsEnded && { jobsEnded }),
+    });
     return null;
   }, publicResult);
 
@@ -352,5 +410,12 @@ export function switches(
     return held === null;
   }, publicResult);
 
-  return { switchTo, maySwitch, childrenAtWork: policy.childrenAtWork, applySwitch, returning };
+  return {
+    switchTo,
+    maySwitch,
+    stranded,
+    childrenAtWork: policy.childrenAtWork,
+    applySwitch,
+    returning,
+  };
 }

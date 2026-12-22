@@ -14,7 +14,7 @@ import {
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMoveNote, computeSwitchCost } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -68,6 +68,7 @@ import {
   SaveToo,
   useSandboxSnapshot,
   useSandboxSwitch,
+  useSandboxTime,
   useSaveProblem,
 } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
@@ -697,6 +698,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const moving = computeMoving(status);
   const note = computeMoveNote(status, hostName(environmentId), m);
   const change = useSandboxSwitch(threadRef, status);
+  const formatTime = useSandboxTime();
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry =
     binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
@@ -805,7 +807,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
       {change.allowed && binding.state === "bound" && !moving && !status.switching ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="min-w-0 flex-1 text-muted-foreground">
-            {gt`The next message runs on ${{ machine: hostName(environmentId) }}. The sandbox is saved for when the thread goes back.`}
+            {computeSwitchCost(status, hostName(environmentId), formatTime, m)}
           </span>
           <Button
             variant="outline"

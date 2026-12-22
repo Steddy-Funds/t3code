@@ -13,6 +13,7 @@ import type {
 import {
   latestExecutedRun,
   latestRootProviderFailure,
+  keepsNoneWaiting,
   orchestrationV2WorktreePending,
   runLacksWorkspace,
   runRanAfter,
@@ -1245,7 +1246,7 @@ function worktreeSetupPending(
   return projection.runs.some(
     (run) =>
       (run.status === "failed" || run.status === "interrupted") &&
-      !stoppedSandboxStart(run) &&
+      !keepsNoneWaiting(run) &&
       runLacksWorkspace(run, projection.thread.worktreePath),
   );
 }
@@ -9525,7 +9526,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
       (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
-      !stoppedSandboxStart(latestRun) &&
+      !keepsNoneWaiting(latestRun) &&
       runLacksWorkspace(latestRun, projection.thread.worktreePath)
         ? latestRun
         : undefined;

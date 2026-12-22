@@ -120,7 +120,12 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import { launchBinding, returnedText, returnProblemText } from "../compute/Launch.ts";
+import {
+  launchBinding,
+  returnedText,
+  returnProblemText,
+  takenBackText,
+} from "../compute/Launch.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -2288,15 +2293,16 @@ export const layer: Layer.Layer<
         return returnedText(
           yield* compute.returned(threadId),
           resolvedRuntimePolicy.cwd,
-          projection.thread.worktreePath !== null,
+          projection.thread.worktreePath === null ? null : run.afterSandbox ? "new" : "own",
         );
       });
       const stayedOnMachineNote = Effect.gen(function* () {
         if (computeBinding) return "";
-        const { problem } = yield* compute.returned(threadId);
-        return problem && !SandboxTurnStart.startedSince(projection.runs, run, problem.atMs)
-          ? returnProblemText(problem)
-          : "";
+        const { problem, takenBack } = yield* compute.returned(threadId);
+        const isNews = (news: { readonly atMs: number } | undefined) =>
+          news && !SandboxTurnStart.startedSince(projection.runs, run, news.atMs);
+        if (isNews(takenBack)) return takenBackText(takenBack);
+        return problem && isNews(problem) ? returnProblemText(problem) : "";
       });
       const turnContext = [
         yield* leftSandboxNote,
@@ -3963,8 +3969,14 @@ export const layer: Layer.Layer<
         return yield* Effect.gen(function* () {
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
-          const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
-          const switched = yield* compute.applySwitch(input.threadId);
+          const { thread, runs } = yield* projectionStore.getThreadRecords(
+            input.threadId,
+            ["runs"],
+            { runIds: [input.runId] },
+          );
+          // A turn that was stopped meanwhile leaves the thread where it is.
+          const switched =
+            runs[0]?.status === "starting" ? yield* compute.applySwitch(input.threadId) : null;
           // What an agent asked for is in the timeline as the message it goes on with.
           if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;

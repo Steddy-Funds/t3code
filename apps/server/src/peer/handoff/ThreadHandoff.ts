@@ -42,6 +42,7 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { ComputeService } from "../../compute/ComputeService.ts";
+import { lostText } from "../../compute/Launch.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -702,19 +703,38 @@ const make = Effect.gen(function* () {
     yield* compute.applySwitch(threadId, true).pipe(unknownSandbox);
     if (yield* compute.bound(threadId).pipe(unknownSandbox)) {
       const children = yield* compute.childrenAtWork(threadId).pipe(unknownSandbox);
+      const { switching } = yield* compute
+        .binding({ kind: "t3", threadId }, { threadId })
+        .pipe(unknownSandbox);
+      const message = children.length
+        ? `It did not leave its sandbox, because ${children.map((title) => `"${title}"`).join(", ")} still works in its files there.`
+        : switching?.problem?.reason === "one_way"
+          ? "It did not leave its sandbox, because some of its work is in no commit and T3 Code may not make a sandbox to come back for it. Commit it there, then move again."
+          : "Not everything in its sandbox could be saved, so it did not leave it.";
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message: children.length
-          ? `It did not leave its sandbox, because ${children.map((title) => `"${title}"`).join(", ")} still works in its files there.`
-          : "Not everything in its sandbox could be saved, so it did not leave it.",
+        message: switching?.problem?.jobsEnded
+          ? `${message} Its commands and services there have ended.`
+          : message,
       });
     }
-    const { switched } = yield* compute.returned(threadId).pipe(unknownSandbox);
-    if (switched?.uncommitted || switched?.commitsLeft)
-      return yield* new ThreadHandoffError({
-        reason: "refused",
-        message: `Its sandbox had work in no commit, and only commits can move on. That work is saved. Go back to a sandbox, commit it there, and move again. Until then the thread is on ${switched.name}.`,
-      });
+    const { switched, oneWay } = yield* compute.returned(threadId).pipe(unknownSandbox);
+    if (!switched) return;
+    const { name, lost, uncommitted, commitsLeft } = switched;
+    const saved = uncommitted || commitsLeft;
+    if (!lost && !saved) return;
+    return yield* new ThreadHandoffError({
+      reason: "refused",
+      message: [
+        lostText(switched),
+        saved
+          ? `Its sandbox had work in no commit, and only commits can move on. That work is saved. Go back to a sandbox${oneWay ? ", for which Create without asking has to be on" : ""}, commit it there, and move again.`
+          : "Move it again to go on without that.",
+        `Until then the thread is on ${name}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
   });
 
   /** The move itself, from `departing`: package, send, import, then mark departed. */
@@ -884,10 +904,12 @@ const make = Effect.gen(function* () {
           ? ` The commits from your sandbox stayed on ${fromSandbox.from} on the machine this thread came from: ${fromSandbox.left}`
           : "";
       // Leaving the sandbox refuses the move for this once. After that its user knows of it.
-      const unsentNotice =
+      const unsentNotice = [
+        switched?.lost ? ` ${lostText(switched)}` : "",
         switched?.uncommitted || switched?.commitsLeft
           ? ` Some work from your sandbox did not come along. It is saved on ${switched.name}. Tell the user if this work needs it.`
-          : "";
+          : "",
+      ].join("");
       const lfsNotice = packed?.lfs
         ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
         : extras.some((extra) => extra.commit !== null && extra.lfs)

@@ -11,6 +11,7 @@ import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type { ComputeService } from "./ComputeService.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
@@ -128,6 +129,7 @@ export const newsText = (context: ComputeSessionContext) =>
     leftOutText(context),
     saveProblemText(context),
     switchProblemText(context),
+    takenBackText(context.takenBack),
     endedJobsText(context),
   ]
     .filter(Boolean)
@@ -257,26 +259,61 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
 
+/** What an agent can do about work that it could not get back once it has left. */
+export const oneWayProblem = ({
+  uncommitted,
+  commitsLeft,
+}: {
+  readonly uncommitted: number;
+  readonly commitsLeft: boolean;
+}) =>
+  [
+    "T3 may not make a sandbox without asking here, so this thread could not come back by itself for what it leaves.",
+    uncommitted
+      ? `${files(uncommitted)} here ${uncommitted === 1 ? "is" : "are"} in no commit. Commit what belongs to the project and delete the rest.`
+      : "",
+    commitsLeft
+      ? "Commits can't be brought to the user's repository yet. Call push_compute_commits, which says why."
+      : "",
+    "Then call switch_to_machine again.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** Why the agent that asked to go back stays. */
+export const NO_WAY_BACK =
+  "T3 may not make a sandbox without asking here, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can turn on Create without asking in the sandbox settings.";
+
 const switchProblems = {
   unsaved:
     "because not everything in this sandbox could be saved, and leaving would lose it. Finish or abort an unfinished merge or rebase. Commit what belongs to the project, let Git ignore what can be made again, and call switch_to_machine again if the work still needs the machine.",
   no_answer:
     "because the sandbox did not answer. Try once more if the work still needs the machine.",
   denied: "because it no longer has full access. Tell the user what is left undone.",
+  one_way:
+    "because some of its work is in no commit or can't be brought to the user's repository, and T3 may not make a sandbox to come back for it. Commit what belongs to the project, call push_compute_commits, and then call switch_to_machine again if the work still needs the machine.",
   other: "because T3 could not take it out of the sandbox. Tell the user.",
 };
 
 function switchProblemText({ switchProblem }: ComputeSessionContext) {
   if (!switchProblem) return "";
-  const { reason, children = [] } = switchProblem;
+  const { reason, children = [], jobsEnded } = switchProblem;
   return reason === "children"
     ? `This thread did not switch to the machine and still works in the sandbox. ${childrenProblem(children, "switch_to_machine")}`
-    : `This thread did not switch to the machine, ${switchProblems[reason]} It still works in the sandbox, and nothing was lost.`;
+    : `This thread did not switch to the machine, ${switchProblems[reason]} It still works in the sandbox, and ${jobsEnded ? "its files are as they were, but its commands and services there have ended. Start again what you still need." : "nothing was lost."}`;
+}
+
+/** Said once, on the next turn after a person cancelled what its agent had asked for. */
+export function takenBackText(takenBack: ComputeBindingStatus["takenBack"]) {
+  if (!takenBack) return "";
+  return takenBack.to === "machine"
+    ? "The user took back the switch to the machine you asked for, so this thread still works in the sandbox. Don't ask for it again unless the user tells you to. Do what can be done here, and say what is left undone."
+    : "The user took back the return to a sandbox you asked for, so this thread still works on this machine. Don't ask for it again unless the user tells you to. Go on here.";
 }
 
 /** Said once, on the first turn that stays on this machine although it was to go to a sandbox. */
 export const returnProblemText = ({ children = [] }: ComputeSwitchProblem) =>
-  `This thread did not go back to a sandbox and still works on this machine. ${childrenProblem(children, "return_to_sandbox")}`;
+  `This thread did not go back to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
 
 /**
  * A ref to start this thread's worktree from. Git records no base for it, where a branch would
@@ -284,48 +321,65 @@ export const returnProblemText = ({ children = [] }: ComputeSwitchProblem) =>
  */
 export const afterSandbox = (branch: string) => `${branch}~0`;
 
-function switchedText(
-  { uncommitted, withheldCount, commitsLeft, reason }: ComputeOnMachine,
-  branch: string | undefined,
-  ownWorktree: boolean,
-) {
-  // Without `startFromOrigin: false`, a setting can start the worktree from an older pushed state.
-  const base = branch ? `, baseRef \`${afterSandbox(branch)}\` and startFromOrigin false` : "";
+type Returned = Effect.Success<ReturnType<ComputeService["Service"]["returned"]>>;
+
+/** What a sandbox that had ended before the switch took with it. */
+export function lostText({ lost, savedAtMs }: Pick<ComputeOnMachine, "lost" | "savedAtMs">) {
+  if (!lost) return "";
+  if (savedAtMs === undefined)
+    return "Its sandbox had already ended, and nothing in it was ever saved. All work that was not brought to this repository is gone.";
+  const { leftOut, refsLeft } = lost;
   return [
-    commitsLeft
-      ? "Not all of its commits could be brought to this repository. They are saved with the sandbox's files."
-      : "",
+    `Its sandbox had already ended, and was last saved at ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone.`,
+    refsText(refsLeft),
+    leftOut ? `These were not in that save and are gone too:\n${leftList(leftOut, [])}\n` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function switchedText(
+  { uncommitted, withheldCount, reason }: ComputeOnMachine,
+  { branch, start, oneWay }: Returned,
+  worktree: "own" | "new" | null,
+) {
+  const from = branch ? afterSandbox(branch) : start?.commit;
+  // Without `startFromOrigin: false`, a setting can start the worktree from an older pushed state.
+  const base = from ? `, baseRef \`${from}\` and startFromOrigin false` : "";
+  const target = start?.branch
+    ? `Its pull request goes into \`${start.branch}\`.`
+    : "No base branch is recorded for it, so name one when you open its pull request.";
+  const commits = branch
+    ? `The commits from the sandbox are on \`${branch}\`. Merge it if they are not in this worktree yet.`
+    : worktree === "new" && start
+      ? `It starts from ${start.commit}, the commit the sandbox started from.`
+      : "";
+  return [
     uncommitted
-      ? `${files(uncommitted)} there, in no commit, are saved and are back once you call return_to_sandbox.`
+      ? `${files(uncommitted)} there, in no commit, are saved${oneWay ? ", but you can't get them back by yourself: tell the user if this work needs them" : " and are back once you call switch_to_sandbox"}.`
       : "",
     withheldCount
       ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out of that save for a name that suggests credentials.`
       : "",
-    ownWorktree
-      ? `This is this thread's own worktree: change files here.${branch ? ` The commits from the sandbox are on \`${branch}\`. Merge it if they are not in this worktree yet.` : ""}`
-      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is. Only if the user wants the changes in this folder, make them here, and commit only your own, by name.`,
-    reason
-      ? "Finish the task here. Call return_to_sandbox only when much work is left that needs nothing on this machine, and no thread you started is at work here."
-      : "",
+    worktree
+      ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
+      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is. Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
+    oneWay
+      ? "T3 may not make a sandbox without asking here, so you can't go back to one by yourself. Finish the task here."
+      : reason
+        ? "Finish the task here. Call switch_to_sandbox only when much work is left that needs nothing on this machine, and no thread you started is at work here."
+        : "",
   ];
 }
 
 /** Said once, on the first turn on this machine after one in a sandbox, which may be gone. */
 export const returnedText = (
-  {
-    machine,
-    branch,
-    cameAlong,
-    switched,
-  }: {
-    readonly machine: string;
-    readonly branch?: string;
-    readonly cameAlong?: ComputeBindingStatus["cameAlong"];
-    readonly switched?: ComputeOnMachine;
-  },
+  returned: Returned,
   cwd: string | null,
-  ownWorktree: boolean,
+  /** Its own worktree, or one that it got for this turn. Null in the project's folder. */
+  worktree: "own" | "new" | null,
 ) => {
+  const { machine, branch, cameAlong, switched } = returned;
   const here = [
     cameAlong?.commits && "the commits, which are on the branch checked out here",
     !cameAlong?.commits &&
@@ -336,8 +390,13 @@ export const returnedText = (
   ].filter(Boolean);
   return [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
-    `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
-    ...(switched ? switchedText(switched, branch, ownWorktree) : []),
+    switched?.commitsLeft
+      ? "Not all of its commits could be brought to this repository. They are saved with the sandbox's files."
+      : "",
+    switched?.lost
+      ? lostText(switched)
+      : `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
+    ...(switched ? switchedText(switched, returned, worktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ]
     .filter(Boolean)

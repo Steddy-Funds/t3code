@@ -16662,6 +16662,19 @@
   "933b66a83d91e2cc": "Bezczynna",
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
+  "e62ff54c9be8630a": ["Następna wiadomość zostanie wykonana na ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "Następna wiadomość zostanie wykonana na ",
+    ["machine"],
+    ". Piaskownica zostanie zapisana na czas powrotu wątku."
+  ],
+  "340ac18e6f9c4c5d": "Będzie mógł wrócić do piaskownicy po włączeniu opcji „Tworzenie bez pytania”.",
+  "649c16cb4d67199a": "Piaskownica zakończyła działanie, zanim cokolwiek zapisano, więc jej pliki przepadły.",
+  "73f73242e2f31efc": [
+    "Piaskownica zakończyła działanie i jest zapisana do ",
+    ["time"],
+    ". Późniejsze zmiany przepadły."
+  ],
   "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
   "80ced7e823ef8b38": "Wątek nie wrócił do piaskownicy",
   "8df9fc7ec6f9500f": ["Od następnej wiadomości pracuje na ", ["machine"]],
@@ -16696,6 +16709,7 @@
     ]
   ],
   "a52e46f0c5137e44": ["Pracuje na ", ["machine"]],
+  "87524c54c721f060": "Uruchomione tam polecenia i usługi zostały zakończone.",
   "e1112a9ef0314c66": "Nie udało się zapisać wszystkiego z jego piaskownicy, więc w niej zostaje.",
   "dccdd17eefdffb2e": "Jego piaskownica nie odpowiedziała, więc nic nie udało się zapisać.",
   "51c6a0d86077c393": "Jego agent może to zrobić tylko z pełnym dostępem.",
@@ -16704,6 +16718,7 @@
     ["threads"],
     ". To, co zmienią po przełączeniu, nie zostanie przeniesione."
   ],
+  "a1d53aa8aae62cfd": "Część pracy nie jest w żadnym commicie, a wątek nie mógłby po nią wrócić, dopóki opcja „Tworzenie bez pytania” jest wyłączona.",
   "479225b77a549a30": "Pracuje dalej w swojej piaskownicy.",
   "6c0f803ddd9a0880": "Aby kontynuować, przenieś lub przywróć wątek w T3 Code w przeglądarce lub na komputerze.",
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",

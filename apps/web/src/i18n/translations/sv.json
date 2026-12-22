@@ -25217,6 +25217,13 @@
     ["machine"],
     ". Sandlådan sparas tills tråden återvänder."
   ],
+  "340ac18e6f9c4c5d": "Den kan gå tillbaka till en sandlåda när ”Skapa utan att fråga” är på.",
+  "649c16cb4d67199a": "Sandlådan avslutades innan något hade sparats, så dess filer är förlorade.",
+  "73f73242e2f31efc": [
+    "Sandlådan har avslutats och är sparad till och med ",
+    ["time"],
+    ". Senare ändringar är förlorade."
+  ],
   "d2643e3da0f25665": ["Byt till ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
@@ -25546,6 +25553,7 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["Nästa meddelande körs på ", ["machine"], "."],
   "edda36a31fc90429": ["Tråden bytte inte till ", ["machine"]],
   "80ced7e823ef8b38": "Tråden gick inte tillbaka till en sandlåda",
   "8df9fc7ec6f9500f": ["Arbetar på ", ["machine"], " från och med nästa meddelande"],
@@ -25576,6 +25584,7 @@
     ]
   ],
   "a52e46f0c5137e44": ["Arbetar på ", ["machine"]],
+  "87524c54c721f060": "Dess kommandon och tjänster där har avslutats.",
   "e1112a9ef0314c66": "Allt i dess sandlåda kunde inte sparas, så den stannar där.",
   "dccdd17eefdffb2e": "Dess sandlåda svarade inte, så inget kunde sparas.",
   "51c6a0d86077c393": "Dess agent kan bara göra det med full åtkomst.",
@@ -25584,6 +25593,7 @@
     ["threads"],
     ". Det de ändrar efter bytet följer inte med."
   ],
+  "a1d53aa8aae62cfd": "En del av arbetet finns inte i någon commit, och tråden kan inte gå tillbaka efter det så länge ”Skapa utan att fråga” är av.",
   "479225b77a549a30": "Den fortsätter i sin sandlåda.",
   "02f2e77507c17fc2": "Åtkomst till dator",
   "034c7e16b16c6e4f": "Den här agenten",

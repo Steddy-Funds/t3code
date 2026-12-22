@@ -47,7 +47,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running,
     saved.capture,
   );
-  const switched = switches(ports, { leave }, { settled }, sandboxes, running, saved);
+  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,

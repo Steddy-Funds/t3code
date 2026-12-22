@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { computeErrorMessage, savedAtLabel } from "@t3tools/client-runtime/state/compute";
-import { computeSwitchNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeSwitchCost, computeSwitchNote } from "@t3tools/client-runtime/state/compute-start";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -18,7 +18,7 @@ import { View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { computeEnvironment } from "../../state/compute";
+import { computeEnvironment, computeSwitchAtom } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -37,7 +37,7 @@ function useMachineName(environmentId: EnvironmentId) {
 
 function useSwitch({ threadRef: { environmentId, threadId }, status: { revision } }: SwitchProps) {
   const m = useMessages();
-  const allowed = useAtomValue(computeEnvironment.switch.permissionAtom(environmentId));
+  const allowed = useAtomValue(computeSwitchAtom(environmentId));
   const change = useAtomCommand(computeEnvironment.switch, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,15 +96,17 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
               onPress={() => void switchTo(switching.to, held ? { withChildren: true } : {})}
             />
           ) : null}
-          <Button
-            label={
-              !switching ? gt`Back to a sandbox` : switching.problem ? gt`Dismiss` : gt`Cancel`
-            }
-            tone="text"
-            size="compact"
-            disabled={pending}
-            onPress={() => void switchTo(switching ? null : "sandbox")}
-          />
+          {switching || !status.oneWay ? (
+            <Button
+              label={
+                !switching ? gt`Back to a sandbox` : switching.problem ? gt`Dismiss` : gt`Cancel`
+              }
+              tone="text"
+              size="compact"
+              disabled={pending}
+              onPress={() => void switchTo(switching ? null : "sandbox")}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -137,11 +139,15 @@ export function StartSandboxAgain({ threadRef, status }: SwitchProps) {
 /** Takes a thread out of its sandbox with its next message. */
 export function SwitchToMachine({ threadRef, status }: SwitchProps) {
   const gt = useGT();
+  const m = useMessages();
   const machine = useMachineName(threadRef.environmentId);
   const { allowed, pending, error, switchTo } = useSwitch({ threadRef, status });
   if (!allowed || status.binding?.state !== "bound" || status.switching) return null;
   return (
     <View className="gap-0.5">
+      <Text className="text-xs text-foreground-muted">
+        {computeSwitchCost(status, machine, savedAtLabel, m)}
+      </Text>
       {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
       <View className="-ml-5 flex-row">
         <Button

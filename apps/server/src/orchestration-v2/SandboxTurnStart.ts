@@ -14,7 +14,6 @@ import * as Option from "effect/Option";
 
 import { ComputeService } from "../compute/ComputeService.ts";
 import { afterSandbox } from "../compute/Launch.ts";
-import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { projectFileThreadEnvMode } from "../project/threadEnvMode.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -28,12 +27,16 @@ type Projection = Pick<
 >;
 type Driver = Parameters<typeof workspacePreparationItem>[0]["driver"];
 
-/** Its own start was settled already: it has its sandbox, or a person chose this machine. */
+/**
+ * Its own start was settled already: it has its sandbox, or a person chose this machine. A restart
+ * cancels one that still waited.
+ */
 const isPrepared = ({ turnItems }: Projection, run: OrchestrationV2Run) =>
   turnItems.some(
     (item) =>
       item.runId === run.id &&
       item.type === "command_execution" &&
+      item.status !== "cancelled" &&
       item.input === WORKSPACE_PREPARATION_INPUT,
   );
 
@@ -56,14 +59,16 @@ export const make = Effect.gen(function* () {
   const compute = yield* ComputeService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const git = yield* GitWorkflow.GitWorkflowService;
   const fileSystem = yield* FileSystem.FileSystem;
 
   const wait = Effect.fn("SandboxTurnStart.wait")(function* (
     projection: Projection,
     run: OrchestrationV2Run,
     driver: Driver,
-    change: Pick<OrchestrationV2Run, "workspacePreparation" | "continuesSandbox" | "place">,
+    change: Pick<
+      OrchestrationV2Run,
+      "workspacePreparation" | "continuesSandbox" | "place" | "afterSandbox"
+    >,
   ) {
     const { id: runId, threadId, activeAttemptId, rootNodeId } = run;
     if (!activeAttemptId || !rootNodeId) return false;
@@ -118,11 +123,11 @@ export const make = Effect.gen(function* () {
   const worktreeAfterSwitch = Effect.fn("SandboxTurnStart.worktreeAfterSwitch")(
     function* ({ thread, runs }: Projection, run: OrchestrationV2Run) {
       if (thread.worktreePath !== null) return null;
-      const { switched, branch } = yield* compute.returned(thread.id);
+      const { switched, branch, start } = yield* compute.returned(thread.id);
       if (!switched || startedSince(runs, run, switched.sinceMs)) return null;
       const project = Option.getOrNull(yield* projects.get(thread.projectId));
       if (!project) return null;
-      const { defaultThreadEnvMode, newWorktreesStartFromOrigin } = resolveProjectSettings(
+      const { defaultThreadEnvMode } = resolveProjectSettings(
         yield* serverSettings.getSettings,
         thread.projectId,
         project,
@@ -132,17 +137,15 @@ export const make = Effect.gen(function* () {
         (yield* projectFileThreadEnvMode(project.workspaceRoot).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
         ));
-      if (mode !== "worktree") return null;
-      if (branch)
-        return { type: "worktree" as const, baseRef: afterSandbox(branch), startFromOrigin: false };
-      const current = yield* git.currentBranch(project.workspaceRoot);
-      return current
-        ? {
-            type: "worktree" as const,
-            baseRef: current,
-            startFromOrigin: newWorktreesStartFromOrigin,
-          }
-        : null;
+      // The project's folder can have anything checked out, so what the thread has decides.
+      const baseRef = branch ? afterSandbox(branch) : start?.commit;
+      if (mode !== "worktree" || !baseRef) return null;
+      return {
+        type: "worktree" as const,
+        baseRef,
+        startFromOrigin: false,
+        ...(start?.branch && { mergesInto: start.branch }),
+      };
     },
     Effect.catch((error) =>
       Effect.logWarning("A switched thread works in the project's folder", { error }).pipe(
@@ -169,7 +172,11 @@ export const make = Effect.gen(function* () {
           workspacePreparation: onMachine(projection.thread),
         });
       const worktree = yield* worktreeAfterSwitch(projection, run);
-      if (worktree) return yield* wait(projection, run, driver, { workspacePreparation: worktree });
+      if (worktree)
+        return yield* wait(projection, run, driver, {
+          afterSandbox: true,
+          workspacePreparation: worktree,
+        });
       const earlier = latestExecutedRun(projection.runs.filter(({ id }) => id !== run.id));
       // Once its sandbox had ended and no binding is left, a person took the thread back here.
       if (!earlier?.workspacePreparation || earlier.continuesSandbox) return false;

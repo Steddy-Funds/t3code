@@ -36,10 +36,11 @@ import type { McpComputeAccess } from "../mcp/McpInvocationContext.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
-import { childrenProblem } from "./Launch.ts";
+import { childrenProblem, NO_WAY_BACK, oneWayProblem } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { RUNS_AT_A_TIME } from "./Runs.ts";
+import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
@@ -149,6 +150,29 @@ const dispatchTools = ops.map((schema) => {
         Effect.flatMap((input) => service.dispatch(actor, input)),
       ),
   );
+});
+
+/** Asks for the switch and queues what its agent goes on with, or says what holds it. */
+const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
+  service: Service,
+  actor: Caller,
+  input: Omit<ComputeSwitchInput, "bindingRevision">,
+  say: (requestId: string) => Effect.Effect<boolean>,
+) {
+  const { threadId } = actor;
+  const { revision: bindingRevision } = yield* service.binding(actor, { threadId });
+  const { switching } = yield* service.switchTo(actor, { ...input, bindingRevision });
+  if (!switching) return yield* failure("request_conflict", "workspace");
+  const { problem, to } = switching;
+  if (problem)
+    return {
+      switched: false,
+      problem: childrenProblem(problem.children ?? [], `switch_to_${to}`),
+    };
+  return {
+    continues: yield* say(switchRequestId(switching)),
+    next: "It happens when this turn ends. End it now, without further work.",
+  };
 });
 
 export const computeTools = [
@@ -284,7 +308,7 @@ export const computeTools = [
   ),
   tool(
     "switch_to_machine",
-    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there as the user, with your normal tools and the user's logins, in a worktree of this thread's own where the user starts new threads of the project in one, and otherwise in the project's folder. Your first message there says which. The project's folder can hold the user's own changes, so before you change files there, call t3_worktree_handoff as that message says. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files, or when the user asks for that machine. If the task needs the machine throughout, as when the user's rules have you build and test with a tool only it has, switch before you start any of it. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call return_to_sandbox. Commands in the sandbox end. It is refused while a thread you started works in the same files: wait for that one or cancel it first. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
+    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there as the user, with your normal tools and the user's logins, in a worktree of this thread's own where the user starts new threads of the project in one, and otherwise in the project's folder. Your first message there says which. The project's folder can hold the user's own changes, so before you change files there, call t3_worktree_handoff as that message says. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files, or when the user asks for that machine. If the task needs the machine throughout, as when the user's rules have you build and test with a tool only it has, switch before you start any of it. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call switch_to_sandbox. Where T3 may not make a sandbox without asking there is no way back by itself, and uncommitted work holds the switch. Commands in the sandbox end. It is refused while a thread you started works in the same files: wait for that one or cancel it first. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
     Schema.Struct({
       machine: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
       clientRequestId: ComputeSwitchInput.fields.clientRequestId,
@@ -301,20 +325,36 @@ export const computeTools = [
       const children = yield* s.childrenAtWork(threadId);
       if (children.length)
         return { switched: false, problem: childrenProblem(children, "switch_to_machine") };
+      const left = yield* s.stranded(threadId);
+      if (left?.uncommitted || left?.commitsLeft)
+        return { switched: false, problem: oneWayProblem(left) };
       const { environmentId, name } = machine;
-      const then = "It happens when this turn ends. End it now, without further work.";
       if (environmentId !== here?.environmentId) {
         const problem = yield* move({ environmentId, continuationPrompt, now: { reason } });
-        return problem ? { switched: false, problem } : { machine: name, next: then };
+        return problem
+          ? { switched: false, problem }
+          : {
+              machine: name,
+              next: "It happens when this turn ends. End it now, without further work.",
+            };
       }
-      const { revision: bindingRevision } = yield* s.binding(a, { threadId });
-      yield* s.switchTo(a, { threadId, bindingRevision, clientRequestId, to: "machine", reason });
-      const continues = yield* next(clientRequestId, continuationPrompt, `Switch to ${name}`);
-      return { machine: name, continues, next: then };
+      const asked = yield* askSwitch(
+        s,
+        a,
+        { threadId, clientRequestId, to: "machine", reason },
+        (id) => next(id, continuationPrompt, `Switch to ${name}`),
+      );
+      return {
+        ...("problem" in asked ? {} : { machine: name }),
+        ...asked,
+        ...(left && {
+          back: "T3 may not make a sandbox without asking here, so there is no way back by itself.",
+        }),
+      };
     }),
   ),
   tool(
-    "return_to_sandbox",
+    "switch_to_sandbox",
     "Take this thread back from the user's machine to a sandbox. Do it only when much work is left that needs nothing on this machine: each return starts another sandbox, so finish the task here otherwise, its pull request included. It is refused while a thread you started works in the same files here. The new sandbox has the files your last one had, uncommitted ones included, and the commits you made on the machine as a branch to merge. So commit what you did here first: uncommitted changes stay in the folder you work in now. Call it last and end your turn. `continuationPrompt` is your next message there.",
     Schema.Struct({
       clientRequestId: ComputeSwitchInput.fields.clientRequestId,
@@ -324,14 +364,12 @@ export const computeTools = [
       const { threadId, clientRequestId, continuationPrompt } = input;
       const children = yield* s.childrenAtWork(threadId);
       if (children.length)
-        return { switched: false, problem: childrenProblem(children, "return_to_sandbox") };
-      const { revision: bindingRevision } = yield* s.binding(a, { threadId });
-      yield* s.switchTo(a, { threadId, bindingRevision, clientRequestId, to: "sandbox" });
-      const continues = yield* next(clientRequestId, continuationPrompt, "Back to a sandbox");
-      return {
-        continues,
-        next: "It happens when this turn ends. End it now, without further work.",
-      };
+        return { switched: false, problem: childrenProblem(children, "switch_to_sandbox") };
+      if ((yield* s.binding(a, { threadId })).oneWay)
+        return { switched: false, problem: NO_WAY_BACK };
+      return yield* askSwitch(s, a, { threadId, clientRequestId, to: "sandbox" }, (id) =>
+        next(id, continuationPrompt, "Back to a sandbox"),
+      );
     }),
   ),
   tool(
@@ -356,11 +394,11 @@ const entry = new Set([
   "list_compute_runs",
   "read_compute_run",
 ]);
-const switched = new Set(["return_to_sandbox", "list_compute_runs", "read_compute_run"]);
+const switched = new Set(["switch_to_sandbox", "list_compute_runs", "read_compute_run"]);
 /** Of the compute tools a thread may call, those that are of use to it where it is. */
 export function isListedTool(access: McpComputeAccess, name: string) {
   if (access === "switched") return switched.has(name);
-  if (name === "return_to_sandbox") return false;
+  if (name === "switch_to_sandbox") return false;
   if (name === "switch_to_machine") return access === "bound_root";
   if (name === "request_machine_access") return access !== "bound_root";
   return access !== "offered" || entry.has(name);

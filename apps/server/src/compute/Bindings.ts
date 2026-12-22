@@ -20,6 +20,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
 import { releaseThread } from "./Accounting.ts";
+import { goesOn } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -132,14 +133,15 @@ const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
 
 const switchNews = Effect.fn("ComputeController.switchNews")(function* (
   store: Store,
-  { threadId, cameBack, switching }: ComputeBindingStatus,
+  { threadId, cameBack, switching, takenBack }: ComputeBindingStatus,
 ) {
   const problem = switching?.problem;
-  if (!cameBack && !problem) return {};
+  if (!cameBack && !problem && !takenBack) return {};
   const lastMs = (yield* store.runs.latest(threadId))?.value.startedAtMs ?? 0;
   return {
     ...(cameBack && lastMs < cameBack.atMs && { cameBack }),
     ...(problem && lastMs < problem.atMs && { switchProblem: problem }),
+    ...(takenBack && lastMs < takenBack.atMs && { takenBack }),
   };
 });
 
@@ -233,9 +235,14 @@ export function bindings(
     const holds = (yield* store.holds.forThread(threadId)).map((row) => row.value);
     // Clients and schedules ask this for every thread, also for one that isn't sent yet or whose
     // parent is gone. The answer must not depend on compute rights the thread never had.
+    // Only a thread that is in a sandbox or left one can want to know.
+    const oneWay =
+      (status.binding || status.onMachine) && !(yield* goesOn(ports, threadId))
+        ? { oneWay: true as const }
+        : {};
     if (!status.binding && !holds.length) {
       if (actor.kind === "client") yield* ports.verifyClient(actor);
-      return status;
+      return { ...status, ...oneWay };
     }
     yield* policy.resolve(actor, threadId);
     const place = status.binding?.target;
@@ -265,6 +272,7 @@ export function bindings(
         (connection !== "stopped" && now - saveProblem.sinceMs >= lastingProblem));
     return {
       ...current,
+      ...oneWay,
       ...(lasts && { saveProblem }),
       ...(yield* continuedNews(store, status)),
       ...(connection && { connection }),
@@ -348,11 +356,21 @@ export function bindings(
   }, publicResult);
 
   const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
-    const { work, cameAlong, onMachine, switching } = (yield* readBinding(store, threadId)).status;
+    const { work, cameAlong, onMachine, switching, takenBack } = (yield* readBinding(
+      store,
+      threadId,
+    )).status;
+    const id = onMachine?.workspaceId;
+    const { startCommit: commit, startBranch: from } =
+      (id && (yield* store.workspaces.get(id))?.value) || {};
     return {
       machine: yield* policy.thisMachine,
       ...(cameAlong && { cameAlong }),
       ...(onMachine && { switched: onMachine }),
+      ...(onMachine && !(yield* goesOn(ports, threadId)) && { oneWay: true as const }),
+      // A sandbox that ended unsaved is followed by one that starts from the thread's own branch.
+      ...(commit && { start: { commit, ...(from && from !== work?.branch && { branch: from }) } }),
+      ...(takenBack && { takenBack }),
       ...(switching?.to === "sandbox" && switching.problem && { problem: switching.problem }),
       ...(work && work.branchState !== "none" && { branch: work.branch }),
     };

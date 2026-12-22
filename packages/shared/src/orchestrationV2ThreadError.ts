@@ -87,6 +87,11 @@ export function runLacksWorkspace(
 export const stoppedSandboxStart = (run: OrchestrationV2Run): boolean =>
   run.status === "interrupted" && run.place === "sandbox" && runLacksWorkspace(run, null);
 
+/** An ended start that keeps no message waiting, since the next one asks for its own place. */
+export const keepsNoneWaiting = (run: OrchestrationV2Run): boolean =>
+  stoppedSandboxStart(run) ||
+  (run.afterSandbox === true && (run.status === "interrupted" || run.status === "failed"));
+
 /**
  * Work started now would run in the project checkout, not the worktree the thread asked for. A
  * failed or interrupted setup leaves the request standing until a worktree exists or later work

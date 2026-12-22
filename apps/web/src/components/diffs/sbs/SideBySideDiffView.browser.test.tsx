@@ -230,7 +230,10 @@ function holdColours() {
     });
   return {
     async ready() {
-      await vi.waitFor(() => expect(primed.length).toBeGreaterThanOrEqual(2));
+      // The highlighter's workers can take seconds to start on a loaded machine.
+      await vi.waitFor(() => expect(primed.length).toBeGreaterThanOrEqual(2), {
+        timeout: 10_000,
+      });
       await Promise.all(primed);
     },
     arrive: () => act(() => gate.resolve()),

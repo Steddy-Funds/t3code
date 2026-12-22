@@ -13916,7 +13916,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           const reply = formatQuestionReplyText(question, answer);
           replies.push(`${question.question}\n${reply}`);
-          typedLength = reply.length;
+          // So is an option's label, except for what was typed after it.
+          const entries = [answer].flat();
+          const lastPicked = entries.findLastIndex((entry) =>
+            question.options.some(({ label, value }) => entry === label || entry === value),
+          );
+          typedLength = entries
+            .slice(lastPicked + 1)
+            .join(", ")
+            .trim().length;
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({

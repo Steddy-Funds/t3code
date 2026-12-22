@@ -156,7 +156,8 @@ export const noMachineReason = Effect.fn("mcp.noMachineReason")(function* (
   runtimeMode: RuntimeMode,
   { settings }: AgentTaskLimit,
 ) {
-  if (runtimeMode !== "full-access" || settings.agentTaskMachineMode === "full-access") return undefined;
+  if (runtimeMode !== "full-access" || settings.agentTaskMachineMode === "full-access")
+    return undefined;
   const { grants } = yield* compute
     .authority({ kind: "thread", threadId: from }, { threadId: from })
     .pipe(Effect.orElseSucceed(() => ({ grants: [] })));

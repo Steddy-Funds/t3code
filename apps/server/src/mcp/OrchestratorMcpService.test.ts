@@ -74,7 +74,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { layerStub } from "../compute/ComputeService.testkit.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
-import { rawTarget } from "../compute/Core.ts";
+import { rawTarget } from "../compute/Policy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";

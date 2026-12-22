@@ -1168,6 +1168,8 @@ describe("composerDraftStore project draft thread mapping", () => {
       worktreePath: "/tmp/local-worktree",
       envMode: "worktree",
       startFromOrigin: true,
+    });
+    store.setDraftThreadContext(draftId, {
       machineAccess: {
         environmentId: TEST_ENVIRONMENT_ID,
         level: "read",
@@ -1175,6 +1177,9 @@ describe("composerDraftStore project draft thread mapping", () => {
         durationMs: 3_600_000,
       },
     });
+    expect(
+      useComposerDraftStore.getState().getDraftThread(draftId)?.machineAccess?.environmentId,
+    ).toBe(TEST_ENVIRONMENT_ID);
 
     store.setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), remoteProjectRef, draftId, {
       threadId,

@@ -63,6 +63,7 @@ import {
   resolveLockedWorkspaceLabel,
   resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
+  sandboxAt,
   shouldShowEnvironmentIndicator,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
@@ -76,8 +77,10 @@ import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProj
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import {
   type DraftPlace,
+  draftSandboxValue,
   SandboxBlockedIcon,
   SandboxBlockedNote,
+  SandboxChoiceContent,
   SandboxItemContent,
   UncommittedNote,
   useEachModelStarts,
@@ -569,7 +572,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={inSandbox ? "sandbox" : effectiveEnvMode}
+              value={inSandbox ? draftSandboxValue(draftPlace) : effectiveEnvMode}
               onValueChange={(value) => {
                 if (value === "previous-worktree") {
                   onUsePreviousWorktree();
@@ -590,6 +593,16 @@ const RunContextSelector = memo(function RunContextSelector({
                   />
                 </MenuRadioItem>
               ) : null}
+              {draftPlace?.choices.map((choice) => (
+                <MenuRadioItem
+                  key={choice.adapterId}
+                  disabled={envModeLocked}
+                  value={sandboxAt(choice.adapterId)}
+                  closeOnClick
+                >
+                  <SandboxChoiceContent choice={choice} />
+                </MenuRadioItem>
+              ))}
               <MenuRadioItem
                 disabled={envModeLocked || forceNewWorktree}
                 value="local"

@@ -5,6 +5,7 @@ import type {
   ComputeLeftOut,
   ComputeResources,
   ComputeSandboxStart,
+  ComputeStartChoice,
   ComputeStartPlace,
   ComputeStartProblem,
   ComputeThreadStart,
@@ -54,6 +55,36 @@ export const scheduledTaskPlace = (
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
 export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+
+/** The providers a new sandbox can be made at, where there is more than one to pick from. */
+export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
+  problem === undefined && choices.length > 1 ? choices : [];
+
+export const computeNewSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox made at this provider" })`New sandbox · ${{ provider: name }}`);
+
+/** The most a new sandbox costs, or null where it is free. */
+export function computeMostCost(
+  { maxCostMicros, ttlSeconds }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">,
+  resolve: M,
+): string | null {
+  if (maxCostMicros === 0) return null;
+  const price = formatMicros(maxCostMicros);
+  // Limits that end soon leave a few seconds less than the time they say.
+  const minutes = Math.round(ttlSeconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 > 0
+    ? hours === 0
+      ? resolve(msg`Up to ${{ price }} for ${plural(
+          { count: minutes },
+          { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` },
+        )}`)
+      : resolve(msg`Up to ${{ price }} for ${{ hours }} h ${{ minutes: minutes % 60 }} min`)
+    : resolve(msg`Up to ${{ price }} for ${plural(
+        { count: hours },
+        { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` },
+      )}`);
+}
 
 /** A day the spending limits still cover, though they end at midnight after it. */
 const lastDay = (endsAtMs: number) =>

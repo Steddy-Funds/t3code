@@ -16,6 +16,7 @@ import {
 import { base64Bytes } from "./lib/base64";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
+  ComputeAdapterId,
   ResponseContextRecord,
   ElementContextDetails,
   DEFAULT_MODEL,
@@ -481,6 +482,7 @@ const DraftFromRun = Schema.Struct({
 });
 export type DraftFromRun = typeof DraftFromRun.Type;
 const isDraftFromRun = Schema.is(DraftFromRun);
+const isComputeAdapterId = Schema.is(ComputeAdapterId);
 
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
@@ -503,6 +505,7 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   place: Schema.optionalKey(Schema.Literals(["sandbox", "machine"])),
   fromRun: Schema.optionalKey(DraftFromRun),
+  sandboxAdapterId: Schema.optionalKey(ComputeAdapterId),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -622,6 +625,8 @@ export interface DraftSessionState {
   place?: "sandbox" | "machine";
   /** Set by "Run again", until another workspace, branch or project is picked. */
   fromRun?: DraftFromRun;
+  /** The provider picked for its sandbox; absent leaves the choice to the server. */
+  sandboxAdapterId?: ComputeAdapterId;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -746,6 +751,7 @@ interface ComposerDraftStoreState {
       worktreeRepositories?: ReadonlyArray<string> | null;
       place?: "sandbox" | "machine";
       fromRun?: DraftFromRun;
+      sandboxAdapterId?: ComputeAdapterId;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1932,8 +1938,8 @@ function keptPlace(
   options:
     | Pick<Partial<DraftThreadState>, "branch" | "worktreePath" | "envMode" | "place">
     | undefined,
-): Pick<DraftThreadState, "place" | "fromRun"> {
-  const { place, fromRun } = existing ?? {};
+): Pick<DraftThreadState, "place" | "fromRun" | "sandboxAdapterId"> {
+  const { place, fromRun, sandboxAdapterId } = existing ?? {};
   const chosen =
     projectChanged ||
     options?.branch !== undefined ||
@@ -1941,7 +1947,13 @@ function keptPlace(
     options?.envMode !== undefined ||
     options?.place !== undefined;
   if (fromRun && chosen) return {};
-  return { ...(place ? { place } : {}), ...(fromRun ? { fromRun } : {}) };
+  return {
+    ...(place ? { place } : {}),
+    ...(fromRun ? { fromRun } : {}),
+    ...(sandboxAdapterId && !projectChanged && options?.place === undefined
+      ? { sandboxAdapterId }
+      : {}),
+  };
 }
 
 function worktreeRepositoriesEqual(
@@ -2005,6 +2017,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.place === right.place &&
     left.fromRun?.runId === right.fromRun?.runId &&
+    left.sandboxAdapterId === right.sandboxAdapterId &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2205,6 +2218,9 @@ function normalizePersistedDraftThreads(
           : {}),
         ...(isDraftFromRun(candidateDraftThread.fromRun)
           ? { fromRun: candidateDraftThread.fromRun }
+          : {}),
+        ...(isComputeAdapterId(candidateDraftThread.sandboxAdapterId)
+          ? { sandboxAdapterId: candidateDraftThread.sandboxAdapterId }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
@@ -3066,6 +3082,9 @@ function toHydratedDraftThreadState(
       : {}),
     ...(persistedDraftThread.place ? { place: persistedDraftThread.place } : {}),
     ...(persistedDraftThread.fromRun ? { fromRun: persistedDraftThread.fromRun } : {}),
+    ...(persistedDraftThread.sandboxAdapterId
+      ? { sandboxAdapterId: persistedDraftThread.sandboxAdapterId }
+      : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3371,6 +3390,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...keptPlace(existing, projectChanged, options),
               ...(options.place ? { place: options.place } : {}),
               ...(options.fromRun ? { fromRun: options.fromRun } : {}),
+              ...(options.sandboxAdapterId ? { sandboxAdapterId: options.sandboxAdapterId } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3390,6 +3410,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.workspaceExplicit === existing.workspaceExplicit &&
               nextDraftThread.place === existing.place &&
               nextDraftThread.fromRun?.runId === existing.fromRun?.runId &&
+              nextDraftThread.sandboxAdapterId === existing.sandboxAdapterId &&
               checkoutPullRequestsEqual(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,

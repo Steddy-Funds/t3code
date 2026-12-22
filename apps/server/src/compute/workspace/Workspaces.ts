@@ -374,8 +374,9 @@ const make = Effect.gen(function* () {
     if (!("request" in from))
       return yield* fromSave(from, ({ repository }) => changesOfCommit(repository, commit));
     const result = yield* from.request({ kind: "changes", commit });
-    if (result.kind !== "changes" || !result.commit)
-      return yield* failure("unavailable", "protocol");
+    if (result.kind !== "changes") return yield* failure("unavailable", "protocol");
+    // Its worker is older than this request.
+    if (!result.commit) return yield* failure("unsupported_surface", "protocol");
     return { ...result.commit, changes: result.changes };
   });
 

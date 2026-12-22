@@ -153,6 +153,9 @@ export async function changesOfCommit(
   );
   const start = parent ?? (await gitLine(["hash-object", "-t", "tree", "--stdin"], options));
   if (!start) throw failure("unavailable", "workspace");
+  // A save has only the newest commits, and a branch merged since can have begun before them.
+  if (parent && !(await git(["cat-file", "-e", parent], { ...options, allow: [1, 128] })))
+    throw failure("not_found", "storage");
   return {
     message: text.slice(end + 2, end + 2 + messageLimit).trim(),
     ...(others.length > 0 && { merge: true as const }),

@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { ChangesView } from "./SandboxPanels";
-import { shortCommit } from "./sandbox.logic";
+import { afterSubject, shortCommit } from "./sandbox.logic";
 import { useSandboxTime } from "./SandboxStatus";
 
 /** What one commit in a sandbox changed, over the list it was opened from. */
@@ -38,8 +38,7 @@ export function SandboxCommit({
     }),
   );
   const { message = "", merge, savedAtMs } = data ?? {};
-  // The list has the first line, cut when it is long.
-  const rest = message.startsWith(subject) ? message.slice(subject.length).trim() : message;
+  const rest = afterSubject(message, subject);
   return (
     <Dialog
       open

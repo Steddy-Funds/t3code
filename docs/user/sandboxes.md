@@ -120,7 +120,7 @@ T3 Code keeps the files of an ended run for 14 days, and its log until you delet
 
 A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work and open a pull request, or push it yourself on the web or desktop:
 
-1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind. Select a commit to see its message and what it changed.
+1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind. Commits that are already on your machine and not pushed yet are listed too. Select a commit to see its message and what it changed. Once commits are pushed, look at them on your Git server or on the branch: they can't be opened from here.
 2. Choose **Push to …**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
 
 T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it.

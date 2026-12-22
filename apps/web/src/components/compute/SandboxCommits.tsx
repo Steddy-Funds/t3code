@@ -211,6 +211,10 @@ export function SandboxCommits({
   const branch = (typed ?? found?.branch ?? "").trim();
   const remote = work?.remote ?? null;
   const count = found?.commits.length ?? 0;
+  const rows = [
+    ...(found?.commits ?? []).map((commit) => ({ commit, here: found?.applied === true })),
+    ...(found?.brought ?? []).map((commit) => ({ commit, here: true })),
+  ];
   const taken = found?.problems.some(({ rule }) => isTakenBranch(rule)) ?? false;
   const blocked =
     found === null || (found.problems.length > 0 && (!taken || branch === found.branch));
@@ -384,12 +388,12 @@ export function SandboxCommits({
           />
         </label>
       )}
-      {count === 0 ? null : (
+      {rows.length === 0 ? null : (
         <ul
           className="flex max-h-64 flex-col overflow-y-auto rounded-lg border"
           aria-label={gt`Commits`}
         >
-          {found.commits.map((commit) => (
+          {rows.map(({ commit, here }) => (
             <li key={commit.id} className="shrink-0 border-b last:border-b-0">
               <button
                 type="button"
@@ -401,9 +405,16 @@ export function SandboxCommits({
                 <span className="min-w-0 flex-1 truncate">
                   <Var>{commit.subject}</Var>
                 </span>
-                <span className="shrink-0 text-muted-foreground">
-                  {gt`${plural({ count: commit.files }, { one: part`${{ count: commit.files }} file`, other: part`${{ count: commit.files }} files` })}`}
-                </span>
+                {here ? (
+                  <span className="max-w-40 shrink-0 truncate text-muted-foreground">
+                    {gt`On ${{ machine }}`}
+                  </span>
+                ) : null}
+                {commit.merge ? null : (
+                  <span className="shrink-0 text-muted-foreground">
+                    {gt`${plural({ count: commit.files }, { one: part`${{ count: commit.files }} file`, other: part`${{ count: commit.files }} files` })}`}
+                  </span>
+                )}
               </button>
             </li>
           ))}

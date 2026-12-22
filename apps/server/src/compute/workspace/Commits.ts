@@ -89,6 +89,36 @@ async function introduced(commits: readonly string[], options: GitOptions) {
   return found;
 }
 
+const plain = (text = "") =>
+  text
+    .replace(/\p{Cc}/gu, " ")
+    .trim()
+    .slice(0, 256);
+
+/** The commits in `range`, newest first, and what they change. */
+async function readCommits(range: readonly string[], options: GitOptions) {
+  const listed = await gitText(
+    ["log", "-z", "--topo-order", "--format=%H%x1f%an%x1f%at%x1f%P%x1f%s", ...range],
+    options,
+  );
+  const commits = (listed ?? "")
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => {
+      const [id = "", author, seconds, parents = "", ...subject] = record.split("\x1f");
+      const atMs = Math.max(0, Number(seconds) || 0) * 1000;
+      const merge = parents.includes(" ") && { merge: true as const };
+      return { id, subject: plain(subject.join(" ")), author: plain(author), atMs, ...merge };
+    });
+  const files = await introduced(
+    commits.map(({ id }) => id),
+    options,
+  );
+  const changed = new Map<string, number>();
+  for (const { commit } of files ?? []) changed.set(commit, (changed.get(commit) ?? 0) + 1);
+  return { commits: commits.map((c) => ({ ...c, files: changed.get(c.id) ?? 0 })), files };
+}
+
 const count = async (range: readonly string[], options: GitOptions) =>
   Number(await gitLine(["rev-list", "--count", ...range], options));
 
@@ -378,30 +408,13 @@ export async function importCommits(
   const range = [head, `^${start}`, ...(tip ? [`^${tip}`] : [])];
   const total = await count(range, view);
   if (total > commitLimit) return refuse("too_many", head, total);
-  const listed = await gitText(
-    ["log", "-z", "--topo-order", "--format=%H%x1f%an%x1f%at%x1f%s", ...range],
-    view,
-  );
-  const plain = (text = "") =>
-    text
-      .replace(/\p{Cc}/gu, " ")
-      .trim()
-      .slice(0, 256);
-  const commits = (listed ?? "")
-    .split("\0")
-    .filter(Boolean)
-    .map((record) => {
-      const [id = "", author, seconds, ...subject] = record.split("\x1f");
-      const atMs = Math.max(0, Number(seconds) || 0) * 1000;
-      return { id, subject: plain(subject.join(" ")), author: plain(author), atMs };
-    });
-  const files = await introduced(
-    commits.map(({ id }) => id),
-    view,
-  );
-  const changed = new Map<string, number>();
-  for (const { commit } of files ?? []) changed.set(commit, (changed.get(commit) ?? 0) + 1);
-  outcome.commits = commits.map((commit) => ({ ...commit, files: changed.get(commit.id) ?? 0 }));
+  const { commits, files } = await readCommits(range, view);
+  outcome.commits = commits;
+  if (tip && !packed) {
+    const unpushed = [`--max-count=${commitLimit}`, tip, `^${start}`, "--not", "--remotes"];
+    const { commits: brought } = await readCommits(unpushed, project);
+    if (brought.length) Object.assign(outcome, { brought });
+  }
   if (!files) return refuse("missing_content");
   const report = (rule: ComputeCommitProblem["rule"], { commit, path }: Introduced) =>
     problems.push({ rule, commit, ...(path ? { path } : {}) });

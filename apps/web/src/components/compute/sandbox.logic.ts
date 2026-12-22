@@ -23,6 +23,14 @@ export const isFullCommit = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
 
 export const shortCommit = (id: string) => id.slice(0, 7);
 
+/** The message without the subject that the list shows, which is its first paragraph as one line. */
+export function afterSubject(message: string, subject: string): string {
+  const end = message.search(/\n[^\S\n]*\n/);
+  const first = end === -1 ? message : message.slice(0, end);
+  const line = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return line(first) === line(subject) ? message.slice(first.length).trim() : message;
+}
+
 /** The commits are fine then. Only the branch can't take them. */
 export const isTakenBranch = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";

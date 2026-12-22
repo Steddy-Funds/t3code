@@ -33,6 +33,10 @@ export const isShut = ({ code, reason }: ComputeFailure) => {
   }
 };
 
+/** The sandbox started before an update that this read needs. */
+const isOlder = ({ code, reason }: ComputeFailure) =>
+  code === "unsupported_surface" && reason === "protocol";
+
 /** Reads of a thread's own files. None of them waits for a save or takes part in one. */
 export function threadFiles(ports: ControllerPorts) {
   const { store, policy, workspaces } = ports;
@@ -68,6 +72,10 @@ export function threadFiles(ports: ControllerPorts) {
       Effect.catchIf(
         (error) => bound.snapshotDigest !== null && isShut(error),
         () => saved,
+      ),
+      Effect.catchIf(
+        (error) => bound.snapshotDigest !== null && isOlder(error),
+        (error) => saved.pipe(Effect.mapError(() => error)),
       ),
     );
   });

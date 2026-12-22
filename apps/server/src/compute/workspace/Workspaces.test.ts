@@ -594,7 +594,14 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
       git(project, "fsck", "--strict", "--connectivity-only");
       assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), start);
       assert.isFalse(exists(project, "side.md"));
-      assert.deepInclude(yield* bring(), { applied: true, commits: [], problems: [] });
+      const again = yield* bring();
+      assert.deepInclude(again, { applied: true, commits: [], problems: [] });
+      // They stay in the list until they are pushed.
+      assert.deepEqual(again.brought, seen.commits);
+      assert.deepEqual(
+        seen.commits.filter(({ merge }) => merge).map(({ id }) => id),
+        [head],
+      );
 
       NodeFS.rmSync(NodePath.join(root, ".env.local"));
       git(root, "revert", "--no-edit", "-m", "1", head);
@@ -802,7 +809,12 @@ it.effect("shows what one commit of a sandbox changed, and the same from its las
       const all = { files: [], patch: "all", truncated: false, withheld: 0 };
       const older = { ...access, request: () => Effect.succeed({ kind: "changes", changes: all }) };
       const refused = workspaces.commitChanges(older as ComputeWorkspaceAccess, first);
-      assert.strictEqual((yield* refused.pipe(Effect.flip)).reason, "protocol");
+      assert.strictEqual((yield* refused.pipe(Effect.flip)).code, "unsupported_surface");
+      const raw = git(root, "cat-file", "commit", second).replace(first, "b".repeat(40));
+      write(dir, "lost", raw);
+      const lost = git(root, "hash-object", "-t", "commit", "-w", NodePath.join(dir, "lost")).trim();
+      const alone = workspaces.commitChanges(access, lost);
+      assert.strictEqual((yield* alone.pipe(Effect.flip)).reason, "storage");
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -1355,6 +1367,7 @@ it.effect("pushes one branch under a readable name, and says why when the remote
         `refs/heads/${branch}`,
       );
       assert.strictEqual((yield* workspaces.branch(threadId, branch)).branchState, "pushed");
+      assert.notProperty(yield* bring(false), "brought");
 
       const refuse = "#!/bin/sh\necho 'Secrets are not allowed: config.ts:3' >&2\nexit 1\n";
       write(remote, "hooks/pre-receive", refuse);
@@ -1366,6 +1379,10 @@ it.effect("pushes one branch under a readable name, and says why when the remote
       assert.strictEqual(pushProblem?.kind, "refused");
       assert.include(pushProblem?.message, "Secrets are not allowed: config.ts:3");
       assert.strictEqual((yield* workspaces.branch(threadId, branch)).branchState, "here");
+      assert.deepEqual(
+        (yield* bring(false)).brought?.map(({ id }) => id),
+        [second],
+      );
 
       NodeFS.rmSync(NodePath.join(remote, "hooks/pre-receive"));
       const theirs = git(remote, "commit-tree", `${first}^{tree}`, "-m", "theirs").trim();

@@ -16,6 +16,7 @@ import {
   computeCostLabel,
   computeErrorMessage,
   computeShortName,
+  emptiedAdapters,
   formatMicros,
 } from "./compute.ts";
 import type { ClusterSource } from "./machineCluster.ts";
@@ -34,6 +35,8 @@ export interface FleetSandbox extends Pick<ComputeInventoryItem, "target" | "hol
   /** The server that manages it, whose threads use it. */
   readonly environmentId: EnvironmentId;
   readonly activeJobs: number;
+  /** Its provider takes nothing new, and it is stopped once it is quiet. */
+  readonly emptying: boolean;
   readonly state: "running" | "idle" | "shared" | "reserved" | "silent" | "starting" | "ended";
   /** How long ago it last reported; null when it never did. */
   readonly seenAgeMs: number | null;
@@ -67,6 +70,7 @@ function fleetSandboxes(
   receivedAtMs: number,
   awayMs: number | null,
 ): ReadonlyArray<FleetSandbox> {
+  const emptied = emptiedAdapters(inventory);
   return inventory.items.filter(listed).map((item): FleetSandbox => {
     const { target, holds, threadIds, activeJobs } = item;
     const state = stateOf(item, item.stale || awayMs !== null);
@@ -78,6 +82,7 @@ function fleetSandboxes(
       threadIds,
       activeJobs,
       environmentId,
+      emptying: state !== "ended" && emptied.has(target.adapterId),
       state,
       seenAgeMs: lastPingAtMs === null ? null : ageMs(lastPingAtMs) + (awayMs ?? 0),
       source: {
@@ -195,7 +200,7 @@ function stateLabel({ state, target }: FleetSandbox, resolve: M): string {
 
 /** What it does now, and what that costs or whose hardware it is on. `host` names that machine. */
 export function fleetSandboxLabel(sandbox: FleetSandbox, host: string, resolve: M): string {
-  const { state, seenAgeMs, source, target } = sandbox;
+  const { state, emptying, seenAgeMs, source, target } = sandbox;
   const about =
     state === "silent"
       ? seenAgeMs === null
@@ -208,8 +213,19 @@ export function fleetSandboxLabel(sandbox: FleetSandbox, host: string, resolve: 
               context: "a sandbox that uses this machine's cores and memory",
             })`shares ${{ host }}`,
           );
-  const label = stateLabel(sandbox, resolve);
-  return about === null ? label : `${label} · ${about}`;
+  return [
+    stateLabel(sandbox, resolve),
+    ...(emptying
+      ? [
+          resolve(
+            msg({
+              context: "a sandbox whose provider takes nothing new and stops the quiet ones",
+            })`Emptying`,
+          ),
+        ]
+      : []),
+    ...(about === null ? [] : [about]),
+  ].join(" · ");
 }
 
 /** The threads and jobs in it. */

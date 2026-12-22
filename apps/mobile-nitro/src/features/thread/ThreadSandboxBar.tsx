@@ -3,7 +3,9 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   computeConnectionNote,
   computeEndReason,
+  computeErrorMessage,
   computeFailureCopy,
+  computeMoving,
   computeNeedsAttention,
   computeProviderName,
   computeSharedLabel,
@@ -14,9 +16,16 @@ import {
   NO_SANDBOX_SKILLS,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
+import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeMoveTo,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -31,6 +40,8 @@ import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -112,7 +123,12 @@ function BoundSandbox({
         </Text>
         <Icon name={expanded ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
       </Pressable>
-      {startShown ? null : <SandboxNote status={status} binding={binding} />}
+      {startShown ? null : (
+        <>
+          <SandboxNote status={status} binding={binding} />
+          <SandboxMove threadRef={threadRef} status={status} binding={binding} />
+        </>
+      )}
       {expanded ? (
         <SandboxDetails
           threadRef={threadRef}
@@ -149,6 +165,77 @@ function SandboxNote({
       ) : null}
     </View>
   ) : null;
+}
+
+/** How a move to another sandbox goes. It is started on the web or desktop. */
+function SandboxMove({
+  threadRef: { environmentId, threadId },
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const machine =
+    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry.target.label ??
+    m(msg("This machine"));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const note = computeMoveNote(status, machine, m);
+  if (note === null) return null;
+  const { move } = status;
+  const moving = computeMoving(status);
+  const change = async (to: ComputeMoveTo | null) => {
+    setPending(true);
+    setError(null);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      computeEnvironment.move,
+      { environmentId, input: { threadId, bindingRevision: binding.revision, to } },
+      { reportFailure: false },
+    );
+    setPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+  };
+  return (
+    <View>
+      <View layout={{ gap: 2, paddingLeft: 20 }}>
+        <Detail color={theme.foreground}>{note.title}</Detail>
+        <Detail color={theme.muted}>{note.detail}</Detail>
+        {move?.unsaved === "approval" ? (
+          <Detail color={theme.muted}>
+            {m(msg("Change this in T3 Code on the web or desktop."))}
+          </Detail>
+        ) : null}
+        {error ? <Detail color={theme.danger}>{error}</Detail> : null}
+      </View>
+      {move && allowed && binding.state === "bound" ? (
+        <View layout={{ flexDirection: "row", flexWrap: "wrap" }}>
+          {moving ? null : (
+            <Button
+              label={m(msg("Try again"))}
+              tone="text"
+              compact
+              disabled={pending}
+              onPress={() => void change(move.to)}
+            />
+          )}
+          <Button
+            label={moving ? m(msg("Cancel")) : m(msg("Dismiss"))}
+            tone="text"
+            compact
+            disabled={pending}
+            onPress={() => void change(null)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 function SandboxDetails({

@@ -467,7 +467,8 @@ export function capacity(
     if (state === "failed") return null;
     if (state !== "unknown" || !threadId || !adapterId || !product || !quote)
       return yield* failure("outcome_unknown", "provider");
-    const adapter = yield* getAdapter(store, adapterId, "create");
+    // One that is being emptied still says what it made.
+    const adapter = yield* getAdapter(store, adapterId, "inventory");
     const provision: ComputeProvision = {
       operationId: id,
       adapterId,

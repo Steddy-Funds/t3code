@@ -23,6 +23,7 @@ import {
   sharedGrantId,
   type Store,
 } from "./Core.ts";
+import { takesNew } from "./Routing.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 
 export type ReadThreads = Pick<ProjectionStoreV2["Service"], "findThread">;
@@ -61,7 +62,7 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
   for (const adapterId of policy.createWithoutAsking ?? []) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
     const products = policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product);
-    if (!adapter?.enabled || !adapter.capabilities.includes("create") || !products.length) continue;
+    if (!adapter || !takesNew(adapter) || !products.length) continue;
     grants.push({
       grantId: ComputeGrantId.make(`setting:${adapterId}`),
       threadId,

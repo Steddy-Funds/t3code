@@ -25445,7 +25445,6 @@
   "349a0ac3761b5717": "Sandboxes, die gerade starten",
   "ee4780e75f6d2869": ["Reserviert bis ", ["until"], " für höchstens ", ["price"]],
   "4c43b68c424d1ff1": ["Zurück zu ", ["machine"], "…"],
-  "33ce349b220ef384": "Noch keiner. Ein Umzug braucht einen.",
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25905,5 +25904,39 @@
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
   "0a4b085e95686882": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher nach Möglichkeit gespeichert, das kann zwei Minuten dauern.",
   "16d131ad0de999e7": "Sandbox stoppen",
-  "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys"
+  "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
+  "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
+  "77a11d7649e0ac84": "Er nimmt keine neuen Sandboxes an, während du ihn leerst.",
+  "ce2a43e717404483": "Er nimmt keine neuen Sandboxes oder Threads an. Ruhige Sandboxes werden gespeichert und gestoppt, sobald ihre Threads bei einem anderen Anbieter weiterlaufen können.",
+  "971bd450daa3c22e": [
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    },
+    " leeren"
+  ],
+  "facb8dffcc1c485d": "In eine andere Sandbox umgezogen",
+  "99b09728cd0f4bc6": "Die Dateien sind mitgekommen. Befehle und Terminals in der alten Sandbox wurden beendet.",
+  "fec2c48214bc50ec": "Der Thread ist nicht umgezogen",
+  "745909c736991d53": "Zieht in eine andere Sandbox um",
+  "bc96be4ed92771e4": "Die Dateien werden gespeichert, sobald keine Runde mehr läuft.",
+  "56069298ddf2c497": "Die neue Sandbox wird erstellt.",
+  "53ad9a085c8e76d1": "Die Dateien werden kopiert.",
+  "e90200d38df2e8ae": "Einige Dateien brauchen zuerst deine Zustimmung. Erstelle einen Snapshot, um sie zu sehen.",
+  "2dd31b0924611fc5": "Die anderen Branches und Stashes passen nicht alle in einen Snapshot.",
+  "d94913d1e4836ce3": "Die Dateien konnten nicht kopiert werden.",
+  "5786ad7efb5cfbb9": "Eine Sandbox hat nicht geantwortet.",
+  "36431974d70e16ab": "Er läuft in dieser Sandbox weiter.",
+  "5395401266fef9a5": "Noch keiner",
+  "163a524159ca36fa": "Der Thread zieht um, sobald keine Runde mehr läuft, mit seinen Dateien, Commits, Branches und Stashes. Laufende Befehle und Terminals werden beendet.",
+  "3f569994b3adf505": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
+  "334c7e4f8021db21": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
+  "af52d5611c054c96": "Snapshot erstellen…",
+  "09f8b9ac3c89668c": "Der Anbieter wird geleert und nimmt keine neuen Sandboxes an.",
+  "41b8518bb202867b": "Wird geleert",
+  "1d943aa083cb9b14": "Der Anbieter wird geleert",
+  "4f8dcb3b829c667c": [["provider"], " wird geleert"],
+  "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
+  "bb4d0c3327ec1af6": "Neue Threads starten auf dem Rechner, während du den Anbieter oben leerst."
 }

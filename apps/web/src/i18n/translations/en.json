@@ -25065,7 +25065,6 @@
   "349a0ac3761b5717": "Starting sandboxes",
   "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
   "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
-  "33ce349b220ef384": "None yet. A move needs one.",
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25490,5 +25489,39 @@
   "b2f0b69f3005fa52": "It cannot be started again from here.",
   "0a4b085e95686882": "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
   "16d131ad0de999e7": "Stop sandbox",
-  "ecbe1d22c00cc6cf": "Not with several repositories"
+  "ecbe1d22c00cc6cf": "Not with several repositories",
+  "655716f840c37b98": "There is no room right now. T3 Code tries to make some when you send a message.",
+  "77a11d7649e0ac84": "It takes no new sandboxes while you empty it.",
+  "ce2a43e717404483": "It takes no new sandboxes or threads. Quiet sandboxes are saved and stopped once their threads can go on at another provider.",
+  "971bd450daa3c22e": [
+    "Empty ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
+  "facb8dffcc1c485d": "Moved to another sandbox",
+  "99b09728cd0f4bc6": "Its files came along. Commands and terminals in the old one ended.",
+  "fec2c48214bc50ec": "The thread wasn’t moved",
+  "745909c736991d53": "Moving to another sandbox",
+  "bc96be4ed92771e4": "It saves the files once no turn is running.",
+  "56069298ddf2c497": "Creating the new sandbox.",
+  "53ad9a085c8e76d1": "Copying the files.",
+  "e90200d38df2e8ae": "Some files need your approval first. Take a snapshot to see them.",
+  "2dd31b0924611fc5": "Its other branches and stashes don’t all fit in a snapshot.",
+  "d94913d1e4836ce3": "Its files couldn’t be copied.",
+  "5786ad7efb5cfbb9": "A sandbox didn’t answer.",
+  "36431974d70e16ab": "It goes on in this sandbox.",
+  "5395401266fef9a5": "None yet",
+  "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
+  "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
+  "af52d5611c054c96": "Take snapshot…",
+  "09f8b9ac3c89668c": "The provider is being emptied and takes no new sandboxes.",
+  "41b8518bb202867b": "Emptying",
+  "1d943aa083cb9b14": "The provider is being emptied",
+  "4f8dcb3b829c667c": [["provider"], " is being emptied"],
+  "40850512b9d574cf": "It takes no new sandboxes.",
+  "bb4d0c3327ec1af6": "New threads start on the machine while you empty the provider above."
 }

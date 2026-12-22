@@ -42,6 +42,7 @@ import {
   parseLines,
   RAW_ACCESS_OPERATIONS,
   type RawAccess,
+  takesNew,
 } from "./sandbox.logic";
 import { DurationField, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
@@ -270,8 +271,7 @@ export function GrantForm({
   const sandboxes = grantableTargets(inventory, []);
   const products = (inventory?.budget?.policy.rates ?? []).filter((rate) =>
     inventory?.adapters.some(
-      ({ adapterId, enabled, capabilities }) =>
-        adapterId === rate.adapterId && enabled && capabilities.includes("create"),
+      (adapter) => adapter.adapterId === rate.adapterId && takesNew(adapter),
     ),
   );
   // The server gives a whole machine only to a thread a person started with full access.

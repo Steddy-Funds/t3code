@@ -176,7 +176,8 @@ export const recordAttempt = Effect.fn("ComputeRuns.recordAttempt")(function* (
   };
   yield* updateRun(store, attempt.id, (record) => {
     if (record.endedAtMs !== null) return null;
-    if (status === "running") return record.outcome === "admitted" ? { outcome: "running" } : null;
+    const unstarted = record.outcome === "admitted";
+    if (status === "running") return unstarted ? { outcome: "running" } : null;
     const endedAtMs = Math.max(
       record.startedAtMs,
       DateTime.toEpochMillis(attempt.completedAt ?? occurredAt),
@@ -189,6 +190,6 @@ export const recordAttempt = Effect.fn("ComputeRuns.recordAttempt")(function* (
         : cost?.kind === "metered"
           ? Math.ceil((cost.hourlyMicros * (endedAtMs - record.startedAtMs)) / 3_600_000)
           : null;
-    return { endedAtMs, costMicros, outcome: outcomes[status] };
+    return { endedAtMs, costMicros, ...(!unstarted && { outcome: outcomes[status] }) };
   });
 }, publicResult);

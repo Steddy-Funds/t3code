@@ -255,7 +255,7 @@ export function jobs(ports: ControllerPorts) {
 
   // Uses the grant that admitted the job, live or not. A job must stay stoppable, and its exit
   // provable, after that grant is revoked or expires.
-  const ask = Effect.fn("ComputeController.askJob")(function* (jobId: ComputeJobId) {
+  const ask = Effect.fn("ComputeController.askJob")(function* (jobId: ComputeJobId, end = false) {
     const { value: job } = yield* required(yield* store.jobs.get(jobId), "job");
     if (complete(job)) return { job, running: false };
     const { value: receipt } = yield* required(
@@ -284,7 +284,7 @@ export function jobs(ports: ControllerPorts) {
       },
       job,
       { ...grant.scope, roots: own ?? grant.scope.roots },
-      { kind: job.state === "cancel_requested" ? "cancel" : "inspect", jobId },
+      { kind: end || job.state === "cancel_requested" ? "cancel" : "inspect", jobId },
     );
     const result = yield* connection
       .request(request)
@@ -292,14 +292,14 @@ export function jobs(ports: ControllerPorts) {
     if (result.kind !== "job" || result.jobId !== jobId)
       return yield* failure("unavailable", "protocol");
     // A new worker in a sandbox starts only after everything of the earlier one ended, and any
-    // worker ends its jobs at their deadline. A start that was cut off can still be on its way.
+    // worker ends its jobs at their deadline. A start that no worker confirmed can still be on its way.
     const now = yield* Clock.currentTimeMillis;
     const over =
       result.status.state === "unknown" &&
       (job.expiresAtMs <= now ||
         (grant.scope.kind === "sandbox" &&
-          job.state !== "dispatching" &&
-          now - job.startedAtMs > 60_000));
+          (job.handle !== null ||
+            (job.state !== "dispatching" && now - job.startedAtMs > 60_000))));
     const status = over ? yield* terminated : result.status;
     return {
       job: yield* recordStatus(store, jobId, status),
@@ -307,6 +307,28 @@ export function jobs(ports: ControllerPorts) {
     };
   }, publicResult);
   const settle = (jobId: ComputeJobId) => ask(jobId).pipe(Effect.map(({ job }) => job));
+
+  /** Ends jobs that nobody cancelled, so that their agent is told, as after a restart. */
+  const endJobs = Effect.fn("ComputeController.endJobs")(function* (
+    rows: readonly Stored<ComputeJob>[],
+  ) {
+    yield* Effect.forEach(
+      rows,
+      ({ value: { jobId } }) =>
+        ask(jobId, true).pipe(
+          Effect.timeoutOrElse({
+            duration: "30 seconds",
+            orElse: () => Effect.fail(failure("unavailable", "channel")),
+          }),
+          Effect.filterOrFail(
+            ({ job }) => complete(job),
+            () => failure("busy", "job"),
+          ),
+          Effect.retry({ schedule: Schedule.spaced("1 second"), times: 3 }),
+        ),
+      { concurrency: 4, discard: true },
+    );
+  }, publicResult);
 
   /** The jobs that no longer stand in the way, because their worker does not say that they run. */
   const notRunning = Effect.fn("ComputeController.notRunning")(function* (
@@ -485,6 +507,7 @@ export function jobs(ports: ControllerPorts) {
     service,
     settle,
     notRunning,
+    endJobs,
     deliverCancel,
     terminal,
     jobEvents,

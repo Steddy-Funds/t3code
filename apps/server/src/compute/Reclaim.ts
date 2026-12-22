@@ -1,19 +1,24 @@
 import type {
+  ComputeBinding,
   ComputeJobId,
+  ComputeQuotaUse,
   ComputeSandboxTarget,
   ComputeTargetRef,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
+import { goesOn } from "./Allowance.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   fingerprint,
   lineage,
+  madeByThread,
   newReceipt,
   publicResult,
   ref,
@@ -23,6 +28,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { captureQuietly } from "./workspace/AutoCapture.ts";
 
@@ -31,6 +37,8 @@ const idleAfter = 60 * 60_000;
 const doneIdleAfter = 5 * 60_000;
 /** Settling can be undone, so its sandbox stays that long. */
 const undoWithin = 60_000;
+/** Enough for the next message in a queue. */
+const drainIdleAfter = 60_000;
 const retryAfter = 5 * 60_000;
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
@@ -87,6 +95,19 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
     if (value.binding?.state === "preparing" || value.binding?.state === "replacing") return true;
     if (yield* store.runs.active(value.threadId)) return true;
   }
+  const create = (yield* store.operations.ofTarget(targetId)).find(
+    ({ value }) => value.verb === "create" && value.clientRequestId.startsWith(START),
+  )?.value;
+  // A move that waits for a turn needs the sandbox it leaves and the one it goes to.
+  for (const { value } of yield* store.bindings.active()) {
+    const { threadId, binding, move } = value;
+    if (!binding || !move || move.problem) continue;
+    const goesHere =
+      move.to.kind === "sandbox"
+        ? sameTarget(move.to.target, target)
+        : create?.threadId === threadId;
+    if (goesHere || sameTarget(binding.target, target)) return true;
+  }
   for (const { value: hold } of yield* store.holds.forTarget(targetId)) {
     const receipt = (yield* store.operations.get(hold.operationId))?.value;
     const own = receipt?.namespace === fingerprint(["thread", hold.threadId]);
@@ -99,6 +120,40 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
       value.target !== undefined &&
       sameTarget(value.target, target),
   );
+});
+
+/** What a thread and its subagents run in its workspace. A fork there keeps its own when they move. */
+export const ownJobs = Effect.fn("ComputeReclaim.ownJobs")(function* (
+  store: Store,
+  { threadId, target, workspaceId }: ComputeBinding,
+) {
+  const there = (yield* store.jobs.forTarget(target.targetId)).filter(
+    ({ value }) => value.workspaceId === workspaceId,
+  );
+  return yield* Effect.filter(there, ({ value }) =>
+    Effect.map(lineage(store, value.threadId, "fork"), (family) => family.has(threadId)),
+  );
+});
+
+/**
+ * Whether nobody works in a thread's workspace. With `sinceMs`, that also nobody has since then: a
+ * snapshot begun at that time has everything that the thread did.
+ */
+export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  binding: ComputeBinding,
+  sinceMs?: number,
+) {
+  const { target, workspaceId } = binding;
+  // A subagent can work in the same files.
+  for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
+    if (value.binding?.workspaceId !== workspaceId) continue;
+    const { threadId } = value;
+    if ((yield* store.runs.active(threadId)) || (yield* policy.inTurn(threadId))) return false;
+    if (sinceMs === undefined) continue;
+    if ((yield* store.operations.sentSince(threadId, sinceMs)).length > 0) return false;
+  }
+  return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
 
 /** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
@@ -131,12 +186,10 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
 });
 
 /**
- * Stops sandboxes whose threads are all settled, and those nobody has used for an hour that cost
- * money or that T3 started by itself: a thread goes on in a new one. After a task, or once no thread
- * works in it, it takes only minutes. First comes a last snapshot of every workspace in them. One
- * that can't be saved runs on to its deadline.
+ * Gives up sandboxes that no thread needs now. A thread goes on in a new one, so first comes a last
+ * snapshot of every workspace in them. One that can't be saved runs on to its deadline.
  */
-export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
+export function reclaim(
   ports: ControllerPorts,
   previews: Previews,
   capture: ComputeService["Service"]["capture"],
@@ -194,6 +247,66 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
       }),
     );
     if (dispatched) yield* stopTarget(ports, dispatched, target);
+    return dispatched !== null;
+  });
+
+  const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
+    function* (
+      target: ComputeSandboxTarget,
+      creator: ThreadId,
+      reason: Reason,
+      now: number,
+      within: Duration.Input,
+    ) {
+      const saved = yield* save(target, now).pipe(
+        Effect.timeoutOrElse({ duration: within, orElse: () => Effect.succeed(false) }),
+      );
+      return saved && (yield* stop(target, creator, reason, now));
+    },
+    (effect, target, _creator, _reason, now) => {
+      const key = fingerprint(ref(target));
+      stopping.add(key);
+      retryAt.set(key, now + retryAfter);
+      return effect.pipe(
+        publicResult,
+        Effect.catch(({ code }) =>
+          Effect.logWarning("Unused sandbox not stopped", { targetId: target.targetId, code }).pipe(
+            Effect.as(false),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(() => stopping.delete(key))),
+      );
+    },
+  );
+
+  /** What this server created and still runs. A linked server's own are listed here too. */
+  const running = Effect.fn("ComputeReclaim.running")(function* (now: number) {
+    const found = [];
+    for (const { value: receipt } of yield* store.operations.provisions(now)) {
+      const { target: created, threadId } = receipt;
+      const target = created && (yield* store.targets.get(created.targetId))?.value;
+      if (target && sameTarget(target, created) && target.status === "running" && threadId)
+        found.push({ target, receipt: { ...receipt, threadId } });
+    }
+    return found;
+  });
+
+  const usersOf = Effect.fn("ComputeReclaim.usersOf")(function* ({ targetId }: ComputeTargetRef) {
+    return (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
+  });
+
+  /** Whether everyone there gets a new one by itself. */
+  const allGoOn = Effect.fn("ComputeReclaim.allGoOn")(function* (
+    receipt: ComputeReceipt,
+    users: ReadonlyArray<ThreadId>,
+  ) {
+    if (!madeByThread(receipt)) return false;
+    for (const user of users) {
+      const next = yield* goesOn(ports, user);
+      // Its own room is free by then.
+      if (!next || ("problem" in next && next.problem.reason !== "no_room")) return false;
+    }
+    return true;
   });
 
   /** Since when nobody has used it. */
@@ -221,17 +334,25 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
 
   const look = Effect.fn("ComputeReclaim.look")(function* (
     target: ComputeSandboxTarget,
-    { threadId: creator, clientRequestId }: ComputeReceipt & { readonly threadId: ThreadId },
+    receipt: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
-    const { targetId, cost } = target;
+    const { threadId: creator, clientRequestId } = receipt;
+    const { cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
-    const threads = (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
+    const threads = yield* usersOf(target);
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const parents = yield* Effect.forEach(threads, (id) => taskParent(store, id));
-    const after = started && !parents.includes(null) ? doneIdleAfter : idleAfter;
+    const leaving =
+      (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
+      (yield* allGoOn(receipt, threads));
+    const after = leaving
+      ? drainIdleAfter
+      : started && !parents.includes(null)
+        ? doneIdleAfter
+        : idleAfter;
     const settled = yield* settledSince(store, target, creator);
     const unused = yield* quietSince(target, now, after);
     // A thread that was idle for long before it left can still come back.
@@ -239,37 +360,71 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
     const reason: Reason | null =
       settled !== null && now - settled >= undoWithin && !(yield* inUse(store, target))
         ? "settled"
-        : (started || (cost.kind === "metered" && cost.hourlyMicros > 0)) && now - quiet >= after
+        : (leaving || started || (cost.kind === "metered" && cost.hourlyMicros > 0)) &&
+            now - quiet >= after
           ? "idle"
           : null;
     if (!reason || now < (retryAt.get(key) ?? 0) || stopping.has(key)) return;
-    stopping.add(key);
-    retryAt.set(key, now + retryAfter);
     // Not awaited: one that hangs must not keep the others running.
-    yield* save(target, now).pipe(
-      Effect.flatMap((saved) => (saved ? stop(target, creator, reason, now) : Effect.void)),
-      publicResult,
-      Effect.catch(({ code }) =>
-        Effect.logWarning("Unused sandbox not stopped", { targetId, code }),
-      ),
-      Effect.ensuring(Effect.sync(() => stopping.delete(key))),
-      Effect.forkChild,
-    );
+    yield* saveAndStop(target, creator, reason, now, "10 minutes").pipe(Effect.forkChild);
   });
 
-  yield* Effect.gen(function* () {
-    // Only what this server created. A linked server's sandboxes are listed here too, and whoever
-    // uses those is recorded there.
+  /**
+   * Stops sandboxes whose threads are all settled, and those nobody has used for an hour that cost
+   * money or that T3 started by itself. After a task, or once no thread works in it, it takes only
+   * minutes, and less where the provider is to be emptied.
+   */
+  const stopUnused = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    for (const { value: receipt } of yield* store.operations.provisions(now)) {
-      const created = receipt.target;
-      const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (target && sameTarget(target, created) && target.status === "running" && receipt.threadId)
-        yield* look(target, { ...receipt, threadId: receipt.threadId }, now);
-    }
+    for (const { target, receipt } of yield* running(now)) yield* look(target, receipt, now);
   }).pipe(
     publicResult,
     Effect.catch(({ code }) => Effect.logWarning("Unused sandboxes not checked", { code })),
     Effect.repeat(Schedule.spaced("30 seconds")),
   );
-});
+
+  /**
+   * Stops as many of the sandboxes T3 started as a new one needs, those that have been quiet the
+   * longest first. Answers false, and stops none, where that is not enough.
+   */
+  const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
+    function* (threadId: ThreadId, { asked, inUse, limit }: ComputeQuotaUse) {
+      const now = yield* Clock.currentTimeMillis;
+      const quiet = [];
+      for (const { target, receipt } of yield* running(now)) {
+        const users = yield* usersOf(target);
+        if (
+          !receipt.clientRequestId.startsWith(START) ||
+          stopping.has(fingerprint(ref(target))) ||
+          users.includes(threadId) ||
+          !(yield* allGoOn(receipt, users))
+        )
+          continue;
+        const since = yield* quietSince(target, now, doneIdleAfter);
+        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, since });
+      }
+      quiet.sort((a, b) => a.since - b.since);
+      const used = { ...inUse };
+      const fits = () => dimensions.every((key) => used[key] + asked[key] <= limit[key]);
+      const chosen = [];
+      for (const one of quiet) {
+        if (fits()) break;
+        chosen.push(one);
+        for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
+      }
+      if (!fits()) return false;
+      const stopped = yield* Effect.forEach(
+        chosen,
+        ({ target, receipt }) => saveAndStop(target, receipt.threadId, "idle", now, "2 minutes"),
+        { concurrency: 4 },
+      );
+      return !stopped.includes(false);
+    },
+    publicResult,
+    Effect.catch(({ code }) =>
+      Effect.logWarning("No room made for a sandbox", { code }).pipe(Effect.as(false)),
+    ),
+  );
+
+  return { stopUnused, makeRoom };
+}

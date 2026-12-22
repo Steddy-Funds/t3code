@@ -25202,7 +25202,6 @@
   "349a0ac3761b5717": "Sandlådor som startar",
   "ee4780e75f6d2869": ["Reserverad till ", ["until"], " för högst ", ["price"]],
   "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
-  "33ce349b220ef384": "Ingen än. En flytt kräver en.",
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25650,5 +25649,39 @@
   "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
   "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
   "16d131ad0de999e7": "Stoppa sandlådan",
-  "ecbe1d22c00cc6cf": "Inte med flera repon"
+  "ecbe1d22c00cc6cf": "Inte med flera repon",
+  "655716f840c37b98": "Det finns ingen plats just nu. T3 Code försöker skapa plats när du skickar ett meddelande.",
+  "77a11d7649e0ac84": "Den tar inte emot nya sandlådor medan du tömmer den.",
+  "ce2a43e717404483": "Den tar inte emot nya sandlådor eller trådar. Sandlådor som inte används sparas och stoppas när deras trådar kan fortsätta hos en annan leverantör.",
+  "971bd450daa3c22e": [
+    "Töm ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
+  "facb8dffcc1c485d": "Flyttad till en annan sandlåda",
+  "99b09728cd0f4bc6": "Filerna följde med. Kommandon och terminaler i den gamla avslutades.",
+  "fec2c48214bc50ec": "Tråden flyttades inte",
+  "745909c736991d53": "Flyttar till en annan sandlåda",
+  "bc96be4ed92771e4": "Filerna sparas när ingen omgång körs.",
+  "56069298ddf2c497": "Skapar den nya sandlådan.",
+  "53ad9a085c8e76d1": "Kopierar filerna.",
+  "e90200d38df2e8ae": "Vissa filer behöver ditt godkännande först. Ta en ögonblicksbild för att se dem.",
+  "2dd31b0924611fc5": "De andra grenarna och stasharna får inte alla plats i en ögonblicksbild.",
+  "d94913d1e4836ce3": "Filerna kunde inte kopieras.",
+  "5786ad7efb5cfbb9": "En sandlåda svarade inte.",
+  "36431974d70e16ab": "Den fortsätter i den här sandlådan.",
+  "5395401266fef9a5": "Ingen än",
+  "163a524159ca36fa": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
+  "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
+  "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "af52d5611c054c96": "Ta ögonblicksbild…",
+  "09f8b9ac3c89668c": "Leverantören töms och tar inte emot nya sandlådor.",
+  "41b8518bb202867b": "Töms",
+  "1d943aa083cb9b14": "Leverantören töms",
+  "4f8dcb3b829c667c": [["provider"], " töms"],
+  "40850512b9d574cf": "Den tar inte emot nya sandlådor.",
+  "bb4d0c3327ec1af6": "Nya trådar startar på datorn medan du tömmer leverantören ovan."
 }

@@ -220,6 +220,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     bind: command(WS_METHODS.computeBind),
     unbind: command(WS_METHODS.computeUnbind),
     replace: command(WS_METHODS.computeReplace),
+    move: command(WS_METHODS.computeMove),
     capture: command(WS_METHODS.computeCapture),
     bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),
@@ -295,7 +296,12 @@ export function computeLeaseSeconds(
   };
 }
 
-export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {
+export function computeCostLabel(
+  cost:
+    | { readonly kind: Exclude<ComputeReuseCost["kind"], "metered"> }
+    | { readonly kind: "metered"; readonly hourlyMicros: number },
+  resolve: M,
+): string {
   switch (cost.kind) {
     case "included":
       return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
@@ -454,9 +460,13 @@ function endedDetail(
     case "limits_ended":
       return resolve(msg("Spending limits ended"));
     case "no_room":
-      return resolve(msg("No room for another sandbox"));
+      return resolve(
+        msg("There is no room right now. T3 Code tries to make some when you send a message."),
+      );
     case "spending_cap":
       return resolve(msg("Spending limit reached"));
+    case "emptying":
+      return resolve(msg("The provider is being emptied and takes no new sandboxes."));
     default:
       return resolve(msg("Not available for this thread"));
   }
@@ -563,7 +573,7 @@ export function computeWithheldLabel(count: number, paths: readonly string[], re
   );
 }
 
-export type ComputeAction = "capture" | "replace" | "unbind";
+export type ComputeAction = "capture" | "move" | "replace" | "unbind";
 
 /** What the server accepts for this binding; anything else is refused there with `stale_binding`. */
 export function computeActions(
@@ -571,11 +581,16 @@ export function computeActions(
   connection: ComputeConnection | undefined,
 ): ReadonlySet<ComputeAction> {
   const actions = new Set<ComputeAction>(["unbind"]);
-  if (binding.state === "bound" && (connection ?? "ready") === "ready") actions.add("capture");
+  if (binding.state === "bound" && (connection ?? "ready") === "ready")
+    actions.add("capture").add("move");
   if ((binding.state === "bound" || binding.state === "blocked") && binding.snapshotDigest !== null)
     actions.add("replace");
   return actions;
 }
+
+/** Whether a move is under way. One that failed waits for a person. */
+export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
+  move !== undefined && move.problem === undefined;
 
 type StartRun = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
 
@@ -624,6 +639,7 @@ export function createThreadSandboxAtoms(options: {
 
   // Mounting it loads the thread's runs. Nothing announces a binding, so each step of a start reads
   // it again, and so does the end of a turn, whose commits the server counts a few seconds later.
+  // While the sandbox reconnects or the thread moves, it is read every few seconds.
   const openSandboxed = Atom.family((threadKey: string) => {
     const ref = parseScopedThreadKey(threadKey);
     if (ref === null) return Atom.make(false);
@@ -651,10 +667,22 @@ export function createThreadSandboxAtoms(options: {
             { discard: true },
           ),
     );
+    const unsettled = Atom.make((get) =>
+      Option.exists(
+        AsyncResult.value(get(binding)),
+        (status) => status.connection === "connecting" || computeMoving(status),
+      ),
+    );
+    const rereadUnsettled = Atom.make((get) =>
+      get(unsettled)
+        ? Effect.sync(() => get.refresh(binding)).pipe(Effect.delay("3 seconds"), Effect.forever)
+        : Effect.void,
+    );
     return Atom.make((get) => {
       if (!get(supportedAtom(ref.environmentId))) return false;
       get(reread);
       get.subscribe(rereadWork, () => {});
+      get.subscribe(rereadUnsettled, () => {});
       return threadInSandbox(Option.getOrNull(AsyncResult.value(get(binding))), get(runs));
     });
   });
@@ -706,15 +734,22 @@ export const RETURN_FROM_SANDBOX_FIRST = msg(
   "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
 );
 
+/** The providers that take nothing new because an administrator is emptying them. */
+export const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
+  new Set(adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])));
+
 /** Sandboxes an administrator could still approve: running and reporting. */
 export function grantableTargets(
   inventory: ComputeInventory | null,
   granted: readonly ComputeTargetRef[],
 ) {
-  return (inventory?.items ?? []).filter(
+  if (inventory === null) return [];
+  const emptied = emptiedAdapters(inventory);
+  return inventory.items.filter(
     ({ target, stale }) =>
       !stale &&
       target.status === "running" &&
+      !emptied.has(target.adapterId) &&
       !granted.some((other) => sameComputeTarget(other, target)),
   );
 }

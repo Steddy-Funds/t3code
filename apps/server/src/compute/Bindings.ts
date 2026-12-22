@@ -40,6 +40,7 @@ import {
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
+import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
@@ -55,7 +56,11 @@ import {
 type StartFromParent = Omit<ComputeBindInput, "source"> & {
   readonly parentSnapshot: ComputeDigest;
 };
-type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent;
+/** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
+type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
+  readonly quietSinceMs: number;
+};
+type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent | PlannedMove;
 
 type Preparing = {
   readonly next: ComputeBinding;
@@ -66,6 +71,7 @@ type Preparing = {
   readonly snapshot: ComputeSnapshotManifest | null;
   /** The thread worked in a sandbox that has ended. */
   readonly after: ComputeBindingStatus | null;
+  readonly planned: boolean;
 };
 
 /** The thread keeps its branch in another sandbox, without the work of this one. */
@@ -81,6 +87,16 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
   return atMs === undefined ? null : { atMs, refsLeft: snapshot?.refsLeft };
+});
+
+/** That the thread went on in a new sandbox is news only until its next run has started. */
+const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
+  store: Store,
+  { threadId, continued }: ComputeBindingStatus,
+) {
+  if (!continued) return {};
+  const lastRun = (yield* store.runs.latest(threadId))?.value;
+  return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
 });
 
 /**
@@ -158,7 +174,7 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      place && connection === "stopped" ? yield* readEnded(store, threadId, place, target) : null;
+      place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
     const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
@@ -173,8 +189,10 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
+    const { continued: _, ...current } = status;
     return {
-      ...status,
+      ...current,
+      ...(yield* continuedNews(store, status)),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
@@ -229,8 +247,6 @@ export function bindings(
     const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
-    const { continued } = status;
-    const lastRun = continued && (yield* store.runs.latest(threadId))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
@@ -240,7 +256,7 @@ export function bindings(
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(inherited && inherited.entries.length && { parentChanges: true }),
       ...(endedJobs.length && { endedJobs }),
-      ...(continued && (lastRun?.startedAtMs ?? 0) < continued.atMs && { continued }),
+      ...(yield* continuedNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,
@@ -315,9 +331,20 @@ export function bindings(
         return yield* failure("denied", "grant");
       // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
       if (prior.snapshotDigest !== input.snapshotDigest)
-        return yield* failure("snapshot_mismatch", "digest");
-      if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
-        return yield* failure("approval_required", "recovery_gap");
+        return yield* "quietSinceMs" in input
+          ? failure("busy", "workspace")
+          : failure("snapshot_mismatch", "digest");
+      if ("quietSinceMs" in input) {
+        // Taken back, or ended, which leaves nothing to plan.
+        if (over || !status.move || status.move.problem)
+          return yield* failure("stale_binding", "workspace");
+        if (!(yield* isQuiet(ports, prior, input.quietSinceMs)))
+          return yield* failure("busy", "workspace");
+      } else if (!over) {
+        if (!input.acceptRecoveryGap || actor.kind !== "client")
+          return yield* failure("approval_required", "recovery_gap");
+        if (status.move && !status.move.problem) return yield* failure("busy", "workspace");
+      }
     } else if (
       prior &&
       (prior.snapshotDigest ||
@@ -377,6 +404,7 @@ export function bindings(
           prior && over && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
+        planned: "quietSinceMs" in input,
       },
     } satisfies { preparing: Preparing };
   });
@@ -387,7 +415,7 @@ export function bindings(
     workspace: ComputeWorkspace,
     skillDigest: string | null,
   ) {
-    const { next, revision, authority, receipt, snapshot, after } = state;
+    const { next, revision, authority, receipt, snapshot, after, planned } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
     const { row, status } = yield* readBinding(store, next.threadId, revision);
@@ -403,11 +431,13 @@ export function bindings(
     )
       return yield* failure("denied", "grant");
     yield* verifyAccess(ports, live, next.target);
-    const saved = snapshot && after ? yield* lastSave(store, after) : null;
+    const before = planned ? status : after;
+    const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
-    const continued = after && {
+    const continued = before && {
       ...from,
+      ...(planned && { planned: true as const }),
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
@@ -454,7 +484,9 @@ export function bindings(
               : yield* failure("snapshot_mismatch", "digest");
         if (
           !matchesWorkspace(next, workspace) ||
-          (snapshot && snapshot.digest !== workspace.snapshotDigest)
+          (snapshot && snapshot.digest !== workspace.snapshotDigest) ||
+          // The sandbox it would leave still has them.
+          (state.planned && workspace.refsLost)
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
@@ -533,6 +565,7 @@ export function bindings(
     bind: bindOrReplace,
     startFromParent: bindOrReplace,
     replace: bindOrReplace,
+    moveTo: bindOrReplace,
     leave,
     unbind,
   };

@@ -94,6 +94,8 @@ export class ComputeStore extends Context.Service<
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Commands and changes the thread sent since then, and those still on their way. */
+      readonly sentSince: (threadId: ThreadId, sinceMs: number) => Rows<ComputeReceipt>;
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
@@ -106,7 +108,7 @@ export class ComputeStore extends Context.Service<
     readonly jobs: Mutable<ComputeJobId, ComputeJob> &
       Active<ComputeJob> & {
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
-        /** What was cut off since the thread's latest run began. */
+        /** What was cut off since the last run that reached the thread's agent began. */
         readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
       };
@@ -124,7 +126,7 @@ export class ComputeStore extends Context.Service<
     readonly runs: Mutable<RunAttemptId, ComputeRunRecord> & {
       /** The thread's newest run that has not ended. */
       readonly active: (threadId: ThreadId) => Read<ComputeRunRecord>;
-      /** The last one that was let into a sandbox. */
+      /** The last one that reached its agent. */
       readonly latest: (threadId: ThreadId) => Read<ComputeRunRecord>;
       /** Every instruction text a run started with. */
       readonly instructions: () => Effect.Effect<ReadonlyArray<ComputeDigest>, ComputeStoreError>;
@@ -237,6 +239,7 @@ export const make = Effect.gen(function* () {
   const runSnapshots = sql`SELECT named.value
     FROM compute_runs, json_tree(compute_runs.record_json) AS named
     WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL`;
+  const reachedAgent = sql`json_extract(record_json, '$.outcome') NOT IN ('admitted', 'denied')`;
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
@@ -299,6 +302,12 @@ export const make = Effect.gen(function* () {
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
         AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+      sentSince: (id, sinceMs) =>
+        operations.select(sql`
+        thread_id = ${id} AND verb IN ('dispatch', 'offload')
+        AND json_extract(record_json, '$.peerSession') IS NULL
+        AND (json_extract(record_json, '$.createdAtMs') >= ${sinceMs}
+          OR (state = 'dispatched' AND json_extract(record_json, '$.jobId') IS NULL))`),
       ofTarget: (id) =>
         operations.select(sql`
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
@@ -335,7 +344,7 @@ export const make = Effect.gen(function* () {
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (
             SELECT max(json_extract(record_json, '$.startedAtMs')) FROM compute_runs
-            WHERE json_extract(record_json, '$.threadId') = ${id})
+            WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent})
           ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC LIMIT 20`),
       forGrant: (id) =>
         jobs.select(sql`active = 1 AND operation_id IN (
@@ -366,7 +375,7 @@ export const make = Effect.gen(function* () {
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
       latest: (id) =>
         runs.one(sql`json_extract(record_json, '$.threadId') = ${id}
-          AND json_extract(record_json, '$.outcome') <> 'denied'
+          AND ${reachedAgent}
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
       instructions: Effect.fn("ComputeStore.runInstructions")(function* () {
         const rows = yield* sql<{ readonly digest: ComputeDigest }>`

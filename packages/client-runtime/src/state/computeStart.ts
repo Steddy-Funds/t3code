@@ -1,4 +1,5 @@
 import type {
+  ComputeBindingStatus,
   ComputeInventory,
   ComputeInventoryItem,
   ComputeResources,
@@ -99,6 +100,8 @@ export function computePlaceReason(
       return resolve(msg("Not with several repositories"));
     case "subfolder":
       return resolve(msg("Only a repository’s top folder"));
+    case "emptying":
+      return resolve(msg("The provider is being emptied"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -262,6 +265,11 @@ export function sandboxStartCopy(
             ? null
             : resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
       });
+    case "emptying":
+      return copy(resolve(msg`${{ provider }} is being emptied`), {
+        fix: "settings",
+        line: resolve(msg("It takes no new sandboxes.")),
+      });
     case "signed_out":
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",
@@ -306,6 +314,86 @@ export function sandboxStartCopy(
       return copy(resolve(msg("The sandbox wasn’t created")), {
         line: computePlaceReason(problem, runtimeMode, resolve),
       });
+  }
+}
+
+export interface ComputeMoveNote {
+  readonly kind: "moving" | "failed" | "moved";
+  readonly title: string;
+  readonly detail: string;
+}
+
+/**
+ * How far a thread's move to another sandbox is, why it failed, or that it was moved. Null while the
+ * sandbox isn't ready: `computeConnectionNote` says what happened to it.
+ */
+export function computeMoveNote(
+  {
+    binding,
+    connection = "ready",
+    move,
+    continued,
+  }: Pick<ComputeBindingStatus, "binding" | "connection" | "move" | "continued">,
+  machine: string,
+  resolve: M,
+): ComputeMoveNote | null {
+  if (binding === null || (binding.state !== "replacing" && connection !== "ready")) return null;
+  if (move === undefined)
+    return continued?.planned
+      ? {
+          kind: "moved",
+          title: resolve(msg("Moved to another sandbox")),
+          detail: resolve(
+            msg("Its files came along. Commands and terminals in the old one ended."),
+          ),
+        }
+      : null;
+  if (move.problem !== undefined)
+    return {
+      kind: "failed",
+      title: resolve(msg("The thread wasn’t moved")),
+      detail: moveProblem(move.problem, move.unsaved, machine, resolve),
+    };
+  const moving = (detail: string): ComputeMoveNote => ({
+    kind: "moving",
+    title: resolve(msg("Moving to another sandbox")),
+    detail,
+  });
+  switch (move.stage) {
+    case "waiting":
+      return moving(resolve(msg("It saves the files once no turn is running.")));
+    case "creating":
+      return moving(resolve(msg("Creating the new sandbox.")));
+    case "copying":
+      return moving(resolve(msg("Copying the files.")));
+  }
+}
+
+function moveProblem(
+  problem: ComputeStartProblem,
+  unsaved: "approval" | "refs" | undefined,
+  machine: string,
+  resolve: M,
+): string {
+  switch (problem.reason) {
+    case "copy":
+      return unsaved === "approval"
+        ? resolve(msg("Some files need your approval first. Take a snapshot to see them."))
+        : unsaved === "refs"
+          ? resolve(msg("Its other branches and stashes don’t all fit in a snapshot."))
+          : resolve(msg("Its files couldn’t be copied."));
+    case "no_answer":
+      return resolve(msg("A sandbox didn’t answer."));
+    case "other":
+      return resolve(msg("It goes on in this sandbox."));
+    default: {
+      const { title, line, command } = sandboxStartCopy(
+        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+        { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
+        resolve,
+      );
+      return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+    }
   }
 }
 

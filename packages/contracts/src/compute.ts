@@ -137,6 +137,7 @@ export const ComputeStartProblem = Schema.Struct({
     "submodules",
     "repositories",
     "subfolder",
+    "emptying",
     "limits_ended",
     "no_room",
     "spending_cap",
@@ -189,6 +190,11 @@ export const ComputeAdapter = Schema.Struct({
   revision: PositiveInt,
   name: Id,
   enabled: Schema.Boolean,
+  /**
+   * It takes nothing new. T3 saves and stops each quiet sandbox whose threads go on at another
+   * provider by themselves. The others run until their time is up.
+   */
+  draining: Schema.optionalKey(Schema.Boolean),
   capabilities: Schema.Array(Schema.Literals(["inventory", "channel", "create", "stop"])),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
@@ -523,6 +529,8 @@ export type ComputeWork = typeof ComputeWork.Type;
 
 const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
+  /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
+  planned: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it has were saved. Absent where nothing was. */
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Files left out of the snapshot for their credential names. */
@@ -530,6 +538,30 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
 });
+
+/** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */
+export const ComputeMoveTo = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("sandbox"), target: ComputeTargetRef }),
+  Schema.Struct({ kind: Schema.Literal("new"), adapterId: ComputeAdapterId }),
+]);
+export type ComputeMoveTo = typeof ComputeMoveTo.Type;
+
+/** A move that was asked for and is not done. Until it is, the thread stays where it is. */
+export const ComputeMove = Schema.Struct({
+  clientRequestId: Id,
+  to: ComputeMoveTo,
+  requestedAtMs: NonNegativeInt,
+  /** `waiting` for the turn to end. */
+  stage: Schema.Literals(["waiting", "creating", "copying"]),
+  /** It failed, and the thread goes on in the sandbox it has. */
+  problem: Schema.optionalKey(ComputeStartProblem),
+  /**
+   * With the problem `copy`: files that a person has to approve, or branches or stashes that a
+   * snapshot has no room for.
+   */
+  unsaved: Schema.optionalKey(Schema.Literals(["approval", "refs"])),
+});
+export type ComputeMove = typeof ComputeMove.Type;
 
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
@@ -541,6 +573,7 @@ export const ComputeBindingStatus = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
+  move: Schema.optionalKey(ComputeMove),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),

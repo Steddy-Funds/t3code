@@ -13,25 +13,47 @@ import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } fr
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
+import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
-import { stopUnused, watchPreview, type Previews } from "./Reclaim.ts";
+import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
-export function makeController(ports: ControllerPorts, previews: Previews = new Map()) {
+function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
+  const running = jobs(ports);
   const { access, deliverCancel, notRunning, job, cancel, terminal, jobEvents, tunnel, service } =
-    jobs(ports);
+    running;
   const { recoverCreate, ...sandboxes } = capacity(ports, notRunning);
-  const { leave, startFromParent, ...bound } = bindings(ports, notRunning);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
   const saved = snapshots(ports);
-  return ComputeService.of({
+  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
+  const started = starts(
+    ports,
+    { ...sandboxes, recoverCreate },
+    { ...bound, leave, startFromParent },
+    { makeRoom },
+  );
+  const { startPlace, startSandbox, dropSandbox } = started;
+  const { move, settled, resume } = moves(
+    ports,
+    started,
+    { moveTo },
+    sandboxes,
+    running,
+    saved.capture,
+  );
+  const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,
-    ...starts(ports, { ...sandboxes, recoverCreate }, { ...bound, leave, startFromParent }),
+    startPlace,
+    startSandbox,
+    dropSandbox,
+    move,
+    settled,
     ...saved,
     job,
     cancel,
@@ -47,7 +69,11 @@ export function makeController(ports: ControllerPorts, previews: Previews = new 
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
+  return { controller, resumeMoves: resume, stopUnused };
 }
+
+export const makeController = (ports: ControllerPorts, previews?: Previews) =>
+  makeAll(ports, previews).controller;
 
 // A crash can leave a preparation without its publication transaction. It ends as a failure would.
 // Nothing sent before it is still under way, so it no longer counts as running.
@@ -146,8 +172,12 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const previews: Previews = new Map();
-      const controller = makeController(ports, previews);
+      const { controller, resumeMoves, stopUnused } = makeAll(ports);
+      yield* resumeMoves.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
+        ),
+      );
       yield* reconcile(ports).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Compute reconciliation deferred", { code: error.code }).pipe(
@@ -165,7 +195,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forkScoped,
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
-      yield* stopUnused(ports, previews, controller.capture).pipe(Effect.forkScoped);
+      yield* stopUnused.pipe(Effect.forkScoped);
       return controller;
     }),
   );

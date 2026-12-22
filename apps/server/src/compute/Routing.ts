@@ -66,13 +66,21 @@ export const route = (
   id: ComputeOperationId,
 ): ComputeRoute => ({ adapter, namespace, runtimeMode, interactionMode, operationId: id });
 
+/** Whether new sandboxes may be made there. */
+export const takesNew = ({ enabled, draining, capabilities }: ComputeAdapter) =>
+  enabled && !draining && capabilities.includes("create");
+
 export const getAdapter = Effect.fn("ComputeController.getAdapter")(function* (
   store: Store,
   id: ComputeAdapterId,
   capability: ComputeAdapter["capabilities"][number],
 ) {
   const { value } = yield* required(yield* store.adapters.get(id), "provider");
-  if (!value.enabled || !value.capabilities.includes(capability))
+  if (
+    !(capability === "create"
+      ? takesNew(value)
+      : value.enabled && value.capabilities.includes(capability))
+  )
     return yield* failure("unsupported_surface", "provider");
   return value;
 });

@@ -13,6 +13,7 @@ import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import { taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
+import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
@@ -28,7 +29,7 @@ export const productSize = (provider: ComputeProvider, product: string) =>
 
 /**
  * The cheapest product of each provider, in their fixed order: of those `rights` name, or else of
- * those that may be used without asking.
+ * those that may be used without asking. There are none while all of those are being emptied.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   store: Store,
@@ -36,6 +37,7 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
 ) {
   const budget = (yield* store.budget.get(1))?.value;
   const choices = [];
+  let emptying = false;
   const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
   for (const adapterId of new Set(adapterIds)) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
@@ -47,11 +49,12 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
             true),
       )
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
-    if (adapter?.enabled && adapter.capabilities.includes("create") && rate)
-      choices.push({ adapter, rate });
+    if (!adapter || !rate) continue;
+    if (takesNew(adapter)) choices.push({ adapter, rate });
+    else emptying ||= takesNew({ ...adapter, draining: false });
   }
   choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
-  return budget && choices.length ? { budget, choices } : null;
+  return budget && (choices.length || emptying) ? { budget, choices } : null;
 });
 
 /** What is in the way of a sandbox that costs this much, if the spending limit is. */
@@ -82,6 +85,10 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
     Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
   );
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
+  const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
+  // Before the room, because no room that is made helps against it.
+  const overCap = capProblem(budget, maxCostMicros);
+  if (overCap) return no(overCap);
   const size = productSize(provider, product);
   const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
   const least = { ...LEAST, ...size };
@@ -94,9 +101,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
       reason: "no_room",
       quota: { asked: least, inUse, limit: limits.quota, sandboxes },
     });
-  const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
-  const overCap = capProblem(budget, maxCostMicros);
-  return overCap ? no(overCap) : { plan: { resources, ttlSeconds, maxCostMicros } };
+  return { plan: { resources, ttlSeconds, maxCostMicros } };
 });
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
@@ -107,6 +112,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
 ) {
   const found = yield* readChoices(store, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
+  if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
     const allowed = yield* allowance(store, threadId, found.budget, adapter, rate);
@@ -114,4 +120,27 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     first ??= allowed.problem;
   }
   return first && { problem: first };
+});
+
+/** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
+export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+) {
+  const next = yield* nextSandbox(store, threadId);
+  if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
+  const authority = yield* policy
+    .resolve({ kind: "thread", threadId }, threadId)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (!authority) return null;
+  // A subagent keeps the rights it was made with, so it may lack one that others have.
+  const rights = authority.grants.flatMap(({ issuer, scope }) =>
+    issuer === "setting" && scope.kind === "create" ? [scope] : [],
+  );
+  if (rights.length) return yield* nextSandbox(store, threadId, rights);
+  if (authority.interactionMode === "plan")
+    return { problem: { reason: "interaction_mode" } as const };
+  if (authority.runtimeMode !== "full-access")
+    return { problem: { reason: "access_mode" } as const };
+  return null;
 });

@@ -460,7 +460,7 @@ export class PreviewServiceError extends Schema.TaggedError<PreviewServiceError>
   }
 }
 
-/** The server's browser can reach this host, so a bound thread never gets a tab in it. */
+/** `bound` comes from older servers, whose browser had no way into a sandbox. */
 export class PreviewSandboxedError extends Schema.TaggedError<PreviewSandboxedError>()(
   "PreviewSandboxedError",
   { reason: Schema.Literals(["bound", "unknown"]) },

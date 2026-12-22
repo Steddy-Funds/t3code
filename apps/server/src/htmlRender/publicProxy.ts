@@ -118,12 +118,12 @@ export const resolvesPublicly = async (host: string) =>
   (await publicAddresses(host, new Map(), NodeOS.networkInterfaces)) !== undefined;
 
 // SOCKS5 (RFC 1928) replies: success, refused by rule, host unreachable, command unsupported.
-const reply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);
+export const socksReply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);
 
 const MAX_EARLY_BYTES = 64 * 1024;
 
-const refuse = (client: NodeNet.Socket, code: number) => {
-  client.end(reply(code), () => client.destroy());
+export const refuse = (client: NodeNet.Socket, code: number) => {
+  client.end(socksReply(code), () => client.destroy());
 };
 
 const readRequest = (data: Buffer) => {
@@ -144,8 +144,14 @@ const readRequest = (data: Buffer) => {
   return { command: data[1], host, port: data.readUInt16BE(end - 2), rest: data.subarray(end) };
 };
 
-/** Covers requests Chrome's Local Network Access misses, including speculation prefetches. */
-export const publicProxy = Effect.gen(function* () {
+/** Takes over a client that asked for `host` and answers its request, or returns false. */
+type Intercept = (
+  client: NodeNet.Socket,
+  request: { readonly host: string; readonly port: number; readonly rest: Buffer },
+) => boolean;
+
+/** `intercept` sees each request first; the rest reaches public addresses only. */
+export const makePublicProxy = Effect.fn("publicProxy.make")(function* (intercept?: Intercept) {
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   return yield* Effect.acquireRelease(
     Effect.callback<
@@ -185,6 +191,7 @@ export const publicProxy = Effect.gen(function* () {
           if (request === undefined || request.command !== 1 || request.port === 0) {
             return refuse(client, 7);
           }
+          if (intercept?.(client, request)) return;
           const early: Array<Buffer> = [request.rest];
           let earlyBytes = request.rest.length;
           const holdEarly = (chunk: Buffer) => {
@@ -211,7 +218,7 @@ export const publicProxy = Effect.gen(function* () {
               }),
             );
             upstream.once("connect", () => {
-              client.write(reply(0));
+              client.write(socksReply(0));
               for (const chunk of early) upstream.write(chunk);
               upstream.pipe(client);
               client.pipe(upstream);
@@ -244,3 +251,6 @@ export const publicProxy = Effect.gen(function* () {
     }),
   );
 });
+
+/** Covers requests Chrome's Local Network Access misses, including speculation prefetches. */
+export const publicProxy = makePublicProxy();

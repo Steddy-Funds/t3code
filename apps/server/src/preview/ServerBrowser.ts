@@ -99,6 +99,7 @@ import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as BrowserRun from "./BrowserRun.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
+import * as PreviewTunnel from "./PreviewTunnel.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
@@ -106,6 +107,7 @@ import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNaviga
 type ServerBrowserContextsLike = Pick<
   ServerBrowserContexts,
   | "contextFor"
+  | "proxiedContext"
   | "scratchPage"
   | "connectDesktopPage"
   | "clearProfile"
@@ -791,6 +793,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const host = { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
   const manager = yield* PreviewManager.PreviewManager;
+  const tunnel = yield* PreviewTunnel.PreviewTunnel;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
@@ -1421,7 +1424,7 @@ const make = Effect.gen(function* () {
   };
 
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
-    desktopChannel.available && !snapshot.headless
+    desktopChannel.available && !snapshot.headless && !snapshot.sandboxed
       ? runPromise(
           Effect.gen(function* () {
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
@@ -1455,6 +1458,22 @@ const make = Effect.gen(function* () {
       };
     } catch (cause) {
       await runPromise(Scope.close(scope, Exit.void));
+      throw cause;
+    }
+  };
+
+  /** The context a sandboxed thread's tab must use: it reaches the sandbox, and nothing here. */
+  const sandboxContext = async (threadId: string) => {
+    const scope = await runPromise(Scope.make());
+    const release = () => runPromise(Scope.close(scope, Exit.void));
+    try {
+      const proxy = tunnel.sandboxProxy(ThreadId.make(threadId));
+      const { port } = await runPromise(proxy.pipe(Scope.provide(scope)));
+      const context = await contexts.proxiedContext(port);
+      context.once("close", () => void release());
+      return context;
+    } catch (cause) {
+      await release();
       throw cause;
     }
   };
@@ -1498,16 +1517,19 @@ const make = Effect.gen(function* () {
     const isolatedContext =
       adopted === undefined &&
       desktop === null &&
-      ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
+      (snapshot.sandboxed === true ||
+        (snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
         snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
     const context =
       adopted?.page.context() ??
       desktop?.page.context() ??
-      (await contexts.contextFor(
-        snapshot.profileId ?? "default",
-        isolatedContext ? tabKey(snapshot.threadId, snapshot.tabId) : undefined,
-        snapshot.navStatus._tag === "Idle" ? undefined : snapshot.navStatus.url,
-      ));
+      (snapshot.sandboxed
+        ? await sandboxContext(snapshot.threadId)
+        : await contexts.contextFor(
+            snapshot.profileId ?? "default",
+            isolatedContext ? tabKey(snapshot.threadId, snapshot.tabId) : undefined,
+            snapshot.navStatus._tag === "Idle" ? undefined : snapshot.navStatus.url,
+          ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
     if (!desktop) await prepareContext(context);

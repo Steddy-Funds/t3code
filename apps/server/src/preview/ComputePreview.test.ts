@@ -8,6 +8,7 @@ import {
   AuthAdministrativeClientScopes,
   AuthOrchestrationReadScope,
   ComputeJobId,
+  EnvironmentId,
   type AuthEnvironmentScope,
   type PreviewService,
   ThreadId,
@@ -15,13 +16,16 @@ import {
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServer } from "effect/http";
+import { chromium } from "playwright-core";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -34,8 +38,15 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
+import * as BrowserRun from "./BrowserRun.ts";
+import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewManager from "./Manager.ts";
+import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
+import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
+import * as ServerBrowser from "./ServerBrowser.ts";
+import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 
 const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -44,8 +55,16 @@ const SERVICE = `
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 const served = "worker " + process.argv[2];
+const PROBE = \`<script type="module">
+  const cookie = document.cookie;
+  document.cookie = "seen=SERVED";
+  const reach = (url) => fetch(url, { mode: "no-cors" }).then(() => "reached", () => "refused");
+  const urls = new URL(location).searchParams.getAll("url");
+  document.title = ["SERVED", cookie || "no cookie", ...(await Promise.all(urls.map(reach)))].join();
+</script>\`;
 const frame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buffer.from(text)]);
 createServer((request, response) => {
+  if (request.url.startsWith("/probe")) return response.end(PROBE.replaceAll("SERVED", served));
   if (request.url !== "/stream") return response.end(served + " as " + request.headers.host);
   response.write("first");
   response.on("close", () => console.log("stream closed"));
@@ -95,6 +114,41 @@ const listenOnMain = (port: number) =>
       ),
   );
 
+/** The real server browser, on the Chromium the other browser tests launch. */
+const serverBrowser = ServerBrowser.layer.pipe(
+  Layer.provide([
+    Layer.succeed(ServerBrowser.ServerBrowserContextsProvider, {
+      presentAsChrome,
+      create: (options) =>
+        new ServerBrowserContexts({
+          ...options,
+          browserType: {
+            launch: (launch) => chromium.launch({ headless: true, args: launch?.args ?? [] }),
+            launchPersistentContext: () => Promise.reject(new Error("A sandbox has no profile.")),
+            connectOverCDP: () => Promise.reject(new Error("A sandbox has no hosted browser.")),
+          },
+        }),
+    }),
+    Layer.succeed(PreviewBrowser.PreviewBrowser, {
+      executable: Effect.succeed("unused"),
+      installed: Effect.succeedNone,
+    }),
+    Layer.succeed(BrowserRun.BrowserRun, {
+      endpoint: Effect.succeedNone,
+      check: Effect.succeed({ _tag: "NotConfigured" } as const),
+    }),
+    PreviewAutomationBroker.layer,
+    DesktopBrowserChannel.layer,
+    PreviewAgentActivity.layer,
+    Layer.succeed(ServerEnvironment.ServerEnvironment, {
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("compute-preview")),
+      getDescriptor: Effect.die("unused descriptor"),
+    }),
+  ]),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-compute-browser-" })),
+  Layer.provide(NodeCrypto.layer),
+);
+
 type Query = Record<string, string | number>;
 
 const setup = Effect.gen(function* () {
@@ -133,7 +187,7 @@ const setup = Effect.gen(function* () {
   const services = yield* Layer.build(
     HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provide(PreviewTunnel.layer),
+      Layer.provideMerge(PreviewTunnel.layer),
       Layer.provideMerge(PreviewManager.layer),
       Layer.provideMerge(EnvironmentAuth.layer),
       Layer.provide([
@@ -230,6 +284,7 @@ const setup = Effect.gen(function* () {
   const manager = Context.get(services, PreviewManager.PreviewManager);
   return {
     ...workers,
+    services,
     compute,
     binding,
     main,
@@ -413,47 +468,104 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
     }),
   );
 
-  it.effect("gives a thread no tabs in the server's browser while it is bound", () =>
+  it.effect("shows a sandbox's page in the server's browser, cut off from all else", () =>
     Effect.gen(function* () {
-      const { compute, client, bind, binding, manager } = yield* setup;
-      const threadId = ThreadId.make("bound later");
-      const other = ThreadId.make("never bound");
-      const url = "https://example.com/";
-      const openOnServer = (id: ThreadId, to?: string) =>
-        manager.open({ threadId: id, url: to, runtime: "server" });
-      const refusal = (to?: string) => openOnServer(threadId, to).pipe(Effect.flip);
-      const before = yield* openOnServer(threadId, "http://localhost:3000/");
-      const kept = yield* openOnServer(other, url);
-      const own = yield* manager.open({ threadId, url: "http://localhost:3000/" });
-      const events = yield* manager.subscribeEvents;
+      const { services, manager, main, service, bind, startService } = yield* setup;
+      yield* Layer.build(serverBrowser).pipe(Effect.provide(services));
+      const other = yield* bind(ThreadId.make("other"));
+      const foreign = yield* startService(other.threadId, other.revision);
+      const plain = yield* listenOnMain(0);
+      const probe = Effect.fnUntraced(function* (on: PreviewService, urls: ReadonlyArray<string>) {
+        const events = yield* manager.subscribeEvents;
+        const { tabId } = yield* manager.open({
+          threadId: on.threadId,
+          url: `http://localhost:${on.port}/probe?${new URLSearchParams(urls.map((url): [string, string] => ["url", url]))}`,
+          runtime: "server",
+        });
+        const title = yield* Stream.fromSubscription(events).pipe(
+          Stream.filter((event) => event.tabId === tabId),
+          Stream.map((event) => {
+            assert.notEqual(event.type, "failed", JSON.stringify(event));
+            return event.type === "navigated" && event.snapshot.navStatus._tag !== "Idle"
+              ? event.snapshot.navStatus.title
+              : "";
+          }),
+          Stream.filter((title) => title.startsWith("worker ")),
+          Stream.runHead,
+        );
+        return Option.getOrThrow(title);
+      }, Effect.scoped);
 
-      const { revision } = yield* bind(threadId);
-      const closed = (yield* PubSub.takeUpTo(events, 10)).filter(({ type }) => type === "closed");
-      assert.lengthOf(closed, 1);
-      assert.deepInclude(closed[0], { tabId: before.tabId, reason: "sandboxed" });
-      const { sessions } = yield* manager.list({ threadId });
-      assert.lengthOf(sessions, 1);
-      assert.deepInclude(sessions[0], { tabId: own.tabId, sandboxed: true });
-      assert.notInclude(JSON.stringify(sessions), "localhost");
-      assert.equal((yield* manager.list({ threadId: other })).sessions[0]?.tabId, kept.tabId);
-      for (const to of [url, "http://localhost:3000/", undefined])
-        assert.deepInclude(yield* refusal(to), { _tag: "PreviewSandboxedError", reason: "bound" });
-
-      yield* compute.unbind(client, {
-        threadId,
-        bindingRevision: revision,
-        clientRequestId: "unbind",
-      });
-      yield* openOnServer(threadId, url);
-      const [again] = (yield* manager.list({ threadId })).sessions;
-      assert.deepInclude(again, { tabId: own.tabId, sandboxed: false });
-      assert.deepInclude(again?.navStatus, { url: "http://localhost:3000/" });
-
-      binding.unreadable = true;
-      assert.deepInclude(yield* refusal(url), { reason: "unknown" });
-      const onClient = yield* manager.open({ threadId, url }).pipe(Effect.flip);
-      assert.deepInclude(onClient, { reason: "unknown" });
+      const refused = [
+        `http://localhost:${foreign.service.port}/`,
+        `http://localhost:${plain.port}/`,
+        `http://[::1]:${plain.port}/`,
+        `http://127.0.0.1:${plain.port}/`,
+        ...Object.values(NodeOS.networkInterfaces())
+          .flatMap((addresses) => addresses ?? [])
+          .filter(({ family, internal }) => family === "IPv4" && !internal)
+          .slice(0, 1)
+          .map(({ address }) => `http://${address}:${plain.port}/`),
+      ];
+      assert.equal(
+        yield* probe(service, [`http://127.0.0.1:${service.port}/`, ...refused]),
+        [`worker ${service.port}`, "no cookie", "reached", ...refused.map(() => "refused")].join(),
+      );
+      assert.equal(yield* probe(foreign.service, []), `worker ${foreign.service.port},no cookie`);
+      for (const decoy of [main, foreign.main, plain]) assert.equal(decoy.connections(), 0);
     }),
+  );
+
+  it.effect(
+    "closes a thread's tabs in the server's browser when it enters or leaves a sandbox",
+    () =>
+      Effect.gen(function* () {
+        const { compute, client, bind, binding, manager } = yield* setup;
+        const threadId = ThreadId.make("bound later");
+        const other = ThreadId.make("never bound");
+        const url = "https://example.com/";
+        const openOnServer = (id: ThreadId, to?: string) =>
+          manager.open({ threadId: id, url: to, runtime: "server" });
+        const before = yield* openOnServer(threadId, "http://localhost:3000/");
+        const kept = yield* openOnServer(other, url);
+        const own = yield* manager.open({ threadId, url: "http://localhost:3000/" });
+        const events = yield* manager.subscribeEvents;
+
+        const { revision } = yield* bind(threadId);
+        const takeClosed = Effect.map(PubSub.takeUpTo(events, 10), (taken) =>
+          taken.filter(({ type }) => type === "closed"),
+        );
+        const closed = yield* takeClosed;
+        assert.lengthOf(closed, 1);
+        assert.deepInclude(closed[0], { tabId: before.tabId, reason: "sandboxed" });
+        const { sessions } = yield* manager.list({ threadId });
+        assert.lengthOf(sessions, 1);
+        assert.deepInclude(sessions[0], { tabId: own.tabId, sandboxed: true });
+        assert.notInclude(JSON.stringify(sessions), "localhost");
+        assert.equal((yield* manager.list({ threadId: other })).sessions[0]?.tabId, kept.tabId);
+        const inSandbox = yield* openOnServer(threadId, url);
+        assert.isTrue(inSandbox.sandboxed);
+
+        yield* compute.unbind(client, {
+          threadId,
+          bindingRevision: revision,
+          clientRequestId: "unbind",
+        });
+        const left = yield* takeClosed;
+        assert.lengthOf(left, 1);
+        assert.deepInclude(left[0], { tabId: inSandbox.tabId });
+        yield* openOnServer(threadId, url);
+        const [again] = (yield* manager.list({ threadId })).sessions;
+        assert.deepInclude(again, { tabId: own.tabId, sandboxed: false });
+        assert.deepInclude(again?.navStatus, { url: "http://localhost:3000/" });
+
+        binding.unreadable = true;
+        assert.deepInclude(yield* openOnServer(threadId, url).pipe(Effect.flip), {
+          reason: "unknown",
+        });
+        const onClient = yield* manager.open({ threadId, url }).pipe(Effect.flip);
+        assert.deepInclude(onClient, { reason: "unknown" });
+      }),
   );
 
   it.effect("keeps an unbound thread's previews on main", () =>

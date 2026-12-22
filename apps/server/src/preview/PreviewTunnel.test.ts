@@ -80,7 +80,10 @@ const serveTunnel = (options?: {
       HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
         Layer.provideMerge(
-          PreviewTunnel.layer.pipe(Layer.provide(layerUnbound), Layer.provideMerge(settingsLayer)),
+          PreviewTunnel.layer.pipe(
+            Layer.provide([layerUnbound, layerNode]),
+            Layer.provideMerge(settingsLayer),
+          ),
         ),
         Layer.provideMerge(layerAuth),
       ),

@@ -3,13 +3,16 @@
 // With `threadId` and `serviceJobId` it carries a sandbox service instead, and never dials here.
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import * as EffectNodeStream from "@effect/platform-node/NodeStream";
 import {
   allowsPreviewTunnel,
   AuthTerminalOperateScope,
   type ComputeFailure,
   PreviewService,
+  type ThreadId,
 } from "@t3tools/contracts";
-import type * as NodeNet from "node:net";
+import { makeOwnsConnection } from "@t3tools/shared/loopbackOwner";
+import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,8 +28,10 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import type { ComputeActor } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { failure } from "../compute/Core.ts";
+import { makePublicProxy, refuse, socksReply } from "../htmlRender/publicProxy.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { loopbackUrl } from "./Manager.ts";
 
 const PREVIEW_TUNNEL_ROUTE = "/api/preview/tunnel";
 /**
@@ -103,6 +108,13 @@ export class PreviewTunnel extends Context.Service<
       PreviewTunnelDisabledError | PreviewTunnelServiceError
     >;
     /**
+     * A SOCKS5 listener for the server's own browser: localhost is the sandbox of `threadId`, by
+     * the checks of `connectService`, and everything else reaches public addresses only.
+     */
+    readonly sandboxProxy: (
+      threadId: ThreadId,
+    ) => Effect.Effect<{ readonly port: number }, Error, Scope.Scope>;
+    /**
      * Subscribes now, before `connect` reads the setting, so a switch-off during dialling isn't
      * missed. The returned effect completes once the tunnel is switched off.
      */
@@ -113,6 +125,7 @@ export class PreviewTunnel extends Context.Service<
 const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
   const compute = yield* ComputeService;
+  const ownsConnection = yield* makeOwnsConnection;
   const managedPolicy = serverSettings.managedPolicy;
   const allowedBy = (settings: { readonly enablePreviewTunnel: boolean }) =>
     allowsPreviewTunnel({ settings, managedPolicy });
@@ -167,7 +180,47 @@ const make = Effect.gen(function* () {
     return (outgoing) => compute.tunnel(actor, service, outgoing);
   });
 
-  return PreviewTunnel.of({ connect, connectService, watchTurnedOff });
+  const sandboxProxy: PreviewTunnel["Service"]["sandboxProxy"] = Effect.fn(
+    "PreviewTunnel.sandboxProxy",
+  )(function* (threadId) {
+    const actor = { kind: "thread", threadId } as const;
+    const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    const carry = Effect.fnUntraced(function* (client: NodeNet.Socket, port: number) {
+      const turnedOff = yield* watchTurnedOff;
+      // Chromium can't sign in to a SOCKS5 proxy, and other users of this machine reach its loopback.
+      const service = (yield* ownsConnection(client))
+        ? yield* compute.service(actor, { threadId, port })
+        : null;
+      const open = service && (yield* connectService(actor, service));
+      if (!open) return refuse(client, 2);
+      client.write(socksReply(0));
+      const outgoing = EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
+        evaluate: () => client,
+        onError: () => failure("unavailable", "channel"),
+        closeOnDone: false,
+      });
+      yield* open(outgoing).pipe(
+        Stream.runForEach((bytes) =>
+          Effect.sync(() => client.write(bytes)).pipe(Effect.andThen(drained(client))),
+        ),
+        Effect.raceFirst(closed(client)),
+        Effect.raceFirst(turnedOff),
+        Effect.ignoreCause,
+      );
+      client.destroySoon();
+    }, Effect.scoped);
+    return yield* makePublicProxy((client, { host, port, rest }) => {
+      if (!loopbackUrl(`http://${NodeNet.isIPv6(host) ? `[${host}]` : host}/`)) return false;
+      client.pause();
+      if (rest.length > 0) client.unshift(rest);
+      runFork(
+        carry(client, port).pipe(Effect.catchCause(() => Effect.sync(() => refuse(client, 2)))),
+      );
+      return true;
+    });
+  });
+
+  return PreviewTunnel.of({ connect, connectService, sandboxProxy, watchTurnedOff });
 });
 
 export const layer = Layer.effect(PreviewTunnel, make);

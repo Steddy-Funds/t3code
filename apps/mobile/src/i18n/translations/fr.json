@@ -15335,6 +15335,12 @@
   "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
   "a32f5dc685d8f177": ["Autorisé sur ", ["machine"], " jusqu’à ", ["time"]],
   "d57f8737cd361636": [["agent"], " demande à déposer des fichiers sur ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " demande à déposer des fichiers sur ",
+    ["machine"],
+    " et à y exécuter une commande"
+  ],
   "072a6bf82104ea84": "Il peut remplacer le contenu de ce dossier autant de fois que nécessaire :",
   "7878de104e72eb90": "Il ne peut rien y exécuter.",
   "deb83e7513bc9645": [
@@ -15342,6 +15348,7 @@
     ["machine"],
     ", et elle et ce qu’elle lance accèdent à tout ce à quoi il a accès :"
   ],
+  "1721bf64efa6321b": "L’agent peut changer ce que fait la commande par les fichiers qu’il y dépose, et lit sa sortie. Ce que la commande lance continue de s’exécuter jusqu’à ce que vous l’arrêtiez.",
   "d33e80c428053b38": [["agent"], " demande à exécuter des commandes sur ", ["machine"]],
   "21889300c6d5d2bd": [
     "Les commandes s’exécutent avec l’utilisateur de T3 Code sur ",
@@ -15685,6 +15692,7 @@
   "108bcb413c1b129a": "Créer des bacs à sable",
   "2e996df5ebce8e2b": "Utiliser un autre bac à sable",
   "43449437575e80d2": ["Déposer des fichiers sur ", ["machine"]],
+  "fe227bd14ebc8435": ["Déposer des fichiers sur ", ["machine"], " et y exécuter une commande"],
   "7eb938ecdb5dee8c": ["Exécuter des commandes sur ", ["machine"]],
   "33e48e039832e607": ["Lire et modifier des fichiers sur ", ["machine"]],
   "8b49f164b0d03301": ["Lire des fichiers sur ", ["machine"]],

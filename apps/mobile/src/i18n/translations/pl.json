@@ -16419,6 +16419,12 @@
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
   "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
   "d57f8737cd361636": [["agent"], " prosi o możliwość umieszczania plików na ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " prosi o możliwość umieszczania plików na ",
+    ["machine"],
+    " i uruchamiania tam polecenia"
+  ],
   "072a6bf82104ea84": "Może zastępować zawartość tego folderu tyle razy, ile potrzebuje:",
   "7878de104e72eb90": "Niczego nie może tam uruchomić.",
   "deb83e7513bc9645": [
@@ -16426,6 +16432,7 @@
     ["machine"],
     ", a ono i wszystko, co uruchomi, ma dostęp do wszystkiego, do czego ma on dostęp:"
   ],
+  "1721bf64efa6321b": "Agent może zmieniać działanie polecenia przez pliki, które tam umieszcza, i czyta jego wynik. To, co polecenie uruchomi, działa, dopóki tego nie zatrzymasz.",
   "d33e80c428053b38": [["agent"], " prosi o możliwość wykonywania poleceń na ", ["machine"]],
   "21889300c6d5d2bd": [
     "Polecenia działają jako użytkownik, na którym T3 Code działa na ",
@@ -16776,6 +16783,7 @@
   "108bcb413c1b129a": "Tworzenie piaskownic",
   "2e996df5ebce8e2b": "Używanie innej piaskownicy",
   "43449437575e80d2": ["Umieszczanie plików na ", ["machine"]],
+  "fe227bd14ebc8435": ["Umieszczanie plików na ", ["machine"], " i uruchamianie tam polecenia"],
   "7eb938ecdb5dee8c": ["Uruchamianie poleceń na ", ["machine"]],
   "33e48e039832e607": ["Odczyt i zmiana plików na ", ["machine"]],
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],

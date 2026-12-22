@@ -25021,6 +25021,11 @@
   "d80f51442a078aa8": "Runs commands on the whole machine",
   "43041d776fb50b9e": "Reads and changes files, runs nothing",
   "fb6e551e3e821845": "Reads files, runs nothing",
+  "6174bc8ebbdb8f59": [
+    "Revoke access to ",
+    ["name"],
+    "?\nThe command ends if it still runs. A program it has left running goes on until you stop it on that machine."
+  ],
   "86790c44300086cf": [
     "Revoke access to ",
     ["name"],
@@ -25115,6 +25120,12 @@
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
   "d57f8737cd361636": [["agent"], " asks to put files on ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " asks to put files on ",
+    ["machine"],
+    " and run a command there"
+  ],
   "072a6bf82104ea84": "It can replace what is in this folder, as often as it needs:",
   "7878de104e72eb90": "It can run nothing there.",
   "deb83e7513bc9645": [
@@ -25122,6 +25133,7 @@
     ["machine"],
     ", and it and what it starts reach everything that user can:"
   ],
+  "1721bf64efa6321b": "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
   "21889300c6d5d2bd": [
     "Commands run as the user T3 Code runs as on ",
@@ -25589,6 +25601,7 @@
   "108bcb413c1b129a": "Create sandboxes",
   "2e996df5ebce8e2b": "Use another sandbox",
   "43449437575e80d2": ["Put files on ", ["machine"]],
+  "fe227bd14ebc8435": ["Put files on ", ["machine"], " and run a command there"],
   "7eb938ecdb5dee8c": ["Run commands on ", ["machine"]],
   "33e48e039832e607": ["Read and change files on ", ["machine"]],
   "8b49f164b0d03301": ["Read files on ", ["machine"]],

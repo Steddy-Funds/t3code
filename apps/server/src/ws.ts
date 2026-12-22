@@ -3799,6 +3799,7 @@ const layerWsRpc = (
                         ...input,
                         workspaceStrategy,
                       });
+                      yield* threadLaunch.checkRun({ ...input, workspaceStrategy, place });
                       yield* threadLaunch.checkWorktreeBase({
                         commandId: input.commandId,
                         projectId: input.projectId,
@@ -3894,6 +3895,13 @@ const layerWsRpc = (
                           cause,
                         }),
                       ThreadManagementProviderInstanceDisabledError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                      SandboxRunError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,
                           projectId: input.projectId,

@@ -1,0 +1,253 @@
+import {
+  CommandId,
+  type ComputeSandboxStart,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
+  type ComputeThreadStart,
+  type ComputeThreadStartInput,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import { ComputeService } from "../compute/ComputeService.ts";
+import { cannotStart, ComputeStartFailure } from "../compute/Start.ts";
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { FIRST_ISOLATED } from "./Adapters/ComputeCodex.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import type { ThreadLaunchWorkspaceStrategy } from "./ThreadLaunchService.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
+
+const isStartFailure = Schema.is(ComputeStartFailure);
+
+export interface SandboxPreparation {
+  readonly commandId: CommandId;
+  readonly projectId: ProjectId;
+  readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+}
+
+/** Starts threads in a sandbox of their own: where one may, from which commit, and its progress. */
+export const make = Effect.gen(function* () {
+  const compute = yield* ComputeService;
+  const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
+  const git = yield* GitWorkflow.GitWorkflowService;
+  const projects = yield* ProjectService.ProjectService;
+  const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  const agentProblem = Effect.fn("SandboxThreadStart.agentProblem")(function* ({
+    providerInstanceId,
+    runtimeMode,
+    interactionMode,
+  }: ComputeThreadStartInput) {
+    const adapter = Option.getOrUndefined(
+      yield* adapters.get(providerInstanceId).pipe(Effect.option),
+    );
+    if (!adapter?.computeV1) return { reason: "agent" } satisfies ComputeStartProblem;
+    if (adapter.driver === "codex") {
+      const provider = (yield* providers.getProviders).find(
+        ({ instanceId }) => instanceId === providerInstanceId,
+      );
+      const version = provider?.installedVersion ?? provider?.version;
+      if (version && compareSemverVersions(version, FIRST_ISOLATED) < 0)
+        return {
+          reason: "agent_version",
+          minimumVersion: FIRST_ISOLATED,
+        } satisfies ComputeStartProblem;
+    }
+    if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
+      return { reason: "agent_login" } satisfies ComputeStartProblem;
+    const ceiling = settings.managedPolicy?.limits?.maxRuntimeMode ?? "full-access";
+    if (runtimeMode !== "full-access" || ceiling !== "full-access")
+      return { reason: "access_mode" } satisfies ComputeStartProblem;
+    if (interactionMode !== "default")
+      return { reason: "interaction_mode" } satisfies ComputeStartProblem;
+    return null;
+  });
+
+  const projectProblem = Effect.fn("SandboxThreadStart.projectProblem")(function* (
+    projectId: ProjectId,
+  ) {
+    const noRepository: ComputeStartProblem = { reason: "no_repository" };
+    if (yield* managedFolders.isScratchProject(projectId)) return noRepository;
+    const project = Option.getOrUndefined(
+      yield* projects.getById(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+    );
+    if (!project) return noRepository;
+    const cwd = project.workspaceRoot;
+    const root = yield* git.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
+    const realPath = (folder: string) =>
+      fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => path.resolve(folder)));
+    // The sandbox gets the whole repository, and its agent would start above the project's folder.
+    if (root === null || (yield* realPath(root)) !== (yield* realPath(cwd))) return noRepository;
+    const committed = yield* git
+      .hasCommit({ cwd, refName: "HEAD" })
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!committed) return { reason: "no_commit" } satisfies ComputeStartProblem;
+    const modules = yield* fileSystem
+      .readFileString(path.join(cwd, ".gitmodules"))
+      .pipe(Effect.orElseSucceed(() => ""));
+    return modules.includes("[submodule")
+      ? ({ reason: "submodules" } satisfies ComputeStartProblem)
+      : null;
+  });
+
+  /** Null where no thread can have a sandbox without someone being asked. */
+  const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
+    input: ComputeThreadStartInput,
+  ) {
+    const place = yield* compute.startPlace();
+    if (!place) return null;
+    const problem =
+      (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
+    const start: ComputeThreadStart = { default: place.default, ...(problem && { problem }) };
+    return start;
+  });
+
+  /** Where a thread that a person starts in an app runs. An older app names no place. */
+  const placeOf = Effect.fn("SandboxThreadStart.placeOf")(function* (
+    input: ComputeThreadStartInput & { readonly place?: ComputeStartPlace | undefined },
+    strategy: ThreadLaunchWorkspaceStrategy,
+  ) {
+    if (input.place) return input.place;
+    if (strategy.type === "existing_worktree") return "machine";
+    if (strategy.type === "worktree" && strategy.repositories?.length) return "machine";
+    const start = yield* threadStart(input).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not read the sandbox default", cause)),
+      Effect.orElseSucceed(() => null),
+    );
+    return start && !start.problem ? start.default : "machine";
+  });
+
+  /** Read once, so that a branch that moves meanwhile can't change what the thread gets. */
+  const readSource = Effect.fn("SandboxThreadStart.readSource")(function* (
+    strategy: ThreadLaunchWorkspaceStrategy,
+    projectRoot: string,
+  ) {
+    const cwd = strategy.type === "existing_worktree" ? strategy.worktreePath : projectRoot;
+    const commitOf = (revision: string) => git.resolveCommit({ cwd, revision });
+    const source = (commit: string, branch: string | null | undefined) => ({
+      commit,
+      ...(branch && { branch }),
+    });
+    if (strategy.type !== "worktree") {
+      const branch =
+        (strategy.type === "root" ? strategy.branch : undefined) ??
+        (yield* git.currentBranch(cwd).pipe(Effect.orElseSucceed(() => null)));
+      const { commitSha } = yield* commitOf(branch ? `refs/heads/${branch}` : "HEAD");
+      return source(commitSha, branch);
+    }
+    const { baseRef, startFromOrigin } = strategy;
+    const remote = yield* git
+      .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
+      .pipe(Effect.orElseSucceed(() => null));
+    if (startFromOrigin && remote) {
+      const fetched = yield* git.fetchWorktreeBaseCommit({ cwd, refName: baseRef, remote });
+      if (fetched) return source(fetched.commitSha, remote.branchName);
+    }
+    const local = yield* commitOf(`refs/heads/${baseRef}`).pipe(Effect.option);
+    if (Option.isSome(local)) return source(local.value.commitSha, baseRef);
+    return yield* commitOf(baseRef === "-" ? "@{-1}" : baseRef).pipe(
+      Effect.map(({ commitSha }) => source(commitSha, remote?.branchName)),
+      Effect.catch((error) =>
+        remote
+          ? commitOf(`refs/remotes/${remote.remoteName}/${remote.branchName}`).pipe(
+              Effect.map(({ commitSha }) => source(commitSha, remote.branchName)),
+            )
+          : Effect.fail(error),
+      ),
+    );
+  });
+
+  const prepare = Effect.fn("SandboxThreadStart.prepare")(function* (
+    { commandId, projectId, workspaceStrategy: strategy }: SandboxPreparation,
+    threadId: ThreadId,
+    runId: RunId,
+    releaseWorkspace: Effect.Effect<void>,
+  ) {
+    const show = (sandbox: ComputeSandboxStart) =>
+      setupTracker.update(threadId, (snapshot) => ({ ...snapshot, sandbox }));
+    yield* setupTracker.begin({
+      threadId,
+      branch: null,
+      baseRef: strategy.type === "worktree" ? strategy.baseRef : (strategy.branch ?? null),
+      stages: ["fetch", "checkout", "agent"],
+      fiber: yield* Effect.fiber,
+    });
+    yield* show({});
+    yield* Effect.gen(function* () {
+      yield* setupTracker.stageStatus(threadId, "fetch", "running");
+      yield* threads.dispatch({
+        type: "prepared-run.progress",
+        commandId: CommandId.make(`${commandId}:progress:sandbox`),
+        threadId,
+        runId,
+        phase: "sandbox",
+      });
+      const thread = yield* threads.getThreadShell(threadId);
+      const project = Option.getOrUndefined(yield* projects.getById(projectId));
+      if (!thread || !project) return yield* cannotStart({ reason: "other" });
+      // A person can choose a sandbox where it isn't the default, and things change before a retry.
+      const start = yield* threadStart({ ...thread, projectId });
+      if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
+      const source = yield* readSource(strategy, project.workspaceRoot).pipe(
+        Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
+        Effect.mapError(() => cannotStart({ reason: "copy" })),
+      );
+      const ready = yield* compute.startSandbox({
+        threadId,
+        source,
+        onProgress: Effect.fnUntraced(function* (stage, sandbox) {
+          yield* show(sandbox);
+          if (stage === "create") return;
+          yield* setupTracker.stageStatus(threadId, "fetch", "done");
+          yield* setupTracker.stageStatus(threadId, "checkout", "running");
+        }),
+      });
+      yield* show(ready);
+      yield* setupTracker.stageStatus(threadId, "fetch", "done");
+      yield* setupTracker.stageStatus(threadId, "checkout", "done");
+      yield* setupTracker.markUncancellable(threadId);
+      yield* setupTracker.stageStatus(threadId, "agent", "running");
+      yield* threads
+        .dispatch({
+          type: "prepared-run.release",
+          commandId: CommandId.make(`${commandId}:release`),
+          threadId,
+          runId,
+        })
+        .pipe(Effect.andThen(releaseWorkspace), Effect.uninterruptible);
+      yield* setupTracker.stageStatus(threadId, "agent", "done");
+      yield* setupTracker.finish(threadId, "done");
+    }).pipe(
+      Effect.onError((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) return setupTracker.finish(threadId, "cancelled");
+        const { start, message } = startFailureOf(Cause.squash(cause));
+        return show(start).pipe(Effect.andThen(setupTracker.finish(threadId, "failed", message)));
+      }),
+    );
+  });
+
+  return { threadStart, placeOf, prepare, drop: compute.dropSandbox };
+});
+
+/** What a failed start says. Anything unforeseen is a sandbox that wasn't made. */
+export const startFailureOf = (error: unknown): ComputeStartFailure =>
+  isStartFailure(error) ? error : cannotStart({ reason: "other" });

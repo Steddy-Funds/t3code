@@ -706,6 +706,8 @@ export const make = Effect.gen(function* () {
         });
       }
       for (const run of runs) {
+        // Kept as one that can be tried again: cancelled, its thread would go on on this machine.
+        const status = run.status === "preparing" && run.place ? "interrupted" : "cancelled";
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -713,7 +715,7 @@ export const make = Effect.gen(function* () {
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+          payload: { ...run, status, queuePosition: null, completedAt: now },
         });
         for (const attempt of projection.attempts.filter(
           (candidate) =>
@@ -728,7 +730,7 @@ export const make = Effect.gen(function* () {
             nodeId: attempt.rootNodeId,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...attempt, status: "cancelled", completedAt: now },
+            payload: { ...attempt, status, completedAt: now },
           });
         }
         for (const node of projection.nodes.filter(
@@ -818,7 +820,7 @@ export const make = Effect.gen(function* () {
             ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: cancelledItem(item, now),
+            payload: { ...cancelledItem(item, now), status },
           });
         }
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.

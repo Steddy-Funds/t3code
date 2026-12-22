@@ -60,7 +60,7 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
 }
 
 const dispatchHelp: Record<ComputeOperation["kind"], string> = {
-  read: "Read a file in the workspace. Select base64 for a binary file.",
+  read: "Read a file in the workspace, or one attached to a message. Select base64 for a binary file.",
   list: "List one workspace directory.",
   search: "Find literal text under a workspace directory. Omit regex. Use a glob to filter paths.",
   write:

@@ -198,8 +198,14 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
-import { HarnessRefused, harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
+import {
+  canSignIn,
+  HarnessRefused,
+  harnessOpenError,
+  harnessProfile,
+} from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
 import * as ComputeClaude from "./ComputeClaude.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
@@ -4029,8 +4035,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
   readonly skills?: ReadonlyMap<string, ClaudeSkillTarget>;
   readonly skillMentionsFrom?: number;
-  /** A sandbox thread cannot open files on this server. */
-  readonly omitPaths?: boolean | undefined;
+  readonly agentPath?: ((path: string) => string) | undefined;
 }) {
   if (input.attachments.length === 0) {
     const message = makeClaudeUserMessage({
@@ -4048,18 +4053,17 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
     return message;
   }
 
-  const textWithAttachmentPaths = input.omitPaths
-    ? input.text
-    : yield* providerMessageTextWithAttachmentPaths({
-        text: input.text,
-        attachments: input.attachments,
-        resolveExtractedTextPath: (path) =>
-          DocumentText.resolveExtractedTextPath(path).pipe(
-            Effect.provideService(FileSystem.FileSystem, input.fileSystem),
-          ),
-        resolveAttachmentPath: (attachment) =>
-          resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
-      });
+  const textWithAttachmentPaths = yield* providerMessageTextWithAttachmentPaths({
+    text: input.text,
+    attachments: input.attachments,
+    agentPath: input.agentPath,
+    resolveExtractedTextPath: (path) =>
+      DocumentText.resolveExtractedTextPath(path).pipe(
+        Effect.provideService(FileSystem.FileSystem, input.fileSystem),
+      ),
+    resolveAttachmentPath: (attachment) =>
+      resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
+  });
 
   const dispatch =
     input.skills === undefined
@@ -16017,7 +16021,7 @@ const makeHostClaudeAdapterV2 = Effect.fn("makeHostClaudeAdapterV2")(function* (
                       pdfReservation,
                       ...(skills === undefined ? {} : { skills }),
                       uuid: promptUuid,
-                      omitPaths: adapterOptions.isolated,
+                      agentPath: adapterOptions.isolated ? sandboxAttachmentPath : undefined,
                     }).pipe(
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
@@ -16675,7 +16679,7 @@ const makeHostClaudeAdapterV2 = Effect.fn("makeHostClaudeAdapterV2")(function* (
               // "now" makes Claude Code cancel the tool calls in flight and report them as a user refusal.
               priority: "next",
               uuid: steerUuid,
-              omitPaths: adapterOptions.isolated,
+              agentPath: adapterOptions.isolated ? sandboxAttachmentPath : undefined,
               attachmentsDir,
               fileSystem,
               pdfReservation,
@@ -18191,18 +18195,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     McpProviderSessions.McpProviderSessions | ChildProcessSpawner.ChildProcessSpawner
   >();
   const { settings, environment, fileSystem, path } = options;
+  const readSignIn = Effect.fn("ClaudeAdapterV2.readSignIn")(function* () {
+    const home = yield* resolveClaudeHomePath(settings, environment);
+    const source = ComputeClaude.signInEnvironment(
+      environment,
+      yield* readClaudeUserSettings(settings, undefined, environment),
+      yield* readClaudeLaunchArgSettings({ settings, cwd: null, fileSystem, path }),
+    );
+    if (isHarnessRefused(source)) return yield* source;
+    return { home, source };
+  });
   const openIsolated = Effect.fn("ClaudeAdapterV2.openIsolated")(
     function* (
       input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
       compute: ComputeSessionContext,
     ) {
-      const home = yield* resolveClaudeHomePath(settings, environment);
-      const source = ComputeClaude.signInEnvironment(
-        environment,
-        yield* readClaudeUserSettings(settings, undefined, environment),
-        yield* readClaudeLaunchArgSettings({ settings, cwd: null, fileSystem, path }),
-      );
-      if (isHarnessRefused(source)) return yield* source;
+      const { home, source } = yield* readSignIn();
       const profile = yield* harnessProfile(fileSystem, "claude", source, home, options.renewLogin);
       const isolated = yield* makeHostClaudeAdapterV2({
         ...options,
@@ -18229,6 +18237,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   return ProviderAdapter.ProviderAdapterV2.of({
     ...adapter,
     computeV1: true,
+    computeSignIn: readSignIn().pipe(
+      Effect.flatMap(({ home, source }) => canSignIn(fileSystem, "claude", source, home)),
+      Effect.orElseSucceed(() => false),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    ),
     openSession: Effect.fn("ClaudeAdapterV2.openSession")(function* (input) {
       const { compute } = input.runtimePolicy;
       return yield* compute ? openIsolated(input, compute) : adapter.openSession(input);

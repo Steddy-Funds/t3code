@@ -182,7 +182,7 @@ export const updateReceipt = Effect.fn("ComputeController.updateReceipt")(functi
 export const refused = ({ code, reason }: ComputeFailure) =>
   code !== "outcome_unknown" &&
   reason !== "idempotency" &&
-  (code !== "unavailable" || reason === "job" || reason === "quota");
+  (code !== "unavailable" || reason === "job" || reason === "quota" || reason === "signed_out");
 
 export const unknownOutcome = (store: Store, id: ComputeOperationId) => {
   const error = new ComputeFailure({ code: "outcome_unknown", operationId: id });

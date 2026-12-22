@@ -18,6 +18,7 @@ import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../Com
 import { digest, failure, fingerprint } from "../Core.ts";
 import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
+import { placeAttachment } from "./Attach.ts";
 import { exportBase } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
 import { exportCommits } from "./Commits.ts";
@@ -90,12 +91,14 @@ export interface GuestWorkspaceOptions {
   readonly stateDir: string;
   /** Readable by jobs, writable only by the supervisor. */
   readonly skillsDir: string;
+  /** As `skillsDir`, for the files attached to messages. */
+  readonly attachmentsDir: string;
   /** Owner of restored files, and who runs Git over job-controlled repositories. */
   readonly user?: JobUser;
 }
 
 export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
-  const { stateDir, skillsDir } = options;
+  const { stateDir, skillsDir, attachmentsDir } = options;
   let last: Promise<unknown> = Promise.resolve();
   const exclusive = <A>(run: () => Promise<A>): Promise<A> => {
     const next = last.then(run, run);
@@ -305,6 +308,12 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           await writeRecord(statePath(context), { ...state, skills: command.manifest });
           return { kind: "ack" };
         });
+      case "attach": {
+        await loadState(context);
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+        await placeAttachment(attachmentsDir, command, blobs);
+        return { kind: "ack" };
+      }
       case "fetchBlob": {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));

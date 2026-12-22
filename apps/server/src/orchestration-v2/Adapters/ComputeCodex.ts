@@ -26,8 +26,8 @@ const dynamicSupport = Schema.decodeUnknownEffect(
   ),
 );
 
-// The first Codex with `isolatedDynamicTools`. Only words the refusal: the schema decides.
-const FIRST_ISOLATED = "0.179.0";
+// The first Codex with `isolatedDynamicTools`. Whether a session starts is the schema's to decide.
+export const FIRST_ISOLATED = "0.179.0";
 
 export function unsupported(version: string, managed: boolean) {
   if (compareSemverVersions(version, FIRST_ISOLATED) >= 0)

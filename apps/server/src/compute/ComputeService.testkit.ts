@@ -7,7 +7,10 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 
-export const layerEmptyStore = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+// Fresh, or a test's own database would share its migrations with this one and stay without tables.
+export const layerEmptyStore = ComputeStore.layer.pipe(
+  Layer.provide(Layer.fresh(Sqlite.layerMemory)),
+);
 
 const unexpected = () => Effect.die("unexpected compute call");
 const unexpectedStream = () => Stream.die("unexpected compute call");
@@ -19,6 +22,7 @@ const untouched: ComputeService["Service"] = {
   authority: unexpected,
   authorized: unexpected,
   session: unexpected,
+  attach: unexpected,
   list: unexpected,
   place: unexpected,
   bind: unexpected,
@@ -47,6 +51,9 @@ const untouched: ComputeService["Service"] = {
   offload: unexpected,
   replace: unexpected,
   continueIn: unexpected,
+  startPlace: unexpected,
+  startSandbox: unexpected,
+  dropSandbox: unexpected,
   runRecord: unexpected,
 };
 
@@ -64,6 +71,7 @@ export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
       bound: (threadId) => Effect.sync(() => sandboxed.has(threadId)),
       working: () => Effect.succeed(false),
       onBindingChange: () => Effect.void,
+      startPlace: () => Effect.succeed(null),
     }),
     layerEmptyStore,
   );

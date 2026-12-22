@@ -15,15 +15,19 @@ import { connectionOf } from "./Placement.ts";
 import { stopUnused, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
+import { starts } from "./Start.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 export function makeController(ports: ControllerPorts, previews: Previews = new Map()) {
   const { access, deliverCancel, notRunning, job, cancel, terminal, jobEvents, tunnel, service } =
     jobs(ports);
+  const sandboxes = capacity(ports, notRunning);
+  const { leave, ...bound } = bindings(ports, notRunning);
   return ComputeService.of({
     ...administration(ports, deliverCancel),
-    ...capacity(ports, notRunning),
-    ...bindings(ports, notRunning),
+    ...sandboxes,
+    ...bound,
+    ...starts(ports, sandboxes, { ...bound, leave }),
     ...snapshots(ports),
     job,
     cancel,

@@ -1022,7 +1022,10 @@ export const OrchestrationV2Run = Schema.Struct({
   ),
   delegatedCompletion: Schema.optional(OrchestrationV2DelegatedCompletionCohort),
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
-  /** The run waits for its thread's sandbox instead, made at the commit that strategy starts from. */
+  /**
+   * The run waits for its thread's sandbox instead, made at the commit that strategy starts from.
+   * Once it is ready, `workspacePreparation` is gone and this stays.
+   */
   place: Schema.optional(Schema.Literal("sandbox")),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),

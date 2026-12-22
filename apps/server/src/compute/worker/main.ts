@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import { failure } from "../Core.ts";
+import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { makeGuestWorkspace } from "../workspace/GuestWorkspace.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { encodeFrame } from "./Frames.ts";
@@ -104,6 +105,7 @@ const main = Effect.gen(function* () {
       ...makeGuestWorkspace({
         stateDir: "/var/lib/t3-compute",
         skillsDir: "/opt/t3-compute/skills",
+        attachmentsDir: attachmentsDirectory,
         user: account,
       }),
     }),

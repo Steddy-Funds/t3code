@@ -30,6 +30,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 
@@ -399,7 +400,12 @@ it.effect.each(storageCases)(
         Effect.provide(
           Layer.merge(ProviderTurnControlService.layer, RuntimeRequestService.layer).pipe(
             Layer.provide(
-              Layer.mergeAll(layerSessions, layerEvents, McpAppModelContext.layerEmpty),
+              Layer.mergeAll(
+                layerSessions,
+                layerEvents,
+                layerUnbound,
+                McpAppModelContext.layerEmpty,
+              ),
             ),
           ),
         ),

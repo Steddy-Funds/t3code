@@ -392,7 +392,11 @@ export function capacity(
           yield* store.targets.get(target.targetId),
           "provider",
         );
-        if (value.generation !== target.generation || !value.managed || value.status !== "running")
+        if (
+          value.generation !== target.generation ||
+          !value.managed ||
+          (value.status !== "running" && value.status !== "starting")
+        )
           return yield* failure("unavailable", "generation");
         const adapter = yield* getAdapter(store, value.adapterId, "stop");
         const bound: ThreadId[] = [];

@@ -274,7 +274,7 @@ export async function skillIndex(
   if (!lines.length) return "";
   const text = [
     "When a skill below applies, read its SKILL.md with read_compute_skill before proceeding.",
-    `Each skill is installed read-only at ${skillsDirectory}/${bundle.digest}/home/skills/<name>. Run its scripts from there with compute_exec.`,
+    `Each skill is installed read-only at ${skillsDirectory}/${bundle.digest}/home/skills/<name>. Run its scripts with compute_exec by their full path, and keep cwd in the workspace.`,
     ...lines,
   ].join("\n");
   if (text.length > 262_144) throw failure("invalid_request", "quota");

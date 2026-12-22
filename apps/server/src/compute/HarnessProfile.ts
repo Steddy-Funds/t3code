@@ -66,6 +66,8 @@ interface ModelRoute {
   readonly needsLogin: boolean;
 }
 
+const OWN_LOGIN: ModelRoute = { variables: [], needsLogin: true };
+
 const homeFolder = { codex: ".codex", claude: ".claude" };
 
 export const harnessHome = (
@@ -179,6 +181,8 @@ function accessOnlyLogin(provider: Harness, raw: string) {
   };
 }
 
+const loginFile = { codex: "auth.json", claude: ".credentials.json" };
+
 // Both harnesses renew a login this close to its end, and leave an earlier one alone.
 const LOGIN_MARGIN_MS = 5 * 60_000;
 
@@ -223,6 +227,27 @@ const copyLogin = Effect.fn("Compute.copyLogin")(function* (
   });
 });
 
+/** Whether a sandbox session would find a sign-in here. An expired one counts: the start renews it. */
+export const canSignIn = Effect.fn("Compute.canSignIn")(
+  function* (
+    fs: FileSystem.FileSystem,
+    provider: Harness,
+    source: NodeJS.ProcessEnv,
+    configuredHome: string | undefined,
+    route: ModelRoute = OWN_LOGIN,
+  ) {
+    const platform = yield* HostProcess.Platform;
+    if (platform === "win32") return false;
+    for (const file of managed[provider]) if (yield* fs.exists(file)) return false;
+    if (!route.needsLogin || loginVariables[provider].some((name) => source[name])) return true;
+    const home = harnessHome(provider, source, configuredHome);
+    if (!home || (provider === "claude" && platform === "darwin")) return false;
+    const login = yield* fs.readFileString(NodePath.join(home, loginFile[provider]));
+    return accessOnlyLogin(provider, login) !== undefined;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 // One disposable profile per harness. Beyond the model route, no settings, instructions, plugins, homes, session stores
 // or provider tokens go to the worker.
 export const harnessProfile = Effect.fn("Compute.harnessProfile")(
@@ -233,7 +258,7 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
     configuredHome: string | undefined,
     /** The provider's own status check, which renews the main login under the harness's lock. */
     renewLogin: Effect.Effect<unknown> = Effect.void,
-    route: ModelRoute = { variables: [], needsLogin: true },
+    route: ModelRoute = OWN_LOGIN,
   ) {
     if ((yield* HostProcess.Platform) === "win32") return yield* readsHost();
     for (const file of managed[provider]) if (yield* fs.exists(file)) return yield* readsHost();
@@ -256,7 +281,7 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
         mode: 0o600,
       });
     if (!route.needsLogin) return { cwd, profile, env, signedInUntilMs: Infinity };
-    const login = provider === "codex" ? "auth.json" : ".credentials.json";
+    const login = loginFile[provider];
     const signedInUntilMs = yield* copyLogin(
       fs,
       provider,

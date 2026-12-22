@@ -30,18 +30,16 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
   return thread;
 });
 
-/** A top-level thread of this server: no other thread, guest, workflow or server answers for it. */
-function ownPrimary(thread: OrchestrationV2AppThread) {
-  return (
-    thread.lineage.parentThreadId === null &&
-    thread.lineage.rootThreadId === thread.id &&
-    !thread.linkOrigin &&
-    !thread.delegatedFrom &&
-    !thread.workflowRun &&
-    !thread.guestShare &&
-    !thread.forkedFrom
-  );
-}
+/** No guest, workflow or other server answers for it. */
+const isLocal = (thread: OrchestrationV2AppThread) =>
+  !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;
+
+/** A top-level thread of this server that is not a fork. */
+const ownPrimary = (thread: OrchestrationV2AppThread) =>
+  thread.lineage.parentThreadId === null &&
+  thread.lineage.rootThreadId === thread.id &&
+  !thread.forkedFrom &&
+  isLocal(thread);
 
 export function trustedPrimary(thread: OrchestrationV2AppThread) {
   return (
@@ -139,6 +137,8 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  // Whether the thread above is one of the user's own. A fork of such a thread is one too.
+  let own = true;
   for (const { thread, edge } of chain.reverse()) {
     if (edge) {
       const inherited = new Set(edge.inheritedGrantIds);
@@ -154,8 +154,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
       if (grant.scope.kind === "raw" && (!trustedPrimary(thread) || edge)) continue;
       grants.push(grant);
     }
-    if (!edge && ownPrimary(thread))
+    own = edge ? own && edge.fork === true && isLocal(thread) : ownPrimary(thread);
+    if (own) {
+      grants = grants.filter(({ issuer }) => issuer !== "setting");
       grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
+    }
     grants = scopeGrants(grants, runtimeMode, interactionMode);
   }
   if (actor.kind === "thread" && actor.modeLimit) {

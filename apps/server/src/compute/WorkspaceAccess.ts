@@ -22,6 +22,7 @@ import {
   sameTarget,
   sandboxScope,
 } from "./Core.ts";
+import { hasEnded } from "./Placement.ts";
 import { channel, liveTarget, type ControllerPorts } from "./Routing.ts";
 
 export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function* (
@@ -66,6 +67,15 @@ export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
   return binding;
 }, publicResult);
 
+/** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
+export const isGone = Effect.fn("ComputeController.isGone")(function* (
+  store: ControllerPorts["store"],
+  { target }: ComputeBinding,
+) {
+  const row = yield* store.targets.get(target.targetId);
+  return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
+});
+
 export const workspaceId = () => ComputeWorkspaceId.make(operationId());
 
 export function workspaceAccess(
@@ -98,7 +108,8 @@ export function workspaceAccess(
         !roots.every((root) => scope.roots.includes(root))
       )
         return yield* failure("denied", "grant");
-      yield* openThread(ports.store, threadId);
+      // Settling a thread ends its work, not the saving of it.
+      if (permission !== "capture") yield* openThread(ports.store, threadId);
       const { status } = yield* readBinding(ports.store, threadId, revision);
       if (!status.binding) return yield* failure("stale_binding", "workspace");
       if (

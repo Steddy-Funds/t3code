@@ -27,6 +27,7 @@ import {
   type ComputeProvider,
   ComputeProviderInstanceId,
   type ComputeSandboxTarget,
+  type ComputeSkillSource,
   type ComputeSnapshotEntry,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
@@ -58,6 +59,7 @@ import { failure, fingerprint, ref } from "./Core.ts";
 import { recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
+import { stopUnused, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
@@ -216,6 +218,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
     stops: false,
+    skills: null as ComputeSkillSource | null,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
   };
@@ -379,6 +382,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
       authorize: authorizeOperation,
     },
     workspaces: {
+      approvedSkills: () => Effect.sync(() => state.skills),
+      skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       prepare: (access) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
@@ -393,12 +398,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access) =>
         Effect.succeed({
-          digest: "d".repeat(64),
+          digest: fingerprint(access.workspaceId),
           workspaceId: access.workspaceId,
           revision: 2,
           policyRevision: 1,
           checkpointId: null,
-          bases: [{ root: roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
+          bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
           entries: [
             {
               root: 0,
@@ -412,14 +417,33 @@ const fixture = Effect.fn("compute.fixture")(function* (
           withheldCount: 5000,
           verifiedAtMs: now,
         }),
+      commits: (from, { apply }) =>
+        ("request" in from
+          ? from.request({ kind: "commits", start: "a".repeat(40), tip: null })
+          : Effect.void
+        ).pipe(
+          Effect.as({
+            ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
+            branch: "t3/thread",
+            base: "a".repeat(40),
+            head: "b".repeat(40),
+            applied: apply,
+            commits: [],
+            ciFiles: [],
+            uncommitted: 0,
+            problems: [],
+          }),
+        ),
       restore: (access, manifest) =>
-        Effect.succeed({
-          workspaceId: access.workspaceId,
-          target: access.target,
-          roots,
-          revision: manifest.revision,
-          snapshotDigest: manifest.digest,
-        }),
+        state.fail
+          ? Effect.fail(failure("unavailable", "workspace"))
+          : Effect.succeed({
+              workspaceId: access.workspaceId,
+              target: access.target,
+              roots,
+              revision: manifest.revision,
+              snapshotDigest: manifest.digest,
+            }),
     },
   };
   return {
@@ -660,6 +684,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     const { service, state, store } = yield* fixture([]);
     yield* service.setBudget(admin, budget);
     state.hourlyMicros = 1;
+    state.skills = { repository: "example.test/skills", commit: "c".repeat(40), selection: ["a"] };
     // A listing during the create shows the sandbox before the provider's answer names it as ours.
     state.targets = [{ ...target("created"), managed: false, cost: { kind: "unknown" } }];
     state.whileCreating = service.list(owner, { threadId }).pipe(Effect.ignore);
@@ -716,6 +741,20 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
       clientRequestId: "child",
       operation: { kind: "exec", cwd: ".", command: "check", detached: true },
     });
+    // The approved skills came with it. A child reads those it has not turned off.
+    const skill = (name: string) =>
+      service.dispatch(other, {
+        threadId: otherId,
+        bindingRevision: child.revision,
+        clientRequestId: name,
+        operation: { kind: "skill", name, path: "SKILL.md" },
+      });
+    assert.equal((yield* skill("on")).kind, "content");
+    assert.equal((yield* skill("off").pipe(Effect.flip)).reason, "skill_bundle");
+    const skills = context.grants.flatMap(({ scope }) =>
+      scope.kind === "sandbox" ? [scope.skills] : [],
+    );
+    assert.deepEqual(skills, [state.skills]);
     const jobs = yield* store.jobs.forTarget(created.targetId);
     assert.lengthOf(jobs, 3);
     for (const { value } of jobs)
@@ -737,6 +776,112 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     assert.lengthOf(yield* store.holds.forTarget(created.targetId), 0);
     assert.deepEqual(yield* spent, [0, 1]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["hourly", "free"] as const)("stops an unused %s sandbox", (price) =>
+  Effect.gen(function* () {
+    const { ports, state, store, calls, grant } = yield* fixture([]);
+    const minute = 60_000;
+    const until = now + 240 * minute;
+    const previews: Previews = new Map();
+    const service = makeController(ports, previews);
+    const { policy } = budget;
+    const limits = { ...policy, capMicros: 4, endsAtMs: until, maxTtlSeconds: 14_400 };
+    yield* service.setBudget(admin, { ...budget, policy: limits });
+    const scope = { kind: "create" as const, adapterId: docker.adapterId, products: ["small"] };
+    yield* revokeCreate(store);
+    yield* store.grants.insert({ ...grant("long", scope), expiresAtMs: until });
+    state.hourlyMicros = price === "hourly" ? 1 : null;
+    const paid = { ...create, ttlSeconds: 14_400, maxCostMicros: 4 };
+    const created = yield* service.create(owner, paid);
+    state.targets = [created];
+    const { revision } = yield* service.bind(owner, { ...bind, target: ref(created) });
+    const thread = { threadId, bindingRevision: revision };
+    const started = yield* service.dispatch(owner, {
+      ...thread,
+      clientRequestId: "service",
+      operation: { kind: "service", cwd: ".", command: "serve", port: 3000 },
+    });
+    if (started.kind !== "job") return assert.fail("a service must have a job");
+    yield* recordStatus(store, started.job.jobId, { state: "running", handle: "process" });
+
+    let reachable = true;
+    let tries = 0;
+    yield* stopUnused(ports, previews, (actor, input) => {
+      tries++;
+      return reachable
+        ? service.capture(actor, input)
+        : Effect.fail(failure("unavailable", "channel"));
+    }).pipe(Effect.forkScoped);
+    const at = Effect.fnUntraced(function* (minutes: number) {
+      for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
+        const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+        const cost = { ...docker.cost, validUntilMs: until };
+        const live = { lastPingAtMs: time, sample: seen, ...(price === "free" && { cost }) };
+        state.targets = state.targets.map((listed) => ({ ...listed, ...live }));
+        const row = yield* store.targets.get(created.targetId);
+        if (row) yield* store.targets.replace({ ...row.value, ...live }, row.version);
+        time += minute / 6;
+        yield* TestClock.setTime(time);
+      }
+      return calls.includes("stop");
+    });
+
+    // Someone looks at its page. The service alone does not keep it.
+    const watching = yield* service
+      .tunnel(admin, { threadId, serviceJobId: started.job.jobId, port: 3000 }, Stream.never)
+      .pipe(Stream.runDrain, Effect.forkScoped);
+    assert.isFalse(yield* at(70));
+    yield* Fiber.interrupt(watching);
+    // A run too short for any look to see it.
+    const run = runOf(threadId, { endedAtMs: now + 80 * minute, outcome: "succeeded" });
+    yield* store.runs.insert({ ...run, target: ref(created) });
+    assert.isFalse(yield* at(135));
+    const [idle] = (yield* service.inventory(admin)).items;
+    assert.equal(idle?.idleSinceMs, now + 80 * minute);
+
+    reachable = false;
+    assert.equal(tries, 0);
+    assert.isFalse(yield* at(142));
+    assert.equal(tries, price === "hourly" ? 1 : 0);
+    reachable = true;
+    assert.equal(yield* at(146), price === "hourly");
+    if (price === "free") {
+      // A fork that still works here keeps it, from its source's agent too.
+      const edge = {
+        threadId: otherId,
+        parentThreadId: threadId,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        inheritedGrantIds: [],
+        fork: true,
+        createdAtMs: now,
+      };
+      yield* store.delegations.insert(edge);
+      yield* service.bind(other, { ...bind, threadId: otherId, target: ref(created) });
+      const early = { threadId, clientRequestId: "early", target: ref(created) };
+      assert.equal((yield* service.stop(owner, early).pipe(Effect.flip)).code, "busy");
+      const settle = (id: ThreadId, minutes: number) =>
+        store.transaction(
+          applySettlement(store, {
+            threadId: id,
+            sequence: 1,
+            settledAtMs: now + minutes * minute,
+          }),
+        );
+      yield* settle(threadId, 146);
+      assert.isFalse(yield* at(148));
+      yield* settle(otherId, 148);
+      assert.isFalse(yield* at(148.5));
+      assert.isTrue(yield* at(150));
+    }
+    const status = yield* service.binding(owner, { threadId });
+    assert.equal(status.connection, "stopped");
+    assert.equal(status.stoppedByT3?.reason, price === "hourly" ? "idle" : "settled");
+    assert.isAtLeast(status.stoppedByT3?.atMs ?? 0, now + 145 * minute);
+    assert.isNotNull(status.binding?.snapshotDigest);
+    assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("retains ambiguous create exposure across retries without a second provider call", () =>
@@ -1155,15 +1300,6 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
     const digest = result.snapshot.digest;
     const again = { threadId, bindingRevision: status.revision, clientRequestId: "unchanged" };
     assert.deepEqual(yield* service.capture(owner, again), result);
-    // Its sandbox stops. The snapshot is still there to read and to continue from.
-    state.targets = [{ ...docker, channelReady: false, connection: "lost" }, boat];
-    yield* service.list(owner, { threadId });
-    assert.equal((yield* service.binding(owner, { threadId })).connection, "stopped");
-    const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
-    assert.equal(page.entries[0]?.value.kind, "deleted");
-    assert.equal(page.snapshot.withheldCount, 5000);
-    assert.lengthOf(page.withheld, 100);
-    assert.deepEqual(page.withheld[0], { root: 0, path: ".env.0" });
     const replace = {
       threadId,
       bindingRevision: status.revision,
@@ -1175,7 +1311,16 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
       (yield* service.replace(owner, replace).pipe(Effect.flip)).code,
       "approval_required",
     );
-    const restored = yield* service.replace(admin, { ...replace, acceptRecoveryGap: true });
+    // Its sandbox stops. The snapshot is still there to read and to continue from.
+    state.targets = [{ ...docker, channelReady: false, connection: "lost" }, boat];
+    yield* service.list(owner, { threadId });
+    assert.equal((yield* service.binding(owner, { threadId })).connection, "stopped");
+    const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
+    assert.equal(page.entries[0]?.value.kind, "deleted");
+    assert.equal(page.snapshot.withheldCount, 5000);
+    assert.lengthOf(page.withheld, 100);
+    assert.deepEqual(page.withheld[0], { root: 0, path: ".env.0" });
+    const restored = yield* service.replace(owner, replace);
     assert.equal(restored.binding?.target.targetId, boat.targetId);
     assert.notEqual(restored.binding?.workspaceId, status.binding?.workspaceId);
     assert.equal(restored.binding?.snapshotDigest, digest);
@@ -1185,6 +1330,61 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
         .pipe(Effect.flip)).code,
       "stale_binding",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("goes on in a new sandbox from the last snapshot once the old one is gone", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const { revision } = yield* service.bind(other, { ...bind, threadId: otherId });
+    yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "last" });
+    const next = { threadId, bindingRevision, target: ref(boat) };
+    const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
+    assert.equal((yield* go("early").pipe(Effect.flip)).code, "busy");
+    const work = { threadId, bindingRevision, apply: true };
+    assert.isTrue((yield* service.commits(owner, work)).applied);
+    // An agent has its own branches. Only a person can choose one of the project's.
+    const main = { ...work, branch: "main" };
+    assert.equal((yield* service.commits(owner, main).pipe(Effect.flip)).code, "denied");
+    assert.notProperty(yield* service.commits(admin, main), "savedAtMs");
+    state.unknown = true;
+    assert.equal((yield* service.commits(owner, work).pipe(Effect.flip)).code, "unavailable");
+    assert.equal((yield* service.commits(admin, work)).savedAtMs, now);
+    state.unknown = false;
+
+    const old = (yield* store.targets.get(docker.targetId))!;
+    const stopped = { ...old.value, status: "stopped" as const };
+    yield* store.targets.replace(stopped, old.version);
+    state.targets = [stopped, boat];
+    for (const { value, version } of yield* store.grants.forThread(threadId))
+      if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
+        yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
+    assert.equal((yield* service.commits(admin, work)).savedAtMs, now);
+    state.fail = true;
+    assert.equal((yield* go("lost").pipe(Effect.flip)).code, "unavailable");
+    const kept = yield* service.binding(owner, { threadId });
+    assert.deepInclude(kept.binding, { state: "bound", target: ref(docker) });
+    state.fail = false;
+    const { status, savedAtMs, withheldCount } = yield* go("now");
+    assert.deepInclude(status.binding, { state: "bound", target: ref(boat) });
+    assert.equal(status.binding?.snapshotDigest, kept.binding?.snapshotDigest);
+    assert.deepEqual([savedAtMs, withheldCount], [now, 5000]);
+
+    // Nothing was saved, so it starts from a commit again.
+    const unsaved = { ...next, threadId: otherId, bindingRevision: revision };
+    assert.deepInclude(
+      yield* service.continueIn(other, { ...unsaved, clientRequestId: "a" }).pipe(Effect.flip),
+      { code: "not_found", reason: "digest" },
+    );
+    const again = yield* service.bind(other, {
+      ...bind,
+      threadId: otherId,
+      expectedRevision: revision,
+      clientRequestId: "b",
+      target: ref(boat),
+    });
+    assert.deepInclude(again.binding, { state: "bound", target: ref(boat) });
   }).pipe(Effect.provide(layer)),
 );
 

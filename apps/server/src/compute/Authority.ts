@@ -222,15 +222,15 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     if (own) {
       // Only the right to create ends with the setting. A sandbox made by it stays usable.
       grants = grants.filter(
-        (grant) =>
-          !isShared(grant) && (grant.issuer !== SETTING || grant.scope.kind !== "create"),
+        (grant) => !isShared(grant) && (grant.issuer !== SETTING || grant.scope.kind !== "create"),
       );
       // The first right to a sandbox names the folder, so its own come before the inherited ones.
       grants.unshift(...(yield* sharedGrants(store, thread.id, now)));
       grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     }
     const link = edge ? undefined : linkOf(thread);
-    if (link !== undefined) grants.push(...(yield* createWithoutAsking(store, thread.id, now, link)));
+    if (link !== undefined)
+      grants.push(...(yield* createWithoutAsking(store, thread.id, now, link)));
     grants.unshift(...direct);
     grants = inMode(grants);
   }

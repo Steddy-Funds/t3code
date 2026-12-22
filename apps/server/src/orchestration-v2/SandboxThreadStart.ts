@@ -198,9 +198,7 @@ export const make = Effect.gen(function* () {
       initialMessage &&
       linkOrigin &&
       place !== "machine" &&
-      !(yield* compute
-        .linkMayStart(linkOrigin.sessionId)
-        .pipe(Effect.orElseSucceed(() => false)))
+      !(yield* compute.linkMayStart(linkOrigin.sessionId).pipe(Effect.orElseSucceed(() => false)))
         ? linkOrigin
         : undefined;
     const rule = !initialMessage ? "message" : refusedLink ? "link" : inFolder ? "folder" : null;

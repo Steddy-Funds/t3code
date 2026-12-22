@@ -89,9 +89,7 @@ export function hub(
     const row = yield* store.targets.get(target.targetId);
     if (
       !row ||
-      !receipts.some(
-        ({ value }) => value.verb === "create" && value.link === link && isLent(value),
-      )
+      !receipts.some(({ value }) => value.verb === "create" && value.link === link && isLent(value))
     )
       return yield* failure("not_found", "provider");
     if (!sameTarget(row.value, target)) return yield* failure("stale_binding", "generation");

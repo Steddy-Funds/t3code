@@ -35,14 +35,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { effectiveAuthority, ownPrimary, readThread } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import {
-  admin,
-  failure,
-  fingerprint,
-  linkOfIssuer,
-  publicResult,
-  sameTarget,
-} from "./Core.ts";
+import { admin, failure, fingerprint, linkOfIssuer, publicResult, sameTarget } from "./Core.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(

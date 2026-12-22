@@ -124,6 +124,7 @@ export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
       bringChildWork: () => Effect.succeed(null),
       onBindingChange: () => Effect.void,
       startPlace: () => Effect.succeed(null),
+      linkMayStart: () => Effect.succeed(false),
       authority: () => Effect.fail(failure("denied")),
     }),
     layerEmptyStore,

@@ -42,10 +42,7 @@ export const refusalKey = (target: ComputeTargetRef) => fingerprint(ref(target))
 const isBorrowed = ({ quote }: ComputeReceipt) => quote?.source === "included";
 
 /** How long a sandbox may run at most, or null for one whose end somebody chose. */
-export const latestEnd = (
-  budget: ComputeBudget | undefined,
-  receipt: ComputeReceipt,
-) => {
+export const latestEnd = (budget: ComputeBudget | undefined, receipt: ComputeReceipt) => {
   const { adapterId, clientRequestId, createdAtMs } = receipt;
   const policy = budget?.policy;
   if (
@@ -233,11 +230,10 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
         }).pipe(
           Effect.tap(() => Effect.sync(() => retryAt.set(key, now + retryAfter))),
           Effect.andThen(isBorrowed(receipt) ? nameOf(target) : Effect.undefined),
-          Effect.map(
-            (machine): ComputeStartProblem =>
-              machine === undefined
-                ? { reason: error.reason === "signed_out" ? "signed_out" : "other" }
-                : { reason: lendersProblem(error), machine },
+          Effect.map((machine): ComputeStartProblem =>
+            machine === undefined
+              ? { reason: error.reason === "signed_out" ? "signed_out" : "other" }
+              : { reason: lendersProblem(error), machine },
           ),
         ),
       ),

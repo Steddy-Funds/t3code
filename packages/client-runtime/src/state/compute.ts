@@ -578,7 +578,9 @@ function cannotExtendThere(
         msg`It can’t run longer because the spending limit on ${{ machine }} is reached.`,
       );
     case "limits_ended":
-      return resolve(msg`It can’t run longer because the spending limits on ${{ machine }} end then.`);
+      return resolve(
+        msg`It can’t run longer because the spending limits on ${{ machine }} end then.`,
+      );
     case "time_limit":
       return resolve(
         msg`It reaches its time limit then. Raise the limit in the sandbox settings of ${{ machine }}, and it runs on.`,
@@ -588,11 +590,11 @@ function cannotExtendThere(
         msg`It can’t run longer because its provider on ${{ machine }} is signed out.`,
       );
     case "not_allowed":
-      return resolve(msg`It can’t run longer because ${{ machine }} no longer lends to this machine.`);
-    case "machine_version":
       return resolve(
-        msg`It can’t run longer until T3 Code is updated on ${{ machine }}.`,
+        msg`It can’t run longer because ${{ machine }} no longer lends to this machine.`,
       );
+    case "machine_version":
+      return resolve(msg`It can’t run longer until T3 Code is updated on ${{ machine }}.`);
     default:
       return resolve(msg("It can’t run longer."));
   }

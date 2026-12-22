@@ -15119,6 +15119,32 @@
   "921fc5ec4c3fb92d": ["Stopped ", ["time"], " because nobody used it."],
   "9b3f4da5650c4eca": ["Stopped ", ["time"], " in T3 Code."],
   "6f47c94508a62c91": ["Stopped ", ["time"], " when its threads were settled."],
+  "2168720bbfb909bd": [
+    "It can’t run longer because the spending limit on ",
+    ["machine"],
+    " is reached."
+  ],
+  "cce0e16710a3d998": [
+    "It can’t run longer because the spending limits on ",
+    ["machine"],
+    " end then."
+  ],
+  "bfadd80d2c5cd5e3": [
+    "It reaches its time limit then. Raise the limit in the sandbox settings of ",
+    ["machine"],
+    ", and it runs on."
+  ],
+  "a807cf66a850c529": [
+    "It can’t run longer because its provider on ",
+    ["machine"],
+    " is signed out."
+  ],
+  "a5ecc3ca06af4fc3": [
+    "It can’t run longer because ",
+    ["machine"],
+    " no longer lends to this machine."
+  ],
+  "75f22772f95c0a3a": ["It can’t run longer until T3 Code is updated on ", ["machine"], "."],
   "b03cee2b5edecfd7": "It can’t run longer because the spending limit is reached.",
   "864c5656e0b9d1cc": "It can’t run longer because the spending limits end then.",
   "0ea28fe1f8764b5f": "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",

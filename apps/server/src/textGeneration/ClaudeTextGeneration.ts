@@ -326,7 +326,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             operation,
             {
               type: "user",
-              message: { role: "user", content: [{ type: "text", text: promptText }, ...imageBlocks] },
+              message: {
+                role: "user",
+                content: [{ type: "text", text: promptText }, ...imageBlocks],
+              },
             },
             "Failed to encode Claude CLI input.",
           )}\n`

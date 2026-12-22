@@ -1,7 +1,6 @@
 import type {
   ComputeCaptureInput,
   ComputeCaptureResult,
-  ComputeDigest,
   ComputeFailure,
   ComputeOffloadInput,
   ComputeRunInput,
@@ -11,9 +10,12 @@ import type {
   ComputeWorkspaceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
-import type { ComputeActor, ComputeAuthority, ComputeCommitsRequest } from "./ComputePorts.ts";
+import { commitsOut } from "./Commits.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
   failure,
   fingerprint,
@@ -29,13 +31,7 @@ import {
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
-import {
-  checkBound,
-  isGone,
-  matchesWorkspace,
-  verifyAccess,
-  workspaceAccess,
-} from "./WorkspaceAccess.ts";
+import { checkBound, matchesWorkspace, verifyAccess, workspaceAccess } from "./WorkspaceAccess.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, checkpointId, withheldCount, verifiedAtMs } = manifest;
@@ -105,10 +101,21 @@ export function snapshots(ports: ControllerPorts) {
     locks.set(id, lock);
     return lock;
   };
+  const { commits, bringCommits, noteWork } = commitsOut(ports, lockOf);
   const capture = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* captureOnce(actor, input);
-    return yield* lockOf(binding.workspaceId).withPermit(captureOnce(actor, input));
+    const exit = yield* Effect.exit(
+      lockOf(binding.workspaceId).withPermit(captureOnce(actor, input)),
+    );
+    // A capture that needs a decision still leaves the commits readable. A lost sandbox does not.
+    if (Option.getOrNull(Exit.findErrorOption(exit))?.code !== "unavailable")
+      yield* noteWork(actor, input).pipe(
+        Effect.catch(({ code, reason }) =>
+          Effect.logDebug("Sandbox commits not read", { threadId: input.threadId, code, reason }),
+        ),
+      );
+    return yield* exit;
   }, publicResult);
   const captureOnce = Effect.fn("ComputeService.capture")(function* (
     actor: ComputeActor,
@@ -211,38 +218,6 @@ export function snapshots(ports: ControllerPorts) {
     return { kind: "captured", snapshot: summary(result) };
   }, publicResult);
 
-  const commits = Effect.fn("ComputeService.commits")(function* (
-    actor: ComputeActor,
-    input: ComputeCommitsRequest,
-  ) {
-    const { threadId, bindingRevision, branch } = input;
-    const authority = yield* policy.resolve(actor, threadId);
-    const person = actor.kind === "client";
-    if (!person && branch && !branch.startsWith("t3/"))
-      return yield* failure("denied", "permission");
-    // An agent must hear that its newest commits are out of reach. A person sees how old these are.
-    const saved = Effect.fnUntraced(function* (digest: ComputeDigest | null) {
-      const { value } = yield* required(
-        digest ? yield* store.snapshots.get(digest) : null,
-        "digest",
-      );
-      return yield* ports.workspaces.commits(value, input);
-    });
-    const { status } = yield* readBinding(store, threadId, bindingRevision);
-    if (person && status.binding && (yield* isGone(store, status.binding)))
-      return yield* saved(status.binding.snapshotDigest);
-    const binding = yield* checkBound(ports, authority, bindingRevision);
-    const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    return yield* lockOf(binding.workspaceId)
-      .withPermit(ports.workspaces.commits(access, input))
-      .pipe(
-        Effect.catchIf(
-          (error) => person && error.code === "unavailable" && error.reason !== "storage",
-          () => saved(binding.snapshotDigest),
-        ),
-      );
-  }, publicResult);
-
   const snapshot = Effect.fn("ComputeService.snapshot")(function* (
     actor: ComputeActor,
     input: ComputeSnapshotInput,
@@ -272,5 +247,5 @@ export function snapshots(ports: ControllerPorts) {
     if (value.threadId !== input.threadId) return yield* failure("denied", "permission");
     return value;
   }, publicResult);
-  return { capture, commits, snapshot, runRecord };
+  return { capture, commits, bringCommits, snapshot, runRecord };
 }

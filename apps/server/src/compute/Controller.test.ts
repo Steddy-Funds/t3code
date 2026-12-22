@@ -213,6 +213,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
   const requests: ComputeWorkerRequest[] = [];
   const state = {
     unknown: false,
+    title: "thread",
+    brought: [] as string[],
+    pushed: [] as string[],
     unlisted: false,
     revoked: false,
     fail: false,
@@ -424,14 +427,29 @@ const fixture = Effect.fn("compute.fixture")(function* (
           withheldCount: 5000,
           verifiedAtMs: now,
         }),
-      commits: (from, { apply }) =>
-        ("request" in from
-          ? from.request({ kind: "commits", start: "a".repeat(40), tip: null })
-          : Effect.void
-        ).pipe(
-          Effect.as({
+      branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
+      branch: (_threadId, branch) =>
+        Effect.succeed({
+          branchState: state.pushed.includes(branch)
+            ? "pushed"
+            : state.brought.includes(branch)
+              ? "here"
+              : "none",
+          remote: "forge.test/owner/project",
+        }),
+      push: (_threadId, { branch }) =>
+        Effect.sync(() => {
+          state.pushed.push(branch);
+          return { pushed: true };
+        }),
+      commits: (from, { apply, own, branch = own }) =>
+        Effect.gen(function* () {
+          if ("request" in from)
+            yield* from.request({ kind: "commits", start: "a".repeat(40), tip: null });
+          if (apply) state.brought.push(branch);
+          return {
             ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
-            branch: "t3/thread",
+            branch,
             base: "a".repeat(40),
             head: "b".repeat(40),
             applied: apply,
@@ -439,8 +457,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
             ciFiles: [],
             uncommitted: 0,
             problems: [],
-          }),
-        ),
+          };
+        }),
       restore: (access, manifest) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
@@ -1416,6 +1434,38 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps the first name a thread's commits came out under, whoever gave it", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const bound = { threadId, bindingRevision };
+    const work = Effect.map(service.binding(owner, { threadId }), (status) => status.work);
+    yield* service.capture(owner, { ...bound, clientRequestId: "turn" });
+    assert.deepInclude(yield* work, { branch: "t3/thread", branchState: "none" });
+    state.title = "renamed";
+    assert.equal((yield* service.commits(owner, bound)).branch, "t3/renamed");
+
+    const expectedHead = "b".repeat(40);
+    const typed = { ...bound, branch: "topic/mine", expectedHead, push: false };
+    yield* service.bringCommits(admin, typed);
+    assert.deepInclude(yield* work, { branch: "topic/mine", branchState: "here", named: true });
+    state.title = "renamed again";
+    const named = { ...bound, name: "other", push: true };
+    const pushed = yield* service.bringCommits(owner, named);
+    assert.deepInclude(pushed, { branch: "topic/mine", pushed: true });
+    assert.deepEqual(state.pushed, ["topic/mine"]);
+
+    // A second branch is the person's own. The thread stays on its first, even once that is gone.
+    yield* service.bringCommits(admin, { ...typed, branch: "topic/second" });
+    state.brought = [];
+    state.pushed = [];
+    yield* service.capture(owner, { ...bound, clientRequestId: "later" });
+    assert.deepInclude(yield* work, { branch: "topic/mine", branchState: "none", named: true });
+    yield* service.unbind(admin, { ...bound, clientRequestId: "leave" });
+    assert.deepInclude(yield* work, { branch: "topic/mine", newCommits: 0 });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("goes on in a new sandbox from the last snapshot once the old one is gone", () =>
   Effect.gen(function* () {
     const { service, state, store } = yield* fixture([docker, boat]);
@@ -1425,15 +1475,15 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     const next = { threadId, bindingRevision, target: ref(boat) };
     const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
     assert.equal((yield* go("early").pipe(Effect.flip)).code, "busy");
-    const work = { threadId, bindingRevision, apply: true };
-    assert.isTrue((yield* service.commits(owner, work)).applied);
+    const work = { threadId, bindingRevision, push: false };
+    assert.isTrue((yield* service.bringCommits(owner, work)).applied);
     // An agent has its own branches. Only a person can choose one of the project's.
     const main = { ...work, branch: "main" };
-    assert.equal((yield* service.commits(owner, main).pipe(Effect.flip)).code, "denied");
-    assert.notProperty(yield* service.commits(admin, main), "savedAtMs");
+    assert.equal((yield* service.bringCommits(owner, main).pipe(Effect.flip)).code, "denied");
+    assert.notProperty(yield* service.bringCommits(admin, main), "savedAtMs");
     state.unknown = true;
-    assert.equal((yield* service.commits(owner, work).pipe(Effect.flip)).code, "unavailable");
-    assert.equal((yield* service.commits(admin, work)).savedAtMs, now);
+    assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
+    assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     state.unknown = false;
 
     const old = (yield* store.targets.get(docker.targetId))!;
@@ -1443,7 +1493,7 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     for (const { value, version } of yield* store.grants.forThread(threadId))
       if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
         yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
-    assert.equal((yield* service.commits(admin, work)).savedAtMs, now);
+    assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     state.fail = true;
     assert.equal((yield* go("lost").pipe(Effect.flip)).code, "unavailable");
     const kept = yield* service.binding(owner, { threadId });
@@ -1915,7 +1965,8 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.notEqual(first.job.workspaceId, initial.binding?.workspaceId);
     assert.deepEqual(first.job.target, ref(boat));
     assert.deepEqual(yield* service.offload(owner, input), first);
-    assert.lengthOf(requests, 1);
+    const jobs = requests.filter(({ command }) => command.kind !== "commits");
+    assert.lengthOf(jobs, 1);
     const { binding: current, targetName } = yield* service.binding(owner, { threadId });
     assert.equal(targetName, docker.name);
     assert.deepEqual(current?.target, initial.binding?.target);

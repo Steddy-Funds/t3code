@@ -31,6 +31,8 @@ export function computeHandlers(compute: ComputeService["Service"], actor: Compu
     [WS_METHODS.computeTerminal]: handle(compute.terminal),
     [WS_METHODS.computeJobEvents]: handle(compute.jobEvents),
     [WS_METHODS.computeCapture]: handle(compute.capture),
+    [WS_METHODS.computeCommits]: handle(compute.commits),
+    [WS_METHODS.computeBringCommits]: handle(compute.bringCommits),
     [WS_METHODS.computeSnapshot]: handle(compute.snapshot),
     [WS_METHODS.computeOffload]: handle(compute.offload),
     [WS_METHODS.computeReplace]: handle(compute.replace),

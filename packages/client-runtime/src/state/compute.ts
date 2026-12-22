@@ -122,6 +122,13 @@ export function createComputeEnvironmentAtoms<R, E>(
     tag: WS_METHODS.computeSnapshot,
     idleTtlMs: 0,
   });
+  // A sandbox's agent goes on committing, so what was shown before is no longer it.
+  const commits = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:commits",
+    tag: WS_METHODS.computeCommits,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
   // The server records no reads, so every one may carry the same request id.
   const readFile = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:read-file",
@@ -187,6 +194,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     targets,
     grants,
     snapshot,
+    commits,
     readFile,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     /** Whether this connection administers sandboxes there: the inventory's own scopes. */
@@ -198,6 +206,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     unbind: command(WS_METHODS.computeUnbind),
     replace: command(WS_METHODS.computeReplace),
     capture: command(WS_METHODS.computeCapture),
+    bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),
     lease: command(WS_METHODS.computeLease),
     release: command(WS_METHODS.computeRelease),

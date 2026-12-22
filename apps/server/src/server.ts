@@ -704,6 +704,7 @@ const layerCompute = ComputeLayer.layer.pipe(
       ProjectStore.layer,
       AuthSessions.layer,
       PeerLinks.layer.pipe(Layer.provide(layerServerSettings)),
+      GitVcsDriver.layer,
     ),
   ),
   Layer.provide(layerServerSettings),

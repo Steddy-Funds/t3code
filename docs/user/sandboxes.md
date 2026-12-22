@@ -84,7 +84,7 @@ Some work needs what only your machine has: a login, a tool, Docker, or a device
 You can do the same: open **Sandbox…** and choose **Switch to** your machine, or use the button above the composer on phones and tablets.
 
 - **It takes effect with the next message**, never in the middle of a turn. When the agent asked for it, T3 Code goes on by itself. Until then you can cancel.
-- **The sandbox is saved first.** Its commits come to a branch in your project. Files in no commit stay in the save. If something can't be saved, the thread stays in its sandbox and says why.
+- **The sandbox is saved first.** Its commits come to a branch in your project. Files in no commit stay in the save, except files Git ignores and files that hold credentials, which are lost when the sandbox stops. If something can't be saved, the thread stays in its sandbox and says why.
 - **On the machine, the agent works in the project's folder** as in any other thread there, beside your own uncommitted changes. The header and the line above the message box name the machine for as long as it works there, and the conversation shows each switch.
 - **Back to a sandbox** ends it with one click. The new sandbox starts with the files of the last one and the commits made on the machine. Changes the agent didn't commit there stay in the project's folder.
 

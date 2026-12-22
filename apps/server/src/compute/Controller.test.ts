@@ -256,7 +256,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     targets,
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
-    whileRestoring: Effect.void,
+    whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
   };
   let changes = 1;
   const readFile = { kind: "dispatch", operation: { kind: "read", path: "file" } } as const;

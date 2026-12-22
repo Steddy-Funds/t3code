@@ -137,13 +137,17 @@ const readClaudeCancelledSubagentResumeTranscript = Effect.fn(
             ...frame.message,
             message: {
               ...frame.message.message,
+              // T3's own words are a block apart from what the user typed.
               content: [
-                "Note: the T3 server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:",
-                "- subagent: Audit src/math.ts (id a44c0ed810da9e4f3; resume it with SendMessage to 'a44c0ed810da9e4f3')",
-                "",
-                "User message:",
-                frame.message.message.content,
-              ].join("\n"),
+                {
+                  type: "text",
+                  text: [
+                    "Note: the T3 server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:",
+                    "- subagent: Audit src/math.ts (id a44c0ed810da9e4f3; resume it with SendMessage to 'a44c0ed810da9e4f3')",
+                  ].join("\n"),
+                },
+                { type: "text", text: `User message:\n${frame.message.message.content}` },
+              ],
             },
           },
         },

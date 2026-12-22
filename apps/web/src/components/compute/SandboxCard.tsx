@@ -162,7 +162,7 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
 
 function Cube({
   tone,
-  icon = <BoxIcon aria-hidden />,
+  icon,
   label,
   hint,
   words,
@@ -204,7 +204,7 @@ function Cube({
         }
         label={hint}
       >
-        {icon}
+        {icon ?? <BoxIcon aria-hidden />}
         {words ? <span className="max-sm:hidden">{words}</span> : null}
       </SharedTooltipTrigger>
       <PopoverPopup align="start" width="md">

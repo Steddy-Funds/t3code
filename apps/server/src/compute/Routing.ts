@@ -21,6 +21,7 @@ import type {
 } from "./ComputePorts.ts";
 import {
   failure,
+  fingerprint,
   operationId,
   publicResult,
   required,
@@ -28,7 +29,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
-import { isFresh } from "./Placement.ts";
+import { connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
   readonly environmentId: EnvironmentId;
@@ -175,13 +176,19 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
         if (row?.value.status === "stopping" && target.status === "running") continue;
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
-      // A missing page or failed refresh removes eligibility. It never proves a job stopped, unless
-      // the sandbox was already on its way out.
-      for (const row of known) {
-        if (found.has(row.value.targetId)) continue;
-        const status = incoming && row.value.status === "stopping" ? "deleted" : row.value.status;
-        if (row.value.channelReady || status !== row.value.status)
-          yield* store.targets.replace({ ...row.value, status, channelReady: false }, row.version);
+      for (const { value, version } of known) {
+        if (found.has(value.targetId) || value.status === "deleted") continue;
+        // A listing is complete or fails. One that failed says nothing about a sandbox or its jobs.
+        const next: ComputeSandboxTarget = incoming
+          ? { ...value, status: "deleted", channelReady: false }
+          : {
+              ...value,
+              channelReady: false,
+              ...(value.connection !== "lost" && {
+                connection: isFresh(value, receivedAtMs) ? "connecting" : "unreachable",
+              }),
+            };
+        if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
     }),
   );
@@ -197,4 +204,22 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
     ({ value }) => refreshAdapter(ports, value, authority),
     { concurrency: 4, discard: true },
   );
+}, publicResult);
+
+/** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */
+export const awaitConnection = Effect.fn("ComputeController.awaitConnection")(function* (
+  ports: ControllerPorts,
+  authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+  target: ComputeTargetRef,
+) {
+  const until = (yield* Clock.currentTimeMillis) + 30_000;
+  while (true) {
+    const now = yield* Clock.currentTimeMillis;
+    const row = yield* ports.store.targets.get(target.targetId);
+    const connection = connectionOf(row?.value, target, now);
+    if (connection === "stopped") return yield* failure("unavailable", "generation");
+    if (connection !== "connecting" || now >= until) return;
+    yield* Effect.sleep("1 second");
+    yield* refresh(ports, authority);
+  }
 }, publicResult);

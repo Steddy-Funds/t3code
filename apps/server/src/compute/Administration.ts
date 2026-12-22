@@ -104,6 +104,7 @@ export function administration(
               {
                 ...row.value,
                 channelReady: false,
+                ...(row.value.connection !== "lost" && { connection: "unreachable" }),
                 generation: row.value.generation + (relinked ? 1 : 0),
               },
               row.version,

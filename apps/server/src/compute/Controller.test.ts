@@ -205,6 +205,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
   const requests: ComputeWorkerRequest[] = [];
   const state = {
     unknown: false,
+    unlisted: false,
     revoked: false,
     fail: false,
     refuses: null as ComputeFailure | null,
@@ -256,8 +257,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
   const transport: ComputeTransport = {
     enrolled: (_, provider) => Effect.succeed(adapter(provider)),
     inventory: (route) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         calls.push("inventory");
+        if (state.unlisted) return yield* failure("unavailable", "provider");
         return state.targets.filter((t) => t.adapterId === route.adapter.adapterId);
       }),
     create: (_, input) =>
@@ -423,6 +425,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     state,
     calls,
     requests,
+    started,
     grant,
     namespaces,
   };
@@ -453,7 +456,7 @@ it.effect(
       assert.deepEqual(yield* choices(), []);
       assert.equal(
         (yield* service.session(owner, { threadId }).pipe(Effect.flip)).reason,
-        "channel",
+        "generation",
       );
       assert.deepEqual([...new Set(calls)], ["inventory"]);
     }).pipe(Effect.provide(layer)),
@@ -920,6 +923,62 @@ it.effect.each(["channel", "sandbox"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("connects again after a start or a dropped line, and says when the sandbox is lost", () =>
+  Effect.gen(function* () {
+    const { service, ports, store, state, started } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const send = (clientRequestId: string) =>
+      service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId,
+        operation: { kind: "exec", cwd: "/src", command: "serve", detached: true },
+      });
+    const connection = service
+      .binding(owner, { threadId })
+      .pipe(Effect.map((status) => status.connection));
+    const session = service.session(owner, { threadId });
+    yield* send("before the start");
+    assert.equal(yield* connection, "ready");
+
+    // T3 starts again, and the new worker knows none of the earlier jobs.
+    started.clear();
+    state.targets = [{ ...docker, channelReady: false, connection: "connecting" }];
+    yield* store.transaction(recoverPreparations(store));
+    assert.equal(yield* connection, "connecting");
+    assert.isTrue(yield* reconcile(ports));
+    const waiting = yield* Effect.forkChild(Effect.all([session, send("while connecting")]));
+    yield* TestClock.adjust("5 seconds");
+    assert.isUndefined(waiting.pollUnsafe());
+    state.targets = [{ ...docker, connection: "ready" }];
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(waiting);
+    assert.equal(yield* connection, "ready");
+    assert.isFalse(yield* reconcile(ports));
+    assert.lengthOf(yield* store.jobs.active(), 2);
+    yield* TestClock.adjust("1 minute");
+    yield* reconcile(ports);
+    assert.lengthOf(yield* store.jobs.active(), 1);
+
+    state.unlisted = true;
+    assert.isTrue(yield* reconcile(ports));
+    assert.equal(yield* connection, "connecting");
+    const late = yield* Effect.forkChild(Effect.flip(session));
+    yield* TestClock.adjust("40 seconds");
+    assert.equal((yield* Fiber.join(late)).reason, "channel");
+    assert.equal(yield* connection, "unreachable");
+    assert.lengthOf(yield* store.jobs.active(), 1);
+
+    state.unlisted = false;
+    state.targets = [{ ...docker, channelReady: false, connection: "lost" }];
+    assert.isFalse(yield* reconcile(ports));
+    assert.equal(yield* connection, "stopped");
+    assert.lengthOf(yield* store.jobs.active(), 0);
+    assert.equal((yield* Effect.flip(session)).reason, "generation");
+    assert.equal((yield* Effect.flip(send("after"))).reason, "generation");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("runs a terminal, a service and three commands at once in a 2-CPU sandbox", () =>
   Effect.gen(function* () {
     const gib = 1024 ** 3;
@@ -1090,6 +1149,10 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
     const digest = result.snapshot.digest;
     const again = { threadId, bindingRevision: status.revision, clientRequestId: "unchanged" };
     assert.deepEqual(yield* service.capture(owner, again), result);
+    // Its sandbox stops. The snapshot is still there to read and to continue from.
+    state.targets = [{ ...docker, channelReady: false, connection: "lost" }, boat];
+    yield* service.list(owner, { threadId });
+    assert.equal((yield* service.binding(owner, { threadId })).connection, "stopped");
     const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
     assert.equal(page.entries[0]?.value.kind, "deleted");
     assert.equal(page.snapshot.withheldCount, 5000);
@@ -1350,6 +1413,7 @@ it.live.each(["refused", "lost", "cancelled", "restarted"] as const)(
         else {
           yield* ports.store.transaction(recoverPreparations(ports.store));
           service = makeController(ports);
+          yield* service.list(client, { threadId });
         }
       }
 

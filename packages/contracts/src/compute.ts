@@ -203,9 +203,7 @@ export const ComputeSandboxTarget = Schema.Struct({
   ]),
   channelReady: Schema.Boolean,
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
-  connection: Schema.optionalKey(
-    Schema.Literals(["ready", "connecting", "unreachable", "lost"]),
-  ),
+  connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   managed: Schema.Boolean,
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),

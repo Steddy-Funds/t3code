@@ -1470,6 +1470,7 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          openSandbox: true,
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {

@@ -11,6 +11,7 @@ import type {
   ComputeWorkspace,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -34,7 +35,8 @@ import {
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { connectionOf } from "./Placement.ts";
+import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
   matchesWorkspace,
@@ -122,10 +124,12 @@ export function bindings(
       return status;
     }
     yield* policy.resolve(actor, threadId);
-    const target =
-      status.binding && (yield* store.targets.get(status.binding.target.targetId))?.value;
+    const place = status.binding?.target;
+    const target = place && (yield* store.targets.get(place.targetId))?.value;
+    const now = yield* Clock.currentTimeMillis;
     return {
       ...status,
+      ...(place && { connection: connectionOf(target, place, now) }),
       ...(target && { targetName: target.name }),
       ...(holds.length && { holds }),
     };
@@ -146,6 +150,7 @@ export function bindings(
     yield* openThread(store, threadId);
     const current = yield* checkBound(ports, authority, status.revision);
     yield* refresh(ports, authority);
+    yield* awaitConnection(ports, authority, current.target);
     yield* verifyAccess(ports, authority, current.target);
     const access = workspaceAccess(ports, actor, authority, current, "bind");
     const context = yield* ports.workspaces.context(access, current);

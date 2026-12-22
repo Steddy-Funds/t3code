@@ -772,6 +772,9 @@ it.effect.each(["project", "parent's files"] as const)(
         const workspaces = yield* ComputeWorkspaces;
         const saved = (yield* store.snapshots.get(workspace.snapshotDigest ?? ""))?.value;
         if (!saved) return assert.fail("expected the first snapshot");
+        // Also those with another commit take what is there.
+        write(project, "same.txt", "newer\r\n");
+        commitAll(project, "newer");
         const stateDir = NodePath.join(dir, "new");
         // Accounts keep real threads apart while they unpack. These have none.
         const unpacking = Semaphore.makeUnsafe(1);
@@ -795,7 +798,10 @@ it.effect.each(["project", "parent's files"] as const)(
           const own = { ...access, request };
           yield* (
             from === "project"
-              ? workspaces.prepare(own, { kind: "revision", commit: "HEAD" })
+              ? workspaces.prepare(own, {
+                  kind: "revision",
+                  commit: name === "two" ? "HEAD~1" : "HEAD",
+                })
               : workspaces.restore(own, saved)
           ).pipe(
             Effect.provideService(

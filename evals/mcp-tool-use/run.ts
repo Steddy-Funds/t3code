@@ -3948,7 +3948,8 @@ const main = Effect.gen(function* () {
             call.resultFile === undefined
               ? Effect.succeed({
                   ...call,
-                  result: sandboxWords(call.tool, call.result, call.input, testCase.setup.role).mock,
+                  result: sandboxWords(call.tool, call.result, call.input, testCase.setup.role)
+                    .mock,
                 })
               : fs
                   .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))

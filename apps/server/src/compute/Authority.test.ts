@@ -859,7 +859,8 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
   });
   return Effect.gen(function* () {
     const { connection: _, ended: __, ...running } = status;
-    assert.equal((yield* Effect.flip(goOn(running))).code, "invalid_request");
+    const stays = yield* goOn(running).pipe(Effect.as(null), Effect.flip);
+    assert.equal(stays.code, "invalid_request");
     for (const [current, own] of [
       [{ ...status, ended: { reason: "stopped" } }, true],
       [{ ...status, ended: { reason: "gone", again: true } }, true],

@@ -35,7 +35,7 @@ import type { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
-import { nextMessageIds, switchAs, switchRequestId } from "../compute/SwitchMessage.ts";
+import { nextMessageIds, switchAs, switchRequestId, withdrawNext } from "../compute/SwitchMessage.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -1762,6 +1762,11 @@ it.effect("takes back what an agent would go on with, along with its switch", ()
       { threadId, bindingRevision: 1, clientRequestId: "no", to: null },
     );
     assert.deepEqual(yield* statuses, ["preparing", "cancelled"]);
+
+    yield* say("agent", "its sandbox ended");
+    assert.isTrue(yield* withdrawNext(threads, threadId));
+    assert.isFalse(yield* withdrawNext(threads, threadId));
+    assert.deepEqual(yield* statuses, ["preparing", "cancelled", "cancelled"]);
   }).pipe(Effect.provide(layer));
 });
 

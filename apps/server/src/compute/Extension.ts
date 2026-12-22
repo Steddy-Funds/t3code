@@ -101,7 +101,7 @@ export const getsMoreTime = Effect.fn("ComputeExtension.getsMoreTime")(function*
 ) {
   if (refusals.has(refusalKey(target))) return false;
   const more = yield* moreTime(store, target, receipt);
-  return more !== null && "untilMs" in more;
+  return more?.before !== undefined;
 });
 
 export function extension(ports: ControllerPorts, refusals: Refusals) {
@@ -130,7 +130,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
   ) {
     const { value: receipt, version } = yield* required(yield* store.operations.get(operationId));
     const more = yield* moreTime(store, target, receipt);
-    if (!more || !("untilMs" in more)) return more;
+    if (!more?.before) return more && { problem: more.problem };
     const { untilMs, before, next } = more;
     if (next) {
       const added = next.reservedMicros - before.reservedMicros;
@@ -179,7 +179,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     receipt: ComputeReceipt,
   ) {
     const paid = yield* store.transaction(pay(target, receipt));
-    if (!paid || !("route" in paid)) return paid?.problem ?? null;
+    if (!paid?.route) return paid?.problem ?? null;
     const { untilMs, before, route } = paid;
     yield* transport(ports, target.environmentId)
       .extend(route, ref(target), untilMs)

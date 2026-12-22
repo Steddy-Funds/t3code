@@ -36,6 +36,7 @@ import {
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
 import { connectionOf } from "./Placement.ts";
+import { stopOf } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
@@ -127,9 +128,12 @@ export function bindings(
     const place = status.binding?.target;
     const target = place && (yield* store.targets.get(place.targetId))?.value;
     const now = yield* Clock.currentTimeMillis;
+    const connection = place && connectionOf(target, place, now);
+    const stoppedByT3 = connection === "stopped" ? yield* stopOf(store, place!) : null;
     return {
       ...status,
-      ...(place && { connection: connectionOf(target, place, now) }),
+      ...(connection && { connection }),
+      ...(stoppedByT3 && { stoppedByT3 }),
       ...(target && { targetName: target.name }),
       ...(holds.length && { holds }),
     };

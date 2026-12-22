@@ -19,7 +19,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { charge, observe, reconcileHolds, releaseAllocation, reserve } from "./Accounting.ts";
-import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
@@ -92,6 +92,33 @@ export const notStopping = Effect.fn("ComputeController.notStopping")(function* 
   const row = yield* store.targets.get(target.targetId);
   if (row?.value.status === "stopping" && sameTarget(row.value, target))
     yield* written(yield* store.targets.replace({ ...row.value, status }, row.version));
+});
+
+/** Asks the provider to stop a sandbox already marked `stopping`, and closes what ran in it. */
+export const stopTarget = Effect.fn("ComputeController.stopTarget")(function* (
+  ports: ControllerPorts,
+  route: ComputeRoute,
+  target: ComputeTargetRef,
+) {
+  const { store } = ports;
+  const { adapter, operationId } = route;
+  const ended = (status: "running" | "unknown") =>
+    store.transaction(notStopping(store, target, status)).pipe(publicResult);
+  yield* transport(ports, adapter.environmentId)
+    .stop(route, target)
+    .pipe(
+      Effect.tapError((error) => ended(refused(error) ? "running" : "unknown")),
+      Effect.catch(providerFailed(store, operationId, Effect.void)),
+      Effect.onInterrupt(() =>
+        ended("unknown").pipe(Effect.andThen(unknownOutcome(store, operationId)), Effect.ignore),
+      ),
+    );
+  yield* store.transaction(
+    Effect.gen(function* () {
+      yield* closeTarget(store, target);
+      yield* updateReceipt(store, operationId, { state: "succeeded" });
+    }),
+  );
 });
 
 export function capacity(
@@ -277,6 +304,10 @@ export function capacity(
           providerFailed(store, operationId, charge(store, quote.reservedMicros, "release")),
         ),
       );
+    const [target, skills] = yield* Effect.all(
+      [creating, ports.workspaces.approvedSkills(threadId)],
+      { concurrency: "unbounded" },
+    );
     if (
       target.product !== product ||
       target.adapterId !== adapterId ||
@@ -305,10 +336,6 @@ export function capacity(
       holdId: ComputeHoldId.make(operationId),
       threadId,
       target: ref(target),
-    const [target, skills] = yield* Effect.all(
-      [creating, ports.workspaces.approvedSkills(threadId)],
-      { concurrency: "unbounded" },
-    );
       kind: "exclusive",
       state: "held",
       resources,
@@ -389,28 +416,10 @@ export function capacity(
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
         yield* written(yield* store.targets.replace(stopping, version));
         yield* written(yield* store.operations.insert({ ...receipt, state: "dispatched", target }));
-        return { adapter, authority, operationId: receipt.operationId };
+        return route(adapter, authority, receipt.operationId);
       }),
     );
-    if (!state) return;
-    const { adapter, authority, operationId } = state;
-    const ended = (status: "running" | "unknown") =>
-      store.transaction(notStopping(store, target, status)).pipe(publicResult);
-    yield* transport(ports, adapter.environmentId)
-      .stop(route(adapter, authority, operationId), target)
-      .pipe(
-        Effect.tapError((error) => ended(refused(error) ? "running" : "unknown")),
-        Effect.catch(providerFailed(store, operationId, Effect.void)),
-        Effect.onInterrupt(() =>
-          ended("unknown").pipe(Effect.andThen(unknownOutcome(store, operationId)), Effect.ignore),
-        ),
-      );
-    yield* store.transaction(
-      Effect.gen(function* () {
-        yield* closeTarget(store, target);
-        yield* updateReceipt(store, operationId, { state: "succeeded" });
-      }),
-    );
+    if (state) yield* stopTarget(ports, state, target);
   }, publicResult);
 
   return { list, place: allocate, lease: allocate, release, create, stop };

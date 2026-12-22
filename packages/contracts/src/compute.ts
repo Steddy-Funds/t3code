@@ -416,6 +416,10 @@ export const ComputeBindingStatus = Schema.Struct({
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
   ),
+  /** Only `compute.binding` returns when and why T3 stopped the sandbox before its deadline. */
+  stoppedByT3: Schema.optionalKey(
+    Schema.Struct({ reason: Schema.Literals(["idle", "settled"]), atMs: NonNegativeInt }),
+  ),
   /** Only `compute.binding` returns the target's name and this thread's open reservations. */
   targetName: Schema.optionalKey(Id),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),

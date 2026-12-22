@@ -93,6 +93,8 @@ export class ComputeStore extends Context.Service<
       readonly pending: () => Rows<ComputeReceipt>;
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
     };
+    /** When the last run or job on a sandbox ended. Zero when none has. */
+    readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
         readonly expired: (nowMs: number) => Rows<ComputeHold>;
@@ -284,6 +286,18 @@ export const make = Effect.gen(function* () {
         AND json_extract(record_json, '$.peerSession') IS NULL
         AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
     },
+    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
+      const [row] = yield* sql<{ readonly at: number }>`
+        SELECT coalesce(max(at), 0) AS at FROM (
+          SELECT json_extract(record_json, '$.endedAtMs') AS at FROM compute_runs
+          WHERE json_extract(record_json, '$.target.targetId') = ${targetId}
+          UNION ALL
+          SELECT json_extract(record_json, '$.exit.confirmedAtMs') FROM compute_jobs
+          WHERE target_id = ${targetId}
+        )
+      `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_jobs")));
+      return row?.at ?? 0;
+    }),
     holds: {
       ...holds.mutable,
       active: () => holds.select(sql`state <> 'released'`),

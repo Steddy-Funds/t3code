@@ -386,6 +386,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
               revision: 1,
               snapshotDigest: null,
             }),
+      attach: () => Effect.void,
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access) =>
         Effect.succeed({

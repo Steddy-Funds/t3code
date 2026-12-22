@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -107,6 +108,7 @@ export class ProviderTurnControlServiceV2 extends Context.Service<
 export const layer: Layer.Layer<
   ProviderTurnControlServiceV2,
   never,
+  | ComputeService
   | EventSink.EventSinkV2
   | McpAppModelContext.McpAppModelContext
   | ProjectionStore.ProjectionStoreV2
@@ -114,6 +116,7 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnControlServiceV2,
   Effect.gen(function* () {
+    const compute = yield* ComputeService;
     const eventSink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -432,6 +435,28 @@ export const layer: Layer.Layer<
               cause: "The persisted steering message or target run is missing.",
             });
           }
+          if (message.attachments.length > 0 && (yield* compute.bound(input.threadId)))
+            yield* Effect.forEach(
+              message.attachments,
+              (attachment) =>
+                compute.attach(
+                  { kind: "thread", threadId: input.threadId },
+                  { threadId: input.threadId, attachment },
+                ),
+              { concurrency: 4, discard: true },
+            ).pipe(
+              // Queued instead, the message gets a turn of its own, which tells the person why.
+              Effect.mapError(
+                (cause) =>
+                  new ProviderTurnControlError({
+                    threadId: input.threadId,
+                    operation: "steer",
+                    providerTurnId: input.providerTurnId,
+                    steerDeclined: true,
+                    cause,
+                  }),
+              ),
+            );
           const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(serverSettings);
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,

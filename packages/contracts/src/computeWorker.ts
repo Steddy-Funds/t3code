@@ -62,6 +62,13 @@ export const ComputeWorkspaceCommand = Schema.Union([
     ),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
+  // Puts a staged blob where jobs can read it, outside every root.
+  Schema.Struct({
+    kind: Schema.Literal("attach"),
+    name: Schema.String.check(Schema.isPattern(/^\w[\w.-]{0,254}$/)),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+  }),
   Schema.Struct({
     kind: Schema.Literal("fetchBlob"),
     digest: ComputeDigest,

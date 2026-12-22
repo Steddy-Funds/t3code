@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   ComputeBinding,
   ComputeCaptureInput,
   ComputeDigest,
@@ -15,22 +16,25 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
+import { resolveExtractedTextPath } from "../../provider/DocumentText.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type { ComputeWorkspaceAccess, ComputeWorkspacePort } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
 import { failure, fingerprint, required, written } from "../Core.ts";
 import { buildSkillBundle, SkillBundleRefused, skillIndex } from "../skills/Bundle.ts";
-import { openBlobs } from "./Blobs.ts";
+import { hashFile, openBlobs } from "./Blobs.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
@@ -45,7 +49,7 @@ import {
   type ManifestContent,
 } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
-import { makeTransfer } from "./Transfer.ts";
+import { makeTransfer, send } from "./Transfer.ts";
 
 const isRefused = Schema.is(SkillBundleRefused);
 
@@ -55,8 +59,9 @@ export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, Comput
 
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
-  const { stateDir } = yield* ServerConfig;
+  const { stateDir, attachmentsDir } = yield* ServerConfig;
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   const projections = yield* ProjectionStoreV2;
   const projects = yield* ProjectStoreV2;
   const identities = yield* RepositoryIdentityResolver;
@@ -291,6 +296,46 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
+  // Files stay for the life of a sandbox, so each is asked about once.
+  const attached = new Set<string>();
+
+  const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
+    access: ComputeWorkspaceAccess,
+    file: string,
+  ) {
+    const name = path.basename(file);
+    const key = [access.target.targetId, access.target.generation, name].join("/");
+    if (attached.has(key)) return;
+    const { size } = yield* fileSystem
+      .stat(file)
+      .pipe(Effect.mapError(() => failure("not_found", "digest")));
+    const sizeBytes = Number(size);
+    const digest = yield* attempt(() => hashFile(file));
+    const place = access.request({ kind: "attach", name, digest, sizeBytes });
+    const isMissing = (error: { readonly code: string }) => error.code === "snapshot_mismatch";
+    yield* place.pipe(
+      Effect.catchIf(isMissing, () =>
+        send(access, digest, file, sizeBytes).pipe(Effect.andThen(place)),
+      ),
+      // A capture at the same time clears what is only half sent.
+      Effect.retry({ times: 2, while: isMissing }),
+    );
+    attached.add(key);
+  });
+
+  const attach = Effect.fn("ComputeWorkspaces.attach")(function* (
+    access: ComputeWorkspaceAccess,
+    attachment: ChatAttachment,
+  ) {
+    const file = resolveAttachmentPath({ attachmentsDir, attachment });
+    if (!file) return yield* failure("not_found", "digest");
+    yield* attachFile(access, file);
+    const extracted = yield* resolveExtractedTextPath(file).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    if (extracted) yield* attachFile(access, extracted);
+  });
+
   const context = Effect.fn("ComputeWorkspaces.context")(function* (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,
@@ -306,7 +351,7 @@ const make = Effect.gen(function* () {
     return { instructions, skillIndex: index, skillDigest: bundle.digest };
   });
 
-  return ComputeWorkspaces.of({ prepare, capture, restore, context });
+  return ComputeWorkspaces.of({ prepare, capture, restore, attach, context });
 });
 
 export const layer = Layer.effect(ComputeWorkspaces, make);

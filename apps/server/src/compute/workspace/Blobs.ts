@@ -46,6 +46,18 @@ export async function hashFile(path: string): Promise<ComputeDigest> {
   return hash.digest("hex");
 }
 
+export async function readChunk(path: string, total: number, offset: number) {
+  const bytes = Buffer.alloc(Math.min(chunkBytes, total - offset));
+  const file = await NodeFSP.open(path, "r");
+  try {
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
+    if (bytesRead !== bytes.length) throw failure("snapshot_mismatch", "digest");
+  } finally {
+    await file.close();
+  }
+  return { bytes, final: offset + bytes.length === total };
+}
+
 /** A caller that gave up leaves its write running, so a retry waits for it here. */
 const stages = new Map<string, Promise<void>>();
 
@@ -134,15 +146,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     chunk: async (id, offset) => {
       const total = await size(id);
       if (total === null || offset > total) throw failure("not_found", "digest");
-      const bytes = Buffer.alloc(Math.min(chunkBytes, total - offset));
-      const file = await NodeFSP.open(path(id), "r");
-      try {
-        const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
-        if (bytesRead !== bytes.length) throw failure("snapshot_mismatch", "digest");
-      } finally {
-        await file.close();
-      }
-      return { bytes, final: offset + bytes.length === total };
+      return readChunk(path(id), total, offset);
     },
     stage: (id, ...chunk) => {
       const key = path(id);

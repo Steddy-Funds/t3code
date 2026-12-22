@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   ComputeAdapter,
   ComputeBindInput,
   ComputeBindingStatus,
@@ -67,6 +68,8 @@ export class ComputeService extends Context.Service<
     readonly authority: Call<ComputeThreadInput, ComputeAuthority>;
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
     readonly session: Call<ComputeThreadInput, ComputeSessionContext | null>;
+    /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
+    readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
     readonly place: Call<ComputePlaceInput, ComputeHold>;
     readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;

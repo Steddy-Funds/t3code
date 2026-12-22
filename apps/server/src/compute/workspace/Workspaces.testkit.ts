@@ -58,6 +58,7 @@ export function worker(
   const guest = makeGuestWorkspace({
     stateDir,
     skillsDir: NodePath.join(stateDir, "skills"),
+    attachmentsDir: NodePath.join(stateDir, "attachments"),
     ...(user ? { user } : {}),
   });
   const request = {

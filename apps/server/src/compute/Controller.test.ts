@@ -70,7 +70,7 @@ import {
   recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
-import { failure, fingerprint, publicResult, ref } from "./Core.ts";
+import { failure, fingerprint, newReceipt, publicResult, ref } from "./Core.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
@@ -1484,7 +1484,15 @@ it.effect("makes room for a new thread by stopping one that has been quiet for a
 
 it.effect("adds a second account of a provider, and never tells or keeps its key", () =>
   Effect.gen(function* () {
-    const { service, store, added } = yield* fixture([]);
+    const { ports, store, added } = yield* fixture([]);
+    // Runs after a save's own checks, before it writes.
+    const late: Effect.Effect<void>[] = [];
+    let verified = 0;
+    const service = makeController({
+      ...ports,
+      verifyClient: () =>
+        Effect.suspend(() => (late.length && ++verified === 2 ? late.pop()! : Effect.void)),
+    });
     const save = {
       expectedRevision: 0,
       provider: "boat",
@@ -1525,6 +1533,11 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     });
     const unpriced = { ...save, clientRequestId: "unpriced", sizes: [{ product: "large" }] };
     assert.equal((yield* service.saveProvider(admin, unpriced).pipe(Effect.flip)).reason, "rate");
+    const double = { ...save, clientRequestId: "double", sizes: [...save.sizes, ...save.sizes] };
+    assert.equal(
+      (yield* service.saveProvider(admin, double).pipe(Effect.flip)).code,
+      "invalid_request",
+    );
 
     const read = (actor: ComputeActor) =>
       service.subscribeProviders(actor).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
@@ -1540,6 +1553,41 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     assert.lengthOf(receipts, 1);
     assert.notInclude(JSON.stringify(receipts), key);
     assert.deepEqual([...added.accounts], [[work.adapterId, key]]);
+
+    const isLate = Effect.fnUntraced(function* <A, E>(
+      change: Effect.Effect<A, E>,
+      input: ComputeSaveProviderInput,
+    ) {
+      verified = 0;
+      late.push(change.pipe(Effect.orDie, Effect.asVoid));
+      return yield* service.saveProvider(admin, input).pipe(Effect.flip);
+    });
+    const third = { ...save, name: "Third", account: { by: "key" as const, key: "boat_third" } };
+    const other = service.saveProvider(admin, { ...third, clientRequestId: "third" });
+    assert.equal(
+      (yield* isLate(other, { ...third, clientRequestId: "also third" })).reason,
+      "account",
+    );
+    const { adapterId } = work;
+    const running = store.targets.insert({ ...target("late", "boat"), adapterId });
+    const change = {
+      ...third,
+      adapterId,
+      expectedRevision: 1,
+      clientRequestId: "change",
+      account: { by: "key" as const, key: "boat_fourth" },
+    };
+    assert.equal((yield* isLate(running, change)).reason, "running");
+    assert.equal(added.accounts.get(adapterId), key);
+
+    const row = (yield* store.adapters.get(docker.adapterId))!;
+    yield* store.adapters.replace({ ...row.value, removed: true, enabled: false }, row.version);
+    const local = { ...save, provider: "sbx" };
+    const first = service.saveProvider(admin, { ...local, clientRequestId: "first" });
+    assert.deepInclude(yield* isLate(first, { ...local, clientRequestId: "second" }), {
+      reason: "account",
+      adapterId: docker.adapterId,
+    });
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1668,15 +1716,50 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
         .pipe(Effect.flip)).code,
       "denied",
     );
+    let { revision } = off!.setup!;
     const remove = (clientRequestId: string, stopRunning: boolean) =>
       service.removeProvider(admin, {
         clientRequestId,
         adapterId,
-        expectedRevision: off!.setup!.revision,
+        expectedRevision: revision,
         stopRunning,
       });
     assert.equal((yield* remove("no", false).pipe(Effect.flip)).reason, "running");
     assert.notInclude(calls, "stop");
+    const isOn = Effect.map(store.adapters.get(adapterId), (row) => row!.value);
+    const before = yield* save(true).pipe(Effect.andThen(isOn));
+    revision = before.revision;
+    // One that a linked machine made here, which this server only knows from its request.
+    const linked = {
+      ...made,
+      targetId: ComputeTargetId.make("linked"),
+      name: "Theirs",
+      resourceId: "linked",
+    };
+    yield* store.operations.insert({
+      ...(yield* newReceipt(fingerprint(["peer"]), "create", { clientRequestId: "linked" })),
+      state: "succeeded",
+      createdTarget: linked,
+      lentTo: { machine: "Laptop", adapterId, validUntilMs: linked.expiresAtMs! },
+    });
+    state.targets.push(linked);
+    assert.deepInclude(yield* remove("theirs", true).pipe(Effect.flip), {
+      reason: "running",
+      linked: [{ machine: "Laptop", name: "Theirs" }],
+    });
+    state.targets = state.targets.filter((row) => row !== linked);
+    state.whileSaving = Effect.fail(failure("unavailable", "channel"));
+    yield* TestClock.adjust("1 second");
+    const asked = yield* remove("cancelled", true).pipe(Effect.flip);
+    assert.equal(asked.reason, "unsaved");
+    assert.notInclude(calls, "stop");
+    assert.deepEqual(yield* isOn, before);
+    state.whileSaving = Effect.void;
+    state.providerRefuses = failure("denied", "provider");
+    assert.equal((yield* remove("refused", true).pipe(Effect.flip)).code, "denied");
+    assert.deepEqual(yield* isOn, before);
+    state.providerRefuses = null;
+
     const left = yield* remove("yes", true);
     assert.include(calls, "stop");
     assert.notInclude(
@@ -1702,10 +1785,12 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
       sizes: [{ product: "small" }],
       createWithoutAsking: true,
     });
-    assert.include(
-      again.providers.map((entry) => entry.adapterId),
-      adapterId,
-    );
+    const entry = again.providers.find((one) => one.adapterId === adapterId)!;
+    // It ended with its time, which a provider that no longer answers never says.
+    yield* store.targets.insert({ ...docker, expiresAtMs: yield* Clock.currentTimeMillis });
+    state.unlisted = true;
+    revision = entry.setup!.revision;
+    yield* remove("unanswered", false);
   }).pipe(Effect.provide(layer)),
 );
 

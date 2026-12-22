@@ -189,7 +189,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,
     check,
-    room: (checked) => checked?.canStart ?? 0,
+    room: (checked) => (checked ? (checked.canStart ?? Infinity) : 0),
     list,
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, ttlSeconds, maxCostMicros, policyRevision } = input;

@@ -2,7 +2,6 @@ import {
   ComputeFailure,
   ComputeGrantId,
   type ComputeAdapter,
-  type ComputeBinding,
   type ComputeBudget,
   type ComputeConfigureAdapterInput,
   type ComputeGrant,
@@ -10,7 +9,10 @@ import {
   type ComputeRevokeInput,
   type ComputeSetBudgetInput,
   type ComputeStopSandboxInput,
+  type ComputeTargetRef,
   type ComputeThreadInput,
+  type ComputeUnsaved,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -35,6 +37,7 @@ import {
   required,
   sharedGrantId,
   written,
+  type Store,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView } from "./Placement.ts";
@@ -130,6 +133,40 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
   return next;
 });
 
+/**
+ * Saves what the threads of a sandbox did, and names those whose work can't be saved. Those in
+ * `withoutSaving` are named again, as the next answer has to cover them too.
+ */
+export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* (
+  store: Store,
+  capture: ComputeService["Service"]["capture"],
+  target: ComputeTargetRef,
+  id: string,
+  withoutSaving: readonly ThreadId[],
+) {
+  const from = yield* Clock.currentTimeMillis;
+  const saves = (id: string) => saveAll(store, capture, target, id, withoutSaving);
+  let left = yield* saves(`stop:${id}`);
+  if (
+    left.every(({ threadId }) => withoutSaving.includes(threadId)) &&
+    (yield* Clock.currentTimeMillis) - from > quickSave
+  )
+    left = yield* saves(`stop-again:${id}`);
+  const unsaved: ComputeUnsaved[] = [];
+  for (const binding of left) {
+    const { threadId } = binding;
+    const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
+    const busy = (yield* ownJobs(store, binding)).length > 0;
+    if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
+    unsaved.push({
+      threadId,
+      ...(last && { savedAtMs: last.atMs }),
+      ...(last?.leftOut && { leftOut: last.leftOut }),
+    });
+  }
+  return unsaved;
+});
+
 export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
@@ -181,6 +218,9 @@ export function administration(
         if (yield* replay(store, receipt)) return (yield* required(previous, "provider")).value;
         if ((previous?.value.revision ?? 0) !== input.expectedRevision)
           return yield* failure("request_conflict", "policy");
+        // Only adding it again looks at which account that takes.
+        if (previous?.value.removed && previous.value.environmentId === ports.environmentId)
+          return yield* failure("not_found", "provider");
         const source = enrolled ?? previous?.value;
         if (
           !source ||
@@ -357,27 +397,8 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
-      const from = yield* Clock.currentTimeMillis;
-      const given = ({ threadId }: Pick<ComputeBinding, "threadId">) =>
-        withoutSaving.includes(threadId);
-      const saves = (id: string) => saveAll(store, capture, target, id, withoutSaving);
-      let left = yield* saves(`stop:${clientRequestId}`);
-      if (left.every(given) && (yield* Clock.currentTimeMillis) - from > quickSave)
-        left = yield* saves(`stop-again:${clientRequestId}`);
-      const unsaved = [];
-      for (const binding of left) {
-        const { threadId } = binding;
-        const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
-        const busy = (yield* ownJobs(store, binding)).length > 0;
-        if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
-        unsaved.push({
-          threadId,
-          ...(last && { savedAtMs: last.atMs }),
-          ...(last?.leftOut && { leftOut: last.leftOut }),
-        });
-      }
-      // Names the given ones again, as the next answer has to cover them too.
-      if (!unsaved.every(given))
+      const unsaved = yield* unsavedWork(store, capture, target, clientRequestId, withoutSaving);
+      if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
     });
     const stopping = store.transaction(

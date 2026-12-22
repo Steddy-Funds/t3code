@@ -1,4 +1,5 @@
 import {
+  type ComputeFailure,
   CommandId,
   ProviderDriverKind,
   type RunId,

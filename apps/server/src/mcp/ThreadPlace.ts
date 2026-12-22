@@ -2,12 +2,24 @@ import {
   type ComputeStartPlace,
   type ComputeStartProblem,
   type EnvironmentId,
+  isRuntimeModeAbove,
+  type ModelSelection,
   OrchestratorMcpFailure,
+  RUNTIME_MODE_LABELS,
+  type RuntimeMode,
+  type ServerProvider,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { mayRunInSandbox } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
+import {
+  providerOptionDescriptors,
+  resolveRuntimeMode,
+  withoutAgentModePicks,
+} from "./delegatedTaskModes.ts";
 import { isComputeBound, type McpInvocationScope } from "./McpInvocationContext.ts";
 
 type Launches = Pick<ThreadLaunchService["Service"], "placeOf" | "threadStart">;
@@ -15,6 +27,20 @@ type Launches = Pick<ThreadLaunchService["Service"], "placeOf" | "threadStart">;
 export interface AgentThreadPlace {
   readonly place: ComputeStartPlace;
   readonly placeReason?: string;
+  readonly runtimeModeReason?: string;
+}
+
+/** What the user's limit for agents' tasks is read from. */
+export interface AgentTaskLimit {
+  readonly settings: Pick<ServerSettings, "agentTaskMachineMode" | "agentTaskSandboxMode">;
+  readonly provider:
+    | Pick<ServerProvider, "models" | "supportedRuntimeModes">
+    | undefined;
+}
+
+interface AgentTaskMode {
+  readonly runtimeMode: RuntimeMode;
+  readonly modelSelection: ModelSelection;
 }
 
 const refused = (message: string) =>
@@ -70,4 +96,54 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   if (problem) return { place, placeReason: why(problem) };
   const byDefault = obstacle && (yield* threadStart)?.default;
   return { place, ...(byDefault === "sandbox" && { placeReason: obstacle }) };
+});
+
+/** The mode of an agent's task within the user's limit for where it runs. */
+export const withinTaskLimit = Effect.fn("mcp.withinTaskLimit")(function* (
+  place: ComputeStartPlace,
+  { runtimeMode, modelSelection }: AgentTaskMode,
+  { settings, provider }: AgentTaskLimit,
+): Effect.fn.Return<
+  AgentTaskMode & Pick<AgentThreadPlace, "runtimeModeReason">,
+  OrchestratorMcpFailure
+> {
+  const limit = place === "sandbox" ? settings.agentTaskSandboxMode : settings.agentTaskMachineMode;
+  if (!isRuntimeModeAbove(runtimeMode, limit)) return { runtimeMode, modelSelection };
+  const limited = yield* resolveRuntimeMode(limit, "inherit", {
+    modelSelection,
+    supportedRuntimeModes: provider?.supportedRuntimeModes,
+  });
+  // An agent's own mode could skip the approvals of the narrower one.
+  const options = withoutAgentModePicks(modelSelection.options, providerOptionDescriptors(provider));
+  return {
+    runtimeMode: limited,
+    modelSelection: { ...modelSelection, ...(options && { options }) },
+    runtimeModeReason: `The user limits agents' tasks ${place === "sandbox" ? "in sandboxes" : "on this machine"} to ${RUNTIME_MODE_LABELS[limit]}, so this one runs in ${RUNTIME_MODE_LABELS[limited]}.`,
+  };
+});
+
+/** Where an agent's new thread runs, and in which mode there. */
+export const agentThreadStart = Effect.fn("mcp.agentThreadStart")(function* (
+  scope: McpInvocationScope,
+  launches: Launches,
+  input: Parameters<Launches["placeOf"]>[0],
+  limit: AgentTaskLimit,
+  onlyMachine?: string,
+): Effect.fn.Return<
+  AgentTaskMode & { readonly started: AgentThreadPlace },
+  OrchestratorMcpFailure
+> {
+  let started = yield* agentThreadPlace(scope, launches, input, onlyMachine);
+  let within = yield* withinTaskLimit(started.place, input, limit);
+  // A provider may have no mode within the limit that works in a sandbox.
+  if (
+    started.place === "sandbox" &&
+    !mayRunInSandbox({ runtimeMode: within.runtimeMode, interactionMode: input.interactionMode })
+  ) {
+    const { runtimeMode } = within;
+    started = yield* agentThreadPlace(scope, launches, { ...input, runtimeMode }, onlyMachine);
+    within = yield* withinTaskLimit(started.place, input, limit);
+  }
+  const { runtimeModeReason, ...mode } = within;
+  return { ...mode, started: { ...started, ...(runtimeModeReason && { runtimeModeReason }) } };
 });

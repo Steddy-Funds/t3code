@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   RUNTIME_MODE_CHOICES,
   withManagedRuntimeModeLimits,
+  withSandboxDescription,
 } from "../threads/thread-settings-options";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -81,6 +82,10 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   ],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
+
+const SANDBOX_MODE_CHOICES = withSandboxDescription(
+  RUNTIME_MODE_CHOICES.filter(({ mode }) => mode === "auto" || mode === "full-access"),
+);
 
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
@@ -290,11 +295,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     const reason = managed(key);
     return reason === undefined ? subtitle : gt`${{ subtitle }} ${{ reason }}`;
   };
-  const runtimeModeChoices = withManagedRuntimeModeLimits(
-    RUNTIME_MODE_CHOICES,
-    targets.map((target) => target.environment.serverConfig.managedPolicy),
-    m,
-  );
   const disabledFor = (key: string) =>
     disabled ||
     managed(key) !== undefined ||
@@ -302,6 +302,38 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       !PROJECT_SCOPED_SERVER_SETTING_KEYS.includes(
         key as (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number],
       ));
+  const permissionChoices = (
+    key: "defaultRuntimeMode" | "agentTaskMachineMode" | "agentTaskSandboxMode",
+    title: string,
+    choices: typeof RUNTIME_MODE_CHOICES,
+    footer?: string,
+  ) => (
+    <SettingsSection
+      title={title}
+      footer={managed(key) ?? footer}
+      trailing={
+        pendingWrites === 0 && uniform(key) === null ? (
+          <MixedValuesLabel projectSelected={projectSelected} />
+        ) : null
+      }
+    >
+      {withManagedRuntimeModeLimits(
+        choices,
+        targets.map((target) => target.environment.serverConfig.managedPolicy),
+        m,
+      ).map((choice, index) => (
+        <SettingsChoiceRow
+          key={choice.mode}
+          label={m(choice.label)}
+          description={choice.disabledReason ?? m(choice.description)}
+          selected={uniform(key) === choice.mode}
+          separated={index > 0}
+          disabled={disabledFor(key) || choice.disabledReason !== undefined}
+          onPress={() => write({ [key]: choice.mode } as ServerSettingsPatch)}
+        />
+      ))}
+    </SettingsSection>
+  );
 
   return (
     <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
@@ -360,29 +392,23 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
-                <SettingsSection
-                  title={gt`Default permissions`}
-                  footer={managed("defaultRuntimeMode")}
-                  trailing={
-                    pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
-                      <MixedValuesLabel projectSelected={projectSelected} />
-                    ) : null
-                  }
-                >
-                  {runtimeModeChoices.map((choice, index) => (
-                    <SettingsChoiceRow
-                      key={choice.mode}
-                      label={m(choice.label)}
-                      description={choice.disabledReason ?? m(choice.description)}
-                      selected={uniform("defaultRuntimeMode") === choice.mode}
-                      separated={index > 0}
-                      disabled={
-                        disabledFor("defaultRuntimeMode") || choice.disabledReason !== undefined
-                      }
-                      onPress={() => write({ defaultRuntimeMode: choice.mode })}
-                    />
-                  ))}
-                </SettingsSection>
+                {permissionChoices("defaultRuntimeMode", gt`Default permissions`, RUNTIME_MODE_CHOICES)}
+                {!projectSelected && (
+                  <>
+                    {permissionChoices(
+                      "agentTaskMachineMode",
+                      gt`Agents’ tasks on the machine`,
+                      RUNTIME_MODE_CHOICES,
+                      gt`The most a task or thread that an agent starts may do on the machine.`,
+                    )}
+                    {permissionChoices(
+                      "agentTaskSandboxMode",
+                      gt`Agents’ tasks in sandboxes`,
+                      SANDBOX_MODE_CHOICES,
+                      gt`The most a task or thread that an agent starts may do in a sandbox.`,
+                    )}
+                  </>
+                )}
                 <SettingsSection
                   title={gt`Response streaming`}
                   footer={managed("responseStreamingMode")}

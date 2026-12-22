@@ -70,6 +70,9 @@ export const OrchestratorMcpStartedPlace = {
   placeReason: Schema.optional(Schema.String).annotate({
     description: "Why it runs on the machine though sandboxes are the default.",
   }),
+  runtimeModeReason: Schema.optional(Schema.String).annotate({
+    description: "Why it runs in a narrower mode than yours or the one you named.",
+  }),
 };
 
 export const ORCHESTRATOR_MCP_PROMPT_MAX_CHARS = 120_000;

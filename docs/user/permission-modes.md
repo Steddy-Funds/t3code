@@ -11,6 +11,8 @@ Configure the default for new threads in **Settings → Threads → New threads 
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
 | **Full access**       | Runs commands and edits without approval prompts.                                         |
 
+A task or thread that an agent starts never gets a higher mode than its parent. To hold them lower, choose the most they may do under **Settings → Threads → Agents’ tasks**, once for the machine and once for [sandboxes](./sandboxes.md). An agent that asks for more is told about the limit, and the task starts at it. The limit counts when a task starts and doesn't change ones already running. It covers T3 Code's delegated tasks, new threads and scheduled tasks, not an agent's own native subagents. Each environment has its own limits.
+
 In a [sandbox](./sandboxes.md#what-a-thread-may-do), the modes decide what the agent can do at all, not what it asks about. **Auto** can do everything in its sandbox and reach no machine.
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.

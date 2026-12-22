@@ -44,7 +44,10 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type RuntimeMode,
+  isRuntimeModeAbove,
 } from "@t3tools/contracts";
+import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -101,6 +104,7 @@ import { buildUnavailableProviderSnapshot } from "../provider/unavailableProvide
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { agentThreadStart } from "./ThreadPlace.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
@@ -3622,6 +3626,31 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         });
         assert.equal((yield* send(sandboxed, other, "answer")).threadId, other);
 
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          agentTaskMachineMode: "auto-accept-edits",
+          agentTaskSandboxMode: "auto",
+        });
+        const inSandboxes = ["auto", "in sandboxes to Auto,"] as const;
+        const onMachine = ["auto-accept-edits", "on this machine to Auto-accept edits,"] as const;
+        for (const [made, [mode, told]] of [
+          [yield* create(scope, { prompt }), inSandboxes],
+          [yield* create(scope, { prompt, place: "machine" }), onMachine],
+          [yield* delegate(scope, { isolation: "worktree" }), inSandboxes],
+          [yield* delegate(scope, {}), onMachine],
+          [yield* delegate(sandboxed, {}), inSandboxes],
+        ] as const) {
+          const threadId = "threadId" in made ? made.threadId : made.childThreadId!;
+          assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.runtimeMode, mode);
+          assert.include(made.runtimeModeReason, told);
+        }
+        const besideLimited = yield* Effect.flip(delegate(sandboxed, { isolation: "shared" }));
+        assert.include(besideLimited.message, "Omit isolation");
+        yield* settings.updateSettings({
+          agentTaskMachineMode: "full-access",
+          agentTaskSandboxMode: "full-access",
+        });
+
         problem = { reason: "submodules" };
         const instead = yield* create(scope, { prompt });
         assert.equal(instead.place, "machine");
@@ -3639,6 +3668,62 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.include(nowhere.message, "request_machine_access");
       }).pipe(Effect.provide(layerTest));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("starts a task on the machine when no mode within the limit works in a sandbox", () =>
+    Effect.gen(function* () {
+      const start = (runtimeMode: RuntimeMode, place?: ComputeStartPlace) =>
+        agentThreadStart(
+          scope,
+          {
+            placeOf: (input) =>
+              Effect.succeed(
+                isRuntimeModeAbove("auto", input.runtimeMode)
+                  ? { place: "machine", problem: { reason: "access_mode" } }
+                  : { place: "sandbox" },
+              ),
+            threadStart: (input) =>
+              Effect.succeed({
+                default: "sandbox",
+                ...(isRuntimeModeAbove("auto", input.runtimeMode) && {
+                  problem: { reason: "access_mode" as const },
+                }),
+              }),
+          },
+          {
+            projectId,
+            modelSelection: {
+              instanceId: codexInstanceId,
+              model: "gpt-5.4",
+              options: [
+                { id: ACP_SESSION_MODE_OPTION_ID, value: "yolo" },
+                { id: "reasoningEffort", value: "high" },
+              ],
+            },
+            runtimeMode,
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            place,
+            initialMessage: {},
+          },
+          {
+            settings: { agentTaskMachineMode: "approval-required", agentTaskSandboxMode: "auto" },
+            provider: {
+              models: [],
+              supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            },
+          },
+        );
+      const moved = yield* start("full-access");
+      assert.equal(moved.runtimeMode, "approval-required");
+      assert.equal(moved.started.place, "machine");
+      assert.isDefined(moved.started.placeReason);
+      assert.include(moved.started.runtimeModeReason, "on this machine to Supervised");
+      // The agent's own mode could skip what the narrower mode asks about.
+      assert.deepEqual(moved.modelSelection.options, [{ id: "reasoningEffort", value: "high" }]);
+      const refused = yield* start("full-access", "sandbox").pipe(Effect.flip);
+      assert.include(refused.message, "Nothing was started.");
+    }),
   );
 
   it.effect.each(["local", "remote"] as const)(

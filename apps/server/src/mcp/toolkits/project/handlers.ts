@@ -54,7 +54,7 @@ import {
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
-import { agentThreadPlace, type AgentThreadPlace } from "../../ThreadPlace.ts";
+import { type AgentThreadPlace, agentThreadStart } from "../../ThreadPlace.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
@@ -547,16 +547,16 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
+      const settings = replaying
+        ? undefined
+        : yield* ServerSettings.ServerSettingsService.pipe(
+            Effect.flatMap((service) => service.getSettings),
+            Effect.mapError(unavailable),
+          );
       const projectSettings =
-        replaying || project === undefined
+        settings === undefined || project === undefined
           ? undefined
-          : yield* ServerSettings.ServerSettingsService.pipe(
-              Effect.flatMap((settings) => settings.getSettings),
-              Effect.mapError(unavailable),
-              Effect.map(
-                (settings) => resolveProjectSettings(settings, projectId, project).settings,
-              ),
-            );
+          : resolveProjectSettings(settings, projectId, project).settings;
       // An outside caller that names no workspace follows the new-threads-in-a-worktree
       // default, as the composer does.
       const requestedStrategy =
@@ -612,15 +612,16 @@ const launchesThread = McpToolAccess.startsThreads(
               Effect.orElseSucceed(() => runtimeMode),
             )
           : runtimeMode;
-      if (!replaying) {
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+      const provider = replaying
+        ? undefined
+        : (yield* (yield* ProviderRegistry.ProviderRegistry).getProviders).find(
+            (candidate) => candidate.instanceId === modelSelection.instanceId,
+          );
+      if (!replaying)
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
           modelSelection,
-          supportedRuntimeModes: providers.find(
-            (provider) => provider.instanceId === modelSelection.instanceId,
-          )?.supportedRuntimeModes,
+          supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
-      }
       // A blank message is no message: clients that fill every optional field send "".
       const initialMessage =
         !input.message?.trim() && attachments.length === 0
@@ -637,20 +638,31 @@ const launchesThread = McpToolAccess.startsThreads(
               ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             };
       const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const started: AgentThreadPlace = replaying
-        ? { place: "machine" }
-        : yield* agentThreadPlace(scope, launches, {
-            projectId,
-            modelSelection,
-            runtimeMode: startedRuntimeMode,
-            interactionMode,
-            workspaceStrategy: strategy ?? { type: "root" },
-            // The project's folder, when named, is a folder of this machine.
-            place:
-              input.place ?? (input.workspaceStrategy?.type === "root" ? "machine" : undefined),
-            initialMessage,
-            ...(linkOrigin === undefined ? {} : { linkOrigin }),
-          });
+      const start =
+        settings === undefined
+          ? {
+              runtimeMode: startedRuntimeMode,
+              modelSelection,
+              started: { place: "machine" } satisfies AgentThreadPlace,
+            }
+          : yield* agentThreadStart(
+              scope,
+              launches,
+              {
+                projectId,
+                modelSelection,
+                runtimeMode: startedRuntimeMode,
+                interactionMode,
+                workspaceStrategy: strategy ?? { type: "root" },
+                // The project's folder, when named, is a folder of this machine.
+                place:
+                  input.place ?? (input.workspaceStrategy?.type === "root" ? "machine" : undefined),
+                initialMessage,
+                ...(linkOrigin === undefined ? {} : { linkOrigin }),
+              },
+              { settings, provider },
+            );
+      const started: AgentThreadPlace = start.started;
       // Reject unresolved base refs and blocked branch names before accepting a launch; worktree provisioning happens later.
       // A sandbox makes no branch here that could be taken already.
       if (!replaying && strategy?.type === "worktree")
@@ -677,8 +689,8 @@ const launchesThread = McpToolAccess.startsThreads(
         title: firstLineTitle(input.title) ?? input.title,
         ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
         ...(input.generateTitle === true ? {} : { titleRenamed: true }),
-        modelSelection,
-        runtimeMode: startedRuntimeMode,
+        modelSelection: start.modelSelection,
+        runtimeMode: start.runtimeMode,
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
         ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),

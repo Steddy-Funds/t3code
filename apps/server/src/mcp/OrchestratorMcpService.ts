@@ -61,6 +61,7 @@ import {
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   ProviderRequestKind,
+  RUNTIME_MODE_LABELS,
   type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
@@ -154,10 +155,12 @@ import {
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import {
-  agentThreadPlace,
+  type AgentTaskLimit,
   type AgentThreadPlace,
+  agentThreadStart,
   machineRefused,
   mayUseMachine,
+  withinTaskLimit,
 } from "./ThreadPlace.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -1668,6 +1671,16 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed((): PinCatalog => null),
   );
 
+  const taskLimit = Effect.fn("OrchestratorMcpService.taskLimit")(function* (
+    providers: ReadonlyArray<ServerProvider>,
+    { instanceId }: ModelSelection,
+  ): Effect.fn.Return<AgentTaskLimit, OrchestratorMcpFailure> {
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    return { settings, provider: providers.find((one) => one.instanceId === instanceId) };
+  });
+
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
   )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
@@ -2948,16 +2961,22 @@ const make = Effect.gen(function* () {
         projectId,
       );
       // A run in a thread that exists goes where that thread is.
-      const started = bindToCurrentThread
-        ? undefined
-        : yield* agentThreadPlace(scope, threadLaunch, {
-            projectId,
-            modelSelection,
-            ...limits,
-            workspaceStrategy,
-            place: input.place,
-            initialMessage: {},
-          });
+      const start = bindToCurrentThread
+        ? { ...limits, modelSelection, started: undefined }
+        : yield* agentThreadStart(
+            scope,
+            threadLaunch,
+            {
+              projectId,
+              modelSelection,
+              ...limits,
+              workspaceStrategy,
+              place: input.place,
+              initialMessage: {},
+            },
+            yield* taskLimit(yield* loadProviders, modelSelection),
+          );
+      const { started } = start;
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
@@ -2972,8 +2991,8 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy,
         ...(started && { place: started.place }),
-        modelSelection,
-        runtimeMode: limits.runtimeMode,
+        modelSelection: start.modelSelection,
+        runtimeMode: start.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
@@ -3545,7 +3564,7 @@ const make = Effect.gen(function* () {
             "A task for a linked machine runs on that machine, not in a sandbox. Omit place. Nothing was started.",
           );
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, runtimeModeReason } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
@@ -3553,7 +3572,11 @@ const make = Effect.gen(function* () {
         const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
-        return { ...task, place: "machine" as const };
+        return {
+          ...task,
+          place: "machine" as const,
+          ...(runtimeModeReason && { runtimeModeReason }),
+        };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -3642,10 +3665,11 @@ const make = Effect.gen(function* () {
         workspaceStrategy = yield* parentCommitStrategy(parent);
       }
       // A child in its parent's folder stays there. Only separate work gets the default.
-      const started =
+      const limit = yield* taskLimit(providers, target.modelSelection);
+      const start =
         workspaceStrategy === undefined
           ? undefined
-          : yield* agentThreadPlace(
+          : yield* agentThreadStart(
               callerScope,
               threadLaunch,
               {
@@ -3657,6 +3681,7 @@ const make = Effect.gen(function* () {
                 place: input.place ?? (sandboxed ? "sandbox" : undefined),
                 initialMessage: {},
               },
+              limit,
               (yield* mayCreateSandbox(parent.thread.id))
                 ? undefined
                 : "This thread may not make a sandbox for a task.",
@@ -3670,13 +3695,31 @@ const make = Effect.gen(function* () {
                   : error,
               ),
             );
+      const child =
+        start ??
+        (isRetryOfAcceptedDelegation
+          ? { runtimeMode, modelSelection: target.modelSelection }
+          : yield* withinTaskLimit(
+              sandboxed ? "sandbox" : "machine",
+              { runtimeMode, modelSelection: target.modelSelection },
+              limit,
+            ));
+      // Below full access a thread has no part in another thread's sandbox.
+      if (start === undefined && sandboxed && child.runtimeMode !== runtimeMode)
+        return yield* failure(
+          "invalid_request",
+          `The user limits agents' tasks in sandboxes to ${RUNTIME_MODE_LABELS[limit.settings.agentTaskSandboxMode]}, and such a task can't share this sandbox. Omit isolation to give it one of its own. Nothing was started.`,
+        );
+      const started =
+        start?.started ??
+        ("runtimeModeReason" in child ? { runtimeModeReason: child.runtimeModeReason } : undefined);
       // Past its cap the launch's default selection takes no nested repository. A parent in a
       // worktree keeps the launch default: its saved selection may name untracked folders. A
       // sandbox takes only the commit.
       if (
         workspaceStrategy?.type === "worktree" &&
         workspaceStrategy.repositories === undefined &&
-        started?.place === "machine" &&
+        start?.started.place === "machine" &&
         parent.thread.worktreePath === null
       )
         workspaceStrategy = { ...workspaceStrategy, ...(yield* childRepositories()) };
@@ -3699,11 +3742,11 @@ const make = Effect.gen(function* () {
               parentNodeId,
               task: taskPrompt(input),
               ...(title === undefined ? {} : { title }),
-              modelSelection: target.modelSelection,
-              runtimeMode,
+              modelSelection: child.modelSelection,
+              runtimeMode: child.runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              ...(started?.place === "sandbox" ? { place: started.place } : {}),
+              ...(start?.started.place === "sandbox" ? { place: start.started.place } : {}),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -4061,18 +4104,28 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
-              const started: AgentThreadPlace = isRetryOfAcceptedCreation
-                ? { place: "machine" }
-                : yield* agentThreadPlace(callerScope, threadLaunch, {
-                    projectId: parent.thread.projectId,
-                    modelSelection: target.modelSelection,
+              const start = isRetryOfAcceptedCreation
+                ? {
                     runtimeMode,
-                    interactionMode,
-                    workspaceStrategy: { type: "root" },
-                    place: request.place,
-                    initialMessage,
-                    ...(parent.thread.linkOrigin && { linkOrigin: parent.thread.linkOrigin }),
-                  });
+                    modelSelection: target.modelSelection,
+                    started: { place: "machine" } satisfies AgentThreadPlace,
+                  }
+                : yield* agentThreadStart(
+                    callerScope,
+                    threadLaunch,
+                    {
+                      projectId: parent.thread.projectId,
+                      modelSelection: target.modelSelection,
+                      runtimeMode,
+                      interactionMode,
+                      workspaceStrategy: { type: "root" },
+                      place: request.place,
+                      initialMessage,
+                      ...(parent.thread.linkOrigin && { linkOrigin: parent.thread.linkOrigin }),
+                    },
+                    yield* taskLimit(providers, target.modelSelection),
+                  );
+              const started: AgentThreadPlace = start.started;
               const sandboxStart =
                 started.place === "sandbox"
                   ? {
@@ -4092,8 +4145,8 @@ const make = Effect.gen(function* () {
                   projectId: parent.thread.projectId,
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
-                  modelSelection: target.modelSelection,
-                  runtimeMode,
+                  modelSelection: start.modelSelection,
+                  runtimeMode: start.runtimeMode,
                   interactionMode,
                   branch: sandboxStart ? null : parent.thread.branch,
                   worktreePath: sandboxStart ? null : parent.thread.worktreePath,

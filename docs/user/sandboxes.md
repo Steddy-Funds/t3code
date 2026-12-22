@@ -147,7 +147,7 @@ The thread's [permission mode](./permission-modes.md) sets the most it can do in
 | **Auto-accept edits**        | Reads and changes files only | Nothing                                        |
 | **Supervised**, or plan mode | Reads only                   | Nothing                                        |
 
-Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it.
+Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it. To hold every task an agent starts in a sandbox to **Auto**, set **Settings → Threads → Agents’ tasks in sandboxes**. Such a task always gets a sandbox of its own.
 
 If the sandbox runs on a linked machine, **Auto** needs a T3 Code version there that knows it. Otherwise the start fails and says to update that machine.
 

@@ -14,6 +14,7 @@ import {
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
+  type AgentTaskSandboxMode,
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ResponseStreamingMode,
@@ -124,6 +125,19 @@ const RUNTIME_MODE_CHOICES: ReadonlyArray<Choice<RuntimeMode>> = [
     value: "auto",
     title: msg("Auto"),
     description: msg("Supported providers approve routine actions; others still ask."),
+  },
+  {
+    value: "full-access",
+    title: msg("Full access"),
+    description: msg("Allow commands and edits without prompts."),
+  },
+];
+
+const SANDBOX_MODE_CHOICES: ReadonlyArray<Choice<AgentTaskSandboxMode>> = [
+  {
+    value: "auto",
+    title: msg("Auto"),
+    description: msg("Do everything in its sandbox. It can’t reach a machine."),
   },
   {
     value: "full-access",
@@ -716,6 +730,20 @@ export function ServerSettingsScreen() {
           <>
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
+            {!projectSelected ? (
+              <>
+                {choices(
+                  "agentTaskMachineMode",
+                  m(msg("Agents’ tasks on the machine")),
+                  RUNTIME_MODE_CHOICES,
+                )}
+                {choices(
+                  "agentTaskSandboxMode",
+                  m(msg("Agents’ tasks in sandboxes")),
+                  SANDBOX_MODE_CHOICES,
+                )}
+              </>
+            ) : null}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(

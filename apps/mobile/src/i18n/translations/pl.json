@@ -8477,6 +8477,7 @@
   "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
   "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
   "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
+  "c7aa915f5c673e91": ["Do ", ["price"], " za uruchomienie, jeśli w planie nie ma już uruchomień"],
   "4235d1a56df17965": ["Następne uruchomienie kosztuje ", ["price"], "."],
   "e5620d605b6531a8": [
     "Następne uruchomienie kosztuje ",

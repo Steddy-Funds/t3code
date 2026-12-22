@@ -7794,6 +7794,11 @@
     " n’a plus de démarrages jusqu’à ",
     ["time"]
   ],
+  "c7aa915f5c673e91": [
+    "Jusqu’à ",
+    ["price"],
+    " pour le démarrer si le forfait n’a plus de démarrages"
+  ],
   "4235d1a56df17965": ["Le prochain démarrage coûte ", ["price"], "."],
   "e5620d605b6531a8": [
     "Le prochain démarrage coûte ",

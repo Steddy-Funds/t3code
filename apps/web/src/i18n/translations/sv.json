@@ -25047,6 +25047,11 @@
   "6e08f19e9577bcc0": [["provider"], "s plan tillåter ingen start just nu"],
   "6d4b9f13541464a6": ["Leverantörens plan har inga starter kvar förrän ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "s plan har inga starter kvar förrän ", ["time"]],
+  "c7aa915f5c673e91": [
+    "Upp till ",
+    ["price"],
+    " för att starta den om planen inte har några starter kvar"
+  ],
   "4235d1a56df17965": ["Nästa start kostar ", ["price"], "."],
   "e5620d605b6531a8": [
     "Nästa start kostar ",

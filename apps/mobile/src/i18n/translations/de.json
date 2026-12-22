@@ -7759,6 +7759,11 @@
     ["time"],
     " keine Starts mehr übrig"
   ],
+  "c7aa915f5c673e91": [
+    "Bis zu ",
+    ["price"],
+    " für den Start, wenn der Tarif keine Starts mehr hat"
+  ],
   "4235d1a56df17965": ["Der nächste Start kostet ", ["price"], "."],
   "e5620d605b6531a8": [
     "Der nächste Start kostet ",

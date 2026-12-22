@@ -3409,7 +3409,7 @@ it.effect("offloads a verified copy once and preserves the original workspace an
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("saves an offloaded job's files again as long as they are there, and keeps those of the last jobs", () =>
+it.effect("saves an offloaded job's files again and again, and keeps those of the last jobs", () =>
   Effect.gen(function* () {
     const { service, store, state } = yield* fixture([docker, boat]);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);

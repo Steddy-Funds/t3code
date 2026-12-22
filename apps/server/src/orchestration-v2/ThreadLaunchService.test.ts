@@ -3567,24 +3567,36 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
     const { placeOf, threadStart } = yield* ThreadLaunch.ThreadLaunchService;
     const thread = {
       projectId,
-      providerInstanceId: modelSelection.instanceId,
+      modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      initialMessage: {},
     } as const;
-    const root = { type: "root" } as const;
-    assert.equal(yield* placeOf(thread, root), "sandbox");
-    assert.equal(yield* placeOf({ ...thread, place: "machine" }, root), "machine");
-    assert.equal(
-      yield* placeOf(thread, { type: "existing_worktree", worktreePath: "/wt" }),
-      "machine",
-    );
+    const inFolder = { type: "existing_worktree", worktreePath: "/wt" } as const;
+    assert.deepEqual(yield* placeOf(thread), { place: "sandbox" });
+    assert.deepEqual(yield* placeOf({ ...thread, reuseExistingThread: true, place: "sandbox" }), {
+      place: "sandbox",
+    });
+    for (const change of [
+      { place: "machine" },
+      { workspaceStrategy: inFolder },
+      { initialMessage: undefined },
+      { reuseExistingThread: true },
+    ] as const)
+      assert.deepEqual(yield* placeOf({ ...thread, ...change }), { place: "machine" });
     for (const [change, reason] of [
-      [{ providerInstanceId: claudeModelSelection.instanceId }, "agent"],
+      [{ modelSelection: claudeModelSelection }, "agent"],
       [{ runtimeMode: "approval-required" }, "access_mode"],
       [{ interactionMode: "plan" }, "interaction_mode"],
     ] as const) {
-      assert.equal(yield* placeOf({ ...thread, ...change }, root), "machine");
-      assert.equal((yield* threadStart({ ...thread, ...change }))?.problem?.reason, reason);
+      const changed = { ...thread, ...change };
+      assert.deepEqual(yield* placeOf(changed), { place: "machine", problem: { reason } });
+      const { instanceId: providerInstanceId } = changed.modelSelection;
+      assert.equal(
+        (yield* threadStart({ ...changed, providerInstanceId }))?.problem?.reason,
+        reason,
+      );
     }
   }).pipe(Effect.provide(harness.layer));
 });

@@ -46,6 +46,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_repository: "A sandbox needs a Git repository.",
   no_commit: "A sandbox needs a first commit.",
   submodules: "A project with submodules can't be copied to a sandbox.",
+  subfolder: "Only a repository's top folder can go into a sandbox yet.",
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",
@@ -337,15 +338,15 @@ export function starts(
         () => Effect.succeed(null),
       ),
     );
-    if (!target) return;
+    // Bound to one that has ended, or to one it was given, it would still not run here.
     const { status } = yield* readBinding(store, threadId);
-    if (status.binding && sameTarget(status.binding.target, target))
+    if (status.binding)
       yield* leave(actorOf(threadId), {
         threadId,
         bindingRevision: status.revision,
         clientRequestId: operationId(),
       });
-    yield* discard(threadId, target);
+    if (target) yield* discard(threadId, target);
   }, publicResult);
 
   return { startPlace, startSandbox, dropSandbox };

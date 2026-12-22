@@ -75,7 +75,10 @@ export const readProjectTools = Effect.fn("ComputeWorkspaces.readProjectTools")(
 
 const hasNode = (here: string, asked: string) =>
   asked.split("||").some((version) => {
-    const parts = version.trim().replace(/^[v=]+/i, "").split(".");
+    const parts = version
+      .trim()
+      .replace(/^[v=]+/i, "")
+      .split(".");
     if (!parts.every((part) => /^(\d+|[x*])$/i.test(part)))
       return satisfiesSemverRange(here, version);
     const own = here.split(".");

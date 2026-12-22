@@ -104,7 +104,8 @@ async function killedFor(name: string) {
   const { stdout } = await exec("dmesg", [], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
   const said = stdout.split("\n").findLast((line) => line.includes(`/${name},task=`)) ?? "";
   const [, group, picked] =
-    /,(?:oom_memcg=([^,]+)|global_oom),task_memcg=[^,]+,task=(.*),pid=\d+,uid=\d+$/.exec(said) ?? [];
+    /,(?:oom_memcg=([^,]+)|global_oom),task_memcg=[^,]+,task=(.*),pid=\d+,uid=\d+$/.exec(said) ??
+    [];
   if (picked === undefined) return null;
   const of =
     group === undefined

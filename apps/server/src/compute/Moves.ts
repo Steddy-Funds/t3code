@@ -202,6 +202,7 @@ export function moves(
     made: (target: ComputeSandboxTarget) => void,
   ) {
     const actor = { kind: "t3", threadId } as const;
+    let hasNew = false;
     while (true) {
       const found = yield* current(threadId, id);
       if (!found) return null;
@@ -231,14 +232,20 @@ export function moves(
       // A command that keeps writing ends before the last save.
       if ("failed" in first && !first.changing) return first;
       const { to } = move;
-      const none = why && to.kind === "new" && (yield* noStartForMove(ports, to.adapterId));
+      const starts = why && to.kind === "new" && !hasNew;
+      const none = starts && (yield* noStartForMove(ports, to.adapterId));
       if (none) return yield* cannotStart({ reason: "no_starts", ...none });
       if (to.kind === "new") yield* update(threadId, id, { stage: "creating" });
       const target =
         to.kind === "sandbox"
           ? to.target
           : yield* makeBeside(threadId, to.adapterId, binding.target).pipe(
-              Effect.tap((target) => Effect.sync(() => made(target))),
+              Effect.tap((target) =>
+                Effect.sync(() => {
+                  hasNew = true;
+                  made(target);
+                }),
+              ),
               Effect.tap((target) => (why ? opened(threadId, target) : Effect.void)),
               Effect.map(ref),
             );

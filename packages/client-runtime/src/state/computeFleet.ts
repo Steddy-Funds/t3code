@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- The timer that ages an unreachable server's sandboxes, in an atom outside an Effect runtime.
 import type {
   ComputeBudget,
   ComputeInventory,
@@ -22,6 +23,9 @@ import { formatAge, formatGiB } from "./machineFormat.ts";
 
 // The server reads its sandboxes every 30 seconds and trusts a measurement this long.
 const READING_HOLDS_MS = 90_000;
+
+// As often as the row of the server itself moves its "last seen" on.
+const AWAY_REFRESH_MS = 60_000;
 
 /** A sandbox as a row of the machines view. */
 export interface FleetSandbox extends Pick<ComputeInventoryItem, "target" | "holds" | "threadIds"> {
@@ -56,16 +60,16 @@ function stateOf(item: ComputeInventoryItem, silent: boolean): FleetSandbox["sta
   return holds.some(({ kind }) => kind === "exclusive") ? "reserved" : "running";
 }
 
-/** `unreachable`: the server that manages them doesn't answer now, so this is what it last said. */
+/** `awayMs`: how long the server that manages them hasn't answered, null while it does. */
 function fleetSandboxes(
   environmentId: EnvironmentId,
   inventory: ComputeInventory,
   receivedAtMs: number,
-  unreachable: boolean,
+  awayMs: number | null,
 ): ReadonlyArray<FleetSandbox> {
   return inventory.items.filter(listed).map((item): FleetSandbox => {
     const { target, holds, threadIds, activeJobs } = item;
-    const state = stateOf(item, item.stale || unreachable);
+    const state = stateOf(item, item.stale || awayMs !== null);
     const { sample, lastPingAtMs } = target;
     const ageMs = (atMs: number) => Math.max(0, inventory.observedAtMs - atMs);
     return {
@@ -75,7 +79,7 @@ function fleetSandboxes(
       activeJobs,
       environmentId,
       state,
-      seenAgeMs: lastPingAtMs === null ? null : ageMs(lastPingAtMs),
+      seenAgeMs: lastPingAtMs === null ? null : ageMs(lastPingAtMs) + (awayMs ?? 0),
       source: {
         id: `${environmentId}/${target.targetId}`,
         label: computeShortName(target.name),
@@ -114,6 +118,7 @@ export function createSandboxFleetAtom(options: {
     const sandboxes: FleetSandbox[] = [];
     const budgets: SandboxFleet["budgets"][number][] = [];
     const errors: SandboxFleet["errors"][number][] = [];
+    let refreshInMs = Number.POSITIVE_INFINITY;
     for (const { environmentId, label } of get(options.serversAtom)) {
       if (!get(options.asks(environmentId))) continue;
       const result = get(options.inventory(environmentId));
@@ -127,15 +132,19 @@ export function createSandboxFleetAtom(options: {
           errors.push({ label, error: Cause.squash(result.cause) });
         continue;
       }
-      const own = fleetSandboxes(
-        environmentId,
-        last.value,
-        last.timestamp,
-        get(options.unreachable(environmentId)),
-      );
+      const awayMs = get(options.unreachable(environmentId))
+        ? Math.max(0, Date.now() - last.timestamp)
+        : null;
+      const own = fleetSandboxes(environmentId, last.value, last.timestamp, awayMs);
+      if (awayMs !== null && own.length > 0)
+        refreshInMs = Math.min(refreshInMs, AWAY_REFRESH_MS - (awayMs % AWAY_REFRESH_MS));
       sandboxes.push(...own);
       const { budget } = last.value;
       if (budget !== null && own.length > 0) budgets.push({ label, budget });
+    }
+    if (Number.isFinite(refreshInMs)) {
+      const timer = setTimeout(() => get.refreshSelf(), refreshInMs);
+      get.addFinalizer(() => clearTimeout(timer));
     }
     return { sandboxes, budgets, errors };
   }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("compute:fleet"));

@@ -15594,6 +15594,7 @@
   "cde0a1933c345337": ["Gemeinsam genutzt bis ", ["until"], ", höchstens ", ["price"]],
   "36b9ee9c264e76c4": ["Von einem Thread reserviert bis ", ["until"], ", höchstens ", ["price"]],
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "6556a9510af2abd8": ["Stoppt um ", ["time"]],
   "aa45e138e873a9ef": ["bis ", ["until"], ", höchstens ", ["price"]],
   "9ce5b65e946b7361": ["bis ", ["until"]],
@@ -15779,6 +15780,16 @@
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " Sandbox ist über ihre Zeit"],
+        "other": [["overdue"], " Sandboxes sind über ihre Zeit"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
   "57a22d22bafcb893": "Keine Antwort",

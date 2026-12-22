@@ -11,7 +11,7 @@ import {
   type ComputeStrategy,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { type M, msg } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
 import {
   computeFailureCopy,
@@ -347,6 +347,23 @@ export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "pro
 
 export const computeStartsInSandbox = (compute: ComputeProviders) =>
   computeCreatesUnasked(compute) && compute.setup?.budget?.policy.startInSandbox !== false;
+
+/** That sandboxes there weren't seen to stop when their time was up, or null. */
+export const computeOverdueLabel = (
+  { overdue }: Pick<ComputeProviderEntry, "overdue">,
+  resolve: M,
+): string | null =>
+  overdue === undefined
+    ? null
+    : resolve(
+        msg`${plural(
+          { overdue },
+          {
+            one: part`${{ overdue }} sandbox is past its time`,
+            other: part`${{ overdue }} sandboxes are past their time`,
+          },
+        )}`,
+      );
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(

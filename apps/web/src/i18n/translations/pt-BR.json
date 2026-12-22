@@ -25812,6 +25812,7 @@
   "d8c3e5c650d93e02": "Fazer push antes",
   "f5be9300a44952d7": "Trazê-los antes",
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
   "478c57c99bcac1a1": "Preparação do sandbox",
@@ -26080,6 +26081,7 @@
   "d4e24aeac2602b89": "Como instalar",
   "c29443cf02d905d6": "Obter uma chave",
   "efaff85d7c31ee42": "Remover sem salvar",
+  "c9f484bacc8c5dfb": "Nenhum está rodando, remover",
   "a8bace16c3342056": "Pará-los e remover",
   "a4581b9283039748": "Onde novas threads começam sem um sandbox.",
   "83d8b9f8fb73587d": "Tamanhos",
@@ -26110,6 +26112,11 @@
   "1715c10ed87db238": "por hora",
   "aeb26bf6fcbadb8b": "Substituir chave",
   "7a1900b7ac10f58e": ["Abrir ", ["label"]],
+  "326f4fc4becb25ed": [
+    "O T3 Code continua pedindo a ",
+    ["provider"],
+    " que pare. Até lá, isso pode custar mais que o seu limite."
+  ],
   "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
   "10de80333e2a5a33": [
     "Desativa ",
@@ -26123,6 +26130,11 @@
   "0fff8c7fe6a2a1af": "Nenhum provedor de lá está com “Criar sem perguntar” ativado.",
   "2667e47a2ed9f8c6": "Desativado",
   "65b2bd09ed92bcab": ["Remover ", ["provider"], "?"],
+  "1994f9cb5ba76f42": [
+    "O T3 Code não conseguiu ver que os sandboxes com tempo esgotado pararam. Verifique em ",
+    ["provider"],
+    " se nenhum deles está rodando. Depois disso, o T3 Code não poderá pará-los."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26183,6 +26195,16 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",

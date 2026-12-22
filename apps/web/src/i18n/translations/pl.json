@@ -27552,6 +27552,7 @@
   "d8c3e5c650d93e02": "Najpierw wypchnij",
   "f5be9300a44952d7": "Najpierw pobierz",
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
@@ -27846,6 +27847,7 @@
   "d4e24aeac2602b89": "Jak zainstalować",
   "c29443cf02d905d6": "Zdobądź klucz",
   "efaff85d7c31ee42": "Usuń bez zapisywania",
+  "c9f484bacc8c5dfb": "Żadna nie działa, usuń",
   "a8bace16c3342056": "Zatrzymaj je i usuń",
   "a4581b9283039748": "Gdzie zaczynają się nowe wątki bez piaskownicy.",
   "83d8b9f8fb73587d": "Rozmiary",
@@ -27876,6 +27878,11 @@
   "1715c10ed87db238": "za godzinę",
   "aeb26bf6fcbadb8b": "Zastąp klucz",
   "7a1900b7ac10f58e": ["Otwórz ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code nadal prosi ",
+    ["provider"],
+    " o zatrzymanie. Do tego czasu koszt może przekroczyć Twój limit."
+  ],
   "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
   "10de80333e2a5a33": [
     "Wyłącza tutaj: ",
@@ -27889,6 +27896,11 @@
   "0fff8c7fe6a2a1af": "Żaden dostawca nie ma tam włączonego „Tworzenia bez pytania”.",
   "2667e47a2ed9f8c6": "Wył.",
   "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code nie widzi, aby piaskownice po upływie czasu się zatrzymały. Sprawdź w ",
+    ["provider"],
+    ", czy żadna z nich nie działa. Potem T3 Code nie będzie mógł ich zatrzymać."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -27951,6 +27963,18 @@
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " piaskownica przekroczyła swój czas"],
+        "few": [["overdue"], " piaskownice przekroczyły swój czas"],
+        "many": [["overdue"], " piaskownic przekroczyło swój czas"],
+        "other": [["overdue"], " piaskownicy przekroczyło swój czas"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",

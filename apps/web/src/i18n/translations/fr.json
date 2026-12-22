@@ -25926,6 +25926,7 @@
   "d8c3e5c650d93e02": "Les pousser d’abord",
   "f5be9300a44952d7": "Les récupérer d’abord",
   "29bdcddd899ad270": ["Réservé par un fil jusqu’au ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Aurait dû s’arrêter : ", ["time"]],
   "04278b7bc6735998": "Ce bac à sable est sur le point de s’arrêter.",
   "528118b3d676901f": ["Au plus ", ["total"], " : ", ["hourly"], " par heure jusqu’au ", ["until"]],
   "478c57c99bcac1a1": "Préparation du bac à sable",
@@ -26192,6 +26193,7 @@
   "d4e24aeac2602b89": "Comment l’installer",
   "c29443cf02d905d6": "Obtenir une clé",
   "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "c9f484bacc8c5dfb": "Aucun ne tourne, retirer",
   "a8bace16c3342056": "Les arrêter et retirer",
   "a4581b9283039748": "Où démarrent les nouveaux fils sans bac à sable.",
   "83d8b9f8fb73587d": "Tailles",
@@ -26222,6 +26224,11 @@
   "1715c10ed87db238": "par heure",
   "aeb26bf6fcbadb8b": "Remplacer la clé",
   "7a1900b7ac10f58e": ["Ouvrir ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code continue de demander l’arrêt à ",
+    ["provider"],
+    ". D’ici là, cela peut coûter plus que votre limite."
+  ],
   "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
   "10de80333e2a5a33": [
     "Désactive ",
@@ -26235,6 +26242,11 @@
   "0fff8c7fe6a2a1af": "Aucun fournisseur n’y a « Créer sans demander » activé.",
   "2667e47a2ed9f8c6": "Désactivé",
   "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code n’a pas pu voir que les bacs à sable dont le temps est écoulé se sont arrêtés. Vérifiez chez ",
+    ["provider"],
+    " qu’aucun ne tourne. Ensuite, T3 Code ne pourra plus les arrêter."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26299,6 +26311,16 @@
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " bac à sable a dépassé son temps"],
+        "other": [["overdue"], " bacs à sable ont dépassé leur temps"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",

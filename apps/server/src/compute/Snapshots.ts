@@ -84,10 +84,7 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
     yield* ports.store.snapshots.get(snapshotDigest),
     "digest",
   );
-  if (
-    binding.snapshotDigest !== snapshotDigest ||
-    fingerprint(manifest.bases.map((b) => b.root)) !== fingerprint(scope.roots)
-  )
+  if (binding.snapshotDigest !== snapshotDigest || manifest.bases.length !== scope.roots.length)
     return yield* failure("snapshot_mismatch", "workspace");
   const checked = yield* verifyAccess(ports, authority, target, input.holdId);
   const copy = {

@@ -40,11 +40,15 @@ function useCurrentCommit({ environmentId, threadId }: ScopedThreadRef) {
   };
 }
 
-/** What a thread's files in the sandbox start from. `first` is false once it had a sandbox. */
+/**
+ * What a thread's files in the sandbox start from. `first` is false once it had a sandbox. In a
+ * `shared` one it gets a folder of its own, which is not there before it has worked in it.
+ */
 export function useSandboxStart(
   threadRef: ScopedThreadRef,
   roots: readonly string[],
   first: boolean,
+  shared = false,
 ) {
   const current = useCurrentCommit(threadRef);
   const [picked, setPicked] = useState<From | null>(null);
@@ -53,8 +57,10 @@ export function useSandboxStart(
   const commits = roots.length === 1;
   const hasCurrent = current.loading || current.commit !== null;
   // Later on the sandbox can hold the thread's own work, which a commit would move aside.
-  const wanted = picked ?? (first ? "current" : "worker");
-  const from: From = !commits || (wanted === "current" && !hasCurrent) ? "worker" : wanted;
+  const wanted = picked ?? (first || shared ? "current" : "worker");
+  const files = !commits || !first || !shared;
+  const usable = wanted === "worker" ? files : commits && (wanted === "commit" || hasCurrent);
+  const from: From = usable ? wanted : files ? "worker" : hasCurrent ? "current" : "commit";
   const commit = from === "current" ? current.commit : typed.trim().toLowerCase();
   const source: ComputeWorkspaceSource | null =
     from === "worker"
@@ -62,7 +68,10 @@ export function useSandboxStart(
       : commit !== null && isFullCommit(commit)
         ? { kind: "revision", commit }
         : null;
-  return { source, field: { from, setFrom: setPicked, typed, setTyped, commits, current, first } };
+  return {
+    source,
+    field: { from, setFrom: setPicked, typed, setTyped, commits, files, current, first },
+  };
 }
 
 export function SandboxStart({
@@ -71,6 +80,7 @@ export function SandboxStart({
   typed,
   setTyped,
   commits,
+  files,
   current,
   first,
 }: ReturnType<typeof useSandboxStart>["field"]) {
@@ -102,10 +112,12 @@ export function SandboxStart({
             {hasCurrent ? <T>Start from another commit</T> : <T>Start from a commit</T>}
           </label>
         ) : null}
-        <label className="flex items-center gap-2.5">
-          <Radio value="worker" />
-          <T>Start from the files already in the sandbox</T>
-        </label>
+        {files ? (
+          <label className="flex items-center gap-2.5">
+            <Radio value="worker" />
+            <T>Start from the files already in the sandbox</T>
+          </label>
+        ) : null}
       </RadioGroup>
       {from === "commit" ? (
         <Input

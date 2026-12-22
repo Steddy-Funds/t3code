@@ -25,7 +25,6 @@ import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   failure,
-  fingerprint,
   newReceipt,
   openThread,
   publicResult,
@@ -300,7 +299,8 @@ export function bindings(
         : null;
     if (digest) {
       snapshot = (yield* required(yield* store.snapshots.get(digest), "digest")).value;
-      if (fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots))
+      // The folder can have another path there. Entries name it by its place in the list.
+      if (snapshot.bases.length !== scope.roots.length)
         return yield* failure("snapshot_mismatch", "roots");
     }
     if (replace) {
@@ -401,11 +401,12 @@ export function bindings(
     yield* verifyAccess(ports, live, next.target);
     const saved = snapshot && after ? yield* lastSave(store, after) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
+    const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
     const continued = after && {
       ...from,
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
-      ...(snapshot?.refsLeft && { refsLeft: snapshot.refsLeft }),
+      ...(refsLeft && { refsLeft }),
     };
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),

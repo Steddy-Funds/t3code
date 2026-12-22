@@ -746,7 +746,9 @@ export function computeFailureCopy(
         ? resolve(msg("Something still runs in the sandbox. Stop it first."))
         : reason === "lease"
           ? resolve(msg("Threads still use that sandbox."))
-          : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+          : reason === "roots"
+            ? resolve(msg("That sandbox already holds another thread's files."))
+            : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return resolve(msg("That no longer exists."));
     case "invalid_request":

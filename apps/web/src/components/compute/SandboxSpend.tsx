@@ -184,7 +184,7 @@ export function CreateSandboxForm({
   const [picked, setPicked] = useState<string | null>(null);
   const [cpu, setCpu] = useState("2");
   const [memory, setMemory] = useState("4");
-  const [disk, setDisk] = useState("20");
+  const [disk, setDisk] = useState("10");
   const [seconds, setSeconds] = useState(3600);
 
   const policy = inventory?.budget?.policy;

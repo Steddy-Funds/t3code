@@ -136,7 +136,11 @@ function explain(failure: Refused) {
         ? forAgent("A job still runs in the sandbox. Wait for it, or end it with compute_cancel.")
         : reason === "lease"
           ? forAgent("Other threads still use that sandbox.")
-          : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+          : reason === "roots"
+            ? forAgent(
+                "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
+              )
+            : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(

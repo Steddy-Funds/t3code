@@ -40,7 +40,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import { delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { fingerprint, operationId, ref } from "./Core.ts";
+import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -319,6 +319,62 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
     yield* remove(owner);
     assert.deepEqual((yield* resolve(fork.id)).grants, []);
     assert.equal((yield* store.bindings.get(fork.id))?.value.binding?.state, "bound");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("gives a thread a folder of its own in another's sandbox, and a fork its source's", () =>
+  Effect.gen(function* () {
+    const { create, remove, resolve, store } = yield* family;
+    const [source, joined] = [ThreadId.make("source"), ThreadId.make("joined")];
+    yield* create(source, null);
+    yield* create(joined, null);
+    yield* store.grants.insert({
+      ...grant,
+      grantId: ComputeGrantId.make("made"),
+      threadId: source,
+      issuer: "setting",
+      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind"] },
+    });
+    const binding = {
+      threadId: source,
+      revision: 1,
+      state: "bound" as const,
+      target: ref(target),
+      provider: "sbx" as const,
+      environmentId,
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots,
+      policyRevision: 1,
+      snapshotDigest: null,
+      skillDigest: null,
+    };
+    yield* store.bindings.insert({ threadId: source, revision: 1, binding });
+    const lineage = {
+      rootThreadId: source,
+      parentThreadId: source,
+      relationshipToParent: "fork" as const,
+    };
+    const [fork, elsewhere] = [ThreadId.make("fork"), ThreadId.make("elsewhere")];
+    yield* create(fork, source, true, { lineage });
+    yield* create(elsewhere, source, true, { lineage, worktreePath: "/other" });
+    const folder = (id: ThreadId) =>
+      resolve(id).pipe(
+        Effect.map(({ grants }) => sandboxScope({ grants }, ref(target), "bind")?.roots[0]),
+      );
+    const [first, second, third, fourth] = yield* Effect.forEach(
+      [source, joined, fork, elsewhere],
+      folder,
+    );
+    assert.deepEqual([first, third], ["/work", "/work"]);
+    assert.match(second ?? "", /^\/work-[0-9a-f]{8}$/);
+    assert.match(fourth ?? "", /^\/work-[0-9a-f]{8}$/);
+    assert.notEqual(second, fourth);
+    yield* remove(source);
+    assert.deepEqual(yield* Effect.forEach([joined, fork, elsewhere], folder), [
+      second,
+      third,
+      fourth,
+    ]);
   }).pipe(Effect.provide(layer)),
 );
 

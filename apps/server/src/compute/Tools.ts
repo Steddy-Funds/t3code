@@ -146,13 +146,13 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    'List the running sandboxes this thread may use, in the order T3 Code would choose them, and what a `new` one would cost. Prefer one that runs and has room. In a `shared` one you work in the same files as another thread: join it with bind_compute and the source {"kind":"worker"}, or from your own sandbox name it as the `target` of a single compute call. It needs no reservation. Never starts anything.',
+    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder of its own there, with its own project's files. It needs no reservation, so what is free can change. Threads in one sandbox can read and change each other's files. From a sandbox of its own, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
   ),
   tool(
     "place_compute",
-    "Reserve existing capacity. A retry must use the same clientRequestId. No capacity means no start.",
+    "Reserve room in a running sandbox from list_compute, for a bind or an offload soon after. One marked `shared` needs no reservation. A retry must use the same clientRequestId. Without room it fails and starts nothing.",
     ComputePlaceInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.place(a, i),
   ),
@@ -171,7 +171,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Explicitly create a new sandbox under an approved budget. This can incur charges. get_compute_binding names the adapters and products this thread may create. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room or the user asked for a new one. This can incur charges. Pass the values that list_compute gives for \`new\`. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),

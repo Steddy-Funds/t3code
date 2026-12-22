@@ -159,7 +159,11 @@ export type ComputeWorkerJobStatus = typeof ComputeWorkerJobStatus.Type;
 
 export const ComputeWorkerResult = Schema.Union([
   ComputeFileResult,
-  Schema.Struct({ kind: Schema.Literal("ack") }),
+  Schema.Struct({
+    kind: Schema.Literal("ack"),
+    /** After a restore: other branches and stashes that did not come back. */
+    refsLost: Schema.optionalKey(NonNegativeInt),
+  }),
   Schema.Struct({ kind: Schema.Literal("sample"), sample: ComputeSample }),
   Schema.Struct({
     kind: Schema.Literal("job"),

@@ -58,7 +58,7 @@ If the thread got or created its sandbox by itself, your next message starts a n
 ## Move a thread into a sandbox
 
 1. Open **Sandbox…** from the thread's menu or the command palette.
-2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price.
+2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price. One that T3 Code made for another thread needs no reservation, and this thread gets a folder of its own there.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
 A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
@@ -104,7 +104,7 @@ If the sandbox has ended, you can still bring the commits from its last snapshot
 
 ## Move or go back
 
-- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own. Tags and commits on no branch stay behind, and so do branches and stashes past 50 in all, or past 200 commits or 256 MB of their own. Have the agent merge what you need from those first.
+- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs as many folders as this one, and they can have other paths. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own. Tags and commits on no branch stay behind, and so do branches and stashes past 50 in all, or past 200 commits or 32 MB of their own. Have the agent merge what you need from those first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. Messages that other agents had queued for it wait until you send one yourself or let them through. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
 Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out). For anything else, copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes, and **Manage** in the thread details shows the sandbox's full name and folders:

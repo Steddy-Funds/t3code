@@ -40,6 +40,8 @@ export const WorkspaceBase = Schema.Struct({
       shallow: Schema.Array(ComputeCommit).check(Schema.isMaxLength(4096)),
       /** How many were too many, too large or incomplete. */
       left: NonNegativeInt,
+      /** Files in `refs` that stay behind because of their names. */
+      withheld: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   ),
 });

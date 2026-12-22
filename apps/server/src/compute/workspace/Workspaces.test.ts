@@ -41,7 +41,7 @@ import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
-import { manifestBytes } from "./Manifest.ts";
+import { baseBytes, manifestBytes, readBase } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
@@ -66,14 +66,19 @@ type Command = Parameters<ComputeWorkspaceAccess["request"]>[0];
 function sandbox(
   dir: string,
   name: string,
-  options: { root?: string; skills?: ComputeSkillSource } = {},
+  options: {
+    root?: string;
+    skills?: ComputeSkillSource;
+    /** Another thread's, in the sandbox with this state folder. */
+    joined?: { threadId: ThreadId; stateDir: string };
+  } = {},
 ) {
-  const { root = NodePath.join(dir, "guest"), skills = null } = options;
-  const stateDir = NodePath.join(dir, name);
-  const guest = worker(stateDir, [root], threadId, name);
+  const { root = NodePath.join(dir, "guest"), skills = null, joined } = options;
+  const { threadId: user, stateDir } = joined ?? { threadId, stateDir: NodePath.join(dir, name) };
+  const guest = worker(stateDir, [root], user, name);
   const state = { sent: new Array<Command>(), fail: (_command: Command): boolean => false };
   const access: ComputeWorkspaceAccess = {
-    threadId,
+    threadId: user,
     workspaceId: ComputeWorkspaceId.make(name),
     target,
     roots: [root],
@@ -165,21 +170,21 @@ const addProject = Effect.fn(function* (id: string, workspaceRoot: string) {
   });
 });
 
-const addThread = Effect.fn(function* (project: string) {
-  yield* addProject("project", project);
+const addThread = Effect.fn(function* (project: string, id = threadId, projectId = "project") {
+  yield* addProject(projectId, project);
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
   const providerInstanceId = ProviderInstanceId.make("codex");
   yield* store.apply({
-    id: EventId.make("event-thread"),
+    id: EventId.make(`event-${id}`),
     type: "thread.created",
-    threadId,
+    threadId: id,
     occurredAt: now,
     payload: {
-      id: threadId,
+      id,
       createdBy: "user",
       creationSource: "web",
-      projectId: ProjectId.make("project"),
+      projectId: ProjectId.make(projectId),
       title: "Thread",
       providerInstanceId,
       modelSelection: { instanceId: providerInstanceId, model: "test" },
@@ -188,7 +193,7 @@ const addThread = Effect.fn(function* (project: string) {
       branch: null,
       worktreePath: null,
       activeProviderThreadId: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,
@@ -374,6 +379,74 @@ describe("ComputeWorkspaces", () => {
         assert.isFalse(
           third.state.sent.some((c) => c.kind === "stageBlob" && c.digest === large.digest),
         );
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps two projects apart in one sandbox, and one goes on in a new one", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const joined = ThreadId.make("thread-b");
+      const [mine, theirs] = ["project-a", "project-b"].map((name) => {
+        const project = NodePath.join(dir, name);
+        repository(project);
+        write(project, "about.md", `${name}\n`);
+        return { project, commit: commitAll(project, name) };
+      });
+      if (!mine || !theirs) return assert.fail("two projects");
+      yield* Effect.gen(function* () {
+        const workspaces = yield* ComputeWorkspaces;
+        const store = yield* ComputeStore.ComputeStore;
+        yield* addThread(mine.project);
+        yield* addThread(theirs.project, joined, "project-b");
+        const start = Effect.fnUntraced(function* ({ access }: ReturnType<typeof sandbox>) {
+          const source = { kind: "revision", commit: "HEAD" } as const;
+          yield* store.workspaces.insert(yield* workspaces.prepare(access, source));
+        });
+        const save = ({ access }: ReturnType<typeof sandbox>) =>
+          workspaces
+            .capture(access, { ...input, threadId: access.threadId })
+            .pipe(Effect.map(snapshotOf));
+        const summary = ({ bases, entries }: ComputeSnapshotManifest) => ({
+          bases: bases.map(({ root, commit }) => ({ root, commit })),
+          paths: entries.map(({ path }) => path),
+        });
+
+        const first = sandbox(dir, "work-a");
+        yield* start(first);
+        write(first.root, "one.md", "one\n");
+        const before = everything(first.root);
+        const second = sandbox(dir, "work-b", {
+          root: `${first.root}-b`,
+          joined: { threadId: joined, stateDir: first.stateDir },
+        });
+        yield* start(second);
+        assert.strictEqual(everything(first.root), before);
+        assert.strictEqual(text(second.root, "about.md"), "project-b\n");
+        write(second.root, "two.md", "two\n");
+        NodeFS.rmSync(NodePath.join(second.root, "same.txt"));
+        const saved = yield* save(second);
+        assert.deepEqual(summary(yield* save(first)), {
+          bases: [{ root: first.root, commit: mine.commit }],
+          paths: ["one.md"],
+        });
+        const paths = ["same.txt", "two.md"];
+        assert.deepEqual(summary(saved), {
+          bases: [{ root: second.root, commit: theirs.commit }],
+          paths,
+        });
+
+        const next = sandbox(dir, "work-c", {
+          root: NodePath.join(dir, "next"),
+          joined: { threadId: joined, stateDir: NodePath.join(dir, "state-next") },
+        });
+        yield* store.workspaces.insert(yield* workspaces.restore(next.access, saved));
+        assert.strictEqual(status(next.root), status(second.root));
+        assert.deepEqual(summary(yield* save(next)), {
+          bases: [{ root: next.root, commit: theirs.commit }],
+          paths,
+        });
+        assert.strictEqual(everything(first.root), before);
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
   );
@@ -635,9 +708,64 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
       assert.strictEqual(text(root, "new.md"), "stashed untracked\n");
       git(root, "checkout", "-q", "topic/other", "--", "other.md");
 
-      const many = Array.from({ length: 51 }, (_, at) => `${other}:refs/heads/many/${at}`);
-      git(root, "push", "-q", ".", ...many);
+      for (let at = 0; at < 51; at++) git(root, "branch", `many/${at}`, other);
       assert.strictEqual((yield* capture(next)).refsLeft, 2);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("brings the files back even if a branch or stash can't come along whole", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, root } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      write(root, "deploy/.env", "TOKEN=stays\n");
+      write(root, "new.md", "stashed untracked\n");
+      git(root, "stash", "push", "-qum", "with a secret");
+      write(root, "run.sh", "echo stashed\n");
+      git(root, "stash", "store", "-m", "", git(root, "stash", "create").trim());
+      git(root, "checkout", "-q", "--", "run.sh");
+      write(root, "loose.md", "not committed\n");
+      const stashes = () => git(root, "stash", "list", "--format=%H");
+      const before = stashes();
+      assert.lengthOf(before.trim().split("\n"), 2);
+      const saved = snapshotOf(yield* workspaces.capture(access, input));
+      assert.deepInclude(saved.withheld, { root: 0, path: "deploy/.env" });
+
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const blobs = yield* Effect.promise(() =>
+        openBlobs(NodePath.join(stateDir, "compute", "blobs")),
+      );
+      const damaged = yield* Effect.promise(async () => {
+        const [first] = saved.bases;
+        if (!first) return assert.fail("expected a base");
+        const base = readBase(await blobs.read(first.treeDigest));
+        if (!base.beside) return assert.fail("expected the stashes");
+        const gone = { name: "refs/heads/gone", commit: "1".repeat(40) };
+        const beside = { ...base.beside, refs: [...base.beside.refs, gone] };
+        const treeDigest = await blobs.put(baseBytes({ ...base, beside }));
+        const { digest: _digest, verifiedAtMs, ...content } = saved;
+        const moved = { ...content, bases: [{ ...first, treeDigest }] };
+        return { ...moved, verifiedAtMs, digest: await blobs.put(manifestBytes(moved)) };
+      });
+      for (const [name, snapshot, refsLost] of [
+        ["work-b", saved, undefined],
+        ["work-c", damaged, 1],
+      ] as const) {
+        NodeFS.renameSync(root, `${root}-${name}`);
+        const { access: next } = sandbox(dir, name);
+        const restore = workspaces.restore(next, snapshot);
+        assert.strictEqual((yield* restore).refsLost, refsLost);
+        // Asked again after a lost answer.
+        assert.strictEqual((yield* restore).refsLost, refsLost);
+        assert.strictEqual(text(root, "loose.md"), "not committed\n");
+        assert.strictEqual(stashes(), before);
+      }
+      git(root, "stash", "pop", "-q");
+      assert.strictEqual(text(root, "run.sh"), "echo stashed\n");
+      git(root, "checkout", "-q", "--", "run.sh");
+      assert.throws(() => git(root, "stash", "pop", "-q"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -656,17 +784,9 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       const began = snapshotOf(yield* workspaces.capture(parent.access, input));
 
       const child = sandbox(dir, "work-b", { root: NodePath.join(dir, "child") });
-      const { digest: _digest, verifiedAtMs: _at, ...content } = began;
-      const moved = { ...content, bases: [{ ...began.bases[0]!, root: child.root }] };
-      const { stateDir } = yield* ServerConfig.ServerConfig;
-      const blobs = yield* Effect.promise(() =>
-        openBlobs(NodePath.join(stateDir, "compute", "blobs")),
-      );
-      const digest = yield* Effect.promise(() => blobs.put(manifestBytes(moved)));
-      const files = { ...began, ...moved, digest };
-      yield* store.snapshots.insert(files);
-      const started = yield* workspaces.restore(child.access, files);
-      yield* store.workspaces.insert({ ...started, parentSnapshot: digest });
+      yield* store.snapshots.insert(began);
+      const started = yield* workspaces.restore(child.access, began);
+      yield* store.workspaces.insert({ ...started, parentSnapshot: began.digest });
       const before = everything(project);
       const own = "t3-child/look";
       const wanted = { threadId, bindingRevision: 1, own, apply: false, packed: true };

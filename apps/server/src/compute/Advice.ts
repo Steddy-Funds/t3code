@@ -25,7 +25,7 @@ const usd = (micros: number) => micros / 1_000_000;
 const reasonOf = ({ shared, distinctThreads }: ComputeEligibility, current: boolean) => {
   if (current) return "This thread works here.";
   if (shared)
-    return "It runs for another thread and has room. You would work in the same files as that thread.";
+    return "It runs for another thread and has room. This thread would get a folder of its own there.";
   return distinctThreads
     ? "This thread may use it. Other threads work there too."
     : "This thread may use it, and no thread works there now.";
@@ -38,7 +38,7 @@ export interface ComputeAdvice {
       readonly name: string;
       readonly provider: ComputeProvider;
       readonly reason: string;
-      /** Whose files are in it. Absent while no thread works there. */
+      /** Of a thread that works in it. Absent while no thread works there. */
       readonly project?: string;
       readonly sameProject?: boolean;
       readonly readingAgeSeconds: number;

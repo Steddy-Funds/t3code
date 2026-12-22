@@ -355,6 +355,31 @@ export function jobs(ports: ControllerPorts) {
     return (yield* required(yield* store.jobs.get(jobId), "job")).value;
   }, publicResult);
 
+  const turnStopped = Effect.fn("ComputeService.turnStopped")(function* (
+    ...[threadId, { startedAtMs, endedAtMs }]: Parameters<ComputeService["Service"]["turnStopped"]>
+  ) {
+    const stopped = yield* store.transaction(
+      Effect.gen(function* () {
+        const found: ComputeJobId[] = [];
+        for (const row of yield* store.jobs.forThread(threadId)) {
+          const { jobId, operationId, state } = row.value;
+          // The turn that replaces this one can already have commands of its own.
+          if (row.value.startedAtMs < startedAtMs || row.value.startedAtMs > endedAtMs) continue;
+          const receipt = yield* required(yield* store.operations.get(operationId), "idempotency");
+          if (!receipt.value.foreground || state === "cancel_requested") continue;
+          yield* requestCancel(store, row);
+          yield* updateReceipt(store, operationId, {
+            state: receipt.value.state,
+            endedWithTurn: true,
+          });
+          found.push(jobId);
+        }
+        return found;
+      }),
+    );
+    yield* Effect.forEach(stopped, deliverCancel, { concurrency: 4, discard: true });
+  }, publicResult);
+
   const open = Effect.fn("ComputeController.openJob")(function* (
     actor: ComputeActor,
     input: ComputeJobInput,
@@ -509,6 +534,7 @@ export function jobs(ports: ControllerPorts) {
     notRunning,
     endJobs,
     deliverCancel,
+    turnStopped,
     terminal,
     jobEvents,
     tunnel,

@@ -3075,21 +3075,7 @@ export const layerWsRpc = (
                   Effect.gen(function* () {
                     const workspaceStrategy =
                       yield* threadLaunch.resolveClientWorkspaceStrategy(input);
-                    const { modelSelection, projectId, runtimeMode, interactionMode } = input;
-                    const providerInstanceId = modelSelection.instanceId;
-                    // Without a message there is no turn yet that could wait for a sandbox.
-                    const place = input.initialMessage
-                      ? yield* threadLaunch.placeOf(
-                          {
-                            projectId,
-                            providerInstanceId,
-                            runtimeMode,
-                            interactionMode,
-                            place: input.place,
-                          },
-                          workspaceStrategy,
-                        )
-                      : "machine";
+                    const { place } = yield* threadLaunch.placeOf({ ...input, workspaceStrategy });
                     const inSandbox = place === "sandbox" && { place };
                     yield* threadLaunch.checkWorktreeBase({
                       commandId: input.commandId,

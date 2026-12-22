@@ -14023,6 +14023,7 @@
   "597a2dbab28dc273": ["Daj dostęp do ", ["sandbox"]],
   "349a0ac3761b5717": "Uruchamiane piaskownice",
   "ee4780e75f6d2869": ["Zarezerwowano do ", ["until"], " za najwyżej ", ["price"]],
+  "b0852bf093b48b02": ["Zarezerwowano do ", ["until"]],
   "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
   "33ce349b220ef384": "Jeszcze żadnej. Przeniesienie jej wymaga.",
   "ef8f29ce4aab3c52": [
@@ -14112,6 +14113,7 @@
   "53ed0f6261917a93": "Nigdy nie odpowiedziała",
   "bb1d195de06bdbc8": ["Ostatnia odpowiedź ", ["age"], " temu"],
   "36b9ee9c264e76c4": ["Zarezerwowana przez jeden wątek do ", ["until"], ", najwyżej ", ["price"]],
+  "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
   "cde0a1933c345337": ["Wspólne użycie do ", ["until"], ", najwyżej ", ["price"]],
   "d1b560d51c59cd32": "Nie odpowiada",
   "096383b9a58e5543": "Bezczynna",

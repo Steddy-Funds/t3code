@@ -12774,6 +12774,7 @@
   "597a2dbab28dc273": ["Give access to ", ["sandbox"]],
   "349a0ac3761b5717": "Starting sandboxes",
   "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
+  "b0852bf093b48b02": ["Reserved until ", ["until"]],
   "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
   "33ce349b220ef384": "None yet. A move needs one.",
   "ef8f29ce4aab3c52": [
@@ -12857,6 +12858,7 @@
   "53ed0f6261917a93": "Never reported",
   "bb1d195de06bdbc8": ["Reported ", ["age"], " ago"],
   "36b9ee9c264e76c4": ["Reserved by one thread until ", ["until"], ", up to ", ["price"]],
+  "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
   "cde0a1933c345337": ["Shared use until ", ["until"], ", up to ", ["price"]],
   "d1b560d51c59cd32": "Not reporting",
   "096383b9a58e5543": "Idle",

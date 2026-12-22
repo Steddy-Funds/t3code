@@ -69,7 +69,6 @@ export function useSandboxFileSearch(
   limit: number,
 ) {
   const [found, search] = useAtom(sandboxes.fileSearchAtom(threadRef, limit));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the typed text to the shared search, which runs outside React
   useEffect(() => search(typed), [search, typed]);
   return found;
 }

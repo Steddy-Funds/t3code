@@ -104,10 +104,14 @@ export const make = Effect.gen(function* () {
         return provider?.installedVersion ?? provider?.version;
       };
       // Just after T3 starts it hasn't looked yet, and a sandbox made for an old one is wasted.
+      // An update in a terminal goes unnoticed too, so a version that is too old is read again.
+      const isOld = (version: string) => compareSemverVersions(version, needed.minimumVersion) < 0;
+      const known = versionIn(yield* providers.getProviders);
       const version =
-        versionIn(yield* providers.getProviders) ??
-        versionIn(yield* providers.refreshInstance(providerInstanceId));
-      if (version && compareSemverVersions(version, needed.minimumVersion) < 0)
+        known && !isOld(known)
+          ? known
+          : versionIn(yield* providers.refreshInstance(providerInstanceId));
+      if (version && isOld(version))
         return { reason: "agent_version", ...needed } satisfies ComputeStartProblem;
     }
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))

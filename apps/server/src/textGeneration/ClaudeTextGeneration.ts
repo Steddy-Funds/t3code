@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
+import { breakFileReferences } from "@t3tools/shared/composerContextReferences";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
@@ -38,7 +39,6 @@ import {
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
 import {
-  escapeClaudeFileReferences,
   honorsClaudeComposedMark,
 } from "../provider/Drivers/ClaudeSkillDispatch.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
@@ -317,7 +317,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
     // The prompt holds other people's text, and no file it names may be opened for that alone.
     const composed = honorsClaudeComposedMark(yield* installedVersion);
-    const promptText = composed ? prompt : escapeClaudeFileReferences(prompt);
+    const promptText = composed ? prompt : breakFileReferences(prompt);
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
     const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
     const encodeStdin = (images: typeof imageBlocks) =>

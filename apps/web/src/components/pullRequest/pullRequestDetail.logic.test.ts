@@ -469,6 +469,23 @@ describe("findings that cannot be attached", () => {
     expect(handoff.prompt).toContain("revert the middleware change");
     expect(handoff.prompt).not.toContain("No unresolved review findings");
   });
+
+  it("names no file or skill in the sender's name, but keeps a branch as it is", () => {
+    const { prompt } = buildFixFindingsHandoff({
+      ...base,
+      title: "Bump @types/node",
+      headBranch: "dependabot/npm/@types/node",
+      comments: [{ ...review, body: "See @a.md and $deploy" }],
+      checks: [{ name: "lint @b.md", status: "failure", description: null, url: null }],
+    });
+    expect(prompt.match(/[@$]\u2060?\S+/gu)).toEqual([
+      "@\u2060types/node`,",
+      "@types/node`",
+      "@\u2060a.md",
+      "$\u2060deploy",
+      "@\u2060b.md",
+    ]);
+  });
 });
 
 describe("one finding handed over on its own", () => {

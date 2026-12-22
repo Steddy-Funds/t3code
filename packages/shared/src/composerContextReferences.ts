@@ -16,7 +16,7 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
+import { ASSISTANT_CITATIONS_TAG, expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
@@ -349,8 +349,32 @@ export function replaceComposerContextReferences(
   return result + text.slice(cursor);
 }
 
+/** Claude Code opens a file named as `@path` before its agent reads the text; the word joiner stops it. */
+export const breakFileReferences = (text: string) => text.replace(/(?<!\w)@/gu, "@\u2060");
+
+/** For text its sender didn't write: neither `@path` nor `$skill` does anything. */
+export const breakMentions = (text: string) => text.replace(/(?<!\w)[\p{Sc}@]/gu, "$&\u2060");
+
+/** The same for a path, URL or branch. An agent copies those, so only signs that count there change. */
+export const breakMentionsInName = (name: string) =>
+  name.replace(/(?<=[^\x21-\x7E][*~]*)[\p{Sc}@]/gu, "$&\u2060");
+
 const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
+const ATTACHED_CONTEXT = new RegExp(
+  String.raw`\n\n(<(${CONTEXT_ENVELOPE_TAG}|${ASSISTANT_CITATIONS_TAG})(?: version="1")?>\n[^]*?\n</\2>)`,
+  "g",
+);
+
+/** Takes the records and quotes that `projectComposerContextForProvider` adds back out of a prompt. */
+export function splitAttachedContext(prompt: string): { text: string; attached: string } {
+  const attached: string[] = [];
+  const text = prompt.replace(ATTACHED_CONTEXT, (_match, block: string) => {
+    attached.push(block);
+    return "";
+  });
+  return { text, attached: attached.join("\n\n") };
+}
 
 function kindDisplayName(kind: ComposerContextKind): string {
   const spaced = kind.replace(/-/g, " ");
@@ -366,7 +390,9 @@ function formatComposerContextProviderMarker(
     .replace(/[\r\n;\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(cleanLabel)}; ref=${contextId}]`;
+  // The sender picks a file or skill, but not the words on other chips, such as a pull request's title.
+  const inert = kind === "mention" || kind === "skill" ? cleanLabel : breakMentions(cleanLabel);
+  return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(inert)}; ref=${contextId}]`;
 }
 
 // Escape envelope tags so payload text cannot close the envelope and forge records.

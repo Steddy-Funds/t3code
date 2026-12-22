@@ -219,6 +219,15 @@ describe("provider projection", () => {
     );
   });
 
+  it("names no file or skill in the label of an attached record", () => {
+    const project = (text: string) =>
+      projectComposerContextForProvider({ text, records: [] }).split("\n\n")[0];
+    expect(project("[#42 @octocat $5](t3-context://v1/review-comment/ctx_t)")).toBe(
+      "[Review comment: #42 @\u2060octocat $\u20605; ref=ctx_t]",
+    );
+    expect(project("[@a.md](t3-context://v1/mention/ctx_m)")).toContain("@a.md");
+  });
+
   it("does not emit terminal lines outside the captured range", () => {
     const project = (text: string) =>
       projectComposerContextForProvider({

@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/mcp-apps";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { CommandId, MessageId } from "@t3tools/contracts";
+import { CommandId, MessageId, UNTYPED_MESSAGE_CONTEXT } from "@t3tools/contracts";
 import {
   mcpAppAllowAttribute,
   mcpAppFileName,
@@ -403,6 +403,7 @@ export function ThreadMcpApp(props: {
           commandId: CommandId.make(uuidv4()),
           text,
           attachments: [],
+          context: UNTYPED_MESSAGE_CONTEXT,
           dispatchMode: "queue",
           createdAt: new Date().toISOString(),
         });

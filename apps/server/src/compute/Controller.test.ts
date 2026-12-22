@@ -780,6 +780,17 @@ it.effect("starts a thread in a sandbox by the setting alone, and runs its comma
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("leaves a sandbox that has ended when the thread goes on here", () =>
+  Effect.gen(function* () {
+    const { service, start, state } = yield* bySetting();
+    yield* start;
+    state.targets = [];
+    yield* service.list(owner, { threadId });
+    yield* service.dropSandbox(threadId);
+    assert.isNull((yield* service.binding(owner, { threadId })).binding);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("creates an hourly sandbox with its reservation already paid", () =>
   Effect.gen(function* () {
     const { service, state, store } = yield* fixture([]);

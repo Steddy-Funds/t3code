@@ -338,15 +338,15 @@ export function starts(
         () => Effect.succeed(null),
       ),
     );
-    if (!target) return;
+    // Bound to one that has ended, or to one it was given, it would still not run here.
     const { status } = yield* readBinding(store, threadId);
-    if (status.binding && sameTarget(status.binding.target, target))
+    if (status.binding)
       yield* leave(actorOf(threadId), {
         threadId,
         bindingRevision: status.revision,
         clientRequestId: operationId(),
       });
-    yield* discard(threadId, target);
+    if (target) yield* discard(threadId, target);
   }, publicResult);
 
   return { startPlace, startSandbox, dropSandbox };

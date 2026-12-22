@@ -44,7 +44,7 @@ import type {
   ComputeSnapshotPage,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { part, plural, useGT, useMessages } from "gt-react-native";
+import { part, plural, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 

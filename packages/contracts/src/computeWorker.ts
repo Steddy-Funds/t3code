@@ -38,7 +38,12 @@ import {
   computeRawPermission,
 } from "./computeOperation.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
-import { ComputeCaptureExceptions, ComputeChanges } from "./computeWorkspace.ts";
+import {
+  ComputeCaptureExceptions,
+  ComputeChanges,
+  ComputeFileSearch,
+  ComputeFoundFiles,
+} from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
 export const COMPUTE_CHUNK_MAX_BASE64 = 256 * 1024;
@@ -89,6 +94,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
   }),
   // Only reads. Without a start it compares with `HEAD`.
   Schema.Struct({ kind: Schema.Literal("changes"), start: Schema.optionalKey(ComputeCommit) }),
+  // Only reads.
+  Schema.Struct({ kind: Schema.Literal("searchFiles"), ...ComputeFileSearch.fields }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
     kind: Schema.Literal("receive"),
@@ -203,6 +210,7 @@ export const ComputeWorkerResult = Schema.Union([
     pack: Schema.NullOr(ComputeDigest),
   }),
   Schema.Struct({ kind: Schema.Literal("changes"), changes: ComputeChanges }),
+  Schema.Struct({ kind: Schema.Literal("foundFiles"), found: ComputeFoundFiles }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

@@ -562,6 +562,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           digest: "a".repeat(64),
           truncated: false,
         }),
+      searchFiles: () => Effect.succeed({ entries: [], truncated: false }),
       changes: () =>
         Effect.map(
           Effect.suspend(() => state.whileComparing),

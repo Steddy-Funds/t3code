@@ -679,6 +679,48 @@ it.effect("takes a thread's commits from its own worktree, and counts what stays
   }).pipe(Effect.scoped),
 );
 
+it.effect("finds a sandbox's files by name, and the same in its last save", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, root } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      NodeFS.rmSync(NodePath.join(root, "folder/only.md"));
+      write(root, "made/by-agent.md", "new\n");
+      write(root, "made/.env.local", "TOKEN=stays\n");
+      write(root, "ignored/by-agent.md", "ignored\n");
+      NodeFS.symlinkSync("by-agent.md", NodePath.join(root, "made/link.md"));
+      NodeFS.symlinkSync("../made", NodePath.join(root, "made/again"));
+      NodeFS.symlinkSync("/etc", NodePath.join(root, "made/outside"));
+      const saved = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unapproved" }));
+      for (const from of [access, saved]) {
+        const find = (query: string, limit = 20) => workspaces.searchFiles(from, { query, limit });
+        assert.deepEqual(yield* find("by-agent"), {
+          entries: [{ path: "made/by-agent.md", kind: "file" }],
+          truncated: false,
+        });
+        assert.deepEqual(yield* find("./made/"), {
+          entries: [
+            { path: "made/again", kind: "directory" },
+            { path: "made/link.md", kind: "file" },
+            { path: "made/by-agent.md", kind: "file" },
+          ],
+          truncated: false,
+        });
+        assert.deepEqual(yield* find("made", 1), {
+          entries: [{ path: "made", kind: "directory" }],
+          truncated: true,
+        });
+        assert.deepEqual((yield* find("only.md")).entries, []);
+      }
+      // What a linked machine answers to a command it doesn't know.
+      const request = () => Effect.fail(failure("unavailable", "protocol"));
+      const older = workspaces.searchFiles({ ...access, request }, { query: "made", limit: 1 });
+      assert.strictEqual((yield* older.pipe(Effect.flip)).code, "unsupported_surface");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("shows the files and changes of a sandbox, and the same from its last save", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

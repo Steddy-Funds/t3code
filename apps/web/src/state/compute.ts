@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type ComputeNewThread,
@@ -15,6 +15,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useEffect } from "react";
 import { useGT } from "gt-react";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
@@ -113,6 +114,21 @@ export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
 /** `useThreadSandboxed` for a thread that is open, also while its sandbox is being made. */
 export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(sandboxes.openSandboxedAtom(threadRef));
+
+/**
+ * The files of the thread's sandbox that match `typed`, or null where its machine's are the ones to
+ * show. The last ones stay until the next arrive.
+ */
+export function useSandboxFileSearch(
+  threadRef: ScopedThreadRef | null,
+  typed: string | null,
+  limit: number,
+) {
+  const [found, search] = useAtom(sandboxes.fileSearchAtom(threadRef, limit));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the typed text to the shared search, which runs outside React
+  useEffect(() => search(typed), [search, typed]);
+  return found;
+}
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
 export function useThreadCompute(threadRef: ScopedThreadRef | null) {

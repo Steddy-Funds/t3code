@@ -4,6 +4,7 @@ import type {
   ComputeChangesRequest,
   ComputeFailure,
   ComputeFilesInput,
+  ComputeSearchFilesInput,
 } from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
@@ -90,6 +91,11 @@ export function threadFiles(ports: ControllerPorts) {
         view(actor, input, (from, root) =>
           Effect.flatMap(within(root, input.path), (path) => workspaces.file(from, path)),
         ),
+      publicResult,
+    ),
+    searchFiles: Effect.fn("ComputeService.searchFiles")(
+      (actor: ComputeActor, { query, limit, ...input }: ComputeSearchFilesInput) =>
+        view(actor, input, (from) => workspaces.searchFiles(from, { query, limit })),
       publicResult,
     ),
     changes: Effect.fn("ComputeService.changes")(function* (

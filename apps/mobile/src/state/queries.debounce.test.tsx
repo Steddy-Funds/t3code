@@ -41,6 +41,7 @@ vi.mock("./projects", () => ({
   projectEnvironment: { searchEntries: mocks.searchEntries },
 }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: { refresh: mocks.refresh } }));
+vi.mock("./compute", () => ({ useSandboxFileSearch: () => null }));
 vi.mock("./orchestration", () => ({
   orchestrationEnvironment: { threadSearch: mocks.threadSearch },
 }));
@@ -114,7 +115,7 @@ function setup() {
   const root = createRoot(document.createElement("div"));
   let latest: ReturnType<typeof useComposerPathSearch> | null = null;
   function Probe({ target }: { readonly target: ComposerPathSearchTarget }) {
-    latest = useComposerPathSearch(target);
+    latest = useComposerPathSearch(target, null);
     return null;
   }
 

@@ -39,6 +39,7 @@ import {
   WorkspaceBase,
 } from "./Manifest.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { searchWorkspace } from "./Search.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile } from "./Tree.ts";
 
 type Command<K> = Extract<ComputeGuestWorkspaceRequest["command"], { kind: K }>;
@@ -355,13 +356,17 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
-      case "changes": {
+      case "changes":
+      case "searchFiles": {
         const [root, ...others] = context.roots;
         if (!root || others.length) throw failure("unsupported_surface", "roots");
         await rootDirectory([root], root);
         await loadState(context);
-        // Not exclusive: a save can take minutes, and this only reads.
-        const changes = await workspaceChanges({ cwd: root, user, signal }, command.start);
+        // Not exclusive: a save can take minutes, and these only read.
+        const repository = { cwd: root, user, signal };
+        if (command.kind === "searchFiles")
+          return { kind: "foundFiles", found: await searchWorkspace(repository, command) };
+        const changes = await workspaceChanges(repository, command.start);
         return { kind: "changes", changes };
       }
       case "restore":

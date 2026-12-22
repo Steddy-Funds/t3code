@@ -396,11 +396,16 @@ export function useComposerCommandMenu({
     }
     return detectComposerMenuTrigger(draftMessage, selection.end);
   })();
-  const pathSearch = useComposerPathSearch({
-    environmentId,
-    cwd: trigger?.kind === "path" ? projectCwd : null,
-    query: trigger?.kind === "path" ? trigger.query : null,
-  });
+  const pathSearch = useComposerPathSearch(
+    {
+      environmentId,
+      cwd: trigger?.kind === "path" ? projectCwd : null,
+      query: trigger?.kind === "path" ? trigger.query : null,
+    },
+    hasThread && environmentId !== null && currentThreadId !== null
+      ? { environmentId, threadId: currentThreadId }
+      : null,
+  );
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(

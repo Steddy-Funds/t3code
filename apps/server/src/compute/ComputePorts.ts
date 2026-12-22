@@ -14,6 +14,8 @@ import type {
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -291,6 +293,10 @@ export interface ComputeWorkspacePort {
   readonly changes: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) => Result<ComputeChanges>;
+  readonly searchFiles: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) => Result<ComputeFoundFiles>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */

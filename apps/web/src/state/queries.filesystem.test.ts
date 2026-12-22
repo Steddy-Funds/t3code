@@ -51,6 +51,7 @@ vi.mock("./projects", () => ({
   },
 }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
+vi.mock("./compute", () => ({ useSandboxFileSearch: () => null }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./threads", () => ({ useEnvironmentThread: vi.fn() }));
 vi.mock("./vcs", () => ({ vcsEnvironment: {} }));
@@ -107,7 +108,7 @@ it.each([{ query: "src", expected: "src" }])(
   "bounds the path search request while preserving query identity: $query",
   ({ query, expected }) => {
     state.session = { authenticated: true, scopes: [AuthFilesystemReadScope] };
-    const result = useComposerPathSearch({ ...target, query: ` ${query} ` });
+    const result = useComposerPathSearch({ ...target, query: ` ${query} ` }, null);
 
     expect(state.searchRequests).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,

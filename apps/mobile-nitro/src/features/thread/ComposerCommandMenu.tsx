@@ -92,6 +92,7 @@ import {
   environmentThreadDetails,
   environmentThreadShells,
 } from "../../state/threads.ts";
+import { useSandboxFileSearch } from "../../state/compute.ts";
 import { fileIconName, Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
@@ -478,8 +479,16 @@ function replacementFor(item: CommandItem): string {
   }
 }
 
-/** The project's files matching an `@` query, debounced and only where the session reads files. */
-function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: string | null) {
+/**
+ * The files matching an `@` query, debounced and only where the session reads files: of the sandbox
+ * `threadRef` works in, or of the project on its machine.
+ */
+function usePathSearch(
+  environmentId: EnvironmentId,
+  threadRef: ScopedThreadRef | null,
+  cwd: string | null,
+  query: string | null,
+) {
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const target = cwd === null || query === null ? null : `${cwd}\u0000${query.trim()}`;
   const [settled, setSettled] = useState(target);
@@ -488,8 +497,13 @@ function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: 
     return () => clearTimeout(timer);
   }, [target]);
   const [settledCwd, settledQuery] = settled?.split("\u0000") ?? [];
+  const found = useSandboxFileSearch(
+    query === null ? null : threadRef,
+    settledQuery ?? null,
+    PATH_SEARCH_LIMIT,
+  );
   const result = useAtomValue(
-    canReadFiles && settledCwd !== undefined && settledQuery !== undefined
+    found === null && canReadFiles && settledCwd !== undefined && settledQuery !== undefined
       ? projectEnvironment.searchEntries({
           environmentId,
           input: {
@@ -500,6 +514,7 @@ function usePathSearch(environmentId: EnvironmentId, cwd: string | null, query: 
         })
       : NO_ENTRIES,
   );
+  if (found !== null) return found.entries;
   const sameCheckout = settledCwd === cwd;
   return sameCheckout ? (AsyncResult.getOrElse(result, () => null)?.entries ?? []) : [];
 }
@@ -734,6 +749,7 @@ function MenuPopover(props: {
   const environmentId = props.threadRef.environmentId;
   const pathEntries = usePathSearch(
     environmentId,
+    props.hasThread ? props.threadRef : null,
     trigger.kind === "path" ? props.cwd : null,
     trigger.kind === "path" ? trigger.query : null,
   );

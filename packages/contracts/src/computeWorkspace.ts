@@ -26,6 +26,7 @@ import {
   ComputeTargetRef,
   ComputeWorkspaceId,
 } from "./compute.ts";
+import { PROJECT_SEARCH_ENTRIES_MAX_LIMIT, ProjectSearchEntriesResult } from "./project.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
@@ -225,6 +226,19 @@ export const ComputeFiles = Schema.Struct({
   ...Seen,
 });
 export type ComputeFiles = typeof ComputeFiles.Type;
+
+export const ComputeFileSearch = Schema.Struct({
+  query: Schema.String.check(Schema.isMaxLength(256)),
+  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(PROJECT_SEARCH_ENTRIES_MAX_LIMIT)),
+});
+export type ComputeFileSearch = typeof ComputeFileSearch.Type;
+
+/** The files and folders a typed path matches, the closest first, named from the thread's folder. */
+export const ComputeFoundFiles = Schema.Struct({
+  ...ProjectSearchEntriesResult.fields,
+  ...Seen,
+});
+export type ComputeFoundFiles = typeof ComputeFoundFiles.Type;
 
 export const ComputeFile = Schema.Struct({
   /** Text, up to its first megabyte. */

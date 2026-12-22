@@ -190,6 +190,12 @@ export function createComputeEnvironmentAtoms<R, E>(
       },
     },
   });
+  const searchFiles = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:search-files",
+    tag: WS_METHODS.computeSearchFiles,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
   /**
    * The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. `top`
    * has the oldest `savedAtMs` of them all.
@@ -352,6 +358,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     folders,
     file,
     changes,
+    searchFiles,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     rows: (environmentId: EnvironmentId) => rows({ environmentId, input: {} }),
     rowsPermissionAtom: (environmentId: EnvironmentId) =>
@@ -1034,6 +1041,15 @@ export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
 type StartRun = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
 
 /** What an app knows of its threads' sandboxes. No server without them is ever asked. */
+/** What the file picker of a sandboxed thread shows. */
+export interface SandboxFileSearch {
+  /** The text these were found for, or null before the first answer. */
+  readonly query: string | null;
+  readonly entries: ReadonlyArray<ProjectEntry>;
+  readonly truncated: boolean;
+}
+const NOTHING_FOUND: SandboxFileSearch = { query: null, entries: [], truncated: false };
+
 export function createThreadSandboxAtoms(options: {
   readonly compute: ReturnType<typeof createComputeEnvironmentAtoms>;
   readonly config: (environmentId: EnvironmentId) => Atom.Atom<{
@@ -1163,6 +1179,62 @@ export function createThreadSandboxAtoms(options: {
     });
   });
 
+  const searches = Atom.family((key: string) => {
+    const { threadKey, limit } = JSON.parse(key) as { threadKey: string; limit: number };
+    const ref = parseScopedThreadKey(threadKey);
+    const typed = Atom.make<string | null>(null);
+    interface Search {
+      readonly bindingRevision: number;
+      readonly asked: string | null;
+      readonly waiting: boolean;
+      readonly failed: boolean;
+      readonly found: SandboxFileSearch;
+    }
+    const search = Atom.make((get): Search | null => {
+      if (ref === null || !get(supportedAtom(ref.environmentId))) return null;
+      const { environmentId, threadId } = ref;
+      const status = Option.getOrNull(AsyncResult.value(get(bindingOf(ref))));
+      if (!status?.binding) return null;
+      const bindingRevision = status.binding.revision;
+      const ask = (query: string, before: Search): Search => {
+        const input = {
+          threadId,
+          bindingRevision,
+          query: query.slice(0, 256).replace(/[\uD800-\uDBFF]$/, ""),
+          limit,
+        };
+        const result = get(compute.searchFiles({ environmentId, input }));
+        if (result.waiting || AsyncResult.isInitial(result))
+          return { ...before, asked: query, waiting: true };
+        const found = AsyncResult.isSuccess(result) ? { ...result.value, query } : null;
+        return {
+          bindingRevision,
+          asked: query,
+          waiting: false,
+          failed: found === null,
+          found: found ?? NOTHING_FOUND,
+        };
+      };
+      const query = get(typed);
+      const last = Option.getOrNull(get.self<Search | null>());
+      const before =
+        last?.bindingRevision === bindingRevision
+          ? last
+          : { bindingRevision, asked: null, waiting: false, failed: false, found: NOTHING_FOUND };
+      if (query === null) return { ...before, asked: null, waiting: false };
+      // What was typed meanwhile waits for the search that runs, so a slow link still shows some.
+      const next = ask(before.waiting && before.asked !== null ? before.asked : query, before);
+      return next.waiting || next.asked === query ? next : ask(query, next);
+    });
+    return Atom.writable(
+      (get): SandboxFileSearch | null => {
+        const now = get(search);
+        return now === null || now.failed ? null : now.found;
+      },
+      (context, query: string | null) => context.set(typed, query),
+    );
+  });
+
   const keyOf = (ref: ScopedThreadRef | null) => (ref === null ? "" : scopedThreadKey(ref));
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
@@ -1174,6 +1246,12 @@ export function createThreadSandboxAtoms(options: {
     sandboxedAtom,
     /** `sandboxedAtom` for a thread that is open, also while its sandbox is being made. */
     openSandboxedAtom: (ref: ScopedThreadRef | null) => openSandboxed(keyOf(ref)),
+    /**
+     * The files of the thread's sandbox for the text written to it, one search at a time. Null where
+     * the machine's own files are the ones to show: outside a sandbox, or when it can't be searched.
+     */
+    fileSearchAtom: (ref: ScopedThreadRef | null, limit: number) =>
+      searches(JSON.stringify({ threadKey: keyOf(ref), limit })),
     /** Where a new thread like this one may run. */
     startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
       compute.threadStart({ environmentId, input }),

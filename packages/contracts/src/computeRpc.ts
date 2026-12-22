@@ -61,6 +61,8 @@ import {
   ComputeCommits,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
@@ -383,6 +385,11 @@ export const ComputeFilesInput = Schema.Struct({
   path: Schema.String.check(Schema.isMaxLength(4096)),
 });
 export type ComputeFilesInput = typeof ComputeFilesInput.Type;
+export const ComputeSearchFilesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  ...ComputeFileSearch.fields,
+});
+export type ComputeSearchFilesInput = typeof ComputeSearchFilesInput.Type;
 
 /** A repeated call only pushes: commits that already came out stay as they are. */
 export const ComputeBringCommitsInput = Schema.Struct({
@@ -435,6 +442,7 @@ export const COMPUTE_WS_METHODS = {
   computeFiles: "compute.files",
   computeFile: "compute.file",
   computeChanges: "compute.changes",
+  computeSearchFiles: "compute.searchFiles",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
@@ -548,6 +556,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
   Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
   Rpc.make(M.computeChanges, { payload: ComputeChangesRequest, success: ComputeChanges, error }),
+  Rpc.make(M.computeSearchFiles, {
+    payload: ComputeSearchFilesInput,
+    success: ComputeFoundFiles,
+    error,
+  }),
   Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),
   Rpc.make(M.computeReplace, {
     payload: ComputeReplaceInput,

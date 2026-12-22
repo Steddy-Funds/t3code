@@ -162,6 +162,7 @@ export function useComposerMenuItems({
       cwd: isPathTrigger ? gitCwd : null,
       query: isPathTrigger ? pathTriggerQuery : null,
     },
+    activeThreadId === null ? null : { environmentId, threadId: activeThreadId },
     messages,
   );
 

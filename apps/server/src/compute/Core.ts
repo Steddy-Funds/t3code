@@ -103,6 +103,17 @@ export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED +
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
 export const isShared = ({ grantId }: Pick<ComputeGrant, "grantId">) => grantId.startsWith(SHARED);
 
+/** Gives a right by the setting. */
+export const SETTING = "setting";
+const LINKED = "link:";
+/** Gives the same to a thread that came over a link, for as long as that link is allowed. */
+export const linkIssuer = (link: string) => LINKED + link;
+export const linkOfIssuer = ({ issuer }: Pick<ComputeGrant, "issuer">) =>
+  issuer.startsWith(LINKED) ? issuer.slice(LINKED.length) : null;
+/** Whether nobody was asked for a right. */
+export const isUnasked = (grant: Pick<ComputeGrant, "issuer">) =>
+  grant.issuer === SETTING || linkOfIssuer(grant) !== null;
+
 /** The stored right behind one to a shared sandbox: that of the thread it was made for. */
 export const storedGrantId = (id: ComputeGrantId) =>
   id.startsWith(SHARED) ? ComputeGrantId.make(id.slice(SHARED.length)) : id;

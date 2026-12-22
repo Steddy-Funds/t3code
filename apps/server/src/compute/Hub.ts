@@ -22,7 +22,7 @@ import * as Schedule from "effect/Schedule";
 
 import { currentBudget } from "./Accounting.ts";
 import { administrator } from "./Administration.ts";
-import { allowance, readChoices } from "./Allowance.ts";
+import { allowance, isLinkAllowed, readChoices } from "./Allowance.ts";
 import { stopTarget, type capacity } from "./Capacity.ts";
 import type { ComputeActor, ComputeLender, ComputeTransport } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -48,6 +48,9 @@ const LEAST_SECONDS = 60;
 const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
 const running = ["starting", "running", "unknown"];
 
+/** Whether a linked machine asked for it. A thread that came over a link has its files here. */
+const isLent = ({ link, threadId }: ComputeReceipt) => link !== undefined && threadId === null;
+
 const refusalOf = ({ reason, quota }: ComputeStartProblem) =>
   quota
     ? new ComputeFailure({ code: "budget_exceeded", reason: "quota", quota })
@@ -65,6 +68,8 @@ export function hub(
   const adapterId = lentAdapterId(environmentId);
   /** When each machine last asked for anything. */
   const heard = new Map<string, number>();
+  /** Whose threads here were refused a sandbox. */
+  const refusedLinks = new Set<string>();
   /** Those without unsaved work, as the machine said last. */
   const saved = new Map<string, ComputeTargetRef>();
   const creating = new Map<ComputeOperationId, Fiber.Fiber<ComputeSandboxTarget, ComputeFailure>>();
@@ -82,7 +87,12 @@ export function hub(
   const owned = Effect.fn("ComputeHub.owned")(function* (link: string, target: ComputeTargetRef) {
     const receipts = yield* store.operations.ofTarget(target.targetId);
     const row = yield* store.targets.get(target.targetId);
-    if (!row || !receipts.some(({ value }) => value.verb === "create" && value.link === link))
+    if (
+      !row ||
+      !receipts.some(
+        ({ value }) => value.verb === "create" && value.link === link && isLent(value),
+      )
+    )
       return yield* failure("not_found", "provider");
     if (!sameTarget(row.value, target)) return yield* failure("stale_binding", "generation");
     return row;
@@ -101,16 +111,22 @@ export function hub(
     return lent;
   });
 
-  /** Every sandbox made for a linked machine that may still run. */
-  const made = Effect.fn("ComputeHub.made")(function* () {
-    const found: { readonly link: string; readonly target: ComputeSandboxTarget }[] = [];
+  /** Every sandbox that may still run of a linked machine, or of a thread that came from one. */
+  const booked = Effect.fn("ComputeHub.booked")(function* () {
+    const found: {
+      readonly link: string;
+      readonly target: ComputeSandboxTarget;
+      readonly lent: boolean;
+    }[] = [];
     for (const { value } of yield* store.operations.provisions(yield* Clock.currentTimeMillis)) {
       const { link } = value;
       const target = value.target && (yield* store.targets.get(value.target.targetId))?.value;
-      if (link !== undefined && target && target.status !== "deleted") found.push({ link, target });
+      if (link !== undefined && target && target.status !== "deleted")
+        found.push({ link, target, lent: isLent(value) });
     }
     return found;
   });
+  const made = () => Effect.map(booked(), (all) => all.filter((one) => one.lent));
 
   /** The requests for one create, each to the next provider. Only the last can have made something. */
   const attempts = Effect.fn("ComputeHub.attempts")(function* (
@@ -375,9 +391,10 @@ export function hub(
   /** The machines that may create here, and those that would like to. */
   const links = Effect.fn("ComputeHub.links")(function* () {
     const allowed = (yield* currentBudget(store))?.value.links ?? [];
-    const all = yield* made();
+    const all = yield* booked();
     const found = [];
-    for (const link of new Set([...allowed, ...heard.keys(), ...all.map((one) => one.link)])) {
+    const asked = [...heard.keys(), ...refusedLinks];
+    for (const link of new Set([...allowed, ...asked, ...all.map((one) => one.link)])) {
       const name = yield* ports.linkName(link);
       const mine = all.filter((one) => one.link === link && running.includes(one.target.status));
       if (name !== null)
@@ -385,6 +402,14 @@ export function hub(
     }
     return found;
   });
+
+  const mayStart = Effect.fn("ComputeHub.mayStart")(function* (link: string) {
+    if (yield* isLinkAllowed(ports, link)) return true;
+    // Without providers there is nothing to allow it.
+    if ((yield* currentBudget(store))?.value.policy.createWithoutAsking?.length)
+      refusedLinks.add(link);
+    return false;
+  }, publicResult);
 
   const allowLink = Effect.fn("ComputeHub.allowLink")(function* (
     actor: ComputeActor,
@@ -415,7 +440,7 @@ export function hub(
   /** The machine that may have unsaved work in a sandbox made for it. Only that one can save it. */
   const waitsFor = Effect.fn("ComputeHub.waitsFor")(function* (target: ComputeTargetRef) {
     const receipts = yield* store.operations.ofTarget(target.targetId);
-    const link = receipts.find(({ value }) => value.link !== undefined)?.value.link;
+    const link = receipts.find(({ value }) => isLent(value))?.value.link;
     return link === undefined || isSaved(target) ? null : yield* ports.linkName(link);
   });
 
@@ -447,5 +472,5 @@ export function hub(
   );
 
   const lender: ComputeLender = { transport, lent };
-  return { lender, links, allowLink, waitsFor, stopLeft };
+  return { lender, links, mayStart, allowLink, waitsFor, stopLeft };
 }

@@ -97,6 +97,7 @@ const untouched: ComputeService["Service"] = {
   parentFiles: unexpected,
   thisMachine: Effect.succeed("Workshop"),
   startPlace: unexpected,
+  linkMayStart: unexpected,
   startSandbox: unexpected,
   dropSandbox: unexpected,
   run: unexpected,

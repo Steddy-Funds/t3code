@@ -205,8 +205,18 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<void, ComputeFailure>;
     /** What this machine is called. */
     readonly thisMachine: Effect.Effect<string>;
-    /** Where new threads start. Null where no sandbox can be made without asking. */
-    readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /**
+     * Where new threads start. Null where no sandbox can be made without asking. `ownOnly` leaves out
+     * what linked machines lend.
+     */
+    readonly startPlace: (
+      ownOnly?: boolean,
+    ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /**
+     * Whether threads that came over a link may start in a sandbox. One that may not is shown to
+     * administrators, who can allow it.
+     */
+    readonly linkMayStart: (link: string) => Effect.Effect<boolean, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

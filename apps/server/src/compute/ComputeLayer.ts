@@ -1,8 +1,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isIdle } from "@t3tools/shared/nodeVerdict";
-import { AuthSessionId, type ComputeAdapter, type EnvironmentId } from "@t3tools/contracts";
+import type { ComputeAdapter, EnvironmentId } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -11,7 +10,6 @@ import * as Stream from "effect/Stream";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as PeerComputeRelay from "../peer/PeerComputeRelay.ts";
-import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import { PeerMachineRelay } from "../peer/PeerMachineRelay.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
@@ -19,7 +17,6 @@ import { MachineStatus } from "../resourceTelemetry/MachineStatus.ts";
 import type { ComputePeerPort } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import * as Controller from "./Controller.ts";
-import { failure } from "./Core.ts";
 import * as Drivers from "./Drivers.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -88,19 +85,7 @@ export const layer = Controller.layer(
       policy: yield* Policy.ComputePolicy,
       peers,
       lent: yield* makeLent(peers),
-      linkName: Effect.fn("ComputeLayer.linkName")(function* (link: string) {
-        const session = yield* sessions
-          .getById({ sessionId: AuthSessionId.make(link) })
-          .pipe(Effect.mapError(() => failure("unavailable", "storage")));
-        const now = yield* DateTime.now;
-        return Option.match(session, {
-          onNone: () => null,
-          onSome: ({ client, expiresAt, revokedAt }) =>
-            revokedAt || DateTime.isLessThanOrEqualTo(expiresAt, now)
-              ? null
-              : (client.label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? link),
-        });
-      }),
+      linkName: Policy.linkName(sessions),
       machine: ownMachine(rawHost((yield* HostProcess.Platform) !== "win32", supervisor.channel)),
       drivers,
       providers: drivers,

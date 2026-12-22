@@ -42,6 +42,7 @@ import {
   fingerprint,
   isFailure,
   lineage,
+  linkOfIssuer,
   newReceipt,
   openThread,
   operationId,
@@ -466,8 +467,13 @@ export function capacity(
     const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
-        if (!createGrant(authority, input)) return yield* failure("denied", "grant");
-        const receipt = yield* newReceipt(authority.namespace, "create", input);
+        const grant = createGrant(authority, input);
+        if (!grant) return yield* failure("denied", "grant");
+        const link = linkOfIssuer(grant);
+        const receipt = {
+          ...(yield* newReceipt(authority.namespace, "create", input)),
+          ...(link !== null && { link }),
+        };
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);

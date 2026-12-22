@@ -19,9 +19,11 @@ import {
   failure,
   fingerprint,
   isShared,
+  linkIssuer,
   ownGrants,
   publicResult,
   sameTarget,
+  SETTING,
   sharedGrantId,
   type Store,
 } from "./Core.ts";
@@ -45,26 +47,38 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;
 
-/** A top-level thread of this server that is not a fork, whoever started it. */
-export const ownPrimary = (thread: OrchestrationV2AppThread) =>
+const isPrimary = (thread: OrchestrationV2AppThread) =>
   thread.lineage.parentThreadId === null &&
   thread.lineage.rootThreadId === thread.id &&
-  !thread.forkedFrom &&
-  isLocal(thread);
+  !thread.forkedFrom;
+
+/** A top-level thread of this server that is not a fork, whoever started it. */
+export const ownPrimary = (thread: OrchestrationV2AppThread) =>
+  isPrimary(thread) && isLocal(thread);
+
+/** The link that a top-level thread came over. */
+const linkOf = (thread: OrchestrationV2AppThread) =>
+  isPrimary(thread) && !thread.workflowRun && !thread.guestShare
+    ? thread.linkOrigin?.sessionId
+    : undefined;
 
 /** Longer than any sandbox runs, since the right to one ends with the right to create it. */
 const LENT_FOR_MS = 24 * 60 * 60_000;
 
-/** What the budget lets every own thread create. Never stored, so switching it off ends it. */
+/**
+ * What the budget lets every own thread create, and those of a `link` that is allowed to. Never
+ * stored, so switching it off ends it.
+ */
 const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(function* (
   store: Store,
   threadId: ThreadId,
   now: number,
+  link?: string,
 ) {
   const budget = (yield* currentBudget(store))?.value;
   const policy = budget?.policy;
   const grants: ComputeGrant[] = [];
-  if (!policy) return grants;
+  if (!policy || (link !== undefined && !budget.links?.includes(link))) return grants;
   const counts = now >= policy.startsAtMs && now < policy.endsAtMs;
   for (const adapterId of policy.createWithoutAsking ?? []) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
@@ -76,10 +90,12 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
         ? policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product)
         : [];
     if (!adapter || !takesNew(adapter) || !products.length) continue;
+    // Another machine's providers are not this one's to pass on.
+    if (link !== undefined && adapter.linkId !== null) continue;
     grants.push({
       grantId: ComputeGrantId.make(`setting:${adapterId}`),
       threadId,
-      issuer: "setting",
+      issuer: link === undefined ? SETTING : linkIssuer(link),
       revision: 1,
       scope: { kind: "create", adapterId, products },
       // A sandbox may run on into the next month, whose budget gives the right again.
@@ -207,12 +223,14 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
       // Only the right to create ends with the setting. A sandbox made by it stays usable.
       grants = grants.filter(
         (grant) =>
-          !isShared(grant) && (grant.issuer !== "setting" || grant.scope.kind !== "create"),
+          !isShared(grant) && (grant.issuer !== SETTING || grant.scope.kind !== "create"),
       );
       // The first right to a sandbox names the folder, so its own come before the inherited ones.
       grants.unshift(...(yield* sharedGrants(store, thread.id, now)));
       grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     }
+    const link = edge ? undefined : linkOf(thread);
+    if (link !== undefined) grants.push(...(yield* createWithoutAsking(store, thread.id, now, link)));
     grants.unshift(...direct);
     grants = inMode(grants);
   }

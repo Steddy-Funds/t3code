@@ -1606,6 +1606,7 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
     compute: layerStub({
       startPlace: () =>
         readable ? Effect.succeed({ default: "sandbox" }) : Effect.fail(failure("unavailable")),
+      linkMayStart: (link) => Effect.succeed(link === "allowed"),
     }),
     git: sandboxGit,
     folders,
@@ -1630,7 +1631,10 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       place: "sandbox",
       rule: "folder",
     });
-    const linkOrigin = { sessionId: "link", label: "Peer", access: "full-access" };
+    const linkOrigin = { sessionId: "link", label: "Peer", access: "full-access" } as const;
+    const allowed = { ...thread, linkOrigin: { ...linkOrigin, sessionId: "allowed" } };
+    assert.deepEqual(yield* placeOf(allowed), { place: "sandbox" });
+    assert.deepEqual(yield* placeOf({ ...allowed, place: "sandbox" }), { place: "sandbox" });
     for (const [change, rule] of [
       [{ place: "machine" }],
       [{ workspaceStrategy: inFolder }, "folder"],

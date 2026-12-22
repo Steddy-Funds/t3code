@@ -15,7 +15,7 @@ import { McpSchema } from "effect/ai";
 import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
-import { failure, publicResult } from "../compute/Core.ts";
+import { failure, isUnasked, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
 import {
@@ -103,7 +103,7 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
   if (above.some(({ grantId }) => !grants.some((own) => own.grantId === grantId)))
     return { compute: grants.length ? "granted" : "restricted" };
   if (!grants.length) return {};
-  if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
+  if (grants.every(isUnasked)) return { compute: "offered" };
   return isFull(authority) && grants.every(({ scope }) => scope.kind !== "raw")
     ? { compute: "open" }
     : { compute: "granted" };

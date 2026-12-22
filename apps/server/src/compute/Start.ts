@@ -23,7 +23,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { allowance, capProblem, readChoices, wantedBy } from "./Allowance.ts";
+import { allowance, capProblem, linkRights, readChoices, wantedBy } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -222,8 +222,8 @@ export function starts(
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
 
-  const startPlace = Effect.fn("ComputeService.startPlace")(function* () {
-    const found = yield* readChoices(ports);
+  const startPlace = Effect.fn("ComputeService.startPlace")(function* (ownOnly = false) {
+    const found = yield* readChoices(ports, undefined, ownOnly);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -316,7 +316,8 @@ export function starts(
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const found = yield* readChoices(ports).pipe(
+    const found = yield* linkRights(ports, threadId).pipe(
+      Effect.flatMap((rights) => readChoices(ports, rights)),
       publicResult,
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );

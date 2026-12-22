@@ -3389,6 +3389,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               Effect.sync(
                 () => ({ grants: mayCreate ? [{ scope: { kind: "create" } }] : [] }) as never,
               ),
+            linkMayStart: () => Effect.succeed(false),
             bringChildWork: (_, { childThreadId }) =>
               Effect.sync(() =>
                 childThreadId === ownSandbox ? { branch: "t3/look", uncommitted: 2 } : null,
@@ -3664,7 +3665,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           Effect.flip,
         );
         assert.include(barred.message, "This thread was started from Laptop, so");
-        assert.include(barred.message, "A thread started on Workshop can.");
+        assert.include(barred.message, "An administrator can allow all threads from Laptop");
         const onMachine = yield* delegate(fromLink, { isolation: "worktree" });
         assert.equal(onMachine.place, "machine");
         assert.include(onMachine.placeReason, "started from Laptop");

@@ -156,9 +156,9 @@ export const make = Effect.gen(function* () {
 
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
-    input: ComputeThreadStartInput,
+    input: ComputeThreadStartInput & Pick<ThreadLaunchInput, "linkOrigin">,
   ) {
-    const place = yield* compute.startPlace();
+    const place = yield* compute.startPlace(input.linkOrigin !== undefined);
     if (!place) return null;
     const problem =
       (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
@@ -194,20 +194,31 @@ export const make = Effect.gen(function* () {
       strategy.type === "existing_worktree" ||
       (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
-    const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
+    const refusedLink =
+      initialMessage &&
+      linkOrigin &&
+      place !== "machine" &&
+      !(yield* compute
+        .linkMayStart(linkOrigin.sessionId)
+        .pipe(Effect.orElseSucceed(() => false)))
+        ? linkOrigin
+        : undefined;
+    const rule = !initialMessage ? "message" : refusedLink ? "link" : inFolder ? "folder" : null;
     const machine: SandboxPlace = {
       place: "machine",
       ...(rule && { rule }),
-      ...(rule === "link" &&
-        linkOrigin && { linkRefusal: linkRefusal(linkOrigin, yield* compute.thisMachine, "new") }),
+      ...(refusedLink && {
+        linkRefusal: linkRefusal(refusedLink, yield* compute.thisMachine, "new"),
+      }),
     };
     // Neither has the right to make a sandbox without someone being asked.
-    if (!initialMessage || linkOrigin || workflowRun) return machine;
+    if (!initialMessage || refusedLink || workflowRun) return machine;
     if (place) return { ...machine, place };
     // A thread that exists stays where it is.
     if (reuseExistingThread || inFolder) return machine;
     const start = yield* threadStart({
       ...input,
+      ...(linkOrigin && { linkOrigin }),
       providerInstanceId: modelSelection.instanceId,
     }).pipe(
       Effect.tapError((cause) => Effect.logWarning("Could not read the sandbox default", cause)),

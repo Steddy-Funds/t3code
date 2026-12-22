@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  COMPUTE_MACHINE,
   ComputeAdapterId,
   ComputeGrantId,
   ComputeHoldId,
@@ -537,6 +538,102 @@ it.effect("lets full-access threads create without a grant only while the budget
     );
     yield* setTo([adapterId]);
     yield* TestClock.setTime(400_000);
+    assert.deepEqual(yield* scopes(helper), []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets the threads of an allowed link make a sandbox here, and nothing else", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store } = yield* family;
+    const provider = {
+      environmentId,
+      linkId: null,
+      provider: "sbx" as const,
+      instanceId: ComputeProviderInstanceId.make("sbx"),
+      revision: 1,
+      name: "Docker",
+      enabled: true,
+      capabilities: ["create" as const],
+    };
+    const own = ComputeAdapterId.make("own");
+    const lent = ComputeAdapterId.make("lent");
+    yield* store.adapters.insert({ ...provider, adapterId: own });
+    yield* store.adapters.insert({
+      ...provider,
+      adapterId: lent,
+      linkId: "elsewhere",
+      provider: COMPUTE_MACHINE,
+    });
+    const allowed = (links: string[]): ComputeBudget => ({
+      policy: {
+        revision: 1,
+        capMicros: 0,
+        startsAtMs: 0,
+        endsAtMs: 400_000,
+        maxTtlSeconds: 60,
+        quota: { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 },
+        rates: [{ adapterId: own, product: "small", hourlyMicros: 0 }],
+        createWithoutAsking: [lent, own],
+      },
+      reservedMicros: 0,
+      committedMicros: 0,
+      links,
+    });
+    yield* store.budget.insert(allowed(["link"]));
+    const from = (session: string) => ({
+      linkOrigin: {
+        sessionId: AuthSessionId.make(session),
+        label: "Laptop",
+        access: "full-access" as const,
+      },
+    });
+    const linked = ThreadId.make("linked");
+    const helper = ThreadId.make("helper");
+    const second = ThreadId.make("second");
+    const stranger = ThreadId.make("stranger");
+    const here = ThreadId.make("here");
+    yield* create(linked, null, true, from("link"));
+    yield* create(second, null, true, from("link"));
+    yield* create(stranger, null, true, from("other"));
+    yield* create(here, null);
+    // A machine someone gave it by mistake gives it nothing, and its subagents neither.
+    yield* store.grants.insert({
+      ...grant,
+      threadId: linked,
+      grantId: ComputeGrantId.make("machine"),
+    });
+    const child = yield* create(helper, linked, true, {
+      lineage: { rootThreadId: linked, parentThreadId: linked, relationshipToParent: "subagent" },
+    });
+    yield* store.delegations.insert(delegation(yield* resolve(linked), child, 1_000));
+    const scopes = (id: ThreadId) =>
+      resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
+    const create1 = { kind: "create" as const, adapterId: own, products: ["small"] };
+    assert.deepEqual(yield* scopes(linked), [create1]);
+    assert.deepEqual(yield* scopes(helper), [create1]);
+    assert.deepEqual(yield* scopes(stranger), []);
+    assert.isFalse((yield* resolve(linked)).own);
+
+    // Nobody else is offered what it makes, and it isn't offered what others make.
+    const made = (threadId: ThreadId, issuer: string): ComputeGrant => ({
+      ...grant,
+      threadId,
+      issuer,
+      grantId: ComputeGrantId.make(`made by ${threadId}`),
+      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+    });
+    const { issuer } = (yield* resolve(linked)).grants[0]!;
+    yield* store.grants.insert(made(linked, issuer));
+    const kinds = (id: ThreadId) =>
+      scopes(id).pipe(Effect.map((all) => all.map(({ kind }) => kind)));
+    assert.deepEqual(yield* kinds(linked), ["sandbox", "create"]);
+    assert.notInclude(yield* kinds(here), "sandbox");
+    yield* store.grants.insert(made(here, "setting"));
+    assert.deepEqual(yield* kinds(second), ["create"]);
+
+    const { version } = (yield* store.budget.get(1))!;
+    yield* store.budget.replace(allowed([]), version);
+    assert.deepEqual(yield* kinds(linked), ["sandbox"]);
     assert.deepEqual(yield* scopes(helper), []);
   }).pipe(Effect.provide(layer)),
 );

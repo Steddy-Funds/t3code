@@ -236,7 +236,7 @@ export const linkRefusal = (
     who === "this"
       ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
       : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
-  return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
+  return `${why} A thread started on ${machine} can. An administrator can allow all threads from ${link} under "Used by" in Settings, Compute on ${machine}. The user can also give a single thread access with Sandbox… in its menu.`;
 };
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {

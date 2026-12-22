@@ -2877,6 +2877,9 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  const linkMayStart = (link: string) =>
+    compute.linkMayStart(link).pipe(Effect.orElseSucceed(() => false));
+
   /** A sandboxed thread may write to work in a sandbox, and answer who wrote to it. */
   const requireReachable = Effect.fn("OrchestratorMcpService.requireReachable")(function* (
     scope: McpInvocationScope,
@@ -3659,7 +3662,8 @@ const make = Effect.gen(function* () {
               },
               (yield* mayCreateSandbox(parent.thread.id))
                 ? undefined
-                : parent.thread.linkOrigin
+                : parent.thread.linkOrigin &&
+                    !(yield* linkMayStart(parent.thread.linkOrigin.sessionId))
                   ? linkRefusal(parent.thread.linkOrigin, yield* compute.thisMachine, "this")
                   : "This thread may not make a sandbox for a task.",
             ).pipe(

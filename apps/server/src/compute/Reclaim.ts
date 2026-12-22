@@ -12,7 +12,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn } from "./Allowance.ts";
+import { goesOn, isLinkAllowed } from "./Allowance.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -315,7 +315,7 @@ export function reclaim(
     receipt: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
-    const { threadId: creator, clientRequestId } = receipt;
+    const { threadId: creator, clientRequestId, link } = receipt;
     const { cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
@@ -324,9 +324,11 @@ export function reclaim(
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const parents = yield* Effect.forEach(threads, (id) => taskParent(store, id));
     const leaving =
-      (target.leaving === true ||
+      // Its threads get no other one, but what they did there is saved first.
+      (link !== undefined && !(yield* isLinkAllowed(ports, link))) ||
+      ((target.leaving === true ||
         (yield* store.adapters.get(target.adapterId))?.value.draining === true) &&
-      (yield* allGoOn(receipt, threads));
+        (yield* allGoOn(receipt, threads)));
     const after = leaving
       ? drainIdleAfter
       : started && !parents.includes(null)

@@ -192,7 +192,8 @@ export const askForMachine = Effect.fn("MachineAccess.ask")(function* (
   };
 });
 
-function allowedText(
+/** Said when a machine is allowed, and on the first turn of a thread that starts with one. */
+export function allowedText(
   request: ComputeMachineRequest,
   { target, expiresAtMs }: Pick<NonNullable<ComputeMachine["access"]>, "target" | "expiresAtMs">,
   inSandbox: boolean,

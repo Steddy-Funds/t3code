@@ -451,7 +451,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
               ...(source.kind === "revision" && {
                 startCommit: source.commit.startsWith("refs/") ? "b".repeat(40) : source.commit,
               }),
-              ...(state.onMachine.head && { startCommit: "a".repeat(40) }),
               workspaceId: access.workspaceId,
               target: access.target,
               roots: access.roots,
@@ -464,7 +463,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut, state.refsLeft]),
+            digest: fingerprint([access.workspaceId, state.leftOut]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
@@ -536,6 +535,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
                 roots: access.roots,
                 revision: manifest.revision,
                 snapshotDigest: manifest.digest,
+                ...(state.onMachine.head && { startCommit: "a".repeat(40) }),
                 ...(state.refsLost && { refsLost: state.refsLost }),
               },
             ),
@@ -1475,7 +1475,8 @@ it.effect.each(["unsaved", "no_answer", "denied"] as const)(
       const made = yield* movable;
       const { service, state, status, old, binding } = made;
       yield* switchTo(made, "machine", "first");
-      if (reason === "unsaved") state.refsLeft = 1;
+      if (reason === "unsaved")
+        state.whileSaving = Effect.fail(failure("unsupported_surface", "merge"));
       if (reason === "no_answer")
         state.whileSaving = Effect.fail(failure("unavailable", "channel"));
       if (reason === "denied") state.runtimeMode = "auto-accept-edits";
@@ -1490,7 +1491,6 @@ it.effect.each(["unsaved", "no_answer", "denied"] as const)(
       );
       const again = switchTo(made, "machine", "again");
       if (reason === "denied") return assert.equal((yield* again.pipe(Effect.flip)).code, "denied");
-      state.refsLeft = 0;
       state.whileSaving = Effect.void;
       yield* again;
       assert.isNotNull(yield* service.applySwitch(threadId));

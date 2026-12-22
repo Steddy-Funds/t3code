@@ -1307,7 +1307,9 @@ export function computeFailureCopy(
           )
         : reason === "storage"
           ? resolve(
-              msg("What this commit changed can’t be shown, because the commit before it is missing."),
+              msg(
+                "What this commit changed can’t be shown, because the commit before it is missing.",
+              ),
             )
           : resolve(msg("That no longer exists."));
     case "invalid_request":

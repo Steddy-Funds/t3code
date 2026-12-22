@@ -812,7 +812,14 @@ it.effect("shows what one commit of a sandbox changed, and the same from its las
       assert.strictEqual((yield* refused.pipe(Effect.flip)).code, "unsupported_surface");
       const raw = git(root, "cat-file", "commit", second).replace(first, "b".repeat(40));
       write(dir, "lost", raw);
-      const lost = git(root, "hash-object", "-t", "commit", "-w", NodePath.join(dir, "lost")).trim();
+      const lost = git(
+        root,
+        "hash-object",
+        "-t",
+        "commit",
+        "-w",
+        NodePath.join(dir, "lost"),
+      ).trim();
       const alone = workspaces.commitChanges(access, lost);
       assert.strictEqual((yield* alone.pipe(Effect.flip)).reason, "storage");
     }).pipe(Effect.provide(layerMain(dir)));

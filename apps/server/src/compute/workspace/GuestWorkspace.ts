@@ -26,7 +26,7 @@ import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { indexOf, runTo, type JobUser } from "./Git.ts";
+import { runTo, type JobUser } from "./Git.ts";
 import {
   baseBytes,
   captureExceptions,
@@ -301,7 +301,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       new Set([
         manifest,
         ...treeDigests,
-        ...bases.flatMap(packsOf).flatMap(({ digest }) => [digest, indexOf(digest)]),
+        ...bases.flatMap(packsOf).map(({ digest }) => digest),
         ...entryBlobs({ entries }),
       ]),
     );
@@ -473,6 +473,20 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return { kind: "ack" };
   };
 
+  /** Shares what another workspace here has. Neither changes a file, and each deletes its own name. */
+  const reuseBlob = async (id: ComputeDigest, blobs: Blobs) => {
+    const workspaces = NodePath.join(stateDir, "workspaces");
+    for (const name of await NodeFSP.readdir(workspaces)) {
+      const from = NodePath.join(workspaces, name, "blobs", id);
+      try {
+        return await NodeFSP.link(from, blobs.path(id));
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+      }
+    }
+    throw failure("not_found", "digest");
+  };
+
   const run = async (
     { context, command }: ComputeGuestWorkspaceRequest,
     user: JobUser | undefined,
@@ -522,6 +536,12 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const { digest: id, offset } = command;
         const { bytes, ...rest } = await blobs.chunk(id, offset);
         return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), ...rest };
+      }
+      case "reuseBlob": {
+        await loadState(context);
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+        if ((await blobs.size(command.digest)) === null) await reuseBlob(command.digest, blobs);
+        return { kind: "ack" };
       }
       case "stageBlob": {
         await loadState(context);

@@ -41,6 +41,16 @@ export const send = Effect.fn("ComputeTransfer.send")(function* (
   yield* stage(last * chunkBytes);
 });
 
+/**
+ * Whether the worker has the blob now, also from another thread's copy. An older server on the way
+ * doesn't know the question, and then it is sent.
+ */
+export const reuse = (access: Pick<ComputeWorkspaceAccess, "request">, digest: ComputeDigest) =>
+  access.request({ kind: "reuseBlob", digest }).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
 /** Moves content between main's store and a worker's. Both sides verify every digest. */
 export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: Blobs) {
   // Two captures can need the same content, and a partial download has one writer.
@@ -88,8 +98,9 @@ export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: 
       new Set(ids),
       Effect.fnUntraced(function* (digest) {
         yield* attempt(() => blobs.verify(digest));
-        const size = yield* attempt(() => blobs.size(digest));
-        yield* send(access, digest, blobs.path(digest), size ?? 0);
+        const size = (yield* attempt(() => blobs.size(digest))) ?? 0;
+        if (size > chunkBytes && (yield* reuse(access, digest))) return;
+        yield* send(access, digest, blobs.path(digest), size);
       }),
       { concurrency, discard: true },
     );

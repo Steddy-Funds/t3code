@@ -250,24 +250,38 @@ export async function gitBlobs(
   );
 }
 
-/**
- * The ids of what a pack outside any repository holds. A large one takes many seconds to go through,
- * so the index stays beside it, at `indexOf`.
- */
+/** Where the ids of what a pack holds are kept. To go through a large one takes many seconds. */
+const idsOf = (pack: string) => `${pack}.ids`;
+
+export async function keepIds(pack: string, ids: Iterable<string>) {
+  const made = `${idsOf(pack)}.new`;
+  await NodeFSP.writeFile(made, [...ids].join("\n"), { mode: 0o600 });
+  await NodeFSP.rename(made, idsOf(pack));
+}
+
+export async function keptIds(pack: string) {
+  const ids = await NodeFSP.readFile(idsOf(pack), "utf8").catch(() => null);
+  return ids === null ? null : new Set(ids.split("\n").filter(Boolean));
+}
+
+/** The ids of what a pack outside any repository holds. */
 export async function packedObjects(pack: string, objectFormat: "sha1" | "sha256") {
+  const kept = await keptIds(pack);
+  if (kept) return kept;
   const options = { cwd: NodePath.dirname(pack) };
   const format = `--object-format=${objectFormat}`;
-  const index = indexOf(pack);
-  if (!NodeFS.existsSync(index)) {
-    const made = `${pack}.new.idx`;
-    await git(["index-pack", format, "-o", made, pack], options);
-    await NodeFSP.rename(made, index);
+  const index = `${pack}.new.idx`;
+  try {
+    await git(["index-pack", format, "-o", index, pack], options);
+    const input = NodeFS.createReadStream(index);
+    const listed = await gitText(["show-index", format], { ...options, input });
+    const ids = (listed ?? "").split("\n").flatMap((line) => line.split(" ", 2)[1] ?? []);
+    await keepIds(pack, ids);
+    return new Set(ids);
+  } finally {
+    await NodeFSP.rm(index, { force: true });
   }
-  const input = NodeFS.createReadStream(index);
-  const listed = await gitText(["show-index", format], { ...options, input });
-  return new Set((listed ?? "").split("\n").map((line) => line.split(" ", 2)[1] ?? ""));
 }
-export const indexOf = (pack: string) => `${pack}.idx`;
 
 /** Writes the objects with these ids to `file` as one pack. */
 export async function packObjects(ids: readonly string[], options: GitOptions, file: string) {

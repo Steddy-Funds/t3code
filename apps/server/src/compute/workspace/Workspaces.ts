@@ -40,7 +40,7 @@ import type {
   ComputeWorkspacePort,
 } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
-import { failure, fingerprint, required, written } from "../Core.ts";
+import { failure, fingerprint, required, sameTarget, written } from "../Core.ts";
 import {
   approvedSkills as buildApproved,
   buildSkillBundle,
@@ -50,7 +50,7 @@ import {
 import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { copyBytes, importRevision, readAuthor } from "./Import.ts";
+import { copyBytes, hasPacked, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -66,7 +66,7 @@ import {
 import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
-import { makeTransfer, send } from "./Transfer.ts";
+import { makeTransfer, reuse, send } from "./Transfer.ts";
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
@@ -163,6 +163,36 @@ const make = Effect.gen(function* () {
     return yield* attempt(() => copyBytes(cwd));
   });
 
+  /**
+   * The pack another thread of the project has in this sandbox, so that nobody makes and sends it
+   * again. It can hold more than the commit needs, but nothing the project's repository hasn't got.
+   */
+  const packThere = Effect.fn("ComputeWorkspaces.packThere")(function* (
+    access: ComputeWorkspaceAccess,
+    cwd: string,
+  ) {
+    const { threadId, workspaceId, target } = access;
+    const { projectId } = yield* storage(projections.getThread(threadId));
+    const packOf = Effect.fnUntraced(function* (binding: ComputeBinding) {
+      const { snapshotDigest } = binding;
+      if (!snapshotDigest || binding.workspaceId === workspaceId) return null;
+      if (!sameTarget(binding.target, target)) return null;
+      if ((yield* storage(projections.getThread(binding.threadId))).projectId !== projectId)
+        return null;
+      const [base] = (yield* storage(store.snapshots.get(snapshotDigest)))?.value.bases ?? [];
+      if (!base) return null;
+      const { pack } = yield* attempt(async () => readBase(await blobs.read(base.treeDigest)));
+      const isAllowed = pack && (yield* attempt(() => hasPacked(cwd, blobs.path(pack.digest))));
+      return isAllowed && (yield* reuse(access, pack.digest)) ? pack : null;
+    });
+    for (const { value } of yield* storage(store.bindings.forTarget(target.targetId))) {
+      if (!value.binding) continue;
+      const pack = yield* packOf(value.binding).pipe(Effect.orElseSucceed(() => null));
+      if (pack) return pack;
+    }
+    return null;
+  });
+
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
@@ -180,8 +210,9 @@ const make = Effect.gen(function* () {
     const [root] = roots;
     if (!root || roots.length > 1) return yield* failure("unsupported_surface", "roots");
     const cwd = yield* projectFolder(threadId);
+    const earlier = yield* packThere(access, cwd).pipe(Effect.orElseSucceed(() => null));
     const { base, withheld } = yield* attempt(() =>
-      importRevision(cwd, source.commit, blobs, source.branch),
+      importRevision(cwd, source.commit, blobs, source.branch, earlier),
     );
     const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
     const content: ManifestContent = {

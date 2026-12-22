@@ -503,7 +503,7 @@ const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
   yield* addThread(project);
   const workspaces = yield* ComputeWorkspaces;
   const store = yield* ComputeStore.ComputeStore;
-  const { access, root, state } = sandbox(dir, "work-a");
+  const { access, root, state, stateDir } = sandbox(dir, "work-a");
   const workspace = yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
   yield* store.workspaces.insert(workspace);
   const start = git(project, "rev-parse", "HEAD").trim();
@@ -517,7 +517,7 @@ const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
       ...(expectedHead ? { expectedHead } : {}),
       ...(branch ? { branch } : {}),
     });
-  return { access, project, root, start, state, bring, workspace };
+  return { access, project, root, start, state, stateDir, bring, workspace };
 });
 const lfsPointer = "version https://git-lfs.github.com/spec/v1\n";
 const commitAll = (root: string, message: string) => {
@@ -704,6 +704,61 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
   }).pipe(Effect.scoped),
 );
 
+it.effect.each([
+  "same commit",
+  "newer commit",
+  "other project",
+  "not in the repository",
+  "older server",
+] as const)("sends a thread that joins only what the sandbox lacks: %s", (how) =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const first = yield* startedFrom(dir, noise(1));
+      const { project, workspace } = first;
+      const store = yield* ComputeStore.ComputeStore;
+      const workspaces = yield* ComputeWorkspaces;
+      const { snapshotDigest } = workspace;
+      const binding = bindingOf(threadId, { snapshotDigest });
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      let source = project;
+      if (how === "other project") {
+        source = NodePath.join(dir, "copy");
+        git(dir, "clone", "-q", project, source);
+      }
+      if (how === "newer commit") {
+        write(project, "same.txt", "newer\r\n");
+        commitAll(project, "newer");
+      }
+      if (how === "not in the repository") {
+        git(project, "reset", "-q", "--hard", "HEAD~1");
+        git(project, "reflog", "expire", "--expire=now", "--all");
+        git(project, "gc", "-q", "--prune=now");
+      }
+      yield* addThread(source, again, how === "other project" ? "copy" : "project");
+      const joining = sandbox(dir, "work-b", {
+        root: NodePath.join(dir, "joined"),
+        joined: { threadId: again, stateDir: first.stateDir },
+      });
+      if (how === "older server") joining.state.fail = ({ kind }) => kind === "reuseBlob";
+      yield* workspaces.prepare(joining.access, { kind: "revision", commit: "HEAD" });
+      const head = git(source, "rev-parse", "HEAD");
+      assert.strictEqual(git(joining.root, "rev-parse", "HEAD"), head);
+      assert.strictEqual(git(joining.root, "status", "--porcelain"), "");
+      git(joining.root, "fsck", "--connectivity-only");
+      const sent = joining.state.sent.reduce(
+        (sum, command) => sum + (command.kind === "stageBlob" ? command.base64.length : 0),
+        0,
+      );
+      if (how.endsWith("commit")) assert.isBelow(sent, 10_000);
+      else if (how === "not in the repository") assert.isAbove(sent, 0);
+      else assert.isAbove(sent, 400_000);
+      const held = git(joining.root, "cat-file", "--batch-all-objects", "--batch-check");
+      assert.strictEqual(held.includes(first.start), how !== "not in the repository");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("sends after a commit only what the last full save lacks, and keeps that one", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;
@@ -775,9 +830,9 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
       const again = yield* packs(yield* capture(next));
       assert.deepStrictEqual([again[0], again.length], [full, 2]);
       const kept = NodeFS.readdirSync(guestDir, { recursive: true, encoding: "utf8" });
-      assert.lengthOf(
-        kept.filter((name) => name.endsWith(".idx")),
-        1,
+      assert.sameMembers(
+        kept.filter((name) => name.endsWith(".ids")).map((name) => NodePath.basename(name, ".ids")),
+        again,
       );
       // A main that can't read two gets all of it in one.
       const revision = saved.revision + 1;

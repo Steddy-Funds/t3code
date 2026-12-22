@@ -5,7 +5,15 @@ import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
-import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
+import {
+  git,
+  gitText,
+  keepIds,
+  objectSizes,
+  packedObjects,
+  packObjects,
+  type GitOptions,
+} from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -151,8 +159,11 @@ async function packFor(
   earlier: WorkspaceBase["pack"],
 ): Promise<Pick<WorkspaceBase, "pack" | "added">> {
   if (!objects.length) return { pack: null };
-  const create = (ids: readonly string[]) =>
-    blobs.create((temporary) => packObjects(ids, options, temporary));
+  const create = async (ids: readonly string[]) => {
+    const pack = await blobs.create((temporary) => packObjects(ids, options, temporary));
+    await keepIds(blobs.path(pack.digest), ids);
+    return pack;
+  };
   const format = objects[0]?.length === 64 ? "sha256" : "sha1";
   const held =
     earlier && (await packedObjects(blobs.path(earlier.digest), format).catch(() => null));

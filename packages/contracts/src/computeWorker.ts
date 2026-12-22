@@ -110,6 +110,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     digest: ComputeDigest,
     offset: NonNegativeInt,
   }),
+  // Takes the blob from another thread's copy in the sandbox. The caller has it and could send it.
+  Schema.Struct({ kind: Schema.Literal("reuseBlob"), digest: ComputeDigest }),
   Schema.Struct({
     kind: Schema.Literal("stageBlob"),
     digest: ComputeDigest,

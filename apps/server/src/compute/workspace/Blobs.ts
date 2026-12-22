@@ -37,7 +37,7 @@ export interface Blobs {
     bytes: Uint8Array,
     final: boolean,
   ) => Promise<void>;
-  /** Removes everything else, or only what is older than `beforeMs`. */
+  /** Removes everything else, or only what is older than `beforeMs`. A pack's ids stay with it. */
   readonly retain: (ids: ReadonlySet<ComputeDigest>, beforeMs?: number) => Promise<void>;
 }
 
@@ -181,7 +181,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     },
     retain: async (ids, beforeMs = Infinity) => {
       for (const name of await NodeFSP.readdir(directory)) {
-        if (ids.has(name)) continue;
+        if (ids.has(name.replace(/\.ids$/, ""))) continue;
         const file = NodePath.join(directory, name);
         const stats = await NodeFSP.stat(file).catch(() => null);
         if (stats && stats.mtimeMs < beforeMs) await NodeFSP.rm(file, { force: true });

@@ -98,6 +98,10 @@ export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED +
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
 export const isShared = ({ grantId }: Pick<ComputeGrant, "grantId">) => grantId.startsWith(SHARED);
 
+/** The stored right behind one to a shared sandbox: that of the thread it was made for. */
+export const storedGrantId = (id: ComputeGrantId) =>
+  id.startsWith(SHARED) ? ComputeGrantId.make(id.slice(SHARED.length)) : id;
+
 /** Without the sandboxes a thread could use as well, unless it works in one of them. */
 export const ownGrants = (
   grants: readonly ComputeGrant[],

@@ -30,6 +30,7 @@ import {
   replay,
   required,
   sameTarget,
+  sharedGrantId,
   written,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
@@ -255,7 +256,11 @@ export function administration(
             grantId: value.grantId,
           }),
         );
-        const active = yield* store.jobs.forGrant(value.grantId);
+        // Other threads that use the sandbox do so by this right.
+        const active = [
+          ...(yield* store.jobs.forGrant(value.grantId)),
+          ...(yield* store.jobs.forGrant(sharedGrantId(value.grantId))),
+        ];
         for (const job of active) yield* requestCancel(store, job);
         return { value, cancelled: active.map((job) => job.value.jobId) };
       }),

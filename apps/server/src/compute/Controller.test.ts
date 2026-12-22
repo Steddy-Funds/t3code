@@ -843,7 +843,7 @@ it.effect.each(["free", "hourly"] as const)(
   "lets another thread use a %s sandbox the setting made while it has room",
   (price) =>
     Effect.gen(function* () {
-      const { service, start, state, store } = yield* bySetting();
+      const { service, start, state, store, requests } = yield* bySetting();
       if (price === "hourly") state.hourlyMicros = 1;
       yield* start;
       const { binding } = yield* service.binding(owner, { threadId });
@@ -892,7 +892,12 @@ it.effect.each(["free", "hourly"] as const)(
           clientRequestId: `command in ${cwd}`,
           operation: { kind: "exec", cwd, command: "true" },
         });
-      yield* run();
+      const result = yield* run();
+      if (result.kind !== "job") return assert.fail("a command must have a tracked job");
+      const { jobId } = result.job;
+      const job = yield* service.job(guest, { threadId: guestId, jobId });
+      assert.equal(job.state, "running");
+      assert.deepEqual(requests.at(-1)?.context.roots, [`${own}`]);
       const stop = { threadId: guestId, clientRequestId: "stop", target };
       assert.equal((yield* service.stop(guest, stop).pipe(Effect.flip)).code, "denied");
       const { holds: [hold] = [], sharedWith } = yield* service.binding(owner, { threadId });

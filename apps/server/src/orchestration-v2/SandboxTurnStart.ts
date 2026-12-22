@@ -14,6 +14,10 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as EventSink from "./EventSink.ts";
 import { WORKSPACE_PREPARATION_INPUT, workspacePreparationItem } from "./WorkspacePreparation.ts";
 
+/** Goes out with the message of a thread that starts from an earlier run, and is not stored. */
+export const FROM_RUN_NOTE =
+  "(This thread starts from an earlier run. Its files, with uncommitted changes, and its skills are as they were then, except files T3 Code doesn't save, such as .env and ignored ones. Permissions, the user's own instructions, the agent's version, installed packages and the web are as they are now.)";
+
 type Projection = Pick<
   OrchestrationV2ThreadProjection,
   "thread" | "runs" | "attempts" | "turnItems"

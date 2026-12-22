@@ -3507,7 +3507,43 @@ it.effect(
       });
       yield* joins(task);
       assert.deepEqual(yield* service.openRunFile(owner, open), { path: "/attached" });
-      yield* joins(ThreadId.make("stranger"));
+      // Another thread's job runs there without a binding, and a fork works in the same folder.
+      const jobId = ComputeJobId.make("sent");
+      yield* store.jobs.insert({
+        jobId,
+        threadId: otherId,
+        target: context.binding.target,
+        bindingRevision: 1,
+        workspaceId: ComputeWorkspaceId.make("sent"),
+        holdId: null,
+        operationId: ComputeOperationId.make("sent"),
+        kind: "exec",
+        state: "running",
+        handle: null,
+        startedAtMs: now,
+        expiresAtMs: now + 60_000,
+        exit: null,
+      });
+      assert.deepEqual(yield* service.openRunFile(owner, open), { problem: "shared" });
+      const { value: sent, version } = (yield* store.jobs.get(jobId))!;
+      const exit = { kind: "exited" as const, confirmedAtMs: now, exitCode: 0, signal: null };
+      yield* store.jobs.replace({ ...sent, state: "succeeded", exit }, version);
+      assert.deepEqual(yield* service.openRunFile(owner, open), { path: "/attached" });
+      const forkId = ThreadId.make("fork");
+      yield* store.delegations.insert({
+        threadId: forkId,
+        parentThreadId: threadId,
+        fork: true,
+        inheritedGrantIds: [],
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdAtMs: now,
+      });
+      yield* store.bindings.insert({
+        threadId: forkId,
+        revision: 1,
+        binding: { ...context.binding, threadId: forkId },
+      });
       assert.deepEqual(yield* service.openRunFile(owner, open), { problem: "shared" });
     }).pipe(Effect.provide(layer)),
 );

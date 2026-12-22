@@ -1042,6 +1042,19 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
     ]);
     assert.isNull(started.thread.worktreePath);
+
+    // A commit is no branch, so the sandbox gets none that is called like it.
+    const onCommit = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:commit",
+        thread: "thread:launch:commit",
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "a".repeat(40), startFromOrigin: true },
+      }),
+      place: "sandbox",
+    });
+    yield* awaitRunStatus(onCommit.threadId, "starting");
+    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40), branch: null });
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -1113,6 +1126,19 @@ it.effect("starts a thread with what a run started with, or says before it that 
       "no longer kept",
     );
     assert.lengthOf(sources, 2);
+
+    // The machine has today's files, so nothing says any more that they are the run's.
+    yield* launches.retryPreparation({
+      commandId: CommandId.make("command:run:late:machine"),
+      threadId: late.threadId,
+      runId: runs[0]!.id,
+      place: "machine",
+    });
+    const onMachine = yield* awaitRunStatus(late.threadId, "starting");
+    assert.deepEqual(onMachine.runs[0]?.workspacePreparation, { type: "root" });
+    const asked = onMachine.turnItems.find(({ type }) => type === "user_message");
+    assert.deepInclude(asked, { text: "Build it" });
+    assert.notProperty(asked, "fromRun");
   }).pipe(Effect.provide(harness.layer));
 });
 

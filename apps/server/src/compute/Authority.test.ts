@@ -13,7 +13,9 @@ import {
   GuestShareId,
   MessageId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
   type ComputeBudget,
@@ -548,6 +550,41 @@ it.effect("lets full-access threads create without a grant only while the budget
     });
     assert.deepEqual(yield* scopes(launched), []);
     assert.isUndefined(yield* access(launched));
+    // Once something ran in a sandbox, the user's own full-access threads may read it anyway.
+    yield* store.runs.insert({
+      threadId: owner,
+      runId: RunId.make("ran"),
+      attemptId: RunAttemptId.make("ran"),
+      target: ref(target),
+      bindingRevision: 1,
+      workspaceId: ComputeWorkspaceId.make("ran"),
+      workspaceRevision: 1,
+      checkpointId: null,
+      snapshotDigest: null,
+      instructionsDigest: null,
+      skills: null,
+      runtime: {
+        provider: "sbx",
+        adapterVersion: "1",
+        driver: ProviderDriverKind.make("codex"),
+        instanceId: ProviderInstanceId.make("codex"),
+        harnessVersion: "1",
+      },
+      policy: {
+        revision: 1,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        grantRevisions: [],
+        digest: "a".repeat(64),
+      },
+      jobs: [],
+      startedAtMs: 1,
+      endedAtMs: null,
+      costMicros: null,
+      outcome: "admitted",
+    });
+    assert.equal(yield* access(launched), "runs");
+    for (const id of [limited, linked]) assert.isUndefined(yield* access(id));
 
     yield* setTo([adapterId]);
     const allowed = { kind: "create" as const, adapterId, products: ["small"] };
@@ -599,6 +636,7 @@ it.effect("lets full-access threads create without a grant only while the budget
     yield* setTo([adapterId]);
     yield* TestClock.setTime(400_000);
     assert.deepEqual(yield* scopes(helper), []);
+    assert.isUndefined(yield* access(helper));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -706,6 +744,11 @@ it.effect(
       ]) {
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted("restricted", "tools/call", name));
+      }
+      for (const method of ["tools/list", "tools/call"]) {
+        const readable = [...names].filter((name) => permitted("runs", method, name));
+        assert.sameMembers(readable, ["list_compute_runs", "read_compute_run"]);
+        assert.isTrue(permitted("runs", method, "t3_thread_launch"));
       }
       for (const name of ["create_compute", "compute_exec"]) {
         assert.isTrue(permitted("open", "tools/list", name));

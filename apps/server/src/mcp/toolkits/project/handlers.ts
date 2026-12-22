@@ -324,13 +324,10 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );
 
-const FROM_RUN_NOTE =
-  "(This thread starts from an earlier run. Its files, with uncommitted changes, and its skills are as they were then. Permissions, the user's own instructions, the agent's version, installed packages and the web are as they are now.)";
-
 const runCheckHint = ({ reason, commit }: SandboxRunError) => {
   if (reason === "project") return " Pass the projectId of that run's thread.";
   return commit
-    ? ` To start from it, pass that run's message, place "sandbox" and, instead of fromRun, workspaceStrategy {type: "worktree", baseRef: "${commit}"}, and tell the user that the run's uncommitted changes are missing.`
+    ? ` To start from it, pass that run's message and modelSelection, which read_compute_run gives, place "sandbox" and, instead of fromRun, workspaceStrategy {type: "worktree", baseRef: "${commit}"}, and tell the user that the run's uncommitted changes are missing.`
     : "";
 };
 
@@ -431,7 +428,7 @@ const launchesThread = McpToolAccess.startsThreads(
         ...asked,
         ...(askedRun && { workspaceStrategy: askedRun }),
         ...(earlier && {
-          message: task?.includes(FROM_RUN_NOTE) ? task : `${task}\n\n${FROM_RUN_NOTE}`,
+          message: task,
           modelSelection: asked.modelSelection ?? earlier.modelSelection,
         }),
       };

@@ -2119,10 +2119,20 @@ export const layer: Layer.Layer<
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
+      const startsFromRun =
+        computeBinding &&
+        projection.turnItems.some(
+          (item) =>
+            item.type === "user_message" && item.messageId === providerMessage.id && item.fromRun,
+        );
       const userText =
-        run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+        goalCommand || isProviderCommand(providerMessage)
           ? promptText
-          : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+          : [
+              promptText,
+              ...(startsFromRun ? [SandboxTurnStart.FROM_RUN_NOTE] : []),
+              ...(run.outputSchema === undefined ? [] : [outputInstructions(run.outputSchema)]),
+            ].join("\n\n");
       // A scheduled side session can leave the last visible answer outside the conversation we resume.
       // An undelivered send stays in the retry handoff until a prompt reaches the provider.
       const earlierRuns = projection.runs.filter((source) => source.ordinal < followUp.ordinal);

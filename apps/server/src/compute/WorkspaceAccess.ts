@@ -80,21 +80,21 @@ export const isTaken = Effect.fn("ComputeController.isTaken")(function* (
 });
 
 /**
- * Whether a thread that does no task for this one works in its sandbox, in a folder of its own. It
- * runs commands as the same account, so it can read every file there.
+ * Whether a thread that does no task for this one works in its sandbox, as a fork in the same folder
+ * or a job sent there does too. It runs commands as the same account, so it can read every file there.
  */
 export const isAmongOthers = Effect.fn("ComputeController.isAmongOthers")(function* (
   store: Store,
-  { threadId, target, workspaceId }: ComputeBinding,
+  { threadId, target }: ComputeBinding,
 ) {
-  const others = (yield* store.bindings.forTarget(target.targetId)).flatMap(
-    ({ value: { binding } }) =>
-      binding !== null &&
-      binding.state !== "blocked" &&
-      binding.workspaceId !== workspaceId &&
-      sameTarget(binding.target, target)
-        ? [binding.threadId]
-        : [],
+  const bound = (yield* store.bindings.forTarget(target.targetId)).flatMap(
+    ({ value: { binding } }) => (binding && binding.state !== "blocked" ? [binding] : []),
+  );
+  const jobs = (yield* store.jobs.forTarget(target.targetId)).map(({ value }) => value);
+  const others = new Set(
+    [...bound, ...jobs]
+      .filter((work) => sameTarget(work.target, target))
+      .map((work) => work.threadId),
   );
   const families = yield* Effect.forEach(others, (other) => lineage(store, other, "fork"));
   return families.some((family) => !family.has(threadId));

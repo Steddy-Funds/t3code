@@ -1552,6 +1552,26 @@ effectIt.effect("puts the thread's earlier files in a new sandbox and names thos
   }).pipe(Effect.provide(layerEmptyStore)),
 );
 
+effectIt.effect("tells the agent in the sandbox that its files are an earlier run's", () =>
+  Effect.gen(function* () {
+    const harness = yield* sandboxHarness({});
+    const projection = harness.projection();
+    const [run] = projection.runs;
+    const fromRun = { threadId: ThreadId.make("earlier"), runId: RunId.make("earlier") };
+    const asked = { type: "user_message", runId: run!.id, messageId: run!.userMessageId, fromRun };
+    harness.setProjection({
+      ...projection,
+      turnItems: [...projection.turnItems, { ...asked, attachments: [] } as never],
+    });
+
+    yield* harness.start;
+
+    const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+    expect(prompt).toMatch(/^Look\n\n\(This thread starts from an earlier run\./);
+    expect(harness.projection().messages.map(({ text }) => text)).toEqual(["Look"]);
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
 effectIt.effect.each(["admitted", "denied", "ended"] as const)(
   "records a sandbox run before a session opens, unless it waits for a new one: %s",
   (outcome) =>

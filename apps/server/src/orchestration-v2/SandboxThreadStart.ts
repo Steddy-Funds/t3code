@@ -1,5 +1,6 @@
 import {
   CommandId,
+  ComputeCommit,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
@@ -35,6 +36,7 @@ import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadL
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const isStartFailure = Schema.is(ComputeStartFailure);
+const isCommitId = Schema.is(ComputeCommit);
 
 const RUN_TEXT = {
   machine: "Only a new sandbox can start with the files of an earlier run.",
@@ -237,6 +239,8 @@ export const make = Effect.gen(function* () {
       return source(commitSha, branch);
     }
     const { baseRef, startFromOrigin } = strategy;
+    // Git would take it for the name of a branch, and the sandbox's branch would be called that.
+    if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));

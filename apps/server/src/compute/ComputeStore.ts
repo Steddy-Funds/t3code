@@ -146,6 +146,8 @@ export class ComputeStore extends Context.Service<
         beforeMs: number,
         limit: number,
       ) => Rows<ComputeRunRecord>;
+      /** Whether any thread that still exists has one. */
+      readonly some: () => Effect.Effect<boolean, PersistenceSqlError>;
       /** Every attempt in a thread that still exists: first those that go on, then the last to end. */
       readonly kept: () => Effect.Effect<ReadonlyArray<KeptRun>, ComputeStoreError>;
       /** Every instruction text a run started with. */
@@ -416,6 +418,13 @@ export const make = Effect.gen(function* () {
             SELECT id FROM family)
           AND json_extract(record_json, '$.startedAtMs') < ${beforeMs} AND ${inThread}
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT ${limit}`),
+      some: Effect.fn("ComputeStore.someRun")(function* () {
+        const rows = yield* sql`SELECT 1 FROM compute_runs WHERE ${inThread} LIMIT 1`.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError(toPersistenceSqlError("compute_runs")),
+        );
+        return rows.length > 0;
+      }),
       kept: Effect.fn("ComputeStore.keptRuns")(function* () {
         const rows = yield* sql`
           SELECT attempt_id AS attemptId, json_extract(record_json, '$.endedAtMs') AS endedAtMs,

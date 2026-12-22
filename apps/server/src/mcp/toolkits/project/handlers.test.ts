@@ -603,9 +603,7 @@ it.effect("a thread starts another from a run it may read, with that run's messa
       const launch = (
         fromRun: ReturnType<typeof run>,
         input: {
-          readonly workspaceStrategy?: Parameters<
-            typeof call<"t3_thread_launch">
-          >[1]["workspaceStrategy"];
+          readonly workspaceStrategy?: (typeof ProjectToolkit.tools.t3_thread_launch.parametersSchema.Type)["workspaceStrategy"];
           readonly message?: string;
           readonly modelSelection?: ModelSelection;
           readonly place?: "machine";
@@ -633,17 +631,12 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         modelSelection: model,
         workspaceStrategy: { type: "root", fromRun: run("run:1") },
       });
-      const repeated = launched[0]?.initialMessage?.text ?? "";
-      expect(repeated).toMatch(
-        /^Fix the parser\n\n\(This thread starts from an earlier run\..+\)$/,
-      );
+      expect(launched[0]?.initialMessage?.text).toBe("Fix the parser");
 
       const changed = yield* launch(run("run:1"), { message: "Fix the lexer", modelSelection });
       expect(changed).not.toHaveProperty("attachmentsLeft");
       expect(launched[1]).toMatchObject({ modelSelection });
-      expect(launched[1]?.initialMessage?.text).toBe(
-        repeated.replace("Fix the parser", "Fix the lexer"),
-      );
+      expect(launched[1]?.initialMessage?.text).toBe("Fix the lexer");
 
       // Agents see one merged object and write the run beside any type.
       for (const type of ["worktree", "existing_worktree"] as const) {

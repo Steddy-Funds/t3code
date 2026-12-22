@@ -113,6 +113,13 @@ const NOT_OPENED: Record<Extract<ComputeRunOpened, { problem: string }>["problem
   shared:
     "Another thread works in this sandbox and could read it too, and it may hold a key. The user can save it from the run in its thread, or ask a thread with a sandbox of its own.",
 };
+/** The run's other details are still worth having. */
+const notOpened = ({ code }: ComputeFailure) =>
+  code === "no_capacity"
+    ? "This sandbox has no room for it. Make room there, or ask the user to save it from the run in its thread."
+    : code === "not_found"
+      ? NOT_OPENED.removed
+      : "It could not be put where this thread can read it. Trying once more is fine.";
 const isNotFound = ({ code }: ComputeFailure) => code === "not_found";
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
@@ -275,7 +282,7 @@ export const computeTools = [
   ),
   tool(
     "read_compute_run",
-    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it; for files, t3_thread_launch with `fromRun` then names the commit they were changes on. `log` and `instructions` give a size. Name them in `open` to get their paths, and search a log there instead of reading all of it: it has one JSON message a line, and may hold keys a command printed, so don't repeat those. It opens those of the newest attempt unless you pass another `attemptId`. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
+    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it; for files, t3_thread_launch with `fromRun` then names the commit they were changes on, if the project still has it. `log` and `instructions` give a size. Name them in `open` to get their paths, and search a log there instead of reading all of it: it has one JSON message a line, and may hold keys a command printed, so don't repeat those. It opens those of the newest attempt unless you pass another `attemptId`. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
     Schema.Struct({
       runId: ComputeRunInput.fields.runId,
       threadId: Schema.optionalKey(ThreadId),
@@ -292,6 +299,7 @@ export const computeTools = [
             file,
             ...("problem" in found ? { problem: NOT_OPENED[found.problem] } : found),
           })),
+          Effect.catch((error) => Effect.succeed({ file, problem: notOpened(error) })),
         ),
       );
       const request = yield* s
@@ -332,6 +340,9 @@ const entry = new Set([
   "read_compute_run",
 ]);
 export const isEntryTool = (name: string) => entry.has(name);
+/** They only read, so they need no sandbox and no right to make one. */
+export const isRunTool = (name: string) =>
+  name === "list_compute_runs" || name === "read_compute_run";
 const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel", "t3_submit_output"]);

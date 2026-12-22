@@ -24,6 +24,7 @@ import {
   isComputeTool,
   isDelegationTool,
   isEntryTool,
+  isRunTool,
 } from "../compute/Tools.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Invocation from "./McpInvocationContext.ts";
@@ -53,6 +54,21 @@ const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
     ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
     : raw;
 });
+
+/** Reading an earlier run costs nothing, so it needs neither the setting nor a grant. */
+const readsRuns = Effect.fn("ComputeTools.readsRuns")(
+  function* (
+    store: ComputeStore["Service"],
+    service: ComputeService["Service"],
+    threadId: ThreadId,
+  ): Effect.fn.Return<Boundary, ComputeFailure | ComputeStoreError> {
+    if (!(yield* store.runs.some())) return {};
+    const authority = yield* service.authority({ kind: "thread", threadId }, { threadId });
+    return authority.own && isFull(authority) ? { compute: "runs" } : {};
+  },
+  // Failing to read it takes no other tool away.
+  Effect.orElseSucceed((): Boundary => ({})),
+);
 
 // A descendant that lacks an ancestor's raw machine must not ask that ancestor to run a command.
 const boundary = Effect.fn("ComputeTools.boundary")(function* (
@@ -96,13 +112,15 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
       if (!(yield* store.budget.get(1))?.value.policy.createWithoutAsking?.length) return false;
       return (yield* service.authority(caller, { threadId })).grants.length > 0;
     });
-    return (yield* offered.pipe(Effect.orElseSucceed(() => false))) ? { compute: "offered" } : {};
+    return (yield* offered.pipe(Effect.orElseSucceed(() => false)))
+      ? { compute: "offered" }
+      : yield* readsRuns(store, service, threadId);
   }
   const authority = yield* service.authority(caller, { threadId });
   const { grants } = authority;
   if (above.some(({ grantId }) => !grants.some((own) => own.grantId === grantId)))
     return { compute: grants.length ? "granted" : "restricted" };
-  if (!grants.length) return {};
+  if (!grants.length) return yield* readsRuns(store, service, threadId);
   if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
   return isFull(authority) && grants.every(({ scope }) => scope.kind !== "raw")
     ? { compute: "open" }
@@ -120,6 +138,7 @@ export const permitted = (access: Access, method: string, name: string) => {
     return (
       access !== undefined &&
       access !== "restricted" &&
+      (access !== "runs" || isRunTool(name)) &&
       (access !== "offered" || method !== "tools/list" || isEntryTool(name))
     );
   if (!Invocation.isComputeConfined(access)) return true;

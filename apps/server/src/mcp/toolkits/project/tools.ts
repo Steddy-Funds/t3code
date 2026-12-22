@@ -145,7 +145,7 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
 const fromRun = Schema.optional(
   Schema.Struct({ threadId: ThreadId, runId: RunId }).annotate({
     description:
-      "Try a sandbox run again (`list_compute_runs`): a new sandbox with the files and skills it started with, whatever `type` says. Takes no other field here. Omit `message` and `modelSelection` to use that run's. The conversation before it stays behind: if its message needs that, pass one that stands alone. What its message asks for, such as a merge or an email, is done again: then pass a changed one. Permissions, the user's instructions and tool versions are today's.",
+      "Try a sandbox run again (`list_compute_runs`): a new sandbox with the files and skills it started with, whatever `type` says. Files T3 Code doesn't save, such as .env and ignored ones, are missing. Takes no other field here. Omit `message` and `modelSelection` to use that run's. The conversation before it stays behind: if its message needs that, pass one that stands alone. What its message asks for, such as a merge or an email, is done again: then pass a changed one. Permissions, the user's instructions and tool versions are today's.",
   }),
 );
 const ThreadLaunchWorkspaceStrategy = Schema.Union([

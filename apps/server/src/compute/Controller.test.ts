@@ -80,6 +80,7 @@ import { captureUnattended } from "./workspace/AutoCapture.ts";
 import { captureExceptions } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
+import { workspaceAccess } from "./WorkspaceAccess.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 const now = 1_000_000;
@@ -3030,7 +3031,7 @@ it.effect("starts after a crash during an agent's own move, and with an unreadab
 
 it.effect("offloads a verified copy once and preserves the original workspace and default", () =>
   Effect.gen(function* () {
-    const { service, state, requests } = yield* fixture([docker, boat]);
+    const { service, ports, state, requests } = yield* fixture([docker, boat]);
     // The user changes the thread's mode or the budget throughout, and takes no right from it.
     state.changing = true;
     const initial = yield* service.bind(owner, bind);
@@ -3040,7 +3041,13 @@ it.effect("offloads a verified copy once and preserves the original workspace an
       state.revoked = true;
     });
     const refused = { threadId, bindingRevision, clientRequestId: "refused" };
+    const authority = yield* ports.policy.resolve(owner, threadId);
+    const copy = workspaceAccess(ports, owner, authority, initial.binding!, "bind");
+    const chunk = copy.request({ kind: "fetchBlob", digest: fingerprint("blob"), offset: 0 });
+    yield* chunk;
     assert.equal((yield* service.capture(owner, refused).pipe(Effect.flip)).reason, "grant");
+    yield* TestClock.adjust("1 second");
+    assert.equal((yield* chunk.pipe(Effect.flip)).reason, "grant");
     state.revoked = false;
     state.whileSaving = Effect.void;
     const result = yield* service.capture(owner, {

@@ -11,10 +11,7 @@ export const COMMIT_PROMPT = "Commit your changes.";
 export const pullRequestPrompt = (branch: string) => `Open a pull request for \`${branch}\`.`;
 
 /** Asks the agent to change its commits so that all of them can leave the sandbox. */
-function fixCommitsPrompt({
-  base,
-  problems,
-}: Pick<ComputeCommits, "base" | "problems">): string {
+function fixCommitsPrompt({ base, problems }: Pick<ComputeCommits, "base" | "problems">): string {
   const again = problems.find(({ rule }) => rule === "history" || rule === "invalid_object");
   if (again) {
     const start = again.rule === "history" ? again.commit : base;

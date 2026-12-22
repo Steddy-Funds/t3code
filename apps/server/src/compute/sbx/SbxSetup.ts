@@ -34,8 +34,7 @@ type Need = Extract<Stop, { kind: "needs" }>["need"];
 const DOWNLOAD_TIMEOUT = "30 minutes";
 /** Docker's codes run out after 15 minutes. */
 const SIGN_IN_TIMEOUT = "16 minutes";
-const HYPERVISOR =
-  "Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All";
+const HYPERVISOR = "Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All";
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
 
 const Diagnosis = Schema.fromJsonString(
@@ -208,8 +207,7 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
     const found = yield* resolveCommandPath("brew", { env }).pipe(Effect.provideContext(services));
     const usual = "/opt/homebrew/bin/brew";
     const brew =
-      found ??
-      ((yield* fs.exists(usual).pipe(Effect.orElseSucceed(() => false))) ? usual : null);
+      found ?? ((yield* fs.exists(usual).pipe(Effect.orElseSucceed(() => false))) ? usual : null);
     if (brew === null) return yield* needs("homebrew");
     // Older versions of Homebrew trust every tap and don't know this command.
     yield* run(brew, ["trust", "docker/tap"]);
@@ -250,9 +248,7 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
     const signedIn = statusOf("authentication");
     return {
       virtualization: statusOf("virtualization") !== "fail",
-      signedIn: signedIn
-        ? signedIn === "pass"
-        : (yield* sbx(["ls", "--json"]))?.code === 0,
+      signedIn: signedIn ? signedIn === "pass" : (yield* sbx(["ls", "--json"]))?.code === 0,
     };
   });
 

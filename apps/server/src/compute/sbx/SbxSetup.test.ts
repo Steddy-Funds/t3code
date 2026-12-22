@@ -1,9 +1,9 @@
 // Stand-in programs only: nothing here installs anything or contacts Docker.
 // oxlint-disable effecttsgo/node-builtin-import -- The stand-ins are real executables, so every spawned command is recorded.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTimers from "node:timers/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { ComputeSetupState } from "@t3tools/contracts";
@@ -70,8 +70,7 @@ const machine = Effect.fn(function* () {
         [ -e "$at/offline" ] && { echo "E: Failed to fetch docker-sbx" >&2; exit 100; }
         touch docker-sbx_1_amd64.deb ;;
       *install*)
-        touch "$at/installing"
-        while [ -e "$at/slow" ]; do sleep 0.05; done
+        [ -p "$at/slow" ] && { echo > "$at/begun"; cat "$at/slow"; }
         cp "$at/sbx.new" "$at/sbx"; printf 'install ok installed' > "$at/package" ;;
     esac`,
   );
@@ -184,12 +183,11 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
   it.effect("ends a cancelled sign-in at once, and an installation once the package is whole", () =>
     Effect.gen(function* () {
       const { file, put, drop, until, start, setup, turnedOn } = yield* machine();
-      yield* put("slow");
-      yield* start;
-      yield* Effect.promise(async () => {
-        while (!(await NodeFSP.stat(file("installing")).catch(() => null)))
-          await NodeTimers.setTimeout(20);
+      yield* Effect.sync(() => {
+        NodeChildProcess.execFileSync("mkfifo", [file("begun"), file("slow")]);
       });
+      yield* start;
+      yield* Effect.promise(() => NodeFSP.readFile(file("begun")));
       yield* setup.cancel;
       const stopping = yield* until((state) => state?.kind === "running" && !!state.stopping);
       assert.deepEqual(stopping.at(-1), {
@@ -197,12 +195,13 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
         step: "installing",
         stopping: true,
       });
-      yield* drop("slow");
+      yield* put("slow", "go on");
       assert.isNull((yield* until(ended)).at(-1));
       assert.equal(
         yield* Effect.promise(() => NodeFSP.readFile(file("package"), "utf8")),
         "install ok installed",
       );
+      yield* drop("slow");
 
       yield* start;
       yield* until(signingIn);
@@ -252,7 +251,9 @@ it("installs only where Docker supports it", () => {
   const ubuntu = (version: string) => `NAME="Ubuntu"\nVERSION_ID="${version}"\nID=ubuntu\n`;
   assert.equal(on("linux", "arm64", "6.8.0", ubuntu("24.04")), "apt");
   assert.isNull(on("linux", "x64", "5.15.0", ubuntu("22.04")));
-  assert.isNull(on("linux", "x64", "6.8.0", 'ID=linuxmint\nID_LIKE="ubuntu"\nVERSION_ID="24.04"\n'));
+  assert.isNull(
+    on("linux", "x64", "6.8.0", 'ID=linuxmint\nID_LIKE="ubuntu"\nVERSION_ID="24.04"\n'),
+  );
   assert.equal(on("darwin", "arm64", "23.0.0"), "homebrew");
   assert.isNull(on("darwin", "arm64", "22.6.0"));
   assert.isNull(on("darwin", "x64", "24.0.0"));

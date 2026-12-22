@@ -97,7 +97,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
     setup: {
       look: Effect.succeed({ installer: null, state: null }),
       changes: Stream.empty,
-      start: Effect.asVoid,
+      start: Effect.ignore,
       cancel: Effect.void,
     },
     room: (id) => Effect.sync(() => room.get(id) ?? 0),

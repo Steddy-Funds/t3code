@@ -1678,6 +1678,32 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("sets up Docker Sandboxes for administrators only", () =>
+  Effect.gen(function* () {
+    const { service, store } = yield* fixture([]);
+    const { adapterId } = docker;
+    const save = {
+      adapterId,
+      expectedRevision: (yield* store.adapters.get(adapterId))!.value.revision,
+      provider: "sbx",
+      name: "Mine",
+      enabled: true,
+      sizes: [{ product: "small" }],
+      createWithoutAsking: true,
+    };
+    const input = { clientRequestId: "set up", save };
+    const operator: ComputeActor = { ...admin, scopes: AuthStandardClientScopes };
+    for (const actor of [owner, operator]) {
+      assert.equal((yield* Effect.flip(service.setUpProvider(actor, input))).code, "denied");
+      assert.equal((yield* Effect.flip(service.cancelSetUp(actor))).code, "denied");
+    }
+    const nothingAsked = service.setUpProvider(admin, { clientRequestId: "go on" });
+    assert.equal((yield* Effect.flip(nothingAsked)).code, "not_found");
+    const { providers } = yield* service.setUpProvider(admin, input);
+    assert.equal(providers.find((entry) => entry.adapterId === adapterId)?.name, "Mine");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("uses providers in the user's order, each within its own spending limit", () =>
   Effect.gen(function* () {
     const { service, start, store, state, added } = yield* bySetting();

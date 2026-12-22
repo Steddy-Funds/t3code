@@ -263,7 +263,7 @@ export function providers(
       yield* ports.verifyClient(actor);
       return yield* read(forAdmin);
     }).pipe(publicResult);
-    return Stream.void.pipe(
+    return Stream.succeed(undefined).pipe(
       Stream.repeat(Schedule.spaced("30 seconds")),
       Stream.merge(forAdmin ? Stream.map(local.setup.changes, () => undefined) : Stream.empty),
       Stream.mapEffect(() => now),

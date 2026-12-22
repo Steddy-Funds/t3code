@@ -1588,7 +1588,9 @@ it.live.each([
         childrenAtWork: () => Effect.succeed([]),
         stranded: () => Effect.succeed(null),
         machines: () =>
-          Effect.succeed([{ environmentId: EnvironmentId.make("main"), name: "Laptop", access: null }]),
+          Effect.succeed([
+            { environmentId: EnvironmentId.make("main"), name: "Laptop", access: null },
+          ]),
         switchTo: (_, { clientRequestId, to }) =>
           write(to ? { switching: { clientRequestId, to, requestedAtMs: 1, byAgent: true } } : {}),
       });

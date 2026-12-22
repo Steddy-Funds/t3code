@@ -9,6 +9,7 @@ import {
   ComputeWorkspaceId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeSandboxTarget,
   type ComputeWorkerRequest,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -43,12 +44,30 @@ const adapter: ComputeAdapter = {
   instanceId: ComputeProviderInstanceId.make("boat"),
   enabled: true,
   revision: 1,
-  capabilities: ["inventory", "stop"],
+  capabilities: ["inventory", "create", "stop"],
+};
+const made: ComputeSandboxTarget = {
+  kind: "sandbox",
+  targetId: ComputeTargetId.make("made"),
+  generation: 1,
+  adapterId: adapter.adapterId,
+  environmentId,
+  provider: "boat",
+  resourceId: "made",
+  name: "Made",
+  product: "small",
+  status: "running",
+  channelReady: true,
+  lastPingAtMs: null,
+  expiresAtMs: 60_000,
+  sample: null,
+  cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: 60_000 },
 };
 
 const pair = Effect.gen(function* () {
   const calls: string[] = [];
   const finished = yield* Deferred.make<void>();
+  const hub = yield* Deferred.make<ComputeStore.ComputeStore["Service"]>();
   const drivers: ComputeTransport = {
     enrolled: () => Effect.succeed(adapter),
     inventory: () =>
@@ -56,7 +75,11 @@ const pair = Effect.gen(function* () {
         calls.push("list");
         return [];
       }),
-    create: () => Effect.die("unexpected provisioning"),
+    create: () =>
+      Effect.sync(() => {
+        calls.push("create");
+        return made;
+      }),
     recover: () => Effect.die("unexpected provisioning"),
     stop: () =>
       Effect.sync(() => {
@@ -69,9 +92,11 @@ const pair = Effect.gen(function* () {
     Layer.empty,
     routes(
       Effect.gen(function* () {
+        const store = yield* ComputeStore.ComputeStore;
+        yield* Deferred.succeed(hub, store);
         return {
           environmentId,
-          store: yield* ComputeStore.ComputeStore,
+          store,
           drivers,
           raw: () =>
             Effect.succeed({
@@ -102,6 +127,7 @@ const pair = Effect.gen(function* () {
     peer,
     calls,
     finished,
+    store: Deferred.await(hub),
     links: Context.get(ctx, PeerLinks.PeerLinks),
     relay: Context.get(ctx, Relay.PeerComputeRelay),
   };
@@ -112,7 +138,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { peer, calls, finished, links, relay } = yield* pair;
+        const { peer, calls, finished, store: peerStore, links, relay } = yield* pair;
         yield* linkTo(links, peer, "full-access");
         const enrolled = yield* relay.enrolled(environmentId, adapter.adapterId);
         assert.isString(enrolled.linkId);
@@ -151,10 +177,38 @@ it.effect(
           (yield* relay.stop(stop, { ...target, generation: 2 }).pipe(Effect.flip)).code,
           "request_conflict",
         );
+        const store = yield* peerStore;
+        const make = () => {
+          const id = operationId();
+          return relay.create(
+            { ...route, operationId: id },
+            {
+              operationId: id,
+              adapterId: adapter.adapterId,
+              product: "small",
+              resources: { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 },
+              ttlSeconds: 60,
+              maxCostMicros: 1,
+              validUntilMs: 60_000,
+              policyRevision: 1,
+            },
+          );
+        };
+        yield* store.adapters.insert(adapter);
+        assert.deepEqual(yield* make(), made);
+        const lent = yield* store.operations.lent(adapter.adapterId, 0);
+        assert.deepEqual(
+          lent.map(({ value }) => [value.createdTarget?.name, value.lentTo?.machine]),
+          [["Made", "Main"]],
+        );
+        yield* store.adapters.replace({ ...adapter, off: true }, 1);
+        assert.equal((yield* make().pipe(Effect.flip)).code, "unsupported_surface");
+        assert.deepEqual(calls, ["list", "stop", "create"]);
+        assert.lengthOf(yield* store.operations.lent(adapter.adapterId, 0), 1);
         yield* links.unlink(environmentId);
         yield* linkTo(links, peer, "full-access");
         assert.equal((yield* relay.inventory(route).pipe(Effect.flip)).code, "denied");
-        assert.deepEqual(calls, ["list", "stop"]);
+        assert.deepEqual(calls, ["list", "stop", "create"]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

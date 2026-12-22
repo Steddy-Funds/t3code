@@ -1,8 +1,14 @@
-import type { ComputeBindingStatus, ComputeFailure, ComputeResources } from "@t3tools/contracts";
+import type {
+  ComputeBindingStatus,
+  ComputeFailure,
+  ComputeResources,
+  OrchestrationV2LinkOrigin,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
-import { cannotStart } from "./Start.ts";
+import { cannotStart, noStartsText } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
 export const outside: ReadonlySet<string> = new Set([
@@ -16,7 +22,10 @@ export const outside: ReadonlySet<string> = new Set([
 export const NOT_A_SANDBOX =
   "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
 
-type Refused = Pick<ComputeFailure, "code" | "reason" | "quota" | "operationId">;
+type Refused = Pick<
+  ComputeFailure,
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+>;
 
 /** Only the user can change what is in the way. */
 const forUser = (what: string) => ({ what, stop: true });
@@ -154,7 +163,9 @@ function explain(failure: Refused) {
             ? forAgent(
                 "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
               )
-            : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+            : reason === "rate"
+              ? forUser(noStartsText(failure.startsAgainAtMs))
+              : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(
@@ -208,6 +219,25 @@ export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
   operationId: failure.operationId,
   message: message(tool, failure, mode),
 });
+
+/**
+ * Work that a linked machine's agent started gets no sandbox by the setting, and neither do its
+ * tasks. `who` is the thread that reads it, or those it wants to start.
+ */
+export const linkRefusal = (
+  { label }: Pick<OrchestrationV2LinkOrigin, "label">,
+  machine: string,
+  who: "this" | "new",
+) => {
+  const link = label.startsWith(LINK_CLIENT_NAME_PREFIX)
+    ? label.slice(LINK_CLIENT_NAME_PREFIX.length)
+    : label;
+  const why =
+    who === "this"
+      ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
+      : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
+  return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
+};
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {
   time: "reached its time limit and was stopped",

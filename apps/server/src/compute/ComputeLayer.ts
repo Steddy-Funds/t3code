@@ -23,13 +23,15 @@ export const layer = Controller.layer(
       environment: yield* HostProcess.Environment,
       threadVariable: AGENT_THREAD_ENV,
     });
+    const drivers = yield* Drivers.ComputeDrivers;
     return {
       environmentId: yield* environment.getEnvironmentId,
       store: yield* ComputeStore.ComputeStore,
       policy: yield* Policy.ComputePolicy,
       peers: yield* PeerComputeRelay.PeerComputeRelay,
       machine: ownMachine(rawHost((yield* HostProcess.Platform) !== "win32", supervisor.channel)),
-      drivers: yield* Drivers.ComputeDrivers,
+      drivers,
+      providers: drivers,
       workspaces: yield* Workspaces.ComputeWorkspaces,
       verifyClient: Policy.verifyClient(yield* AuthSessionRepository),
     };

@@ -1,5 +1,6 @@
 import type {
   ComputeAdapter,
+  ComputeAdapterId,
   ComputeBudget,
   ComputeCreateGrant,
   ComputeProvider,
@@ -12,7 +13,7 @@ import * as Effect from "effect/Effect";
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import { taskParent, type Store } from "./Core.ts";
-import { dimensions, LEAST, providerRank } from "./Placement.ts";
+import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
@@ -28,11 +29,11 @@ export const productSize = (provider: ComputeProvider, product: string) =>
   provider === "boat" ? boatSize(product) : null;
 
 /**
- * The cheapest product of each provider, in their fixed order: of those `rights` name, or else of
+ * The cheapest product of each provider, in the order the user chose: of those `rights` name, or else of
  * those that may be used without asking. There are none while all of those are being emptied.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
-  store: Store,
+  { store, providers }: Pick<ControllerPorts, "store" | "providers">,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
   const budget = (yield* store.budget.get(1))?.value;
@@ -53,19 +54,44 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
     if (takesNew(adapter)) choices.push({ adapter, rate });
     else emptying ||= takesNew({ ...adapter, draining: false });
   }
-  choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
-  return budget && (choices.length || emptying) ? { budget, choices } : null;
+  if (!budget || !(choices.length || emptying)) return null;
+  const order = providerBudgets(
+    budget,
+    (yield* store.adapters.all()).map((row) => row.value),
+  ).map((one) => one.adapterId);
+  choices.sort((a, b) => order.indexOf(a.adapter.adapterId) - order.indexOf(b.adapter.adapterId));
+  if (budget.strategy === "cheapest")
+    choices.sort((a, b) => a.rate.hourlyMicros - b.rate.hourlyMicros);
+  if (budget.strategy === "room" && choices.length > 1) {
+    const room = new Map(
+      yield* Effect.forEach(
+        order,
+        (id) => Effect.map(providers.room(id), (count) => [id, count] as const),
+        { concurrency: 8 },
+      ),
+    );
+    choices.sort(
+      (a, b) => (room.get(b.adapter.adapterId) ?? 0) - (room.get(a.adapter.adapterId) ?? 0),
+    );
+  }
+  return { budget, choices };
 });
 
-/** What is in the way of a sandbox that costs this much, if the spending limit is. */
+/** What is in the way of a sandbox that costs this much, if a spending limit is. */
 export const capProblem = (
-  { policy, reservedMicros, committedMicros }: ComputeBudget,
+  { policy, reservedMicros, committedMicros, providers }: ComputeBudget,
+  adapterId: ComputeAdapterId,
   costMicros: number,
 ): ComputeStartProblem | null => {
-  const spend = { usedMicros: reservedMicros + committedMicros, limitMicros: policy.capMicros };
-  return spend.usedMicros + costMicros > spend.limitMicros
-    ? { reason: "spending_cap", spend, limitsEndAtMs: policy.endsAtMs }
-    : null;
+  const own = providers?.find((one) => one.adapterId === adapterId);
+  const spends = [
+    { usedMicros: reservedMicros + committedMicros, limitMicros: policy.capMicros },
+    ...(own?.capMicros === undefined
+      ? []
+      : [{ usedMicros: own.usedMicros, limitMicros: own.capMicros }]),
+  ];
+  const spend = spends.find((one) => one.usedMicros + costMicros > one.limitMicros);
+  return spend ? { reason: "spending_cap", spend, limitsEndAtMs: policy.endsAtMs } : null;
 };
 
 /** What T3 would make for the thread now, or which limit is in the way. */
@@ -73,7 +99,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
   threadId: ThreadId,
   budget: ComputeBudget,
-  { provider }: Pick<ComputeAdapter, "provider">,
+  { provider, adapterId }: Pick<ComputeAdapter, "provider" | "adapterId">,
   { hourlyMicros, product }: ComputeBudget["policy"]["rates"][number],
 ) {
   const { policy: limits } = budget;
@@ -87,7 +113,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
   const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
   // Before the room, because no room that is made helps against it.
-  const overCap = capProblem(budget, maxCostMicros);
+  const overCap = capProblem(budget, adapterId, maxCostMicros);
   if (overCap) return no(overCap);
   const size = productSize(provider, product);
   const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
@@ -106,16 +132,16 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
-  store: Store,
+  ports: Pick<ControllerPorts, "store" | "providers">,
   threadId: ThreadId,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
-  const found = yield* readChoices(store, rights);
+  const found = yield* readChoices(ports, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
-    const allowed = yield* allowance(store, threadId, found.budget, adapter, rate);
+    const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
     if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
     first ??= allowed.problem;
   }
@@ -124,12 +150,12 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
 
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
 export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
-  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
   threadId: ThreadId,
 ) {
-  const next = yield* nextSandbox(store, threadId);
+  const next = yield* nextSandbox(ports, threadId);
   if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
-  const authority = yield* policy
+  const authority = yield* ports.policy
     .resolve({ kind: "thread", threadId }, threadId)
     .pipe(Effect.orElseSucceed(() => null));
   if (!authority) return null;
@@ -137,7 +163,7 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   const rights = authority.grants.flatMap(({ issuer, scope }) =>
     issuer === "setting" && scope.kind === "create" ? [scope] : [],
   );
-  if (rights.length) return yield* nextSandbox(store, threadId, rights);
+  if (rights.length) return yield* nextSandbox(ports, threadId, rights);
   if (authority.interactionMode === "plan")
     return { problem: { reason: "interaction_mode" } as const };
   if (authority.runtimeMode !== "full-access")

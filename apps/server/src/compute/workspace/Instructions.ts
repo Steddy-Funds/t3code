@@ -23,6 +23,7 @@ export const readInstructions = Effect.fn("ComputeWorkspaces.readInstructions")(
   access: ComputeWorkspaceAccess,
 ) {
   const seen = new Set<string>();
+  const texts = new Set<string>();
   const sections: string[] = [];
   let remaining = characterLimit;
   const read = Effect.fn(function* (path: string) {
@@ -41,7 +42,7 @@ export const readInstructions = Effect.fn("ComputeWorkspaces.readInstructions")(
     if (result.truncated || result.content.length > remaining || seen.size > fileLimit)
       return yield* failure("invalid_request", "quota");
     remaining -= result.content.length;
-    return result.content;
+    return result;
   });
   for (const root of access.roots) {
     // A root that cannot be read is a failure. A root without instruction files is not.
@@ -57,15 +58,19 @@ export const readInstructions = Effect.fn("ComputeWorkspaces.readInstructions")(
         const { path, depth } = next;
         if (seen.has(path)) continue;
         seen.add(path);
-        const content = yield* read(path).pipe(
-          // An import can name something the worker withholds. The file naming it still counts.
+        const file = yield* read(path).pipe(
+          // The worker withholds it, or it links out of the root. The other files still count.
           Effect.catchIf(
-            (error) => depth > 0 && error.code === "denied",
+            (error) => error.code === "denied" && error.reason === "roots",
             () => Effect.succeed(null),
           ),
         );
-        if (content === null) continue;
+        if (file === null) continue;
         found = true;
+        // One file often links to the other.
+        if (texts.has(file.digest)) continue;
+        texts.add(file.digest);
+        const { content } = file;
         if (content.trim()) sections.push(`# ${path}\n\n${content.trim()}`);
         if (depth === depthLimit) continue;
         for (const target of imports(content)) {

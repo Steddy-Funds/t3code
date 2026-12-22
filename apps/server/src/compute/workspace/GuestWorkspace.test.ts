@@ -6,9 +6,11 @@ import * as Exit from "effect/Exit";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 
 import { digest } from "../Core.ts";
 import { bundleBytes } from "../skills/Install.ts";
+import { runTo } from "./Git.ts";
 import { baseBytes, manifestBytes, readBase, readManifest } from "./Manifest.ts";
 import {
   exists,
@@ -283,6 +285,15 @@ describe("GuestWorkspace", () => {
       const kept = NodeFS.readdirSync(dir).find((name) => name.startsWith("work.t3-previous-"));
       assert.isTrue(exists(NodePath.join(dir, kept ?? "missing"), "after.md"));
     }).pipe(Effect.scoped),
+  );
+
+  it.live("gives up on a child that a job has stopped", () =>
+    Effect.gen(function* () {
+      const output = new NodeStream.PassThrough().resume();
+      const options = { cwd: "/", timeoutMs: 200 };
+      const run = () => runTo("sh", ["-c", "kill -STOP $$"], options, output);
+      yield* Effect.flip(Effect.tryPromise(run));
+    }),
   );
 
   it.effect("rejects a base whose content does not match its commit", () =>

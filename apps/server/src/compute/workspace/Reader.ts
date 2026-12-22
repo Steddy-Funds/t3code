@@ -1,8 +1,5 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Content is streamed from a child that has only the job's rights.
-import * as NodeStream from "node:stream";
-
 import { failure } from "../Core.ts";
-import { runTo, type JobUser } from "./Git.ts";
+import { readFrames, runTo, type JobUser } from "./Git.ts";
 
 export interface FileStats {
   readonly signature: string;
@@ -98,8 +95,6 @@ for (const { path: name, known } of JSON.parse(fs.readFileSync(0, "utf8"))) {
 }
 `;
 
-const headerLimit = 64 * 1024;
-
 /**
  * Reads files below `root` with the job user's rights, in order. `use` must consume `content`,
  * which fails as busy when the file changed while it was read.
@@ -112,54 +107,21 @@ export async function readFiles<Request extends FileRequest>(
 ) {
   if (!requests.length) return;
   const input = JSON.stringify(requests.map(({ path, known }) => ({ path, known })));
-  const output = new NodeStream.PassThrough();
-  const consume = async () => {
-    const source = output[Symbol.asyncIterator]();
-    let rest: Buffer = Buffer.alloc(0);
-    const more = async () => {
-      const next = await source.next();
-      if (next.done) throw failure("unavailable", "workspace");
-      return next.value as Buffer;
-    };
-    const header = async (): Promise<Found> => {
-      let end = rest.indexOf(10);
-      while (end === -1) {
-        if (rest.length > headerLimit) throw failure("unavailable", "protocol");
-        rest = Buffer.concat([rest, await more()]);
-        end = rest.indexOf(10);
+  await readFrames(
+    (output) => runTo(process.execPath, ["-e", script, root], { cwd: "/", user, input }, output),
+    async ({ line, content, byte }) => {
+      const checked = async function* (size: number) {
+        yield* content(size);
+        if ((await byte()) !== 43) throw failure("busy", "workspace");
+      };
+      const nothing = async function* () {};
+      for (const request of requests) {
+        const found = JSON.parse(await line()) as Found;
+        if (found.kind === "busy") throw failure("busy", "workspace");
+        if (found.kind === "denied") throw failure("denied", "roots");
+        if (found.kind === "special") throw failure("unsupported_surface", "workspace");
+        await use(request, found, found.kind === "file" ? checked(found.size) : nothing());
       }
-      const line = rest.toString("utf8", 0, end);
-      rest = rest.subarray(end + 1);
-      return JSON.parse(line) as Found;
-    };
-    const content = async function* (size: number) {
-      for (let left = size; left > 0;) {
-        const bytes = rest.length ? rest : await more();
-        const part = bytes.subarray(0, left);
-        rest = bytes.subarray(part.length);
-        left -= part.length;
-        yield part;
-      }
-      if (!rest.length) rest = await more();
-      const whole = rest[0] === 43;
-      rest = rest.subarray(1);
-      if (!whole) throw failure("busy", "workspace");
-    };
-    const nothing = async function* () {};
-    for (const request of requests) {
-      const found = await header();
-      if (found.kind === "busy") throw failure("busy", "workspace");
-      if (found.kind === "denied") throw failure("denied", "roots");
-      if (found.kind === "special") throw failure("unsupported_surface", "workspace");
-      await use(request, found, found.kind === "file" ? content(found.size) : nothing());
-    }
-  };
-  const run = runTo(process.execPath, ["-e", script, root], { cwd: "/", user, input }, output);
-  await Promise.all([
-    run,
-    consume().catch((error: unknown) => {
-      output.destroy();
-      throw error;
-    }),
-  ]);
+    },
+  );
 }

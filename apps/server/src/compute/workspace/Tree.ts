@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
-import { digest, failure } from "../Core.ts";
+import { failure } from "../Core.ts";
 import { rootDirectory } from "../worker/Files.ts";
 import type { Blobs } from "./Blobs.ts";
 import { git, gitBlobs, gitLine, gitRecords, runTo, type GitOptions, type JobUser } from "./Git.ts";
@@ -45,6 +45,7 @@ interface Entry {
 
 const gitlink = "160000";
 const symlink = "120000";
+const linkLimit = 4096;
 
 export const unsupportedRoot = () => failure("unsupported_surface", "workspace");
 
@@ -162,21 +163,24 @@ async function compare(
     else if (namePolicy(path) !== "withheld")
       staged.set(after.object, [...(staged.get(after.object) ?? []), path]);
   }
-  await gitBlobs([...staged.keys()], options, async (id, bytes) => {
+  await gitBlobs([...staged.keys()], options, async (id, sizeBytes, content) => {
+    const hash = NodeCrypto.createHash("sha256");
+    const link: Buffer[] = [];
+    for await (const bytes of content) {
+      hash.update(bytes);
+      if (sizeBytes <= linkLimit) link.push(bytes);
+    }
+    const file = hash.digest("hex");
     for (const path of staged.get(id) ?? []) {
       const { mode } = index.get(path) ?? { mode: "" };
+      if (mode === symlink && sizeBytes > linkLimit) throw unsupportedRoot();
       add(
         path,
         "index",
         mode === symlink
-          ? { kind: "symlink", destination: bytes.toString("utf8") }
-          : {
-              kind: "file",
-              digest: digest(bytes),
-              sizeBytes: bytes.length,
-              executable: mode === "100755",
-            },
-        contentPolicy(path, { sizeBytes: bytes.length, tracked: head.has(path) }),
+          ? { kind: "symlink", destination: Buffer.concat(link).toString("utf8") }
+          : { kind: "file", digest: file, sizeBytes, executable: mode === "100755" },
+        contentPolicy(path, { sizeBytes, tracked: head.has(path) }),
       );
     }
   });
@@ -276,7 +280,10 @@ export async function saveChanges(
       expected,
     );
   });
-  await gitBlobs([...objects.keys()], options, async (id, bytes) => {
-    if ((await blobs.put(bytes)) !== objects.get(id)) throw failure("busy", "workspace");
+  await gitBlobs([...objects.keys()], options, async (id, _size, content) => {
+    await blobs.create(
+      (temporary) => NodeFSP.writeFile(temporary, content, { mode: 0o600 }),
+      objects.get(id),
+    );
   });
 }

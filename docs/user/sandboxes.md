@@ -56,7 +56,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 ## Snapshots
 
-T3 Code saves snapshots of the sandbox's files as the thread works. A snapshot is what lets a thread move to another sandbox.
+T3 Code saves a snapshot of the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. A snapshot is what lets a thread move to another sandbox. If one can't be saved, the thread keeps its last good one.
 
 Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Code lists the ones that stay behind. Files Git ignores aren't saved either. Very large new files need your approval first.
 
@@ -64,7 +64,7 @@ Snapshots don't support submodules with content, repositories inside the project
 
 ## Move or go back
 
-- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders.
+- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. This also gives up its reservation, and what a sandbox billed by the hour cost isn't refunded.
 
 A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:

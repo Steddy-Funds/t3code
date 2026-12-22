@@ -7,13 +7,15 @@ import * as NodePath from "node:path";
 
 import { digest, failure } from "../Core.ts";
 
-const sizeLimit = 2 * 1024 ** 3;
+export const sizeLimit = 2 * 1024 ** 3;
 /** Raw bytes per frame: base64 of this stays within COMPUTE_CHUNK_MAX_BASE64. */
 export const chunkBytes = 192 * 1024;
 
 export interface Blobs {
   readonly path: (id: ComputeDigest) => string;
   readonly size: (id: ComputeDigest) => Promise<number | null>;
+  /** Whether it is here. If so, it counts as new again for `retain`. */
+  readonly renew: (id: ComputeDigest) => Promise<boolean>;
   readonly put: (bytes: Uint8Array) => Promise<ComputeDigest>;
   /** Publishes what `write` produced. A different expected digest is a changed source. */
   readonly create: (
@@ -30,7 +32,8 @@ export interface Blobs {
     bytes: Uint8Array,
     final: boolean,
   ) => Promise<void>;
-  readonly retain: (ids: ReadonlySet<ComputeDigest>) => Promise<void>;
+  /** Removes everything else, or only what is older than `beforeMs`. */
+  readonly retain: (ids: ReadonlySet<ComputeDigest>, beforeMs?: number) => Promise<void>;
 }
 
 export const isMissing = (error: unknown) =>
@@ -63,6 +66,16 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       throw error;
     }
   };
+  const renew = async (id: ComputeDigest) => {
+    try {
+      const now = new Date();
+      await NodeFSP.utimes(path(id), now, now);
+      return true;
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+  };
   const verify = async (id: ComputeDigest) => {
     if ((await size(id)) === null || (await hashFile(path(id))) !== id)
       throw failure("snapshot_mismatch", "digest");
@@ -83,11 +96,12 @@ export async function openBlobs(directory: string): Promise<Blobs> {
   return {
     path,
     size,
+    renew,
     verify,
     create,
     put: async (bytes) => {
       const id = digest(bytes);
-      if ((await size(id)) === null)
+      if (!(await renew(id)))
         await create((temporary) => NodeFSP.writeFile(temporary, bytes, { mode: 0o600 }), id);
       return id;
     },
@@ -126,9 +140,13 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       }
       await publish(partial, id);
     },
-    retain: async (ids) => {
-      for (const name of await NodeFSP.readdir(directory))
-        if (!ids.has(name)) await NodeFSP.rm(NodePath.join(directory, name), { force: true });
+    retain: async (ids, beforeMs = Infinity) => {
+      for (const name of await NodeFSP.readdir(directory)) {
+        if (ids.has(name)) continue;
+        const file = NodePath.join(directory, name);
+        const stats = await NodeFSP.stat(file).catch(() => null);
+        if (stats && stats.mtimeMs < beforeMs) await NodeFSP.rm(file, { force: true });
+      }
     },
   };
 }

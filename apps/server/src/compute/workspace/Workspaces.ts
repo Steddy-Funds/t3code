@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../config.ts";
@@ -35,6 +36,7 @@ import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
+  checkSize,
   entryBlobs,
   manifestBytes,
   readBase,
@@ -42,6 +44,7 @@ import {
   withheldFields,
   type ManifestContent,
 } from "./Manifest.ts";
+import { removeUnused } from "./Retention.ts";
 import { makeTransfer } from "./Transfer.ts";
 
 const isRefused = Schema.is(SkillBundleRefused);
@@ -61,6 +64,14 @@ const make = Effect.gen(function* () {
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
   const { download, upload } = yield* makeTransfer(blobs);
 
+  yield* Clock.currentTimeMillis.pipe(
+    // Anything newer may belong to a capture or move that is still under way.
+    Effect.flatMap((now) => removeUnused(store, blobs, now - 60 * 60_000)),
+    Effect.catch((error) => Effect.logWarning("Old snapshots were not removed", { error })),
+    Effect.repeat(Schedule.spaced("1 hour")),
+    Effect.forkScoped,
+  );
+
   const storage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.mapError(() => failure("unavailable", "storage")));
 
@@ -70,14 +81,16 @@ const make = Effect.gen(function* () {
     fetch: (ids: Iterable<ComputeDigest>) => ReturnType<typeof download>,
   ) {
     yield* fetch(manifest.bases.map(({ treeDigest }) => treeDigest));
-    const packs = yield* Effect.forEach(manifest.bases, ({ treeDigest, commit }) =>
+    const bases = yield* Effect.forEach(manifest.bases, ({ treeDigest, commit }) =>
       attempt(async () => {
         const base = readBase(await blobs.read(treeDigest));
         if (base.commit !== commit) throw failure("snapshot_mismatch", "digest");
-        return base.pack ? [base.pack.digest] : [];
+        return base;
       }),
     );
-    yield* fetch([...packs.flat(), ...entryBlobs(manifest)]);
+    yield* attempt(async () => checkSize(manifest, bases));
+    const packs = bases.flatMap(({ pack }) => (pack ? [pack.digest] : []));
+    yield* fetch([...packs, ...entryBlobs(manifest)]);
   });
 
   const restore = Effect.fn("ComputeWorkspaces.restore")(function* (

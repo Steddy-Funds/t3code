@@ -25,6 +25,7 @@ import type { JobUser } from "./Git.ts";
 import {
   baseBytes,
   captureExceptions,
+  checkSize,
   entryBlobs,
   manifestBytes,
   readBase,
@@ -155,6 +156,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       (!command.exceptions || fingerprint(command.exceptions) !== fingerprint(exceptions))
     )
       return { kind: "approval", exceptions };
+    checkSize({ entries }, []);
     const bases: WorkspaceBase[] = [];
     for (const { root, user, state: found } of before) {
       await saveChanges(root, user, found, blobs);

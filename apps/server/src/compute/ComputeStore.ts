@@ -108,11 +108,18 @@ export class ComputeStore extends Context.Service<
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
     readonly snapshots: Immutable<ComputeDigest, ComputeSnapshotManifest> & {
       readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
+      readonly all: () => Rows<ComputeSnapshotManifest>;
+      /** Those from before `beforeMs` that no binding or unfinished run names. */
+      readonly removeUnused: (beforeMs: number) => Effect.Effect<void, ComputeStoreError>;
     };
-    readonly skillBundles: Immutable<ComputeDigest, ComputeSkillBundle>;
+    readonly skillBundles: Immutable<ComputeDigest, ComputeSkillBundle> & {
+      readonly all: () => Rows<ComputeSkillBundle>;
+    };
     readonly runs: Mutable<RunAttemptId, ComputeRunRecord> & {
       /** The thread's newest run that has not ended. */
       readonly active: (threadId: ThreadId) => Read<ComputeRunRecord>;
+      /** Every instruction text a run started with. */
+      readonly instructions: () => Effect.Effect<ReadonlyArray<ComputeDigest>, ComputeStoreError>;
     };
   }
 >()("t3/compute/ComputeStore") {}
@@ -298,13 +305,34 @@ export const make = Effect.gen(function* () {
     snapshots: {
       ...snapshots.immutable,
       latest: (id) => snapshots.one(sql`workspace_id = ${id} ORDER BY revision DESC LIMIT 1`),
+      all: () => snapshots.select(sql`1`),
+      removeUnused: Effect.fn("ComputeStore.removeUnusedSnapshots")(function* (beforeMs) {
+        yield* sql`
+          DELETE FROM compute_snapshots
+          WHERE json_extract(record_json, '$.verifiedAtMs') < ${beforeMs} AND digest NOT IN (
+            SELECT json_extract(record_json, '$.binding.snapshotDigest') FROM compute_bindings
+            WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
+            UNION SELECT named.value FROM compute_runs, json_tree(compute_runs.record_json) AS named
+            WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL
+              AND json_extract(compute_runs.record_json, '$.endedAtMs') IS NULL
+          )
+        `.pipe(Effect.mapError(toPersistenceSqlError("compute_snapshots")));
+      }),
     },
-    skillBundles: skills.immutable,
+    skillBundles: { ...skills.immutable, all: () => skills.select(sql`1`) },
     runs: {
       ...runs.mutable,
       active: (id) =>
         runs.one(sql`json_extract(record_json, '$.threadId') = ${id} AND json_extract(record_json, '$.endedAtMs') IS NULL
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
+      instructions: Effect.fn("ComputeStore.runInstructions")(function* () {
+        const rows = yield* sql<{ readonly digest: ComputeDigest }>`
+          SELECT DISTINCT named.value AS digest
+          FROM compute_runs, json_tree(compute_runs.record_json) AS named
+          WHERE named.key = 'instructionsDigest' AND named.value IS NOT NULL
+        `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_runs")));
+        return rows.map((row) => row.digest);
+      }),
     },
   });
 });

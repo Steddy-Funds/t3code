@@ -22,6 +22,7 @@ import * as Tracer from "effect/Tracer";
 
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -146,7 +147,7 @@ const withService = <A, E>(
                 options.workers!.set(name, work.pipe(Effect.provideContext(context), Effect.orDie));
               }),
           }),
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+      layerOnMachine({
         launch: (input) =>
           Effect.suspend(() => {
             if (options.completedLaunches?.has(input.commandId))

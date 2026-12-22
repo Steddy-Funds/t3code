@@ -31,12 +31,17 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 ## Start new threads in a sandbox
 
-Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Environments → Sandboxes**. Two things change for every thread with full access on this T3 Code server:
+Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Environments → Sandboxes**. Three things change for every thread with full access on this T3 Code server:
 
 - **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
+- **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
 - **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
 
 Your spending cap and other limits still apply. The settings show what is in use now and how many more sandboxes fit. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
+
+These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
+
+An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself.
 

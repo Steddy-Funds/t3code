@@ -16,8 +16,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
 import type * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
-import { McpSchema } from "effect/ai";
-import type { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool } from "effect/ai";
+import type { Toolkit } from "effect/ai";
 
 import {
   DispatchModeLimit,
@@ -33,6 +33,7 @@ import {
   callerLinkOrigin,
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { machineRefused, mayUseMachine } from "./ThreadPlace.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
   assertBroadestAccess,
@@ -488,6 +489,9 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} takes a linked environment, but it acts as its calling thread, which is here.`,
       );
+    // Reading there marks a result as seen, no more.
+    const readsOnly =
+      name === "t3_thread_read" || Context.get(tool.annotations, Tool.Readonly) === true;
     const here = handlers[name] as (
       params: object,
     ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
@@ -498,9 +502,10 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         // Another machine would act as itself there, not for this sandbox's own branch.
-        if (scope.compute === "bound" && isOwnBranchTool(name))
+        if (McpInvocationContext.isComputeBound(scope.compute) && isOwnBranchTool(name))
           return yield* PeerForwarding.boundToThisMachine;
         yield* (remote as RemoteCheck<typeof params>)(params);
+        if (!readsOnly && !mayUseMachine(scope, target)) return yield* machineRefused("That work");
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         // RemoteDelegation stamps delegatedFrom on its own forward; an agent's never carries one.
         const { delegatedFrom: _delegatedFrom, ...sent } = params as {

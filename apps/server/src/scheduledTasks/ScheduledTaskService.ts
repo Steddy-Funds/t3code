@@ -226,6 +226,9 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
+/** Kept with the strategy, so that the table, which isn't ours, needs no column. */
+const StoredPlaceJson = Schema.fromJsonString(Schema.Struct({ place: ScheduledTask.fields.place }));
+const decodeStoredPlaceJson = Schema.decodeUnknownEffect(StoredPlaceJson);
 const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
@@ -512,6 +515,7 @@ const decodeRow = Effect.fnUntraced(
     const schedule = yield* decodeScheduleJson(row.schedule_json);
     const webhook = schedule.type === "webhook" ? webhookEndpoint(row, origin) : undefined;
     const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
+    const { place } = yield* decodeStoredPlaceJson(row.workspace_strategy_json);
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
     const builtIn = BUILT_IN_TASKS.get(row.task_id);
     return yield* decodeTask({
@@ -524,6 +528,7 @@ const decodeRow = Effect.fnUntraced(
       threadId: row.thread_id,
       threadMode: row.thread_mode,
       workspaceStrategy,
+      ...(place && { place }),
       modelSelection,
       runtimeMode: row.runtime_mode,
       interactionMode: row.interaction_mode,
@@ -849,7 +854,7 @@ export const layer = Layer.effect(
           ${task.projectId},
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
-          ${JSON.stringify(task.workspaceStrategy)},
+          ${JSON.stringify({ ...task.workspaceStrategy, place: task.place })},
           ${JSON.stringify(task.modelSelection)},
           ${task.runtimeMode},
           ${task.interactionMode},
@@ -1554,6 +1559,7 @@ export const layer = Layer.effect(
                           runtimeMode: active.runtimeMode,
                           interactionMode: active.interactionMode,
                           workspaceStrategy,
+                          place: active.place ?? "machine",
                           initialMessage: {
                             messageId,
                             scheduledTaskId: active.id,
@@ -2090,6 +2096,12 @@ export const layer = Layer.effect(
         input.projectId,
         input.workspaceStrategy,
       );
+      // A task keeps running where it ran, so one saved before there was a choice gets none here.
+      const place =
+        input.place ??
+        (existingTask === null
+          ? (yield* threadLaunch.placeOf({ ...input, workspaceStrategy, initialMessage: {} })).place
+          : existingTask.place);
       const scheduleUnchanged =
         existingTask !== null &&
         existingTask.enabled === input.enabled &&
@@ -2108,6 +2120,7 @@ export const layer = Layer.effect(
         threadId,
         threadMode,
         workspaceStrategy,
+        ...(place && { place }),
         modelSelection: input.modelSelection,
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,

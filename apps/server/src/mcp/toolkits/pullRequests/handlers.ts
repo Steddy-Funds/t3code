@@ -739,7 +739,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
   ) {
     const { compute } = yield* McpInvocationContext.McpInvocationContext;
-    if (compute !== "bound") return undefined;
+    if (!McpInvocationContext.isComputeBound(compute)) return undefined;
     const work = yield* bindings.get(threadId).pipe(
       Effect.map((row) => row?.value.work),
       Effect.mapError((cause) => new PullRequestForgeError({ cause })),

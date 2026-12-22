@@ -34,7 +34,8 @@ import { McpSchema, McpServer } from "effect/ai";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapterV2.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -67,7 +68,8 @@ const layerOrchestratorToolkit = Layer.merge(
     Layer.provide(ThreadSearch.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
   ),
 ).pipe(
-  Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+  Layer.provide(layerUnbound),
+  Layer.provide(layerOnMachine()),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
 

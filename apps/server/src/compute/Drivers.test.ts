@@ -11,10 +11,12 @@ import { assert, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
   ComputeOperationId,
+  ComputeProviderInstanceId,
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
   ThreadId,
+  type ComputeAdapter,
   type ComputeFailure,
   type ComputeProvider,
   type ComputeProvision,
@@ -24,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ComputeRoute, ComputeWorkspaceAccess } from "./ComputePorts.ts";
@@ -94,8 +97,10 @@ const host = Effect.fn(function* () {
     `case "$3" in
       list) cat boat.json ;;
       limits)
+        printf '%s|%s|%s\n' "$BOAT_API_KEY" "$XDG_CONFIG_HOME" "$BOAT_ORG" >> accounts
         [ -e signedOut ] && cat signedOut && exit 1
         cat limits.json ;;
+      status) printf '{"account":{"signedIn":true,"identifier":"%s"}}' "\${BOAT_API_KEY:-machine}" ;;
       new)
         [ -e refusal ] && cat refusal && exit 1
         [ -e nowhere ] && exit 1
@@ -129,13 +134,20 @@ cut -d' ' -f2 boot > boot_id
   yield* Effect.promise(() => NodeFSP.writeFile(file("calls"), ""));
 
   /** Builds the drivers again on the same state folder, as a restarted server would. */
-  const start = make({
-    environmentId,
-    sbx: file("sbx"),
-    boat: file("boat"),
-    worker: new TextEncoder().encode("worker"),
-    node: () => Effect.succeed(file("node.tar")),
-  }).pipe(Effect.provide(ServerConfig.layerTest(folder, folder)));
+  const startWith = (added: ReadonlyArray<ComputeAdapter>) =>
+    make({
+      environmentId,
+      sbx: file("sbx"),
+      boat: file("boat"),
+      added,
+      worker: new TextEncoder().encode("worker"),
+      node: () => Effect.succeed(file("node.tar")),
+    }).pipe(
+      Effect.provide(
+        ServerSecretStore.layer.pipe(Layer.provideMerge(ServerConfig.layerTest(folder, folder))),
+      ),
+    );
+  const start = startWith([]);
   const calls = Effect.promise(async () =>
     (await NodeFSP.readFile(file("calls"), "utf8")).split("\n").filter((line) => line !== ""),
   );
@@ -166,8 +178,13 @@ cut -d' ' -f2 boot > boot_id
   const dropPipe = Effect.promise(async () =>
     process.kill(Number(await NodeFSP.readFile(file("pid"), "utf8")), "SIGKILL"),
   );
+  const { stateDir } = yield* ServerConfig.ServerConfig.pipe(
+    Effect.provide(ServerConfig.layerTest(folder, folder)),
+  );
   return {
+    stateDir,
     start,
+    startWith,
     write,
     script,
     dropPipe,
@@ -291,6 +308,56 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const all = yield* calls;
       assert.equal(all.length, 2);
       for (const call of all) assert.match(call, READ_ONLY);
+    }),
+  );
+
+  it.effect("keeps two Boat accounts apart, each with its own key and folder", () =>
+    Effect.gen(function* () {
+      const { start, startWith, write, calls, folder, stateDir } = yield* host();
+      yield* write("limits.json", {
+        nextStartDollars: 0,
+        maxActiveSandboxes: 5,
+        activeSandboxes: 2,
+        machineTypes: [{ type: "large", available: false }],
+        planIncluded: { vmHoursRemaining: 12.5 },
+      });
+      const drivers = yield* start;
+      const id = ComputeProviderInstanceId.make("boat-work");
+      const adapterId = ComputeAdapterId.make(`${id}:${environmentId}`);
+      const boatId = ComputeAdapterId.make(`boat:${environmentId}`);
+      const tried = yield* drivers.test("boat", { by: "key", key: KEY });
+      assert.deepInclude(tried, { account: KEY, canStart: 3, hoursLeft: 12.5 });
+      assert.deepEqual(
+        tried.sizes.flatMap((size) => (size.unavailable ? [size.product] : [])),
+        ["large"],
+      );
+      assert.equal((yield* failed(drivers.check(adapterId))).code, "unsupported_surface");
+
+      yield* drivers.use(id, "boat", { by: "key", key: KEY });
+      const accounts = Effect.promise(async () =>
+        (await NodeFSP.readFile(NodePath.join(folder, "accounts"), "utf8")).trim().split("\n"),
+      );
+      const own = NodePath.join(stateDir, "compute-accounts", id);
+      assert.equal((yield* drivers.check(adapterId)).account, KEY);
+      assert.equal((yield* accounts).at(-1), `${KEY}|${own}|`);
+      assert.equal((yield* drivers.check(boatId)).account, "machine");
+      assert.notInclude((yield* accounts).at(-1), KEY);
+      const { mode } = yield* Effect.promise(() => NodeFSP.stat(own));
+      assert.equal(mode & 0o777, 0o700);
+
+      const added: ComputeAdapter = {
+        ...(yield* drivers.enrolled(environmentId, adapterId)),
+        account: { by: "key" },
+      };
+      const restarted = yield* startWith([added]);
+      assert.equal((yield* restarted.check(adapterId)).account, KEY);
+      yield* restarted.forget(id);
+      assert.isFalse(NodeFS.existsSync(own));
+      // Its key is gone, and nothing falls back to the machine's own account.
+      const without = yield* startWith([added]);
+      yield* without.check(adapterId).pipe(Effect.ignore);
+      assert.equal((yield* accounts).at(-1), `|${own}|`);
+      assert.notInclude((yield* calls).join("\n"), KEY);
     }),
   );
 

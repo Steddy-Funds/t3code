@@ -1627,7 +1627,8 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
     const [off] = (yield* save(false)).providers;
     assert.deepInclude(off, { name: "Docker", enabled: false, running: 1 });
     yield* service.dispatch(owner, {
-      ...(yield* boundTo(store)),
+      threadId,
+      bindingRevision: (yield* store.bindings.get(threadId))!.value.revision,
       clientRequestId: "read",
       operation: { kind: "read", path: "file" },
     });

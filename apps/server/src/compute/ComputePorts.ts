@@ -168,6 +168,12 @@ export interface ComputeTransport {
    */
   readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
+  /** Lets it run until `validUntilMs`, never shorter than before. Safe to ask again. */
+  readonly extend: (
+    route: ComputeRoute,
+    target: ComputeTargetRef,
+    validUntilMs: number,
+  ) => Result<void>;
   readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
 }
 

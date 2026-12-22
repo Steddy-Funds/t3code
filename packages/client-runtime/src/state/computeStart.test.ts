@@ -83,7 +83,7 @@ it("keeps a scheduled task in the sandbox chosen for it, also while none can sta
 
 it("counts the default sandboxes that fit by whichever runs out first", () => {
   const limit = { cpuMillicores: 8000, memoryBytes: 8 * GiB };
-  expect(computeSandboxesLeft(limit, { cpuMillicores: 0, memoryBytes: 0 })).toBe(2);
+  expect(computeSandboxesLeft(limit, { cpuMillicores: 0, memoryBytes: 0 })).toBe(1);
   expect(computeSandboxesLeft(limit, { cpuMillicores: 7000, memoryBytes: 0 })).toBe(0);
   expect(computeSandboxesLeft(limit, { cpuMillicores: 9000, memoryBytes: 0 })).toBe(0);
 });

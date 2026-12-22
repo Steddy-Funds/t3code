@@ -11,7 +11,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { ComputeQuote, ComputeReceipt } from "./ComputeReceipt.ts";
 import type { Stored } from "./ComputeStore.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import {
@@ -199,6 +199,26 @@ const addReserved = Effect.fnUntraced(function* (
   yield* written(yield* store.budget.replace({ ...value, reservedMicros, providers }, version));
 });
 
+/** Changes what a request reserves, also where part of it counted in an earlier month. */
+export const requote = Effect.fnUntraced(function* (
+  store: Store,
+  { value, version }: Stored<ComputeReceipt>,
+  quote: ComputeQuote,
+) {
+  const next = { ...value, quote };
+  const budget = yield* required(yield* currentBudget(store), "cap");
+  const here = (receipt: ComputeReceipt, one: Monthly) =>
+    (receipt.quote?.reservedMicros ?? 0) - countedBefore(receipt, one);
+  if (quote.reservedMicros !== value.quote?.reservedMicros)
+    yield* addReserved(
+      store,
+      budget,
+      yield* providerOf(store, value),
+      (one) => here(next, one) - here(value, one),
+    );
+  yield* written(yield* store.operations.replace(next, version));
+});
+
 /** Reserves what a request may cost at most. */
 export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
@@ -291,12 +311,7 @@ export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(func
       (policy.capMicros - reservedMicros - committedMicros);
     const micros = Math.min(costBy(value, now + NEXT_LOOK_MS), most);
     if (micros <= quote.reservedMicros) continue;
-    const next = { ...value, quote: { ...quote, reservedMicros: micros } };
-    yield* addReserved(store, budget, adapterId, (one) => {
-      const before = countedBefore(next, one) - countedBefore(value, one);
-      return micros - quote.reservedMicros - before;
-    });
-    yield* written(yield* store.operations.replace(next, version));
+    yield* requote(store, { value, version }, { ...quote, reservedMicros: micros });
   }
 });
 

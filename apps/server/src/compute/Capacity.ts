@@ -61,6 +61,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
 import { budgetQuote, dimensions, mapResources, placements } from "./Placement.ts";
 import {
@@ -288,7 +289,8 @@ export function capacity(
     yield* store
       .transaction(
         Effect.gen(function* () {
-          if (!(yield* waiting(operationId))) return;
+          const receipt = yield* waiting(operationId);
+          if (!receipt) return;
           // A listing during the create may have recorded it already. Another create must not have.
           const now = yield* Clock.currentTimeMillis;
           const others = yield* store.operations.provisions(now);
@@ -304,6 +306,7 @@ export function capacity(
             Effect.orElseSucceed(() => undefined),
           );
           if (grant) {
+            const latest = latestEnd((yield* store.budget.get(1))?.value, receipt);
             yield* written(
               yield* store.grants.insert({
                 grantId: ComputeGrantId.make(operationId),
@@ -317,7 +320,7 @@ export function capacity(
                   operations: skills ? [...CREATED_OPERATIONS, "skills"] : CREATED_OPERATIONS,
                   ...(skills && { skills }),
                 },
-                expiresAtMs: Math.min(grant.expiresAtMs, expiresAtMs),
+                expiresAtMs: Math.min(grant.expiresAtMs, Math.max(expiresAtMs, latest ?? 0)),
                 revokedAtMs: null,
               }),
             );

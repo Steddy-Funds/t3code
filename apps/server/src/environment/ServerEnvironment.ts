@@ -334,6 +334,7 @@ export const make = Effect.gen(function* () {
       computeV1: true,
       savedValues: true,
       computeAdapterV1: true,
+      computeExtendV1: true,
       computeSandboxRows: true,
       computeSwitch: true,
       linkedMachines: true,

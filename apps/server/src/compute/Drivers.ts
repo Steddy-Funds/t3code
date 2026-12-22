@@ -9,6 +9,7 @@ import {
   type ComputeAdapter,
   type ComputeFailure,
   type ComputeSandboxTarget,
+  type ComputeTargetRef,
   type ComputeWorkerRequest,
   ComputeWorkspaceId,
   NonNegativeInt,
@@ -37,7 +38,7 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
+import { endingAt, failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
 import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
@@ -288,15 +289,25 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     return row ? yield* stopRow(claim, row) : "missing";
   });
 
+  /** Sandboxes whose stop at their end has begun. More time would come too late for them. */
+  const ending = new Set<string>();
+  const endingKey = ({ targetId, generation }: ComputeTargetRef) => `${targetId} ${generation}`;
+
   // Local sandboxes have no lifetime of their own, and Boat's is only a second line of defence.
   // The answer to a stop doesn't prove its end, so this goes on for as long as the listing shows it.
   const atDeadline = Effect.fn("ComputeDrivers.atDeadline")(function* (
-    { adapterId, expiresAtMs }: Pick<Managed, "adapterId" | "expiresAtMs">,
+    adapterId: ComputeAdapterId,
+    endsAtMs: () => number,
     missingMs: number,
     stop: Effect.Effect<Halt, ComputeFailure>,
   ) {
-    const left = Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis));
-    yield* Effect.sleep(left - Math.min(STOP_AHEAD_MS, left / 10));
+    let expiresAtMs: number;
+    // It can be extended during the wait.
+    do {
+      expiresAtMs = endsAtMs();
+      const left = Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis));
+      yield* Effect.sleep(left - Math.min(STOP_AHEAD_MS, left / 10));
+    } while (endsAtMs() > expiresAtMs);
     for (let wait = 60_000; ; wait = Math.min(2 * wait, STOP_AGAIN_MS)) {
       const found = yield* stop.pipe(Effect.orElseSucceed(() => "unknown" as const));
       const late = (yield* Clock.currentTimeMillis) - expiresAtMs;
@@ -313,12 +324,24 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   });
   const expire = (sandbox: Managed) =>
     atDeadline(
-      sandbox,
+      sandbox.adapterId,
+      () => {
+        const current = managed.get(sandbox.targetId);
+        return (current && sameTarget(current, sandbox) ? current : sandbox).expiresAtMs;
+      },
       COMES_BACK_MS,
-      close(sandbox).pipe(Effect.andThen(halt(sandbox, sharedList))),
+      Effect.sync(() => ending.add(endingKey(sandbox))).pipe(
+        Effect.andThen(close(sandbox)),
+        Effect.andThen(halt(sandbox, sharedList)),
+      ),
     ).pipe(Effect.forkIn(scope));
   const expireClaim = (claim: Claim) =>
-    atDeadline(claim, TURNS_UP_MS, haltClaimed(claim, sharedList)).pipe(Effect.forkIn(scope));
+    atDeadline(
+      claim.adapterId,
+      () => claim.expiresAtMs,
+      TURNS_UP_MS,
+      haltClaimed(claim, sharedList),
+    ).pipe(Effect.forkIn(scope));
   yield* Effect.forEach(managed.values(), expire, { discard: true });
   yield* Effect.forEach(claims.values(), expireClaim, { discard: true });
 
@@ -437,7 +460,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const attempt: Attempt = { step: "reach" };
     session.attempt = attempt;
     const { driver } = yield* instanceOf(sandbox);
-    const script = start(target, operationId(), sandbox.docker === true, driver.local);
+    const script = start(target, operationId(), {
+      docker: sandbox.docker === true,
+      local: driver.local,
+      ownMemoryBytes: driver.ownMemoryBytes,
+    });
     const { child, guest, answer } = yield* enter(sandbox, script, created, attempt).pipe(
       Effect.catchIf(isBusy, () =>
         enter(sandbox, script, null, attempt).pipe(
@@ -448,7 +475,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     attempt.step = "start";
     const known: Managed = { ...sandbox, bootId: guest.bootId };
     if (!sandbox.bootId) {
-      managed.set(targetId, known);
+      managed.set(targetId, { ...(managed.get(targetId) ?? sandbox), bootId: guest.bootId });
       yield* save;
     }
     const node = yield* nodeFor(sandbox, guest);
@@ -875,6 +902,41 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       yield* close(sandbox);
       yield* halt(sandbox);
     }),
+
+    extend: Effect.fn("ComputeDrivers.extend")(function* (route, target, validUntilMs) {
+      yield* stored;
+      const driver = yield* supported(route, "create");
+      const before = yield* own(route, target);
+      if (validUntilMs <= before.expiresAtMs) return;
+      const isOpen = Effect.suspend(() =>
+        ending.has(endingKey(before))
+          ? Effect.fail(failure("budget_exceeded", "expired"))
+          : Effect.void,
+      );
+      yield* isOpen;
+      const refusal = (error: ComputeFailure) =>
+        error.reason === "signed_out" ? error : failure("unavailable", "quota");
+      const row = yield* find(before).pipe(Effect.mapError(refusal));
+      if (!row || ENDED.has(row.status)) return yield* failure("not_found", "provider");
+      const now = yield* Clock.currentTimeMillis;
+      // Whatever became of the answer, T3 stops the sandbox at the time it has on record.
+      if (driver.extend)
+        yield* driver
+          .extend(row, Math.floor((validUntilMs - now) / 1000))
+          .pipe(
+            Effect.mapError((error) => (error.code === "outcome_unknown" ? error : refusal(error))),
+          );
+      yield* isOpen;
+      const endAt = (atMs: number) =>
+        Effect.sync(() =>
+          managed.set(before.targetId, endingAt(managed.get(before.targetId) ?? before, atMs)),
+        );
+      yield* endAt(validUntilMs);
+      yield* save.pipe(
+        Effect.tapError(() => endAt(before.expiresAtMs)),
+        Effect.mapError(() => noStorage),
+      );
+    }, Effect.uninterruptible),
 
     channel: Effect.fn("ComputeDrivers.channel")(function* (route, target) {
       yield* stored;

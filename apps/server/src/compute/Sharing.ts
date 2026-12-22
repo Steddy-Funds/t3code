@@ -1,10 +1,12 @@
-import {
-  SANDBOX_SIZES,
-  type ComputeAdapterId,
-  type ComputeResources,
-  type ComputeTargetRef,
-  type ProjectId,
-  type ThreadId,
+import type {
+  ComputeAdapterId,
+  ComputeProvider,
+  ComputeResources,
+  ComputeSample,
+  ComputeSandboxTarget,
+  ComputeTargetRef,
+  ProjectId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -12,28 +14,27 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { observe } from "./Accounting.ts";
-import { wantedFor } from "./Allowance.ts";
+import { nextSandbox, wantedFor } from "./Allowance.ts";
+import type { ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   isShared,
   lineage,
+  pickedProvider,
   publicResult,
+  readBinding,
   ref,
   sameTarget,
   START,
   taskParent,
   threadRoot,
 } from "./Core.ts";
-import { fits, LEAST, placements } from "./Placement.ts";
+import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, SPARE_DISK } from "./Limits.ts";
+import { dimensions, isFresh, placements, roomIn } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
-/** One that ends sooner takes no new thread, which would soon have to go on in another. */
-const LASTS_MS = 60 * 60_000;
-/** What a thread that waits for its next message keeps of its room. */
-const IDLE_SHARE = 1 / 4;
 const GIB = 1024 ** 3;
-/** What has to stay free on the disk beside a new copy, for what the thread installs and builds. */
-const SPARE_DISK = 3 * GIB;
 
 /** The sandbox each thread is on its way to. It counts there from the choice until it is bound. */
 export type Arrivals = Map<ThreadId, ComputeTargetRef>;
@@ -46,11 +47,45 @@ export const isExpecting = (arrivals: Arrivals, target: ComputeTargetRef, beside
 const MOST_FAILED = 2;
 
 /** How many threads can work there. A sandbox reports a little less memory than it was made with. */
-const roomFor = ({ cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskBytes">) =>
+const roomFor = (
+  { cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskBytes">,
+  provider?: ComputeProvider,
+) =>
   Math.min(
     cpuMillicores / LEAST.cpuMillicores,
-    (Math.ceil(memoryBytes / GIB) * GIB) / LEAST.memoryBytes,
+    (Math.ceil(memoryBytes / GIB) * GIB - (provider === "boat" ? BOATS_OWN_MEMORY : 0)) /
+      LEAST.memoryBytes,
   );
+
+/** What keeps one more thread out: a resource that is short, or else those that work there. */
+const shortage = (
+  target: Pick<ComputeSandboxTarget, "provider" | "recentlyFree"> & { sample: ComputeSample },
+  threads: number,
+  copyBytes: number,
+) => {
+  const free = roomIn(target);
+  const needs = { ...LEAST, diskBytes: copyBytes + SPARE_DISK };
+  const { total } = target.sample;
+  const short = dimensions.find((key) => free[key] < needs[key]);
+  if (short) return { short, free: free[short], total: total[short], needs: needs[short] };
+  return threads + 1 > roomFor(total, target.provider) ? { short: null } : null;
+};
+export type Shortage = NonNullable<ReturnType<typeof shortage>>;
+
+type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "size" | "docker" | "whole">;
+/** Whether one is what the thread needs, whatever is free there. */
+const suits = (
+  target: Pick<ComputeSandboxTarget, "adapterId" | "docker">,
+  { quote }: ComputeReceipt,
+  { size, docker, whole }: Wanted,
+  only: ComputeAdapterId | null | undefined,
+) =>
+  (!only || target.adapterId === only) &&
+  (!docker || target.docker === true) &&
+  (!whole ||
+    (quote !== undefined &&
+      quote.resources.cpuMillicores >= size.cpuMillicores &&
+      quote.resources.memoryBytes >= size.memoryBytes));
 
 /** Finds the sandbox a new thread shares with others of its project, each in an account of its own. */
 export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
@@ -63,6 +98,8 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       readonly only: ComputeAdapterId | undefined;
       readonly docker: boolean;
       readonly ready: Deferred.Deferred<void>;
+      /** How many threads can work in the one that is made. */
+      readonly room: number;
       expected: number;
     }
   >();
@@ -102,20 +139,75 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     return [...shares.values()].reduce((sum, share) => sum + share, arriving.size);
   });
 
-  /** The fullest that has room, so that few run. */
+  /** Those T3 started for a thread of this project and lets others join. */
+  const startedFor = Effect.fn("ComputeSharing.startedFor")(function* (
+    { grants }: ComputeAuthority,
+    project: ProjectId | null,
+  ) {
+    const shared = grants.flatMap((grant) =>
+      isShared(grant) && grant.scope.kind === "sandbox" ? [grant.scope.target] : [],
+    );
+    const started: { readonly target: ComputeTargetRef; readonly by: ComputeReceipt }[] = [];
+    if (!shared.length || project === null) return started;
+    const made = yield* store.operations.provisions(yield* Clock.currentTimeMillis);
+    for (const { value: by } of made) {
+      const target = by.target && shared.find((other) => sameTarget(other, by.target!));
+      if (
+        target &&
+        by.threadId &&
+        by.clientRequestId.startsWith(START) &&
+        (yield* policy.projectOf(by.threadId)) === project
+      )
+        started.push({ target, by });
+    }
+    return started;
+  });
+
+  const copySize = (threadId: ThreadId) =>
+    workspaces.copyBytes(threadId).pipe(Effect.orElseSucceed(() => 0));
+
+  /** Those a new thread of its project would join, if they had room. */
+  const full = Effect.fn("ComputeSharing.full")(function* (
+    authority: ComputeAuthority,
+    besides?: ComputeTargetRef,
+  ) {
+    const { threadId } = authority;
+    const started = yield* startedFor(authority, yield* policy.projectOf(threadId));
+    const found: { readonly target: ComputeSandboxTarget; readonly why: Shortage }[] = [];
+    if (!started.length) return found;
+    const copyBytes = yield* copySize(threadId);
+    const wanted = yield* wantedFor(ports, threadId);
+    const only = yield* pickedProvider(store, threadId);
+    const now = yield* Clock.currentTimeMillis;
+    for (const { target: to, by } of started) {
+      const target = (yield* store.targets.get(to.targetId))?.value;
+      if (
+        !target ||
+        !sameTarget(target, to) ||
+        !suits(target, by, wanted, only) ||
+        (besides && sameTarget(besides, to)) ||
+        target.status !== "running" ||
+        !isFresh(target, now)
+      )
+        continue;
+      const why = shortage(target, yield* load(target), copyBytes);
+      if (why) found.push({ target, why });
+    }
+    return found;
+  });
+
+  /** A task goes to its parent's if that has room, any other to the fullest, so that few run. */
   const findRoom = Effect.fn("ComputeSharing.findRoom")(function* (
     threadId: ThreadId,
     project: ProjectId | null,
     only: ComputeAdapterId | undefined,
-    { size, docker, isTask }: Effect.Success<ReturnType<typeof wantedFor>>,
+    wanted: Wanted,
     copyBytes: number,
     failed: ReadonlyArray<ComputeTargetRef>,
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
-    const shared = authority.grants.flatMap((grant) =>
-      isShared(grant) && grant.scope.kind === "sandbox" ? [grant.scope.target] : [],
-    );
-    if (!shared.length || project === null) return null;
+    const started = yield* startedFor(authority, project);
+    if (!started.length) return null;
     const now = yield* Clock.currentTimeMillis;
     const observation = yield* observe(store);
     const { candidates } = placements(observation, {
@@ -126,39 +218,33 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       listing: true,
       ttlSeconds: 1,
     });
-    // A task can do without the size its project asks for.
-    const least = size === "standard" || isTask ? null : SANDBOX_SIZES[size];
-    const made = (yield* store.operations.provisions(now)).map(({ value }) => value);
-    let best: { readonly target: ComputeTargetRef; readonly left: number } | null = null;
+    const parent = yield* taskParent(store, threadId);
+    const home = parent && (yield* readBinding(store, parent)).status.binding?.target;
+    let best: { readonly target: ComputeTargetRef; readonly rank: number } | null = null;
     for (const { eligibility } of candidates) {
       const { target } = eligibility;
       const here = (row: { readonly target: ComputeTargetRef }) => sameTarget(row.target, target);
-      const create = made.find((receipt) => receipt.target && sameTarget(receipt.target, target));
+      const by = started.find(here)?.by;
       if (
-        !shared.some((other) => sameTarget(other, target)) ||
+        !by ||
         failed.some((other) => sameTarget(other, target)) ||
-        !create?.threadId ||
-        !create.clientRequestId.startsWith(START) ||
-        (only && target.adapterId !== only) ||
-        (docker && !target.docker) ||
-        (least &&
-          (!create.quote ||
-            create.quote.resources.cpuMillicores < least.cpuMillicores ||
-            create.quote.resources.memoryBytes < least.memoryBytes)) ||
-        (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS_MS) ||
-        !fits(LEAST, target.sample.available) ||
-        target.sample.available.diskBytes < copyBytes + SPARE_DISK ||
-        observation.holds.some((hold) => here(hold) && hold.operationId !== create.operationId) ||
+        !suits(target, by, wanted, only) ||
+        (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS) ||
+        observation.holds.some((hold) => here(hold) && hold.operationId !== by.operationId) ||
         // Its sandbox has to run on until its time is up, and can't make room for others.
         observation.bindings.some(
           ({ binding, saveProblem }) => binding && here(binding) && saveProblem,
         ) ||
-        (yield* policy.projectOf(create.threadId)) !== project ||
         (yield* isTaken(store, threadId, target, [threadRoot(threadId)]))
       )
         continue;
-      const left = roomFor(target.sample.total) - (yield* load(target)) - 1;
-      if (left >= 0 && (!best || left < best.left)) best = { target: ref(target), left };
+      const threads = yield* load(target);
+      if (shortage(target, threads, copyBytes)) continue;
+      const rank =
+        home && sameTarget(home, target)
+          ? -1
+          : roomFor(target.sample.total, target.provider) - threads;
+      if (!best || rank < best.rank) best = { target: ref(target), rank };
     }
     return best?.target ?? null;
   });
@@ -176,9 +262,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const looks = failed.length < MOST_FAILED;
     const project = yield* policy.projectOf(threadId);
     const wanted = yield* wantedFor(ports, threadId);
-    const copyBytes = looks
-      ? yield* workspaces.copyBytes(threadId).pipe(Effect.orElseSucceed(() => 0))
-      : 0;
+    const copyBytes = looks ? yield* copySize(threadId) : 0;
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
@@ -198,17 +282,23 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
               // One with Docker takes only tasks of the thread it is made for.
               !one.docker &&
               !wanted.docker &&
-              one.expected < roomFor(SANDBOX_SIZES[wanted.size]),
+              one.expected + 1 <= one.room,
           );
           if (other) {
             other.expected++;
             return { wait: other };
           }
+          const next = yield* nextSandbox(ports, threadId, { picked: only });
+          const room =
+            next && "plan" in next
+              ? roomFor(next.plan.resources, next.adapter.provider)
+              : roomFor(wanted.size);
           opening.set(threadId, {
             project,
             only,
             docker: wanted.docker,
             ready: yield* Deferred.make<void>(),
+            room,
             expected: 1,
           });
           return { target: null };
@@ -235,5 +325,5 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       return endWait(threadId);
     });
 
-  return { choose, opened, arrived };
+  return { choose, opened, arrived, full };
 }

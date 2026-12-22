@@ -49,7 +49,7 @@ export interface Receiver {
 const capabilityFor = (
   kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment">,
 ): ComputeAdapter["capabilities"][number] =>
-  kind === "worker" ? "channel" : kind === "recover" ? "create" : kind;
+  kind === "worker" ? "channel" : kind === "recover" || kind === "extend" ? "create" : kind;
 
 const local = Effect.fn("ComputeReceiver.local")(function* (
   receiver: Receiver,
@@ -73,7 +73,12 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     const row = yield* receiver.store.adapters.get(adapterId).pipe(publicResult);
     if (row && !takesNew(row.value)) return yield* failure("unsupported_surface", "provider");
   }
-  if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
+  if (
+    command.kind === "create" ||
+    command.kind === "recover" ||
+    command.kind === "stop" ||
+    command.kind === "extend"
+  ) {
     if (!mayRunInSandbox({ runtimeMode, interactionMode }))
       return yield* failure("denied", "permission");
     if (
@@ -156,6 +161,10 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
     case "stop": {
       yield* receiver.drivers.stop(route, command.target);
       return { kind: "stopping" };
+    }
+    case "extend": {
+      yield* receiver.drivers.extend(route, command.target, command.validUntilMs);
+      return { kind: "extended" };
     }
   }
 });

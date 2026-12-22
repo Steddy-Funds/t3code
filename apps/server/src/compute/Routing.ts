@@ -33,7 +33,7 @@ import {
   type Store,
 } from "./Core.ts";
 import type { ComputeLocalProviders } from "./Drivers.ts";
-import { connectionOf, isFresh } from "./Placement.ts";
+import { averageFree, connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
   readonly environmentId: EnvironmentId;
@@ -157,10 +157,14 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   // The clock of the machine that took a reading may differ from ours, so it only puts its own
   // readings in order. The same one again is as old as when it first came.
   const isNew = sample && (!last || sample.sampledAtMs > last.sampledAtMs);
+  const recentlyFree =
+    isNew && last ? averageFree({ ...previous, sample: last }, sample) : previous?.recentlyFree;
+  const { recentlyFree: _, ...seen } = target;
   const next: ComputeSandboxTarget = {
-    ...target,
+    ...seen,
     ...(previous?.unshared && { unshared: true }),
     sample: isNew ? { ...sample, receivedAtMs } : last,
+    ...(recentlyFree && { recentlyFree }),
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
     listedAtMs: receivedAtMs,
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,

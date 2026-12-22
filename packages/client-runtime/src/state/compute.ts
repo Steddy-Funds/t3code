@@ -756,13 +756,41 @@ export const savedAtLabel = (atMs: number) =>
   }).format(atMs);
 
 const SOON_MS = 15 * 60_000;
+/** Work there would otherwise go on, so its end comes as a surprise. */
+const CUT_SHORT_MS = 60 * 60_000;
 
-/** How long a running sandbox still has, and whether that is short. Null for one without an end. */
+function cannotExtendDetail({ reason }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
+    case "spending_cap":
+      return resolve(msg("It can’t run longer because the spending limit is reached."));
+    case "limits_ended":
+      return resolve(msg("It can’t run longer because the spending limits end then."));
+    case "time_limit":
+      return resolve(
+        msg(
+          "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",
+        ),
+      );
+    case "signed_out":
+      return resolve(msg("It can’t run longer because its provider is signed out."));
+    default:
+      return resolve(msg("It can’t run longer."));
+  }
+}
+
+/**
+ * How long a running sandbox still has, whether that is short, and why it gets no more time. Null
+ * for one without an end.
+ */
 export function computeTimeLeft(
-  { connection, expiresAtMs }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs">,
+  {
+    connection,
+    expiresAtMs,
+    cannotExtend,
+  }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs" | "cannotExtend">,
   nowMs: number,
   resolve: M,
-): { readonly label: string; readonly soon: boolean } | null {
+): { readonly label: string; readonly soon: boolean; readonly reason: string | null } | null {
   if (connection !== "ready" || expiresAtMs === undefined) return null;
   const left = expiresAtMs - nowMs;
   const minutes = Math.max(1, Math.floor(left / 60_000));
@@ -772,7 +800,8 @@ export function computeTimeLeft(
       hours === 0
         ? resolve(msg`${{ minutes }} min left`)
         : resolve(msg`${{ hours }} h ${{ minutes: minutes % 60 }} min left`),
-    soon: left < SOON_MS,
+    soon: left < (cannotExtend ? CUT_SHORT_MS : SOON_MS),
+    reason: cannotExtend ? cannotExtendDetail(cannotExtend, resolve) : null,
   };
 }
 

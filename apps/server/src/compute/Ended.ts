@@ -2,9 +2,9 @@ import type { ComputeBindingStatus, ComputeSandboxTarget, ThreadId } from "@t3to
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { goesOn } from "./Allowance.ts";
+import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
-import { madeByThread, sameTarget } from "./Core.ts";
+import { madeByThread, pickedProvider, sameTarget } from "./Core.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
@@ -43,5 +43,14 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const creator = receipts.find(({ verb }) => verb === "create");
   const next = creator && madeByThread(creator) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
-  return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
+  if (!("problem" in next)) return { ended, continues: true, next: choiceOf(next) };
+  const cannotContinue = next.problem;
+  const { reason } = cannotContinue;
+  // Those are the thread's own modes, which no other provider changes.
+  const picked =
+    reason === "access_mode" || reason === "interaction_mode"
+      ? null
+      : yield* pickedProvider(store, threadId);
+  const others = picked ? yield* otherChoices(ports, threadId, picked) : [];
+  return { ended, cannotContinue, ...(others.length && { otherChoices: others }) };
 });

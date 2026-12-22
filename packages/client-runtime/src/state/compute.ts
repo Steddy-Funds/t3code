@@ -18,6 +18,7 @@ import {
   type ComputeSandboxRow,
   type ComputeSandboxTarget,
   type ComputeSaveProblem,
+  type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
@@ -569,27 +570,45 @@ export function computeConnectionNote(
   }
 }
 
-function endedDetail(
-  { continues, cannotContinue, changedSinceSave, leftOut }: SandboxStatus,
-  time: string | null,
-  resolve: M,
-): string {
-  switch (cannotContinue?.reason) {
-    case undefined:
-      break;
+/** Why no message makes the thread a new sandbox. */
+function blockedDetail({ reason, adapterName }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
     case "limits_ended":
-      return resolve(msg("Spending limits ended"));
+      return resolve(msg("The spending limits ended."));
     case "no_room":
       return resolve(
         msg("There is no room right now. T3 Code tries to make some when you send a message."),
       );
     case "spending_cap":
-      return resolve(msg("Spending limit reached"));
+      return resolve(msg("The spending limit is reached."));
     case "emptying":
       return resolve(msg("The provider is being emptied and takes no new sandboxes."));
+    case "provider_off":
+      return adapterName === undefined
+        ? resolve(msg("The provider picked for this thread is switched off or removed."))
+        : resolve(
+            msg`${{ provider: adapterName }}, picked for this thread, is switched off or removed.`,
+          );
     default:
-      return resolve(msg("Not available for this thread"));
+      return resolve(msg("This thread can’t have a new one."));
   }
+}
+
+function endedDetail(
+  { continues, cannotContinue, ...status }: SandboxStatus,
+  time: string | null,
+  resolve: M,
+): string {
+  return cannotContinue
+    ? `${blockedDetail(cannotContinue, resolve)} ${savedDetail(status, time, resolve)}`
+    : savedDetail({ ...status, ...(continues && { continues }) }, time, resolve);
+}
+
+function savedDetail(
+  { continues, changedSinceSave, leftOut }: SandboxStatus,
+  time: string | null,
+  resolve: M,
+): string {
   if (!changedSinceSave)
     return continues
       ? resolve(msg("Your next message starts a new one."))
@@ -606,6 +625,23 @@ function endedDetail(
     : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
 }
 
+function blockedRow({ reason }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
+    case "limits_ended":
+      return resolve(msg("Sandbox ended · spending limits ended"));
+    case "no_room":
+      return resolve(msg("Sandbox ended · no room for a new one right now"));
+    case "spending_cap":
+      return resolve(msg("Sandbox ended · spending limit reached"));
+    case "emptying":
+      return resolve(msg("Sandbox ended · its provider takes no new ones"));
+    case "provider_off":
+      return resolve(msg("Sandbox ended · its provider is switched off or removed"));
+    default:
+      return resolve(msg("Sandbox ended · this thread can’t have a new one"));
+  }
+}
+
 /**
  * The line above the composer for a sandbox that ended or doesn't answer: what the next message
  * does. Null while it runs, and while it reconnects.
@@ -619,19 +655,12 @@ export function computeSandboxRow(
   if (state === "bound" && connection === "unreachable")
     return resolve(msg("The sandbox doesn’t answer"));
   if (connection !== "stopped" || (state !== "bound" && state !== "blocked")) return null;
-  switch (cannotContinue?.reason) {
-    case undefined:
-      break;
-    case "limits_ended":
-      return resolve(msg("Sandbox ended · spending limits ended"));
-    case "no_room":
-      return resolve(msg("Sandbox ended · no room for a new one right now"));
-    case "spending_cap":
-      return resolve(msg("Sandbox ended · spending limit reached"));
-    case "emptying":
-      return resolve(msg("Sandbox ended · its provider takes no new ones"));
-    default:
-      return resolve(msg("Sandbox ended · this thread can’t have a new one"));
+  if (cannotContinue) {
+    const row = blockedRow(cannotContinue, resolve);
+    if (!changedSinceSave) return row;
+    return savedAtMs === undefined
+      ? resolve(msg`${{ row }} · none of its files were saved`)
+      : resolve(msg`${{ row }} · changes after ${{ time: formatTime(savedAtMs) }} are lost`);
   }
   if (!changedSinceSave)
     return continues

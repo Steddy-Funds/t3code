@@ -36,6 +36,12 @@ it("starts a thread where it was told to, and on the machine when a sandbox is n
   );
 });
 
+it("never drops a picked provider, also where no sandbox can start", () => {
+  const blocked = { default: "machine", problem: { reason: "emptying" } } as const;
+  expect(computePlace(blocked, "sandbox", false, true)).toBe("sandbox");
+  expect(computePlace(blocked, "sandbox", true, true)).toBe("machine");
+});
+
 it("keeps a scheduled task in the sandbox chosen for it, also while none can start", () => {
   const blocked = { default: "sandbox", problem: { reason: "limits_ended" } } as const;
   expect(scheduledTaskPlace(blocked, "sandbox", false)).toBe("sandbox");

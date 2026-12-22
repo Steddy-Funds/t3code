@@ -14,7 +14,7 @@ import { observe } from "./Accounting.ts";
 import { nextSandbox } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
 import { inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { cannotStart } from "./Start.ts";
@@ -103,7 +103,12 @@ export function advice(
       };
     });
     const { grants } = yield* policy.resolve(actor, threadId);
-    const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
+    const picked = yield* pickedProvider(store, threadId);
+    const rights = grants.flatMap(({ issuer, scope }) =>
+      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
+        ? [scope]
+        : [],
+    );
     const next = yield* nextSandbox(ports, threadId, rights);
     if (!next) return { sandboxes };
     if ("problem" in next)

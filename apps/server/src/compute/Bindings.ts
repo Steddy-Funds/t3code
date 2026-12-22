@@ -1,5 +1,6 @@
 import type {
   ChatAttachment,
+  ComputeAdapterId,
   ComputeBinding,
   ComputeBindingStatus,
   ComputeBindInput,
@@ -78,6 +79,17 @@ type Preparing = {
 /** The thread keeps its branch in another sandbox, without the work of this one. */
 const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
   work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
+
+/** A person who puts the thread into a sandbox elsewhere picks that provider in place of the last. */
+const pickAfter = (
+  { pickedAdapterId, move }: ComputeBindingStatus,
+  adapterId: ComputeAdapterId,
+  byPerson: boolean,
+): Pick<ComputeBindingStatus, "pickedAdapterId"> => {
+  const chosen = byPerson && (pickedAdapterId || (move && !move.problem && move.to.kind === "new"));
+  const picked = chosen ? adapterId : pickedAdapterId;
+  return picked ? { pickedAdapterId: picked } : {};
+};
 
 /** T3 connects again and tries a save once more by itself, so a short fault is no news. */
 const lastingProblem = 15 * 60_000;
@@ -435,7 +447,13 @@ export function bindings(
     const pending: ComputeBindingStatus =
       prior && (replace || over)
         ? { ...status, binding: { ...prior, state: "replacing" } }
-        : { ...carried(status), threadId, revision, binding: next };
+        : {
+            ...carried(status),
+            ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+            threadId,
+            revision,
+            binding: next,
+          };
     yield* written(
       row
         ? yield* store.bindings.replace(pending, row.version)
@@ -482,7 +500,7 @@ export function bindings(
     )
       return yield* failure("stale_binding", "workspace");
     if (!sandboxScope(live, next.target, "bind")) return yield* failure("denied", "grant");
-    yield* verifyAccess(ports, live, next.target);
+    const { target } = yield* verifyAccess(ports, live, next.target);
     const before = planned ? status : after;
     const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
@@ -499,6 +517,7 @@ export function bindings(
       ...(snapshot && status.work ? { work: status.work } : carried(status)),
       ...from,
       ...(continued && { continued }),
+      ...pickAfter(status, target.adapterId, planned || actor.kind === "client"),
       threadId: next.threadId,
       revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },

@@ -62,7 +62,7 @@ export function useSandboxPlaceLabel(draftPlace: DraftPlace | undefined) {
   const formatTime = useSandboxTime();
   if (draftPlace?.fromRun) return computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m);
   if (draftPlace?.picked) return computeNewSandboxAtLabel(draftPlace.picked, m);
-  return draftPlace?.pickedId
+  return draftPlace?.pickedId && draftPlace.offer.choices
     ? gt`New sandbox · provider not available`
     : computeNewSandboxLabel(m);
 }

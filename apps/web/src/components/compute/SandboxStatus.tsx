@@ -10,17 +10,23 @@ import {
   computeSaveProblemLabel,
   computeWithheldLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeChoiceLabel,
+  computeMoveNote,
+  computeMoveWithout,
+  computeNextLabel,
+} from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
   ComputeSnapshotPage,
+  ComputeStartChoice,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { BoxIcon, EllipsisIcon } from "lucide-react";
+import { BoxIcon, ChevronDownIcon, EllipsisIcon } from "lucide-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { computeEnvironment, openSandboxDialog, useSandboxHostName } from "~/state/compute";
@@ -138,6 +144,12 @@ export function useSandboxBannerItem(
   const row = computeSandboxRow(binding, status, formatTime, m);
   if (row !== null) {
     const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
+    const description = [
+      computeNextLabel(status, m),
+      leftOut && connection === "stopped" ? computeLostLabel(leftOut, m) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return {
       id,
       variant: computeNeedsAttention(binding, status) ? "warning" : "default",
@@ -149,7 +161,7 @@ export function useSandboxBannerItem(
       ) : (
         row
       ),
-      ...(leftOut && connection === "stopped" ? { description: computeLostLabel(leftOut, m) } : {}),
+      ...(description ? { description } : {}),
       actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
     };
   }
@@ -218,6 +230,65 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
   );
 }
 
+/**
+ * Where else a thread can go on when the provider picked for it can't take it, each with its price.
+ * Whatever a person presses here is the thread's provider from then on.
+ */
+export function OtherProviders({
+  threadRef: { environmentId, threadId },
+  bindingRevision,
+  choices,
+  onPicked,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly bindingRevision: number;
+  readonly choices: readonly ComputeStartChoice[];
+  readonly onPicked?: () => void;
+}) {
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  if (!allowed) return null;
+  return (
+    <>
+      {error ? (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      ) : null}
+      <Menu>
+        <MenuTrigger render={<Button size="xs" variant="outline" disabled={pending} />}>
+          <T>Use another provider</T>
+          <ChevronDownIcon aria-hidden />
+        </MenuTrigger>
+        <MenuPopup align="start">
+          {choices.map((choice) => (
+            <MenuItem
+              key={choice.adapterId}
+              onClick={() =>
+                void send(
+                  move({
+                    environmentId,
+                    input: {
+                      threadId,
+                      bindingRevision,
+                      to: { kind: "new", adapterId: choice.adapterId },
+                    },
+                  }),
+                  onPicked,
+                )
+              }
+            >
+              {computeChoiceLabel(choice, m)}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+}
+
 /** The one next step, or none where the next message is it. The sandbox's card has the others. */
 function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
@@ -257,9 +328,18 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
       <T>Choose a sandbox…</T>
     </Button>
   ) : (
-    <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
-      {gt`Return to ${{ machine }}…`}
-    </Button>
+    <>
+      {status.otherChoices ? (
+        <OtherProviders
+          threadRef={threadRef}
+          bindingRevision={status.revision}
+          choices={status.otherChoices}
+        />
+      ) : null}
+      <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
+        {gt`Return to ${{ machine }}…`}
+      </Button>
+    </>
   );
 }
 

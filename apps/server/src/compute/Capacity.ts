@@ -40,6 +40,7 @@ import {
   newReceipt,
   openThread,
   operationId,
+  pickedProvider,
   publicResult,
   readBinding,
   ref,
@@ -398,7 +399,16 @@ export function capacity(
     const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
-        if (!createGrant(authority, input)) return yield* failure("denied", "grant");
+        const grant = createGrant(authority, input);
+        if (!grant) return yield* failure("denied", "grant");
+        if (grant.issuer === "setting") {
+          // A person picked where this thread's sandboxes are made, and maybe what they cost.
+          const picked = yield* pickedProvider(store, threadId);
+          const { move } = (yield* readBinding(store, threadId)).status;
+          const moving = move && !move.problem && move.to.kind === "new" ? move.to.adapterId : null;
+          if (picked && adapterId !== picked && adapterId !== moving)
+            return yield* failure("denied", "grant");
+        }
         const receipt = yield* newReceipt(authority.namespace, "create", input);
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;

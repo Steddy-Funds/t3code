@@ -28,24 +28,27 @@ import {
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
- * picked for it is on the machine.
+ * picked for it is on the machine. With a provider picked it starts there or not at all, so the
+ * server is asked for that also where it can't, and says why.
  */
 export const computePlace = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
+  providerPicked = false,
 ): ComputeStartPlace =>
-  start.problem !== undefined || worktreePicked ? "machine" : (chosen ?? start.default);
+  providerPicked && !worktreePicked
+    ? "sandbox"
+    : start.problem !== undefined || worktreePicked
+      ? "machine"
+      : (chosen ?? start.default);
 
-/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
+/** Why a thread that would start in a sandbox doesn't; undefined when it does. */
 export const computePlaceBlocked = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
-) =>
-  start.default === "sandbox" && chosen !== "machine" && !worktreePicked
-    ? start.problem
-    : undefined;
+) => ((chosen ?? start.default) === "sandbox" && !worktreePicked ? start.problem : undefined);
 
 /**
  * Where the threads of a scheduled task run, or undefined where there is no choice to show. A
@@ -98,6 +101,20 @@ export function computeMostCost(
       );
 }
 
+export function computeChoiceLabel(choice: ComputeStartChoice, resolve: M): string {
+  const cost = computeMostCost(choice, resolve);
+  return cost === null ? choice.name : `${choice.name} · ${cost}`;
+}
+
+/** Where the next message makes a new sandbox, once that costs money or somebody picked the place. */
+export const computeNextLabel = (
+  { continues, next, pickedAdapterId }: ComputeBindingStatus,
+  resolve: M,
+): string | null =>
+  continues && next && (next.maxCostMicros > 0 || pickedAdapterId)
+    ? resolve(msg`Next sandbox: ${{ sandbox: computeChoiceLabel(next, resolve) }}`)
+    : null;
+
 /** A day the spending limits still cover, though they end at midnight after it. */
 const lastDay = (endsAtMs: number) =>
   new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(endsAtMs - 1);
@@ -146,6 +163,8 @@ export function computePlaceReason(
       return resolve(msg("Only a repository’s top folder"));
     case "emptying":
       return resolve(msg("The provider is being emptied"));
+    case "provider_off":
+      return resolve(msg("The picked provider is switched off or removed"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -316,6 +335,14 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg("It takes no new sandboxes.")),
       });
+    case "provider_off":
+      return copy(
+        resolve(msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
     case "signed_out":
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",

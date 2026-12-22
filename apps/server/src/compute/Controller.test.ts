@@ -1563,6 +1563,62 @@ it.effect("starts a thread at the provider picked for it, or not at all", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps a thread at its picked provider until a person picks another", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* bySetting();
+    const { value: first, version: firstVersion } = (yield* store.budget.get(1))!;
+    const rates = [docker, boat].map(({ adapterId }) => ({
+      ...budget.policy.rates[0]!,
+      adapterId,
+    }));
+    yield* store.budget.replace({ ...first, policy: { ...first.policy, rates } }, firstVersion);
+    const allow = Effect.fnUntraced(function* (...createWithoutAsking: ComputeAdapterId[]) {
+      const { value, version } = (yield* store.budget.get(1))!;
+      yield* store.budget.replace(
+        { ...value, policy: { ...value.policy, createWithoutAsking } },
+        version,
+      );
+    });
+    yield* allow(boat.adapterId, docker.adapterId);
+    const start = (only?: ComputeAdapterId) =>
+      service.startSandbox({
+        threadId,
+        source: { commit: "a".repeat(40), branch: "main" },
+        ...(only && { only }),
+        onProgress: () => Effect.void,
+      });
+    assert.equal((yield* start(docker.adapterId)).provider, docker.provider);
+    const status = service.binding(owner, { threadId });
+    state.targets = [];
+    state.createdName = "next";
+    yield* service.list(owner, { threadId });
+    assert.deepInclude(yield* status, { connection: "stopped", continues: true });
+    assert.equal((yield* status).next?.adapterId, docker.adapterId);
+
+    yield* allow(boat.adapterId);
+    const stuck = yield* status;
+    assert.isUndefined(stuck.continues);
+    assert.deepInclude(stuck.cannotContinue, { reason: "provider_off" });
+    assert.deepEqual(
+      stuck.otherChoices?.map(({ adapterId }) => adapterId),
+      [boat.adapterId],
+    );
+    const failed = yield* start().pipe(Effect.flip);
+    assert.deepEqual(failed.start.otherChoices, stuck.otherChoices);
+    assert.lengthOf(state.targets, 0);
+
+    const picked = yield* service.move(admin, {
+      threadId,
+      bindingRevision: stuck.revision,
+      clientRequestId: "elsewhere",
+      to: { kind: "new", adapterId: boat.adapterId },
+    });
+    assert.equal(picked.pickedAdapterId, boat.adapterId);
+    assert.equal((yield* status).next?.adapterId, boat.adapterId);
+    assert.equal((yield* start()).provider, "boat");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("adds a second account of a provider, and never tells or keeps its key", () =>
   Effect.gen(function* () {
     const { ports, store, added } = yield* fixture([]);

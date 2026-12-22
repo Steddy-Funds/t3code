@@ -145,6 +145,9 @@ it("says above the composer what the next message does, and nothing while the sa
     "without its changes",
   );
   expect(row({ ...lost, continues: true, cannotContinue: { reason: "spending_cap" } })).toBe(
+    "Sandbox ended · spending limit reached · changes after 14:20 are lost",
+  );
+  expect(row({ ...ended, cannotContinue: { reason: "spending_cap" } })).toBe(
     "Sandbox ended · spending limit reached",
   );
   expect(row(lost, "blocked")).toBe("Sandbox ended · its files are saved up to 14:20");

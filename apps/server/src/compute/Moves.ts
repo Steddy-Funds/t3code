@@ -27,6 +27,8 @@ import {
   failure,
   openThread,
   operationId,
+  pickedProvider,
+  pickProvider,
   publicResult,
   readBinding,
   ref,
@@ -289,6 +291,24 @@ export function moves(
     { threadId, bindingRevision, clientRequestId, to, withoutFiles }: ComputeMoveInput,
   ) {
     const authority = yield* policy.resolve(actor, threadId);
+    const known =
+      !to ||
+      to.kind === "sandbox" ||
+      (yield* readChoices(ports))?.choices.some(
+        ({ adapter }) => adapter.adapterId === to.adapterId,
+      );
+    if (to?.kind === "new" && actor.kind === "client") {
+      const picked = yield* store.transaction(
+        Effect.gen(function* () {
+          const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
+          if (binding && !(yield* isGone(store, binding))) return null;
+          if (!(yield* pickedProvider(store, threadId))) return null;
+          if (!known) return yield* failure("denied", "grant");
+          return yield* pickProvider(store, threadId, to.adapterId, bindingRevision);
+        }),
+      );
+      if (picked) return picked;
+    }
     if (!to) {
       const { status, taken } = yield* store.transaction(
         Effect.gen(function* () {
@@ -304,11 +324,6 @@ export function moves(
       if (fiber) yield* Fiber.interrupt(fiber);
       return status;
     }
-    const known =
-      to.kind === "sandbox" ||
-      (yield* readChoices(ports))?.choices.some(
-        ({ adapter }) => adapter.adapterId === to.adapterId,
-      );
     const requestedAtMs = yield* Clock.currentTimeMillis;
     const status = yield* store.transaction(
       Effect.gen(function* () {

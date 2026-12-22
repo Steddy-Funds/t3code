@@ -545,8 +545,17 @@ it.live("goes to a machine by itself only within the user's limit for agents' ta
     const { code, reason } = yield* deploy.pipe(Effect.flip);
     assert.equal(`${code} ${reason}`, "approval_required task_limit");
     assert.isFalse(NodeFS.existsSync(folder));
+    yield* ask("look", { access: "read", folders: [home], minutes: 5 });
+    yield* answer(administrator, (yield* cards).at(-1)!.id, "allow");
     yield* ask("held", { folders: [folder], deploy: {} });
     yield* answer(administrator, (yield* cards).at(-1)!.id, "allow");
+    // The right to deploy lasts longer, and hides nothing of the other.
+    const [machine] = yield* service.machines(agent, { threadId });
+    assert.deepEqual(machine?.access?.folders, [home]);
+    assert.deepEqual(
+      machine?.alsoDeploysTo?.map((right) => right.folder),
+      [folder],
+    );
     assert.equal((yield* deploy).files, 1);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

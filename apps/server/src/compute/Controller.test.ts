@@ -390,6 +390,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           };
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
+      thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
       authorize: authorizeOperation,
     },
@@ -1189,7 +1190,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["hourly", "free", "started", "task"] as const)(
+it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)(
   "stops an unused %s sandbox",
   (price) =>
     Effect.gen(function* () {
@@ -1206,7 +1207,7 @@ it.effect.each(["hourly", "free", "started", "task"] as const)(
       yield* store.grants.insert({ ...grant("long", scope), expiresAtMs: until });
       state.hourlyMicros = price === "hourly" ? 1 : null;
       // One that T3 made by itself is given up while idle, also where it costs nothing.
-      const byItself = price === "started" || price === "task";
+      const byItself = price !== "hourly" && price !== "free";
       const clientRequestId = byItself ? "start:0" : create.clientRequestId;
       const paid = { ...create, clientRequestId, ttlSeconds: 14_400, maxCostMicros: 4 };
       const created = yield* service.create(owner, paid);
@@ -1247,7 +1248,7 @@ it.effect.each(["hourly", "free", "started", "task"] as const)(
         return calls.includes("stop");
       });
 
-      if (price === "task") {
+      if (price === "task" || price === "joined") {
         yield* store.delegations.insert({
           threadId,
           parentThreadId: otherId,
@@ -1259,7 +1260,25 @@ it.effect.each(["hourly", "free", "started", "task"] as const)(
         const run = runOf(threadId, { endedAtMs: now + 10 * minute, outcome: "succeeded" });
         yield* store.runs.insert({ ...run, target: ref(created) });
         assert.isFalse(yield* at(4));
+        if (price === "joined") {
+          const { binding } = yield* service.binding(owner, { threadId });
+          if (!binding) return assert.fail("the task must have its sandbox");
+          const joined = { ...binding, threadId: otherId };
+          yield* store.bindings.insert({ threadId: otherId, revision: 1, binding: joined });
+          assert.isFalse(yield* at(68));
+          assert.isTrue(yield* at(72));
+          return;
+        }
         assert.isTrue(yield* at(16));
+        return;
+      }
+
+      if (price === "left") {
+        yield* recordStatus(store, started.job.jobId, { state: "exited", exit: terminated });
+        assert.isFalse(yield* at(30));
+        yield* service.unbind(admin, { ...thread, clientRequestId: "leave" });
+        assert.isFalse(yield* at(34));
+        assert.isTrue(yield* at(36));
         return;
       }
 
@@ -1807,6 +1826,8 @@ it.effect("keeps the first name a thread's commits came out under, whoever gave 
     const typed = { ...bound, branch: "topic/mine", expectedHead, push: false };
     yield* service.bringCommits(admin, typed);
     assert.deepInclude(yield* work, { branch: "topic/mine", branchState: "here", named: true });
+    const machine = "Workshop";
+    assert.deepEqual(yield* service.returned(threadId), { machine, branch: "topic/mine" });
     state.title = "renamed again";
     const named = { ...bound, name: "other", push: true };
     const pushed = yield* service.bringCommits(owner, named);
@@ -1821,6 +1842,7 @@ it.effect("keeps the first name a thread's commits came out under, whoever gave 
     assert.deepInclude(yield* work, { branch: "topic/mine", branchState: "none", named: true });
     yield* service.unbind(admin, { ...bound, clientRequestId: "leave" });
     assert.deepInclude(yield* work, { branch: "topic/mine", newCommits: 0 });
+    assert.deepEqual(yield* service.returned(threadId), { machine });
   }).pipe(Effect.provide(layer)),
 );
 

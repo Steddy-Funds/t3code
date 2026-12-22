@@ -1,4 +1,10 @@
-import type { ThreadId } from "@t3tools/contracts";
+import {
+  type ComputeBinding,
+  ComputeTargetId,
+  ComputeWorkspaceId,
+  EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -8,10 +14,24 @@ import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure } from "./Core.ts";
 
-// Fresh, or a test's own database would share its migrations with this one and stay without tables.
-export const layerEmptyStore = ComputeStore.layer.pipe(
-  Layer.provide(Layer.fresh(Sqlite.layerMemory)),
+// Fresh, or a test's own database and store would be shared with these.
+export const layerEmptyStore = Layer.fresh(
+  ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
 );
+
+export const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
+  threadId,
+  workspaceId: ComputeWorkspaceId.make("workspace"),
+  target: { targetId: ComputeTargetId.make("target"), generation: 1 },
+  roots: ["/work"],
+  revision: 1,
+  state: "bound",
+  provider: "sbx",
+  environmentId: EnvironmentId.make("main"),
+  policyRevision: 1,
+  skillDigest: null,
+  snapshotDigest: null,
+});
 
 const unexpected = () => Effect.die("unexpected compute call");
 const unexpectedStream = () => Stream.die("unexpected compute call");
@@ -25,6 +45,7 @@ const untouched: ComputeService["Service"] = {
   machines: unexpected,
   machineRequest: unexpected,
   session: unexpected,
+  returned: unexpected,
   attach: unexpected,
   list: unexpected,
   advise: unexpected,

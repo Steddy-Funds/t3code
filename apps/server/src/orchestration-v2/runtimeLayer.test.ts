@@ -1,4 +1,5 @@
-import { layerBound, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerBound, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
@@ -409,7 +410,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -4031,20 +4032,37 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         return [status, queueHeld === true, heldForPerson === true];
       });
       const held = ["queued", true, true];
+      const store = yield* ComputeStore.make;
+      const place = Effect.fnUntraced(function* (where: "sandbox" | "machine") {
+        const row = yield* store.bindings.get(threadId);
+        const revision = (row?.value.revision ?? 0) + 1;
+        const binding = where === "sandbox" ? { ...sandboxBinding(threadId), revision } : null;
+        const status = { threadId, revision, binding };
+        const { insert, replace } = store.bindings;
+        assert.isTrue(yield* row ? replace(status, row.version) : insert(status));
+      });
       yield* send("active", "user", true);
       yield* send("agent", "agent", false, { senderThreadId });
       yield* send("user", "user", false);
       // What T3 says once a task of this thread is done.
       yield* send("wake", "agent", false);
 
-      yield* orchestrator.leaveSandbox(threadId, Effect.fail("busy")).pipe(Effect.flip);
-      assert.deepEqual(yield* holdOf("agent"), ["queued", false, false]);
+      const waits = ["queued", false, false];
+      // A repeated return, once the thread is here.
+      yield* orchestrator.leaveSandbox(threadId, Effect.void);
+      assert.deepEqual(yield* holdOf("agent"), waits);
+      yield* place("sandbox");
+      for (const refused of [Effect.fail("busy"), Effect.interrupt, Effect.void]) {
+        yield* orchestrator.leaveSandbox(threadId, refused).pipe(Effect.exit);
+        assert.deepEqual(yield* holdOf("agent"), waits);
+      }
 
       const active = yield* runFor("active");
       yield* orchestrator.leaveSandbox(
         threadId,
         Effect.gen(function* () {
           assert.deepEqual(yield* holdOf("agent"), held);
+          yield* place("machine");
           yield* end("active", "completed");
         }),
       );
@@ -4088,8 +4106,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* send("next", "user", true);
       assert.deepEqual(yield* holdOf("agent"), ["queued", false, false]);
       yield* send("late", "agent", false, { senderThreadId });
-      yield* orchestrator.leaveSandbox(threadId, Effect.void);
-      assert.isTrue((yield* runFor("late")).heldForPerson);
+      yield* place("sandbox");
+      const failsLate = Effect.andThen(place("machine"), Effect.fail("late"));
+      yield* orchestrator.leaveSandbox(threadId, failsLate).pipe(Effect.flip);
+      assert.deepEqual(yield* holdOf("late"), held);
+
+      // As after a server that stopped between the hold and the return.
+      yield* place("sandbox");
+      yield* end("next", "completed");
+      yield* Queue.take(startedRunIds);
+      assert.isFalse((yield* runFor("late")).queueHeld);
     }),
   );
 

@@ -80,6 +80,8 @@ export interface ComputeAuthority {
 }
 
 export interface ComputePolicyPort {
+  /** What the user calls the machine this server runs on. */
+  readonly thisMachine: Effect.Effect<string>;
   readonly resolve: (actor: ComputeActor, threadId: ThreadId) => Result<ComputeAuthority>;
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */

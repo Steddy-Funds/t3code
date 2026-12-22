@@ -193,6 +193,8 @@ import {
   isBufferedProviderNotification,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
+import { ComputeStore } from "../compute/ComputeStore.ts";
+import { readBinding } from "../compute/Core.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -1204,7 +1206,7 @@ function worktreeSetupPending(
 }
 
 /** Work another thread's agent asked for, not what T3 or the thread's own agent says. */
-const sentByOtherAgent = (
+export const sentByOtherAgent = (
   threadId: ThreadId,
   {
     createdBy,
@@ -1899,6 +1901,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
+  const computeStore = yield* ComputeStore;
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
   const nextTurnItemOrdinal = (
     projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
@@ -3924,6 +3927,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Effect.catchCause((cause) => Effect.logWarning("Failed to end a restart load", { cause })),
   );
 
+  const inSandbox = (threadId: ThreadId) =>
+    readBinding(computeStore, threadId).pipe(
+      Effect.map(({ status }) => status.binding !== null),
+      Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+    );
+
   // Turns that ran in a sandbox when the thread left it. A steer they never read is no longer for it.
   const runsLeftInSandbox = new Set<RunId>();
 
@@ -3933,9 +3942,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     completedRunId: RunId,
   ) {
-    const held = (yield* projectionStore.getHeldQueuedRuns(threadId)).filter(
-      (run) => run.heldForPerson !== true,
-    );
+    const allHeld = yield* projectionStore.getHeldQueuedRuns(threadId);
+    // In a sandbox nothing waits for a return: it was refused, or the server stopped before it.
+    const held =
+      allHeld.some((run) => run.heldForPerson === true) && (yield* inSandbox(threadId))
+        ? allHeld
+        : allHeld.filter((run) => run.heldForPerson !== true);
     if (held.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
@@ -14958,7 +14970,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       type: "node.updated",
       payload: { ...state.rootNode, status: "pending", completedAt: null },
     });
-    const { place: earlierPlace, continuesSandbox, ...retried } = state.run;
+    const {
+      place: earlierPlace,
+      continuesSandbox,
+      heldForPerson: _heldForPerson,
+      ...retried
+    } = state.run;
     const place = command.place ?? earlierPlace;
     yield* emitEvent({
       ...scope,
@@ -14966,6 +14983,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: {
         ...retried,
         ...(place === "sandbox" && { place, ...(continuesSandbox && { continuesSandbox }) }),
+        ...(command.heldForPerson && { heldForPerson: true }),
         status: "preparing",
         completedAt: null,
       },
@@ -20245,24 +20263,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }).pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       return yield* threadDispatch.withLock(
         threadId,
-        Effect.flatMap(hold, ({ runs, undo }) =>
-          leave.pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                for (const run of runs) if (isActiveRun(run)) runsLeftInSandbox.add(run.id);
-              }),
-            ),
-            Effect.tapError(() =>
-              undo.pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Messages stay held after a refused return", {
-                    threadId,
-                    cause,
-                  }),
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            if (!(yield* inSandbox(threadId))) return yield* restore(leave);
+            const { runs, undo } = yield* hold;
+            return yield* restore(leave).pipe(
+              // Whatever it says: one that is cut off or fails late can have left already.
+              Effect.onExit(() =>
+                Effect.gen(function* () {
+                  if (yield* inSandbox(threadId)) return yield* undo;
+                  for (const run of runs) if (isActiveRun(run)) runsLeftInSandbox.add(run.id);
+                }).pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("Messages stay held after a return", { threadId, cause }),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         ),
       );
     },
@@ -20624,6 +20642,7 @@ export const layer: Layer.Layer<
   | Path.Path
   | CommandPolicyV2
   | CommandReceiptStoreV2
+  | ComputeStore
   | ContextHandoffServiceV2
   | EffectOutbox.EffectOutboxV2
   | EventSinkV2

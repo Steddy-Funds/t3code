@@ -104,6 +104,17 @@ function continuedText({ binding, continued }: ComputeSessionContext) {
     .join(" ");
 }
 
+/** Said once, on the first turn on this machine after one in a sandbox, which may be gone. */
+export const returnedText = (
+  { machine, branch }: { readonly machine: string; readonly branch?: string },
+  cwd: string | null,
+) =>
+  [
+    `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
+    `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
+    "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
+  ].join(" ");
+
 /** Said once, on the first turn after they ended. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {
   if (!endedJobs?.length) return "";

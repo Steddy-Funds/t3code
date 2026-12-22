@@ -1,7 +1,8 @@
-import { layerEmptyStore, layerStub } from "../compute/ComputeService.testkit.ts";
+import { layerEmptyStore, layerStub, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure } from "../compute/Core.ts";
+import { admitRun } from "../compute/records/RunRecords.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
@@ -9,12 +10,8 @@ import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
   ComposerContextId,
-  type ComputeBinding,
   type ComputeBindingStatus,
-  ComputeTargetId,
-  ComputeWorkspaceId,
   ContextHandoffId,
-  EnvironmentId,
   ContextTransferId,
   MessageId,
   NodeId,
@@ -1018,6 +1015,7 @@ function makeLocalCommandHarness(input: {
     Layer.provide(
       layerStub({
         ...(input.attach && { attach: input.attach }),
+        returned: () => Effect.succeed({ machine: "Workshop", branch: "t3/parser" }),
         binding: (_, { threadId }) =>
           Effect.succeed({ threadId, revision: 0, binding: null, ...input.sandboxStatus }),
       }),
@@ -1276,20 +1274,6 @@ effectIt.effect.each([
     }),
 );
 
-const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
-  threadId,
-  workspaceId: ComputeWorkspaceId.make("workspace"),
-  target: { targetId: ComputeTargetId.make("target"), generation: 1 },
-  roots: ["/work"],
-  revision: 1,
-  state: "bound",
-  provider: "sbx",
-  environmentId: EnvironmentId.make("main"),
-  policyRevision: 1,
-  skillDigest: null,
-  snapshotDigest: null,
-});
-
 effectIt.effect.each([
   { live: "the same session", handoffs: 0 },
   { live: "another session", handoffs: 1 },
@@ -1416,6 +1400,64 @@ effectIt.effect.each([{ held: true }, { held: false }])(
       );
       const failure = turnItems.find((item) => item.type === "error");
       expect(failure?.type === "error" && failure.failure.class).toBe(held && "validation_error");
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([{ last: "a sandbox" }, { last: "this machine" }])(
+  "tells the agent once that its thread left the sandbox, when its last turn was in $last",
+  ({ last }) =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore;
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        promptedTurn: true,
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+        computeStore: Layer.succeed(ComputeStore, store),
+      });
+      const projection = harness.projection();
+      const [run] = projection.runs;
+      const [attempt] = projection.attempts;
+      const [turn] = projection.providerTurns;
+      const earlier = {
+        run: { ...run!, id: RunId.make("earlier"), ordinal: 0 },
+        attempt: { ...attempt!, id: RunAttemptId.make("earlier"), runId: RunId.make("earlier") },
+      };
+      if (last === "this machine")
+        harness.setProjection({
+          ...projection,
+          runs: [earlier.run, ...projection.runs],
+          attempts: [earlier.attempt, ...projection.attempts],
+          providerTurns: [
+            { ...turn!, id: ProviderTurnId.make("earlier"), runAttemptId: earlier.attempt.id },
+            ...projection.providerTurns,
+          ],
+        });
+      const binding = sandboxBinding(projection.thread.id);
+      const { workspaceId, target, roots } = binding;
+      const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+      yield* store.workspaces.insert(workspace);
+      yield* admitRun(store, {
+        attempt: last === "a sandbox" ? attempt! : earlier.attempt,
+        binding,
+        context: null,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        runtime: {
+          adapterVersion: "1",
+          driver: run!.providerInstanceId as never,
+          instanceId: run!.providerInstanceId,
+          harnessVersion: "1",
+        },
+        startedAtMs: 1,
+      });
+
+      yield* harness.start;
+
+      const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+      expect(prompt).toContain("Go on");
+      if (last === "this machine") return expect(prompt).not.toContain("sandbox");
+      expect(prompt).toContain("Workshop now, in /");
+      expect(prompt).toContain("already brought to the branch t3/parser");
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 

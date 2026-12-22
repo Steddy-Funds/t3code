@@ -133,7 +133,7 @@ export function ThreadFileScreen() {
     <BehindSandbox
       threadRef={{ environmentId, threadId }}
       title={fileBasename(path)}
-      sandbox={(screen) => <SandboxFile {...screen} path={path} line={line} />}
+      renderSandbox={(screen) => <SandboxFile {...screen} path={path} line={line} />}
     >
       <ThreadFile />
     </BehindSandbox>

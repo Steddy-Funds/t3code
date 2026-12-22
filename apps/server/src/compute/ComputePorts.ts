@@ -213,6 +213,9 @@ export interface ComputeChildWork {
   readonly note?: string;
 }
 
+/** What an offloaded job changed. Without a branch it changed nothing. */
+export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem">;
+
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
   readonly approvedSkills: (threadId: ThreadId) => Effect.Effect<ComputeSkillSource | null>;

@@ -70,6 +70,7 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeOffloadWork,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -172,6 +173,8 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
+    readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
     /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
     readonly files: Call<ComputeFilesInput, ComputeFiles>;
     readonly file: Call<ComputeFilesInput, ComputeFile>;

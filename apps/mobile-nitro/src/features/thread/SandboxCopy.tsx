@@ -95,18 +95,18 @@ export function SandboxUnreadable({
 }
 
 /**
- * apps/mobile's behindSandbox: in place of a sandboxed thread's files here, `sandbox` shows those
+ * apps/mobile's behindSandbox: in place of a sandboxed thread's files here, `renderSandbox` shows those
  * in its sandbox until a tap opens this machine's.
  */
 export function BehindSandbox({
   threadRef,
   title,
-  sandbox,
+  renderSandbox,
   children,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly title: string;
-  readonly sandbox: (screen: SandboxScreenProps) => ReactNode;
+  readonly renderSandbox: (screen: SandboxScreenProps) => ReactNode;
   readonly children: ReactNode;
 }) {
   const m = useMessages();
@@ -120,7 +120,8 @@ export function BehindSandbox({
   if (!sandboxed || shown) return children;
   const hostCopy = { label: m(msg`Open ${{ machine }}’s copy`), open: () => setShown(true) };
   // While it is being made, the sandbox has nothing to show.
-  if (status?.binding) return sandbox({ threadRef, status, binding: status.binding, hostCopy });
+  if (status?.binding)
+    return renderSandbox({ threadRef, status, binding: status.binding, hostCopy });
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: title }} />

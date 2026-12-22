@@ -98,7 +98,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     <BehindSandbox
       threadRef={{ environmentId, threadId }}
       title={m(msg("Review changes"))}
-      sandbox={(screen) => <SandboxChanges {...screen} />}
+      renderSandbox={(screen) => <SandboxChanges {...screen} />}
     >
       <ThreadReview {...props} />
     </BehindSandbox>

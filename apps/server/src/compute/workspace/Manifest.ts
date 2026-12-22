@@ -174,3 +174,13 @@ export function captureExceptions(
   if (paths.length > 4096) throw failure("invalid_request", "quota");
   return { digest: fingerprint(pending), paths };
 }
+
+/** What a person approved for a snapshot, in the forms a later capture takes it. */
+export function approvedIn(snapshot: Pick<ManifestContent, "entries"> | undefined) {
+  const approved = (snapshot?.entries ?? []).filter(({ approval }) => approval === "exception");
+  const digests = approved.map((entry) => {
+    const { root, path } = entry;
+    return { root, path, digest: fingerprint(entry) };
+  });
+  return { approved, digests, exceptions: captureExceptions(approved) };
+}

@@ -29,7 +29,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
   const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
-  const saved = snapshots(ports);
+  const saved = snapshots(ports, access);
   const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
   const started = starts(
     ports,

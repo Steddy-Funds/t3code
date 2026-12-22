@@ -54,22 +54,24 @@ export function useDirectoryEntries(
     requested.current.add(directoryPath);
     stale.current.delete(directoryPath);
     const prefix = directoryPath === "" ? "" : `${directoryPath}/`;
-    const atom = sandbox
-      ? computeEnvironment.files({ environmentId, input: { ...sandbox, path: directoryPath } })
-      : projectEnvironment.listEntries({ environmentId, input: { cwd, directoryPath } });
+    const read = () => {
+      const options = { refresh: true, reportFailure: false, reportDefect: false };
+      if (!sandbox) {
+        const input = { cwd, directoryPath };
+        const entries = projectEnvironment.listEntries({ environmentId, input });
+        return executeAtomQuery(appAtomRegistry, entries, options);
+      }
+      const input = { ...sandbox, path: directoryPath };
+      const files = computeEnvironment.files({ environmentId, input });
+      return executeAtomQuery(appAtomRegistry, files, options);
+    };
     const detached = detachedRequests.current.get(directoryPath);
     const request = (async () => {
       // A shared query still waiting would join the removed folder's read.
       if (detached) await detached;
       if (running.current >= 4) await new Promise<void>((resolve) => waiting.current.push(resolve));
       else running.current++;
-      const result = active.current
-        ? await executeAtomQuery(appAtomRegistry, atom, {
-            refresh: true,
-            reportFailure: false,
-            reportDefect: false,
-          })
-        : undefined;
+      const result = active.current ? await read() : undefined;
       const next = waiting.current.shift();
       if (next) next();
       else running.current--;

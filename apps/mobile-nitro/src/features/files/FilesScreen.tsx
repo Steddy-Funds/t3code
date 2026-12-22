@@ -238,7 +238,7 @@ function ThreadFilesBrowser(props: FilesBrowserProps) {
     <BehindSandbox
       threadRef={{ environmentId, threadId }}
       title={m(msg({ context: "screen title, workspace files" })`Files`)}
-      sandbox={(screen) => <SandboxFiles {...screen} {...props} />}
+      renderSandbox={(screen) => <SandboxFiles {...screen} {...props} />}
     >
       <FilesBrowser {...props} />
     </BehindSandbox>

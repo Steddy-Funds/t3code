@@ -3174,7 +3174,7 @@ it.effect("starts after a crash during an agent's own move, and with an unreadab
 
 it.effect("offloads a verified copy once and preserves the original workspace and default", () =>
   Effect.gen(function* () {
-    const { service, ports, state, requests } = yield* fixture([docker, boat]);
+    const { service, ports, store, state, requests } = yield* fixture([docker, boat]);
     // The user changes the thread's mode or the budget throughout, and takes no right from it.
     state.changing = true;
     const initial = yield* service.bind(owner, bind);
@@ -3222,6 +3222,20 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.equal(targetName, docker.name);
     assert.deepEqual(current?.target, initial.binding?.target);
     assert.equal(current?.workspaceId, initial.binding?.workspaceId);
+
+    const { jobId } = first.job;
+    const work = service.bringOffloadWork(owner, { threadId, jobId });
+    assert.equal((yield* work.pipe(Effect.flip)).code, "busy");
+    yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+    // The thread saves again meanwhile, and what the job started from is still needed.
+    const { value: status, version } = (yield* store.bindings.get(threadId))!;
+    const binding = { ...current!, snapshotDigest: null };
+    yield* store.bindings.replace({ ...status, binding }, version);
+    yield* store.snapshots.removeUnused(Infinity);
+    assert.deepEqual(yield* work, { branch: "t3-offload/thread" });
+    assert.deepEqual(state.received, [`${threadId}: t3-offload/thread`]);
+    const theirs = service.bringOffloadWork(other, { threadId: otherId, jobId });
+    assert.equal((yield* theirs.pipe(Effect.flip)).code, "denied");
   }).pipe(Effect.provide(layer)),
 );
 

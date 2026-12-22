@@ -58,7 +58,8 @@ function PanelTitle({
   readonly children: ReactNode;
 }) {
   const m = useMessages();
-  const note = source === null ? null : computeFilesNote(source, status, useSandboxTime(), m);
+  const formatTime = useSandboxTime();
+  const note = source === null ? null : computeFilesNote(source, status, formatTime, m);
   return (
     <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
       <BoxIcon aria-hidden className="size-3.5 shrink-0" />
@@ -201,7 +202,6 @@ function ChangedFiles({
         <li key={path}>
           <button
             type="button"
-            title={path}
             disabled={onSelect === undefined}
             aria-current={path === selectedPath || undefined}
             onClick={() => onSelect?.(path)}
@@ -210,7 +210,7 @@ function ChangedFiles({
               path === selectedPath && "bg-accent",
             )}
           >
-            <span className="min-w-0 flex-1 truncate font-mono">
+            <span className="min-w-0 flex-1 font-mono wrap-anywhere">
               {previousPath === undefined ? path : `${previousPath} → ${path}`}
             </span>
             {additions === null || deletions === null ? null : (

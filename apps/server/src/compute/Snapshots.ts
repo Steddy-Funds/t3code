@@ -34,10 +34,12 @@ import {
   written,
 } from "./Core.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
+import type { jobs } from "./Jobs.ts";
+import { offloadWork } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { longestSave } from "./workspace/AutoCapture.ts";
-import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
+import { approvedIn, sortEntries } from "./workspace/Manifest.ts";
 import {
   checkBound,
   isGone,
@@ -110,7 +112,10 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   const workspace = yield* ports.workspaces.restore(access, manifest);
   if (!matchesWorkspace(copy, workspace) || workspace.snapshotDigest !== snapshotDigest)
     return yield* failure("snapshot_mismatch", "digest");
-  yield* written(yield* ports.store.workspaces.insert(workspace));
+  // The job's own changes are those since this snapshot.
+  yield* written(
+    yield* ports.store.workspaces.insert({ ...workspace, parentSnapshot: snapshotDigest }),
+  );
 }, publicResult);
 
 const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
@@ -121,7 +126,7 @@ const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
-export function snapshots(ports: ControllerPorts) {
+export function snapshots(ports: ControllerPorts, jobAccess: ReturnType<typeof jobs>["access"]) {
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
   // subagent there, waits for the first download.
@@ -199,17 +204,14 @@ export function snapshots(ports: ControllerPorts) {
       ? (yield* store.snapshots.get(binding.snapshotDigest))?.value
       : undefined;
     // What a person approved for the last snapshot stays approved.
-    const approved = (previous?.entries ?? []).filter(({ approval }) => approval === "exception");
+    const { approved, exceptions: known, digests } = approvedIn(previous);
     // A worker that doesn't know `approved` yet still takes all of it at once.
-    const exceptions = input.exceptions ?? captureExceptions(approved);
+    const exceptions = input.exceptions ?? known;
     const savedAtMs = yield* Clock.currentTimeMillis;
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
     const result = yield* ports.workspaces.capture(access, {
       ...(exceptions && { exceptions }),
-      approved: approved.map((entry) => {
-        const { root, path } = entry;
-        return { root, path, digest: fingerprint(entry) };
-      }),
+      approved: digests,
       // Only a person can be asked. Nobody else's save waits for an answer.
       leaveOut: actor.kind === "client" ? "unsavable" : "unapproved",
     });
@@ -340,5 +342,14 @@ export function snapshots(ports: ControllerPorts) {
     );
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
-  return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };
+  const bringOffloadWork = offloadWork(ports, { lockOf, jobAccess });
+  return {
+    parentFiles,
+    capture,
+    commits,
+    bringCommits,
+    bringChildWork,
+    bringOffloadWork,
+    snapshot,
+  };
 }

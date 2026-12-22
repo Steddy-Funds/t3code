@@ -248,9 +248,18 @@ export const computeTools = [
   ),
   tool(
     "offload_compute",
-    "Run a job on a separate writable copy of a verified snapshot. Only its output comes back, so have it print any diff or file you need.",
+    "Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself. Files it changed stay there until you call bring_offload_work.",
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.offload(a, i),
+  ),
+  tool(
+    "bring_offload_work",
+    "Get the files that a job of offload_compute changed, once it has exited. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. Do it before that sandbox ends, since its files end with it.",
+    ComputeJobInput.mapFields(Struct.omit(["threadId"])),
+    (s, a, i) =>
+      s
+        .bringOffloadWork(a, i)
+        .pipe(Effect.map((work) => (work.branch || work.problem ? work : { changes: "none" }))),
   ),
   tool(
     "list_compute_runs",

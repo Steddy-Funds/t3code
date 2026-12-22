@@ -67,6 +67,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
 
   const provider: SandboxProvider = {
     label: "Docker Sandboxes",
+    local: true,
     supports: isCommandAvailable(command).pipe(
       Effect.provideContext(services),
       Effect.map((found) => ({ inventory: found, create: found })),

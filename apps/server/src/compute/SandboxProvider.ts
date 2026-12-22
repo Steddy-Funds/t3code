@@ -30,6 +30,8 @@ export interface SandboxRow {
 
 export interface SandboxProvider {
   readonly label: string;
+  /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
+  readonly local: boolean;
   /** Read from the host alone, without contacting the provider. */
   readonly supports: Effect.Effect<{ readonly inventory: boolean; readonly create: boolean }>;
   /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */

@@ -8,6 +8,7 @@ import type {
   ComputeWorkerResult,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Queue from "effect/Queue";
@@ -34,6 +35,8 @@ export interface WorkerPipe {
   readonly incoming: Stream.Stream<Uint8Array, unknown>;
   readonly send: FrameSink;
   readonly target: ComputeTargetRef;
+  /** How long the guest may take to say that it is ready. */
+  readonly within?: Duration.Input;
 }
 
 export interface ConnectedWorker {
@@ -201,7 +204,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
 
   yield* Deferred.await(ready).pipe(
     Effect.timeoutOrElse({
-      duration: "30 seconds",
+      duration: pipe.within ?? "30 seconds",
       orElse: () => Effect.fail(failure("unavailable", "channel")),
     }),
   );

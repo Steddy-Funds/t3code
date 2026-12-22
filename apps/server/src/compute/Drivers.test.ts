@@ -76,7 +76,7 @@ const host = Effect.fn(function* () {
         cat boot >&2
         read -r line && echo "released $line" >> calls
         [ -e worker.mjs ] || exit 1
-        exec '${process.execPath}' worker.mjs "$*" ;;
+        exec '${process.execPath}' worker.mjs "$*" "$line" ;;
     esac`,
   );
   yield* script(
@@ -106,6 +106,7 @@ const host = Effect.fn(function* () {
     sbx: file("sbx"),
     boat: file("boat"),
     worker: new TextEncoder().encode("worker"),
+    node: () => Effect.succeed(file("node.tar")),
   }).pipe(Effect.provide(ServerConfig.layerTest(folder, folder)));
   const calls = Effect.promise(async () =>
     (await NodeFSP.readFile(file("calls"), "utf8")).split("\n").filter((line) => line !== ""),
@@ -148,37 +149,36 @@ const host = Effect.fn(function* () {
   };
 });
 
-/** A guest that installs and answers, in place of the real one. It lives as long as its pipe. */
+/** A guest that takes its archives and answers, in place of the real one. It lives as long as its pipe. */
 const WORKER = `
 import * as fs from "node:fs";
-const script = process.argv[2];
-const [, targetId, generation] = /supervise (\\S+) (\\d+)/.exec(script) ?? [];
-if (!targetId) {
-  process.stdin.resume().on("end", () => {
+const [, targetId, generation] = /supervise (\\S+) (\\d+)/.exec(process.argv[2]) ?? [];
+const [, worker, node] = process.argv[3].split(" ").map(Number);
+const target = { targetId, generation: Number(generation) };
+const say = (frame) => console.log(JSON.stringify(frame));
+let archives = worker + node;
+let held = "";
+process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
+  if (archives > 0) {
+    archives -= data.length;
+    if (archives > 0) return;
+    fs.writeFileSync("pid", String(process.pid));
     fs.appendFileSync("calls", "installed\\n");
-    if (!fs.existsSync("stuck")) process.exit(0);
-  });
-  setInterval(() => {}, 1000);
-} else {
-  const target = { targetId, generation: Number(generation) };
-  const say = (frame) => console.log(JSON.stringify(frame));
-  fs.writeFileSync("pid", String(process.pid));
-  say({ kind: "ready", version: 1, target });
-  let held = "";
-  process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
-    const lines = (held + data).split("\\n");
-    held = lines.pop();
-    for (const line of lines) {
-      const { version, operationId } = JSON.parse(line);
-      const total = { cpuMillicores: 1000, memoryBytes: 1024, diskBytes: 1024 };
-      const sample = { sampledAtMs: 1, receivedAtMs: 1, total, available: total };
-      say({ kind: "result", version, operationId, target, result: { kind: "sample", sample } });
-    }
-  });
-}
+    if (!fs.existsSync("stuck")) say({ kind: "ready", version: 1, target });
+    return;
+  }
+  const lines = (held + data).split("\\n");
+  held = lines.pop();
+  for (const line of lines) {
+    const { version, operationId } = JSON.parse(line);
+    const total = { cpuMillicores: 1000, memoryBytes: 1024, diskBytes: 1024 };
+    const sample = { sampledAtMs: 1, receivedAtMs: 1, total, available: total };
+    say({ kind: "result", version, operationId, target, result: { kind: "sample", sample } });
+  }
+});
 `;
 const bootOf = (id: string, uptime = 9999) =>
-  `t3-boot ${id}d0f081b-6b5f-4811-ad95-e963dae24b7a ${uptime.toFixed(2)}\n`;
+  `t3-boot ${id}d0f081b-6b5f-4811-ad95-e963dae24b7a ${uptime.toFixed(2)} x86_64 none\n`;
 
 type Drivers = Effect.Success<ReturnType<typeof make>>;
 const routeTo = Effect.fn(function* (drivers: Drivers, provider: ComputeProvider) {
@@ -300,7 +300,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       });
       const older = yield* attempt({ boot: bootOf("7") });
       yield* older.stopped;
-      assert.include(yield* older.calls, "released go");
+      assert.include(yield* older.calls, "released go 6 0");
 
       // Its exec started it: the guest booted after the listing that called it running.
       const woken = yield* attempt({ boot: bootOf("7", 0) });
@@ -320,6 +320,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     const parts = yield* host();
     const { start, write } = parts;
     yield* write("worker.mjs", WORKER);
+    yield* write("node.tar", "node");
     yield* write("boot", bootOf("7"));
     const { target, name } = yield* Effect.gen(function* () {
       const drivers = yield* start;
@@ -350,6 +351,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const { drivers, route, channel } = yield* attach;
       const [first, second] = yield* Effect.all([channel, channel], { concurrency: 2 });
       assert.strictEqual(first, second);
+      assert.include(yield* since, "released go 6 4");
       assert.equal(count(yield* since, "installed"), 1);
       const [row] = yield* drivers.inventory(route);
       assert.deepInclude(row, { generation: target.generation, connection: "ready" });

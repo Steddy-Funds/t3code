@@ -86,6 +86,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
 
   const provider: SandboxProvider = {
     label: "Boat",
+    local: false,
     supports: isCommandAvailable(command).pipe(
       Effect.provideContext(services),
       Effect.map((found) => ({ inventory: found, create: found })),
@@ -110,10 +111,16 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       const claimed = list.pipe(
         Effect.map((rows) => rows.filter((row) => row.claim === operationId)),
       );
-      if ((yield* claimed).length) return yield* failure("request_conflict", "idempotency");
-      const limits = yield* readLimits(yield* boat(["limits", "--all"])).pipe(
-        Effect.mapError(protocol),
+      const [earlier, limits] = yield* Effect.all(
+        [
+          claimed,
+          boat(["limits", "--all"]).pipe(
+            Effect.flatMap((text) => readLimits(text).pipe(Effect.mapError(protocol))),
+          ),
+        ],
+        { concurrency: 2 },
       );
+      if (earlier.length) return yield* failure("request_conflict", "idempotency");
       // Past the plan's included starts, Boat charges for the start itself. No quote covers that.
       if (limits.nextStartDollars > 0) return yield* failure("budget_exceeded", "cap");
       yield* claim(operationId);

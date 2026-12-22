@@ -22284,6 +22284,7 @@
   "edfb141ca677f953": "Usuń zapis wątku",
   "2d62a91fce7f716d": "Agenci mogą czytać wcześniejsze wersje zapisu. Jeśli trafiło tam coś prywatnego, wklej link wątku, aby trwale usunąć jego zapis i historię.",
   "f471d18a902162d5": "Nie udało się usunąć zapisu. Sprawdź, czy wątek go ma i czy Cloudflare jest nadal połączone, a potem spróbuj ponownie.",
+  "957b5de1c5b1e27b": "Usunięto tutaj, ale inne konto Cloudflare nadal ma kopię. Wpisz powyżej identyfikator i token tego konta, a potem usuń zapis ponownie.",
   "f38d103b7e6e9ab1": "Zapis usunięty.",
   "e809d1363ba12a5d": "Wklej link wątku z tego komputera.",
   "41db5e5c2d7aa34e": "Link wątku",

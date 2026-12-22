@@ -20501,6 +20501,7 @@
   "edfb141ca677f953": "Remove a thread's record",
   "2d62a91fce7f716d": "Agents can read earlier versions of a record. If something private got into one, paste the thread's link to delete its record and history for good.",
   "f471d18a902162d5": "Could not remove the record. Check that the thread has one and that Cloudflare is still connected, then try again.",
+  "957b5de1c5b1e27b": "Removed here, but another Cloudflare account still has a copy. Enter that account's ID and token above, then remove the record again.",
   "f38d103b7e6e9ab1": "Record removed.",
   "e809d1363ba12a5d": "Paste the link of a thread on this machine.",
   "41db5e5c2d7aa34e": "Thread link",

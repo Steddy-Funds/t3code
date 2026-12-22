@@ -1,10 +1,13 @@
 import {
   isSecretReference,
+  ThreadRecordRemoveError,
   type EnvironmentId,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
@@ -131,7 +134,9 @@ function ThreadRecordForm({ environmentId }: { readonly environmentId: Environme
   );
 }
 
-type Removal = "idle" | "removing" | "removed" | "failed";
+type Removal = "idle" | "removing" | "removed" | "otherAccount" | "failed";
+
+const isRemoveError = Schema.is(ThreadRecordRemoveError);
 
 function RemoveThreadRecord({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
@@ -158,8 +163,14 @@ function RemoveThreadRecord({ environmentId }: { readonly environmentId: Environ
     if (confirmed !== true) return;
     setRemoval("removing");
     const result = await removeThreadRecord({ environmentId, input: { threadId } });
-    if (result._tag === "Success") setLink("");
-    setRemoval(result._tag === "Success" ? "removed" : "failed");
+    if (result._tag === "Success") {
+      setLink("");
+      setRemoval("removed");
+      return;
+    }
+    const error = squashAtomCommandFailure(result);
+    const isElsewhere = isRemoveError(error) && error.reason === "otherAccount";
+    setRemoval(isElsewhere ? "otherAccount" : "failed");
   };
 
   return (
@@ -171,6 +182,10 @@ function RemoveThreadRecord({ environmentId }: { readonly environmentId: Environ
         removal === "failed" ? (
           <span role="alert" className="text-destructive">
             {gt`Could not remove the record. Check that the thread has one and that Cloudflare is still connected, then try again.`}
+          </span>
+        ) : removal === "otherAccount" ? (
+          <span role="alert" className="text-destructive">
+            {gt`Removed here, but another Cloudflare account still has a copy. Enter that account's ID and token above, then remove the record again.`}
           </span>
         ) : removal === "removed" ? (
           <span role="status">{gt`Record removed.`}</span>

@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
           parents,
           updatedAt: artifact.updatedAt,
           behind: artifact.dueAt !== null,
-          cloudflare: !(yield* cloudflare.connected)
+          cloudflare: Option.isNone(yield* cloudflare.account)
             ? ("off" as const)
             : artifact.saveError !== null
               ? ("failing" as const)
@@ -154,7 +154,11 @@ const make = Effect.gen(function* () {
         const { threadId, artifact } = yield* locate(input.threadId);
         const { note, version } = input;
         const behind = artifact.writtenRevision < artifact.revision;
-        if (!(yield* folder.exists(threadId))) {
+        if (
+          !(yield* folder
+            .holds(threadId, artifact.writtenCommit)
+            .pipe(Effect.mapError(unavailable)))
+        ) {
           if (!behind) yield* artifacts.rebuild(threadId).pipe(Effect.mapError(unavailable));
           return yield* noRecord("The history is being put together. Try again in a minute.");
         }

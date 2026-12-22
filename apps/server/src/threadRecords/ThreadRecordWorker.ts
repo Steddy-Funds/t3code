@@ -9,8 +9,6 @@ import {
   type ThreadRecord,
   ThreadRecordRemoveError,
 } from "@t3tools/contracts";
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
-import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -40,6 +38,7 @@ import {
   type RecordEntry,
   renderRecord,
 } from "./threadRecordText.ts";
+import { pageInput, shorten, writtenOut } from "./userWords.ts";
 
 /** The user's order: one writer, on the first of these that can run. */
 const WRITERS: ReadonlyArray<ModelSelection> = [
@@ -96,54 +95,10 @@ const isNoise = (message: OrchestrationV2ConversationMessage) =>
   message.notification !== undefined ||
   message.idleCompaction !== undefined ||
   message.workflowScript === true ||
-  message.text.trim() === "" ||
+  (message.text.trim() === "" && (message.context?.records.length ?? 0) === 0) ||
   /^\/\w+$/u.test(message.text.trim());
 
-/** How orch hands over the comments the user left on a page or gallery: numbered, with the place. */
-const PAGE_COMMENTS = /Review of \d+ comments? \([^]*?\n\s*1\. \[/u;
-
-const asPassage = (text: string) => `\n${text.trim().replace(/^/gmu, "> ")}\n`;
-
-/**
- * A user's message with what they attached written out. A comment on an image, a diff or a page,
- * and a passage they quote, sit beside the text, which holds only a label for them.
- */
-function writtenOut({ text, context }: OrchestrationV2ConversationMessage): string {
-  const attached = new Map<string, string>();
-  for (const record of context?.records ?? []) {
-    // Of a kind this server does not know.
-    if ("payload" in record) continue;
-    if (record.kind === "review-comment" && record.text.trim() !== "") {
-      attached.set(
-        record.contextId,
-        `\n[comment on ${record.filePath}, ${record.rangeLabel}]\n${record.text.trim()}\n`,
-      );
-    } else if (record.kind === "preview-annotation" && record.comment.trim() !== "") {
-      const place = `${record.pageTitle || record.pageUrl}, ${record.targetSummary}`;
-      attached.set(record.contextId, `\n[comment on ${place}]\n${record.comment.trim()}\n`);
-    }
-  }
-  const named = new Set<string>();
-  const body = replaceComposerContextReferences(text, (reference) => {
-    named.add(reference.contextId);
-    return attached.get(reference.contextId) ?? `[${reference.label}]`;
-  });
-  let result = "";
-  let end = 0;
-  for (const { citation, start, end: next } of collectAssistantCitations(body)) {
-    result += `${body.slice(end, start)}${asPassage(citation.text)}${citation.comment ?? ""}`;
-    end = next;
-  }
-  const unnamed = [...attached].filter(([id]) => !named.has(id)).map(([, comment]) => comment);
-  return `${result}${body.slice(end)}${unnamed.join("")}`;
-}
-
 const iso = (at: DateTime.Utc) => DateTime.formatIso(at);
-/** Keeps both ends: a report's outcome is as often in its last lines as its first. */
-const shorten = (text: string, max: number) =>
-  text.length <= max
-    ? text
-    : `${text.slice(0, Math.ceil(max * 0.7)).toWellFormed()}\n[…]\n${text.slice(-Math.floor(max * 0.3)).toWellFormed()}`;
 
 interface CursorEntry extends RecordEntry {
   readonly source:
@@ -222,8 +177,9 @@ function readEntries(
       ];
     }
     if (isUserMessage(message)) return ["user", writtenOut(message)];
-    if (PAGE_COMMENTS.test(message.text)) return ["page comments", message.text];
     if (message.context?.guest !== undefined) return ["guest", message.text];
+    const page = pageInput(message.text);
+    if (page !== null) return ["page comments", page];
     return [
       message === opening && cursor.readThrough === null ? "brief" : "other agent",
       message.text,
@@ -309,8 +265,11 @@ function readEntries(
   return entries.toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
-const maxChars = (kind: RecordEntry["kind"], other: number) =>
-  kind === "agent" || kind === "other agent" || kind === "guest" ? other : USER_CHARS;
+const maxChars = (kind: RecordEntry["kind"], other: number) => {
+  // Its parts have their own limits.
+  if (kind === "user") return BATCH_CHARS;
+  return kind === "agent" || kind === "other agent" || kind === "guest" ? other : USER_CHARS;
+};
 
 const titleOf = (thread: { readonly title: string } | null) =>
   scrubSecrets(thread?.title ?? "Deleted thread");
@@ -352,10 +311,10 @@ function advance(
 }
 
 /**
- * Where to go on after taking a copy from Cloudflare. A restored thread numbers its next turns
- * from where the backup ended, so only turns the copy can have seen, by time, count as read.
+ * Where to go on reading. A thread that was restored from a backup, or deleted and imported anew,
+ * numbers its turns again, so only turns the record can have seen, by time, count as read.
  */
-const cursorAfterRestore = (
+const cursorFor = (
   cursor: ThreadRecord["cursor"],
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): ThreadRecord["cursor"] => {
@@ -379,6 +338,9 @@ export class ThreadRecordWorker extends Context.Service<
     readonly remove: (threadId: ThreadId) => Effect.Effect<void, ThreadRecordRemoveError>;
   }
 >()("t3/threadRecords/ThreadRecordWorker") {}
+
+const isSameRepo = (a: ThreadArtifacts.SavedRepo, b: ThreadArtifacts.SavedRepo) =>
+  a.account === b.account && a.repo === b.repo;
 
 type WorkError = ThreadArtifacts.ThreadArtifactsError | ProjectionStore.ProjectionStoreV2Error;
 
@@ -474,12 +436,7 @@ const make = Effect.gen(function* () {
 
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
     const stored = artifact.record ?? EMPTY_RECORD;
-    const latestRun = runs.reduce((highest, { ordinal }) => Math.max(highest, ordinal), 0);
-    // Fewer turns than were read: the thread was deleted and imported anew, or restored.
-    const record =
-      latestRun < stored.cursor.runOrdinal
-        ? { ...stored, cursor: cursorAfterRestore(stored.cursor, runs) }
-        : stored;
+    const record = { ...stored, cursor: cursorFor(stored.cursor, runs) };
     const pending = runs.filter((run) => run.ordinal > record.cursor.runOrdinal);
     const readable = runs
       .filter((run) => run.ordinal > record.cursor.runOrdinal - LATE_TURNS)
@@ -506,7 +463,7 @@ const make = Effect.gen(function* () {
     const cursor = advance(record.cursor, batch, (id) => openIds.get(id) ?? 0, !rest);
 
     if (artifact.record === null) {
-      const fromUser = entries.filter(({ kind }) => kind === "user");
+      const fromUser = entries.filter(({ kind, text }) => kind === "user" && text !== "");
       const asked = entries.filter(({ kind }) => kind === "user" || kind === "brief");
       const chars = asked.reduce((total, { text }) => total + text.length, 0);
       if (fromUser.length === 0 || (fromUser.length < 2 && chars < LONG_REQUEST_CHARS)) {
@@ -514,7 +471,9 @@ const make = Effect.gen(function* () {
       }
     }
     const matters =
-      batch.some(({ kind }) => !["agent", "other agent", "guest"].includes(kind)) ||
+      batch.some(
+        ({ kind, text }) => text !== "" && !["agent", "other agent", "guest"].includes(kind),
+      ) ||
       (batch.some(({ text }) => text !== "") &&
         (record.asks.some(isUnfinished) || !record.cursor.caughtUp));
     if (!matters) {
@@ -547,17 +506,36 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** A new one after each removal: Cloudflare may still answer for the deleted one for a while. */
+  const repoOf = ({ threadId, generation }: ThreadArtifacts.ThreadArtifact) =>
+    folder
+      .repoName(threadId)
+      .pipe(Effect.map((name) => (generation === 0 ? name : `${name}-${generation}`)));
+
   const save = Effect.fn("ThreadRecordWorker.save")(function* (
     artifact: ThreadArtifacts.ThreadArtifact,
   ) {
-    const { threadId } = artifact;
+    const { threadId, savedRepos } = artifact;
+    // An older folder was put in its place: the next write brings back what it lacks.
+    if (!(yield* folder.holds(threadId, artifact.writtenCommit))) {
+      return yield* artifacts.rebuild(threadId);
+    }
+    const account = yield* cloudflare.account;
+    if (Option.isNone(account)) return;
+    const saved = { account: account.value, repo: yield* repoOf(artifact) };
+    // Noted before the repository exists, so removal always finds it.
+    if (!savedRepos.some((other) => isSameRepo(other, saved))) {
+      yield* artifacts.savingTo(threadId, [...savedRepos, saved]);
+    }
     const thread = yield* projections.findThread(threadId);
     const remote = yield* cloudflare.remote({
-      repo: yield* folder.repoName(threadId),
+      ...saved,
       description: titleOf(thread).slice(0, 200),
     });
     if (Option.isNone(remote)) return;
-    const result = yield* folder.push(artifact, remote.value);
+    const result = yield* folder.push(artifact, remote.value, (commit) =>
+      artifacts.pushing(threadId, commit),
+    );
     if (result._tag === "Pushed") {
       // The folder holds what was last written, which may be behind the database by now.
       return yield* artifacts.saved({
@@ -576,7 +554,7 @@ const make = Effect.gen(function* () {
         record:
           result.record === null
             ? null
-            : { ...result.record, cursor: cursorAfterRestore(result.record.cursor, runs) },
+            : { ...result.record, cursor: cursorFor(result.record.cursor, runs) },
         dueAt: DateTime.toEpochMillis(now),
         now: iso(now),
       }),
@@ -584,8 +562,13 @@ const make = Effect.gen(function* () {
   });
 
   /** Commits what changed, version by version. */
-  const write = Effect.fn("ThreadRecordWorker.write")(function* (threadId: ThreadId) {
-    if (!(yield* folder.exists(threadId))) yield* artifacts.rebuild(threadId);
+  const write = Effect.fn("ThreadRecordWorker.write")(function* ({
+    threadId,
+    writtenCommit,
+  }: ThreadArtifacts.ThreadArtifact) {
+    if (writtenCommit !== null && !(yield* folder.holds(threadId, writtenCommit))) {
+      yield* artifacts.rebuild(threadId);
+    }
     const snapshot = yield* artifacts.snapshot(threadId);
     if (Option.isNone(snapshot)) return;
     const { artifact, versions } = snapshot.value;
@@ -616,7 +599,7 @@ const make = Effect.gen(function* () {
     const retryAt = now + RETRY_MS;
     for (const artifact of yield* artifacts.unwritten(now)) {
       const { threadId } = artifact;
-      yield* write(threadId).pipe(
+      yield* write(artifact).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not write a thread record folder", { threadId, cause }).pipe(
             Effect.andThen(artifacts.writeFailed(threadId, retryAt)),
@@ -624,7 +607,7 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-    if (!(yield* cloudflare.connected)) return;
+    if (Option.isNone(yield* cloudflare.account)) return;
     for (const artifact of yield* artifacts.unsaved(now)) {
       const { threadId } = artifact;
       yield* save(artifact).pipe(
@@ -648,15 +631,22 @@ const make = Effect.gen(function* () {
       if (Option.isNone(artifact)) {
         return yield* new ThreadRecordRemoveError({ reason: "notFound" });
       }
-      const connected = yield* cloudflare.connected;
-      if (!connected && artifact.value.savedCommit !== null) {
+      const { savedRepos, generation } = artifact.value;
+      const account = yield* cloudflare.account;
+      if (Option.isNone(account) && savedRepos.length > 0) {
         return yield* new ThreadRecordRemoveError({ reason: "notConnected" });
       }
-      yield* cloudflare
-        .remove(yield* folder.repoName(threadId))
-        .pipe(
+      const elsewhere = savedRepos.filter((saved) => saved.account !== Option.getOrNull(account));
+      if (Option.isSome(account)) {
+        // A database restored from a backup may not know it saved there.
+        const current = { account: account.value, repo: yield* repoOf(artifact.value) };
+        const here = savedRepos.filter(
+          (saved) => saved.account === account.value && !isSameRepo(saved, current),
+        );
+        yield* Effect.forEach([current, ...here], cloudflare.remove).pipe(
           Effect.mapError((cause) => new ThreadRecordRemoveError({ reason: "cloudflare", cause })),
         );
+      }
       yield* folder.remove(threadId);
       // From here on, so the removed text is not simply written down again from the thread.
       const { runs, messages } = yield* projections.getThreadRecords(
@@ -673,6 +663,8 @@ const make = Effect.gen(function* () {
       yield* artifacts.startOver({
         threadId,
         now,
+        generation: generation + 1,
+        savedRepos: elsewhere,
         record: {
           ...EMPTY_RECORD,
           cursor: {
@@ -689,6 +681,9 @@ const make = Effect.gen(function* () {
           },
         },
       });
+      if (elsewhere.length > 0) {
+        return yield* new ThreadRecordRemoveError({ reason: "otherAccount" });
+      }
     },
     Effect.mapError((cause) =>
       isRemoveError(cause) ? cause : new ThreadRecordRemoveError({ reason: "storage", cause }),

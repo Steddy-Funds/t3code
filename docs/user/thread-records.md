@@ -2,8 +2,8 @@
 
 T3 Code keeps a record of each thread you write in: the goal, everything you asked for with its
 status, what you decided, your comments, ideas and concerns, and the questions still waiting for you.
-That includes comments you leave on images, code and pages, and passages you quote. Agents read it to check
-themselves, so an ask from early in a long thread is not forgotten.
+That includes comments you leave on images, code and pages, and on passages you quote. Agents read it
+to check themselves, so an ask from early in a long thread is not forgotten.
 
 ## See a record
 
@@ -12,7 +12,7 @@ It links the record as a Markdown file you can open.
 
 Each ask is **not started**, **in progress**, **put off**, **built** or **dropped**, with your own
 words and the date. An ask counts as built only with proof such as a pull request, and only your
-words can drop one. If a record is wrong, say so in the thread and the next update corrects it.
+words can drop one, not a reviewer's comment or a passage you attached. If a record is wrong, say so in the thread and the next update corrects it.
 
 ## When it is written
 
@@ -34,7 +34,9 @@ or a checklist, beside its own thread's record.
 
 Nothing written in a record is overwritten for good. Every update, and every note an agent adds,
 changes or deletes, is a version of its own. Ask an agent what a record said last week, or what was
-in a note that is gone. An agent can add versions, but cannot change or remove one.
+in a note that is gone. T3 Code's tools let an agent add versions, never change or remove one. An agent
+with access to your files could still edit the folder on the machine, so
+[save records to Cloudflare](#save-records-to-cloudflare) to keep the history out of its reach.
 
 ## Save records to Cloudflare
 
@@ -59,11 +61,12 @@ private detail, so do not connect Cloudflare if your threads must stay on your m
 Because earlier versions stay, so does anything private that got into one. To delete a record with
 its notes and whole history, copy the thread's link, open **Settings → Threads → Thread records**,
 paste it under **Remove a thread's record**, and select **Remove**. This deletes it from the machine
-and from Cloudflare, and cannot be undone. A new record starts from that moment. The messages in the
+and from Cloudflare, which can take a while to finish, and cannot be undone. A new record starts from that moment. The messages in the
 thread itself stay.
 
 Agents have no tool for this. If the record was saved to Cloudflare, its account ID and token must
-still be set.
+still be set. If you saved it to more than one account, T3 Code tells you when a copy is left: enter
+that account's ID and token, then remove the record again.
 
 ## Turn records off
 

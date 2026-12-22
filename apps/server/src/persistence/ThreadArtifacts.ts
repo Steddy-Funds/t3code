@@ -12,6 +12,10 @@ import { PersistenceDecodeError, PersistenceSqlError } from "./Errors.ts";
 
 export type ThreadArtifactsError = PersistenceSqlError | PersistenceDecodeError;
 
+/** A Cloudflare repository that may hold this record. */
+const SavedRepo = Schema.Struct({ account: Schema.String, repo: Schema.String });
+export type SavedRepo = typeof SavedRepo.Type;
+
 export const ThreadArtifact = Schema.Struct({
   threadId: ThreadId,
   /** Null until the thread has enough in it to be worth a record. */
@@ -24,6 +28,11 @@ export const ThreadArtifact = Schema.Struct({
   writtenCommit: Schema.NullOr(Schema.String),
   /** The commit Cloudflare is known to hold. Another one there means a newer copy. */
   savedCommit: Schema.NullOr(Schema.String),
+  /** The commit a push last tried to send. Cloudflare may hold it even when no answer came. */
+  pushingCommit: Schema.NullOr(Schema.String),
+  /** Counts how often the user removed the record. */
+  generation: Schema.Int,
+  savedRepos: Schema.Array(SavedRepo),
   saveError: Schema.NullOr(Schema.String),
   /** Counts what happened in the thread, so an update can tell whether more came in meanwhile. */
   activity: Schema.Int,
@@ -38,6 +47,7 @@ export type ThreadArtifact = typeof ThreadArtifact.Type;
 const StoredArtifact = Schema.Struct({
   ...ThreadArtifact.fields,
   record: Schema.NullOr(Schema.String),
+  savedRepos: Schema.fromJsonString(Schema.Array(SavedRepo)),
 });
 
 export const ThreadArtifactNote = Schema.Struct({ name: Schema.String, text: Schema.String });
@@ -141,11 +151,23 @@ export class ThreadArtifacts extends Context.Service<
     readonly startOver: (input: {
       readonly threadId: ThreadId;
       readonly record: ThreadRecord;
+      readonly generation: number;
+      /** Repositories elsewhere that still hold the removed record. */
+      readonly savedRepos: ReadonlyArray<SavedRepo>;
       readonly now: string;
     }) => Effect.Effect<void, ThreadArtifactsError>;
     readonly writeFailed: (
       threadId: ThreadId,
       retryAt: number,
+    ) => Effect.Effect<void, ThreadArtifactsError>;
+    /** Notes every repository the record may be in, before anything is sent there. */
+    readonly savingTo: (
+      threadId: ThreadId,
+      savedRepos: ReadonlyArray<SavedRepo>,
+    ) => Effect.Effect<void, ThreadArtifactsError>;
+    readonly pushing: (
+      threadId: ThreadId,
+      commit: string,
     ) => Effect.Effect<void, ThreadArtifactsError>;
     readonly saved: (input: {
       readonly threadId: ThreadId;
@@ -159,7 +181,8 @@ export class ThreadArtifacts extends Context.Service<
     }) => Effect.Effect<void, ThreadArtifactsError>;
     /**
      * Goes on from a copy on Cloudflare that this database does not know, as after a restore from
-     * a backup. Notes changed here since the last save stay. A null record keeps the one here.
+     * a backup. Notes changed or deleted here since the last save stay so. A null record keeps the
+     * one here.
      */
     readonly adopt: (input: {
       readonly threadId: ThreadId;
@@ -196,6 +219,7 @@ const readable = <Row extends { readonly threadId: ThreadId }, A, E>(
     ),
   ).pipe(Effect.map(Arr.getSomes));
 
+const encodeRepos = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(SavedRepo)));
 const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(ThreadRecord));
 
 const make = Effect.gen(function* () {
@@ -211,6 +235,9 @@ const make = Effect.gen(function* () {
       saved_revision INTEGER NOT NULL DEFAULT 0,
       written_commit TEXT,
       saved_commit TEXT,
+      pushing_commit TEXT,
+      generation INTEGER NOT NULL DEFAULT 0,
+      saved_repos TEXT NOT NULL DEFAULT '[]',
       save_error TEXT,
       save_retry_at INTEGER,
       write_retry_at INTEGER,
@@ -251,7 +278,9 @@ const make = Effect.gen(function* () {
   const columns = sql.literal(`
     thread_id AS "threadId", record_json AS "record", revision AS "revision",
     written_revision AS "writtenRevision", saved_revision AS "savedRevision",
-    written_commit AS "writtenCommit", saved_commit AS "savedCommit", save_error AS "saveError", failures AS "failures", activity AS "activity", due_at AS "dueAt",
+    written_commit AS "writtenCommit", saved_commit AS "savedCommit",
+    pushing_commit AS "pushingCommit", generation AS "generation", saved_repos AS "savedRepos",
+    save_error AS "saveError", failures AS "failures", activity AS "activity", due_at AS "dueAt",
     updated_at AS "updatedAt"
   `);
   const find = SqlSchema.findOneOption({
@@ -306,7 +335,8 @@ const make = Effect.gen(function* () {
     Result: StoredArtifact,
     execute: (now) => sql`
       SELECT ${columns} FROM thread_artifacts
-      WHERE saved_revision < written_revision AND COALESCE(save_retry_at, 0) <= ${now}
+      WHERE written_commit IS NOT saved_commit AND written_commit IS NOT NULL
+        AND written_revision = revision AND COALESCE(save_retry_at, 0) <= ${now}
       ORDER BY updated_at DESC LIMIT 5
     `,
   });
@@ -459,7 +489,7 @@ const make = Effect.gen(function* () {
         yield* sql`UPDATE thread_artifact_versions SET committed = 0 WHERE thread_id = ${threadId}`;
         yield* sql`
           UPDATE thread_artifacts
-          SET written_revision = -1, saved_revision = -1, write_retry_at = NULL, save_retry_at = NULL
+          SET written_revision = -1, write_retry_at = NULL, save_retry_at = NULL
           WHERE thread_id = ${threadId}
         `;
       },
@@ -467,13 +497,15 @@ const make = Effect.gen(function* () {
       Effect.mapError(toError("ThreadArtifacts.rebuild")),
     ),
     startOver: Effect.fn("ThreadArtifacts.startOver")(
-      function* ({ threadId, record, now }) {
+      function* ({ threadId, record, generation, savedRepos, now }) {
         yield* sql`DELETE FROM thread_artifact_versions WHERE thread_id = ${threadId}`;
         yield* sql`DELETE FROM thread_artifact_notes WHERE thread_id = ${threadId}`;
         yield* sql`DELETE FROM thread_artifacts WHERE thread_id = ${threadId}`;
         yield* sql`
-          INSERT INTO thread_artifacts (thread_id, record_json, created_at, updated_at)
-          VALUES (${threadId}, ${yield* encodeRecord(record)}, ${now}, ${now})
+          INSERT INTO thread_artifacts
+            (thread_id, record_json, generation, saved_repos, created_at, updated_at)
+          VALUES (${threadId}, ${yield* encodeRecord(record)}, ${generation},
+            ${yield* encodeRepos(savedRepos)}, ${now}, ${now})
         `;
       },
       sql.withTransaction,
@@ -514,12 +546,29 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(toError("ThreadArtifacts.writeFailed")),
     ),
+    savingTo: Effect.fn("ThreadArtifacts.savingTo")(
+      function* (threadId, savedRepos) {
+        yield* sql`
+          UPDATE thread_artifacts SET saved_repos = ${yield* encodeRepos(savedRepos)}
+          WHERE thread_id = ${threadId}
+        `;
+      },
+      Effect.mapError(toError("ThreadArtifacts.savingTo")),
+    ),
+    pushing: Effect.fn("ThreadArtifacts.pushing")(
+      function* (threadId, commit) {
+        yield* sql`
+          UPDATE thread_artifacts SET pushing_commit = ${commit} WHERE thread_id = ${threadId}
+        `;
+      },
+      Effect.mapError(toError("ThreadArtifacts.pushing")),
+    ),
     saved: Effect.fn("ThreadArtifacts.saved")(
       function* ({ threadId, revision, commit }) {
         yield* sql`
           UPDATE thread_artifacts
-          SET saved_revision = ${revision}, saved_commit = ${commit}, save_error = NULL,
-            save_retry_at = NULL
+          SET saved_revision = ${revision}, saved_commit = ${commit}, written_commit = ${commit},
+            pushing_commit = NULL, save_error = NULL, save_retry_at = NULL
           WHERE thread_id = ${threadId}
         `;
         yield* sql`
@@ -552,7 +601,7 @@ const make = Effect.gen(function* () {
           UPDATE thread_artifacts
           SET record_json = COALESCE(${record}, record_json),
             revision = MAX(revision, ${input.revision}) + 1,
-            written_revision = -1, saved_revision = -1, saved_commit = ${input.commit},
+            written_revision = -1, saved_commit = ${input.commit}, pushing_commit = NULL,
             save_error = NULL, save_retry_at = NULL,
             activity = activity + 1, due_at = ${input.dueAt}, updated_at = ${input.now}
           WHERE thread_id = ${input.threadId}
@@ -560,7 +609,12 @@ const make = Effect.gen(function* () {
         for (const { name, text } of input.notes) {
           yield* sql`
             INSERT INTO thread_artifact_notes (thread_id, name, text, revision)
-            VALUES (${input.threadId}, ${name}, ${text}, 0)
+            SELECT thread_id, ${name}, ${text}, 0 FROM thread_artifacts
+            WHERE thread_id = ${input.threadId} AND NOT EXISTS (
+              SELECT 1 FROM thread_artifact_versions AS change
+              WHERE change.thread_id = ${input.threadId} AND change.note = ${name}
+                AND change.revision > saved_revision
+            )
             ON CONFLICT (thread_id, name) DO NOTHING
           `;
         }

@@ -203,7 +203,7 @@ export const ThreadRecordRemoveInput = Schema.Struct({ threadId: ThreadId });
 export class ThreadRecordRemoveError extends Schema.TaggedError<ThreadRecordRemoveError>()(
   "ThreadRecordRemoveError",
   {
-    reason: Schema.Literals(["notFound", "notConnected", "cloudflare", "storage"]),
+    reason: Schema.Literals(["notFound", "notConnected", "cloudflare", "otherAccount", "storage"]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -215,6 +215,8 @@ export class ThreadRecordRemoveError extends Schema.TaggedError<ThreadRecordRemo
         return "This record is also on Cloudflare. Connect Cloudflare to remove it there.";
       case "cloudflare":
         return "Cloudflare did not delete the record's repository. Nothing was removed.";
+      case "otherAccount":
+        return "Removed here. A copy is still in another Cloudflare account: connect that account and remove the record again.";
       case "storage":
         return "The record could not be removed completely. Try again.";
     }

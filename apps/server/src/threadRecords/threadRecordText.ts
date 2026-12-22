@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
+import { ownWords } from "./userWords.ts";
 
 /** One thing that happened in the thread, as the writer model sees it. */
 export interface RecordEntry {
@@ -50,14 +51,9 @@ const clean = (text: string) => oneLine(scrubSecrets(text));
 const written = (text: string) =>
   clean(text.replace(/\s*\((?:in |see )?m\d+(?:, ?m\d+)*\)|\bm\d+: */gu, ""));
 
-/** What the user said in an entry, without the agent's question or a passage they quoted. */
+/** What the user said in an entry, without the agent's question or anything else not theirs. */
 const spoken = ({ kind, text }: RecordEntry) =>
-  text
-    .split("\n")
-    .filter(
-      (line) => !line.startsWith("> ") && !(kind === "user answered" && line.startsWith("Q: ")),
-    )
-    .join("\n");
+  ownWords(kind === "user answered" ? text.replace(/^Q: .*$/gmu, "") : text);
 
 /** `quote` when one of `entries` holds it word for word, else null: a model may invent one. */
 const checkedQuote = (quote: string | null, entries: ReadonlyArray<RecordEntry>) => {

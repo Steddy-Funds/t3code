@@ -20734,6 +20734,7 @@
   "edfb141ca677f953": "Quitar el registro de un hilo",
   "2d62a91fce7f716d": "Los agentes pueden leer versiones anteriores de un registro. Si se coló algo privado, pega el enlace del hilo para eliminar su registro y su historial para siempre.",
   "f471d18a902162d5": "No se pudo quitar el registro. Comprueba que el hilo tenga uno y que Cloudflare siga conectado, y vuelve a intentarlo.",
+  "957b5de1c5b1e27b": "Se quitó aquí, pero otra cuenta de Cloudflare aún tiene una copia. Introduce arriba el ID y el token de esa cuenta y vuelve a quitar el registro.",
   "f38d103b7e6e9ab1": "Registro quitado.",
   "e809d1363ba12a5d": "Pega el enlace de un hilo de este equipo.",
   "41db5e5c2d7aa34e": "Enlace del hilo",

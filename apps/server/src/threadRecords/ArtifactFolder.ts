@@ -81,8 +81,11 @@ export class ArtifactFolder extends Context.Service<
     readonly root: string;
     readonly repoName: (threadId: ThreadId) => Effect.Effect<string>;
     readonly recordPath: (threadId: ThreadId) => Effect.Effect<string>;
-    /** Whether the thread's folder and its history are there. */
-    readonly exists: (threadId: ThreadId) => Effect.Effect<boolean>;
+    /** Whether the folder's history is there and has `commit`; with null, any history. */
+    readonly holds: (
+      threadId: ThreadId,
+      commit: string | null,
+    ) => Effect.Effect<boolean, ArtifactFolderError>;
     /** Commits each version on its own, then brings the files up to the snapshot. */
     readonly write: (
       title: string,
@@ -106,11 +109,13 @@ export class ArtifactFolder extends Context.Service<
      * Adds the folder's history to Cloudflare's. A plain push, which Git refuses when it would
      * drop anything. A copy there that is not `savedCommit` is newer than this database, as after
      * a restore from a backup: both histories are joined, and the newer copy comes back.
+     * `announce` stores a commit before it is sent, so a push nobody could record is known as ours.
      */
-    readonly push: (
-      input: Pick<ThreadArtifact, "threadId" | "writtenCommit" | "savedCommit">,
+    readonly push: <E>(
+      input: Pick<ThreadArtifact, "threadId" | "writtenCommit" | "savedCommit" | "pushingCommit">,
       remote: ArtifactsRemote,
-    ) => Effect.Effect<PushResult, ArtifactFolderError>;
+      announce: (commit: string) => Effect.Effect<void, E>,
+    ) => Effect.Effect<PushResult, ArtifactFolderError | E>;
   }
 >()("t3/threadRecords/ArtifactFolder") {}
 
@@ -146,6 +151,15 @@ const make = Effect.gen(function* () {
         cwd,
         timeout: "60 seconds",
         env: {
+          // Named, because Git would otherwise look for a repository in the folders above.
+          GIT_DIR: path.join(cwd, ".git"),
+          // `init` would write its path into the repository.
+          GIT_WORK_TREE: args[0] === "init" ? undefined : cwd,
+          GIT_INDEX_FILE: undefined,
+          GIT_OBJECT_DIRECTORY: undefined,
+          GIT_ALTERNATE_OBJECT_DIRECTORIES: undefined,
+          GIT_COMMON_DIR: undefined,
+          GIT_NAMESPACE: undefined,
           // The user's own Git setup must not sign, hook into or authenticate these commits.
           GIT_CONFIG_GLOBAL: NO_FILE,
           GIT_CONFIG_NOSYSTEM: "1",
@@ -176,7 +190,8 @@ const make = Effect.gen(function* () {
   });
 
   const commit = Effect.fnUntraced(function* (folder: string, message: string, at?: string) {
-    yield* mustGit("commit", folder, ["add", "--all", "."]);
+    // By name: a file someone put beside them never went through the check for secrets.
+    yield* mustGit("commit", folder, ["add", "--all", "--", RECORD_FILE, DATA_FILE, NOTES_DIR]);
     const unchanged = yield* git("commit", folder, ["diff", "--cached", "--quiet", "HEAD"]);
     if (unchanged.ok) return;
     yield* mustGit(
@@ -187,8 +202,28 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const hasHistory = (folder: string) =>
-    fileSystem.exists(path.join(folder, ".git")).pipe(Effect.orElseSucceed(() => false));
+  const contains = (folder: string, commitId: string) =>
+    git("history", folder, ["merge-base", "--is-ancestor", commitId, "HEAD"]).pipe(
+      Effect.map(({ ok }) => ok),
+    );
+  const holds = Effect.fn("ArtifactFolder.holds")(function* (
+    threadId: ThreadId,
+    commitId: string | null,
+  ) {
+    const folder = yield* folderOf(threadId);
+    const exists = yield* fileSystem
+      .exists(path.join(folder, ".git"))
+      .pipe(Effect.mapError((cause) => new ArtifactFolderError({ operation: "history", cause })));
+    return exists && (yield* contains(folder, commitId ?? "HEAD"));
+  });
+
+  /** Only this worker writes here, so a lock is what a killed Git process left behind. */
+  const unlock = (folder: string) =>
+    Effect.forEach(
+      ["index", "config", "HEAD", "ORIG_HEAD", "packed-refs", "refs/heads/main", PUSHED_REF],
+      (name) => fileSystem.remove(path.join(folder, ".git", `${name}.lock`), { force: true }),
+      { discard: true },
+    ).pipe(Effect.mapError((cause) => new ArtifactFolderError({ operation: "write", cause })));
 
   const write: ArtifactFolder["Service"]["write"] = Effect.fn("ArtifactFolder.write")(
     function* (title, { artifact, notes, versions }) {
@@ -197,12 +232,14 @@ const make = Effect.gen(function* () {
       const notesDir = path.join(folder, NOTES_DIR);
       const dataFile = path.join(folder, DATA_FILE);
       const noteFile = (name: string) => path.join(notesDir, `${name}.md`);
+      yield* fileSystem.makeDirectory(folder, { recursive: true });
+      yield* unlock(folder);
+      // Leaves a repository that is there as it is, and completes one whose start was cut short.
+      yield* mustGit("commit", folder, ["init", "--quiet", "--initial-branch=main"]);
+      // From what was last committed, not what anyone changed in the files since.
+      yield* mustGit("commit", folder, ["reset", "--quiet", "--hard"]);
+      yield* mustGit("commit", folder, ["clean", "--quiet", "-dfx", "--", NOTES_DIR]);
       yield* fileSystem.makeDirectory(notesDir, { recursive: true });
-      // Only this worker writes here, so a lock is what a killed Git process left behind.
-      yield* fileSystem.remove(path.join(folder, ".git", "index.lock"), { force: true });
-      if (!(yield* hasHistory(folder))) {
-        yield* mustGit("commit", folder, ["init", "--quiet", "--initial-branch=main"]);
-      }
       const place = Effect.fnUntraced(function* (record: ThreadRecord | null, revision: number) {
         const names = (yield* fileSystem.readDirectory(notesDir))
           .filter((file) => file.endsWith(".md"))
@@ -269,9 +306,7 @@ const make = Effect.gen(function* () {
     "ArtifactFolder.readVersion",
   )(function* ({ threadId, note, version }) {
     const folder = yield* folderOf(threadId);
-    const known =
-      VERSION.test(version) &&
-      (yield* git("history", folder, ["merge-base", "--is-ancestor", version, "HEAD"])).ok;
+    const known = VERSION.test(version) && (yield* contains(folder, version));
     if (!known) return Option.none();
     const file = note === undefined ? RECORD_FILE : `${NOTES_DIR}/${note}.md`;
     const shown = yield* git("history", folder, ["show", `${version}:${file}`]);
@@ -305,18 +340,18 @@ const make = Effect.gen(function* () {
   });
 
   const push: ArtifactFolder["Service"]["push"] = Effect.fn("ArtifactFolder.push")(function* (
-    { threadId, writtenCommit, savedCommit },
+    { threadId, writtenCommit, savedCommit, pushingCommit },
     remote,
+    announce,
   ) {
     const folder = yield* folderOf(threadId);
+    yield* unlock(folder);
     const resolve = (name: string) =>
       mustGit("push", folder, ["rev-parse", name]).pipe(Effect.map((text) => text.trim()));
-    const contains = (commitId: string) =>
-      git("push", folder, ["merge-base", "--is-ancestor", commitId, "HEAD"]).pipe(
-        Effect.map(({ ok }) => ok),
-      );
-    const add = git("push", folder, ["push", "--quiet", remote.url, "HEAD:refs/heads/main"], {
-      remote,
+    const add = Effect.gen(function* () {
+      yield* announce(yield* resolve("HEAD"));
+      const args = ["push", "--quiet", remote.url, "HEAD:refs/heads/main"];
+      return yield* git("push", folder, args, { remote });
     });
     const pushed = Effect.fnUntraced(function* () {
       const commitId = yield* resolve("HEAD");
@@ -339,9 +374,12 @@ const make = Effect.gen(function* () {
     });
 
     // After a restore from a backup, the folder or Cloudflare can hold what this database forgot.
-    const isOurs = (yield* resolve("HEAD")) === writtenCommit;
+    const isKnown = (commitId: string | null) =>
+      commitId === savedCommit || (commitId !== null && commitId === pushingCommit);
+    const head = yield* resolve("HEAD");
+    const isOurs = head === writtenCommit || head === pushingCommit;
     const lastPush = yield* git("push", folder, ["rev-parse", "--verify", "--quiet", PUSHED_REF]);
-    const agrees = (lastPush.ok ? lastPush.stdout.trim() : null) === savedCommit;
+    const agrees = isKnown(lastPush.ok ? lastPush.stdout.trim() : null);
     if (isOurs && agrees && (yield* add).ok) return yield* pushed();
 
     const heads = yield* mustGit("fetch", folder, ["ls-remote", "--heads", remote.url, "main"], {
@@ -356,16 +394,15 @@ const make = Effect.gen(function* () {
     const copy = yield* resolve("FETCH_HEAD");
     if (isOurs) {
       const same =
-        copy === savedCommit ||
-        (yield* resolve("HEAD^{tree}")) === (yield* resolve(`${copy}^{tree}`));
+        isKnown(copy) || (yield* resolve("HEAD^{tree}")) === (yield* resolve(`${copy}^{tree}`));
       if (same) {
-        if (!(yield* contains(copy))) yield* join("HEAD", copy);
+        if (!(yield* contains(folder, copy))) yield* join("HEAD", copy);
         if ((yield* add).ok) return yield* pushed();
         return yield* new ArtifactFolderError({ operation: "push" });
       }
     }
     // Cloudflare as we left it means the folder is the newer one.
-    const source = copy === savedCommit ? "HEAD" : copy;
+    const source = isKnown(copy) ? "HEAD" : copy;
     const newer = yield* readCopy(folder, source);
     yield* join(source, copy);
     yield* mustGit("push", folder, ["update-ref", PUSHED_REF, copy]);
@@ -378,9 +415,7 @@ const make = Effect.gen(function* () {
     recordPath: Effect.fn("ArtifactFolder.recordPath")(function* (threadId) {
       return path.join(yield* folderOf(threadId), RECORD_FILE);
     }),
-    exists: Effect.fn("ArtifactFolder.exists")(function* (threadId) {
-      return yield* hasHistory(yield* folderOf(threadId));
-    }),
+    holds,
     write,
     history,
     readVersion,

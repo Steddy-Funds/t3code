@@ -44,15 +44,22 @@ export interface ArtifactsRemote {
 export class CloudflareArtifacts extends Context.Service<
   CloudflareArtifacts,
   {
-    /** Whether an account and a token are saved; says nothing about whether Cloudflare takes them. */
-    readonly connected: Effect.Effect<boolean>;
-    /** The thread's repo, created on first use, with a short-lived token that can push to it. */
+    /** The account in use, or none without a token. Says nothing about whether Cloudflare takes it. */
+    readonly account: Effect.Effect<Option.Option<string>>;
+    /**
+     * The thread's repo, created on first use, with a short-lived token that can push to it. None
+     * when `account` is no longer the one in use.
+     */
     readonly remote: (input: {
+      readonly account: string;
       readonly repo: string;
       readonly description: string;
     }) => Effect.Effect<Option.Option<ArtifactsRemote>, CloudflareArtifactsError>;
     /** Deletes the thread's repo with its history. Gone already counts as deleted. */
-    readonly remove: (repo: string) => Effect.Effect<void, CloudflareArtifactsError>;
+    readonly remove: (input: {
+      readonly account: string;
+      readonly repo: string;
+    }) => Effect.Effect<void, CloudflareArtifactsError>;
   }
 >()("t3/threadRecords/CloudflareArtifacts") {}
 
@@ -110,10 +117,12 @@ const make = Effect.gen(function* () {
     new CloudflareArtifactsError({ operation, status: null, cause });
 
   return CloudflareArtifacts.of({
-    connected: credentials.pipe(Effect.map(Option.isSome)),
-    remote: Effect.fn("CloudflareArtifacts.remote")(function* ({ repo, description }) {
+    account: credentials.pipe(
+      Effect.map((current) => Option.map(current, ({ accountId }) => accountId)),
+    ),
+    remote: Effect.fn("CloudflareArtifacts.remote")(function* ({ account, repo, description }) {
       const current = yield* credentials;
-      if (Option.isNone(current)) return Option.none();
+      if (Option.isNone(current) || current.value.accountId !== account) return Option.none();
       const { accountId, token } = current.value;
       const base = `${API}/${accountId}/artifacts/namespaces/${NAMESPACE}`;
       const authorized = HttpClientRequest.bearerToken(token);
@@ -152,9 +161,11 @@ const make = Effect.gen(function* () {
       );
       return Option.some({ url: result.remote, token: minted.result.plaintext });
     }),
-    remove: Effect.fn("CloudflareArtifacts.remove")(function* (repo) {
+    remove: Effect.fn("CloudflareArtifacts.remove")(function* ({ account, repo }) {
       const current = yield* credentials;
-      if (Option.isNone(current)) return;
+      if (Option.isNone(current) || current.value.accountId !== account) {
+        return yield* new CloudflareArtifactsError({ operation: "deleteRepo", status: null });
+      }
       const { accountId, token } = current.value;
       yield* send(
         "deleteRepo",

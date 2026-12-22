@@ -64,13 +64,6 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
   } = message;
   if (receiver.environmentId !== environmentId) return yield* failure("denied", "link");
   const adapter = yield* receiver.drivers.enrolled(environmentId, adapterId);
-  if (
-    adapter.environmentId !== environmentId ||
-    adapter.linkId !== null ||
-    adapter.adapterId !== adapterId ||
-    !adapter.enabled
-  )
-    return yield* failure("unsupported_surface", "provider");
   if (command.kind !== "enrollment" && !adapter.capabilities.includes(capabilityFor(command.kind)))
     return yield* failure("unsupported_surface", "provider");
   if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
@@ -202,17 +195,16 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     }),
   );
   if (previous) {
-    if ("scope" in message || message.command.kind === "worker") {
-      yield* receiveWorker(receiver, session, message);
-    } else {
-      yield* local(receiver, message);
-    }
+    const worker =
+      "scope" in message || message.command.kind === "worker"
+        ? yield* receiveWorker(receiver, session, message)
+        : yield* Effect.as(local(receiver, message), null);
     if (previous.createdTarget) return { kind: "created", target: previous.createdTarget };
     if (previous.verb === "stop") return { kind: "stopping" };
     if (previous.changedPaths)
       return { kind: "worker", result: { kind: "changed", paths: previous.changedPaths } };
-    if (previous.jobId) {
-      const { channel, request } = yield* receiveWorker(receiver, session, message);
+    if (previous.jobId && worker) {
+      const { channel, request } = worker;
       return {
         kind: "worker",
         result: yield* channel.request({

@@ -470,8 +470,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     capability: "inventory" | "create",
   ) {
     const { driver } = yield* instanceOf(adapter);
-    const { inventory, create } = yield* driver.supports;
-    if (!(capability === "inventory" ? inventory : create && options.worker))
+    if ((capability === "create" && !options.worker) || !(yield* driver.available))
       return yield* failure("unsupported_surface", "provider");
     return driver;
   });
@@ -543,9 +542,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   return ComputeDrivers.of({
     enrolled: Effect.fn("ComputeDrivers.enrolled")(function* (environmentId, adapterId) {
       const { provider, instanceId, driver } = yield* instanceOf({ adapterId });
-      const { label, supports } = driver;
-      const { inventory, create } = yield* supports;
-      if (!inventory) return yield* failure("unsupported_surface", "provider");
+      if (!(yield* driver.available)) return yield* failure("unsupported_surface", "provider");
       return {
         adapterId,
         environmentId,
@@ -553,11 +550,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         provider,
         instanceId,
         revision: 1,
-        name: label,
+        name: driver.label,
         enabled: true,
         capabilities: [
           "inventory",
-          ...(create && options.worker ? (["channel", "create", "stop"] as const) : []),
+          ...(options.worker ? (["channel", "create", "stop"] as const) : []),
         ],
       } satisfies ComputeAdapter;
     }),

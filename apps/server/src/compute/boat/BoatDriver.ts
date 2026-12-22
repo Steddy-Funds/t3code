@@ -105,10 +105,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
   const provider: SandboxProvider = {
     label: "Boat",
     local: false,
-    supports: isCommandAvailable(command).pipe(
-      Effect.provideContext(services),
-      Effect.map((found) => ({ inventory: found, create: found })),
-    ),
+    available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
     list,
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, ttlSeconds, maxCostMicros, policyRevision } = input;

@@ -2884,7 +2884,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const worktreeMissing =
         endedRunId !== undefined &&
         failedRun?.id === endedRunId &&
-        !stoppedSandboxStart(failedRun) &&
+        // A retry of the stopped start takes its turn back, and then lets the queue go.
+        (!stoppedSandboxStart(failedRun) ||
+          (yield* worktreeSetupTracker.retriesWorkspace(threadId))) &&
         runLacksWorkspace(failedRun, projection.thread.worktreePath);
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(

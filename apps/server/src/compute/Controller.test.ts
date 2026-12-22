@@ -2991,8 +2991,12 @@ it.effect.each([
     else assert.notProperty(stayed, "move");
     if (told) assert.deepInclude(stayed.move?.problem, { ...problem });
     const made = creates();
-    if (yield* statusOf("box 2"))
+    if (yield* statusOf("box 2")) {
       yield* eventually(Effect.map(statusOf("box 2"), (is) => is === "stopping"));
+      state.targets = state.targets.map((row) =>
+        row.name === "box 2" ? { ...row, status: "stopped" } : row,
+      );
+    }
 
     breaks(false);
     if (what === "a spent cap") {
@@ -3008,7 +3012,6 @@ it.effect.each([
       yield* left(12);
     }
     yield* turn;
-    console.log("DEBUG", what, creates(), made, JSON.stringify(yield* status), JSON.stringify(state.targets.map((t) => [t.name, t.status, t.expiresAtMs])), yield* statusOf("box 2"));
     assert.equal(creates(), made + 1);
     assert.notEqual(yield* works, "box 1");
     assert.notProperty(yield* status, "move");

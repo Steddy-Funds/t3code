@@ -1,0 +1,478 @@
+// The compute providers a person has added, as the settings page shows and changes them. An entry is
+// the adapter's row. What may be created there, and for how much, is in the budget.
+import {
+  ComputeFailure,
+  ComputeProviderInstanceId,
+  type ComputeAdapter,
+  type ComputeAdapterId,
+  type ComputeBudget,
+  type ComputeOrderProvidersInput,
+  type ComputeProviderEntry,
+  type ComputeProviderKind,
+  type ComputeProviders,
+  type ComputeProviderState,
+  type ComputeRemoveProviderInput,
+  type ComputeSaveProviderInput,
+  type ComputeTestProviderInput,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
+
+import { quotaUse } from "./Accounting.ts";
+import { administrator, checkPolicy } from "./Administration.ts";
+import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeService } from "./ComputeService.ts";
+import type { Stored } from "./ComputeStore.ts";
+import {
+  failure,
+  fingerprint,
+  newAdapterId,
+  newReceipt,
+  operationId,
+  publicResult,
+  ref,
+  replay,
+  required,
+  written,
+} from "./Core.ts";
+import { providerBudgets } from "./Placement.ts";
+import { transport, type ControllerPorts } from "./Routing.ts";
+import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
+
+/** So that several open pages ask the providers no more often than one. */
+const recent = 25_000;
+
+const stateOf = (
+  { code, reason }: ComputeFailure,
+  { provider }: ComputeAdapter,
+): ComputeProviderState => {
+  if (code === "denied" && reason === "provider") return "needs_setting";
+  if (code === "unsupported_surface") return "not_installed";
+  if (reason === "signed_out") return "signed_out";
+  return provider === "sbx" ? "not_running" : "no_answer";
+};
+
+export function providers(
+  ports: ControllerPorts,
+  stopSandbox: ComputeService["Service"]["stopSandbox"],
+) {
+  const { store, providers: local, environmentId } = ports;
+  const isOwn = (adapter: ComputeAdapter) => adapter.environmentId === environmentId;
+  const added = Effect.map(store.adapters.all(), (rows) =>
+    rows.map((row) => row.value).filter((adapter) => !adapter.removed),
+  );
+
+  /** With creates whose answer is still out, since one of those may run too. */
+  const runningAt = Effect.fn("ComputeProviders.runningAt")(function* (
+    adapterId: ComputeAdapterId,
+  ) {
+    const targets = (yield* store.targets.forAdapter(adapterId))
+      .map((row) => row.value)
+      .filter(({ status }) => ["starting", "running", "unknown"].includes(status));
+    const creates = yield* store.operations.provisions(yield* Clock.currentTimeMillis);
+    const unanswered = creates.filter(
+      ({ value }) => value.adapterId === adapterId && !value.target && value.state !== "failed",
+    ).length;
+    return { targets, unanswered, count: targets.length + unanswered };
+  });
+
+  const checkOf = (adapter: ComputeAdapter, maxAgeMs?: number) =>
+    isOwn(adapter)
+      ? local.check(adapter.adapterId, maxAgeMs)
+      : transport(ports, adapter.environmentId)
+          .enrolled(adapter.environmentId, adapter.adapterId)
+          .pipe(
+            Effect.timeoutOrElse({
+              duration: "5 seconds",
+              orElse: () => Effect.fail(failure("unavailable", "link")),
+            }),
+            Effect.as(null),
+          );
+
+  const entryOf = Effect.fn("ComputeProviders.entry")(function* (
+    adapter: ComputeAdapter,
+    budget: ComputeBudget | null,
+    forAdmin: boolean,
+  ) {
+    const { adapterId, provider, name, account = { by: "machine" }, revision } = adapter;
+    const checked = yield* checkOf(adapter, recent).pipe(Effect.result);
+    const state = Result.isSuccess(checked) ? "ready" : stateOf(checked.failure, adapter);
+    const check = Result.isSuccess(checked) ? checked.success : null;
+    const accountName = check?.account ?? account.name;
+    const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
+    const entry: ComputeProviderEntry = {
+      adapterId,
+      environmentId: adapter.environmentId,
+      provider,
+      name,
+      enabled: adapter.enabled && !adapter.draining && !adapter.off,
+      state,
+      ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
+      running: (yield* runningAt(adapterId)).count,
+      ...(forAdmin && {
+        setup: {
+          revision,
+          account: { by: account.by, ...(accountName && { name: accountName }) },
+          check,
+          sizes: (budget?.policy.rates ?? [])
+            .filter((rate) => rate.adapterId === adapterId)
+            .map(({ product, hourlyMicros }) => ({ product, hourlyMicros })),
+          createWithoutAsking: budget?.policy.createWithoutAsking?.includes(adapterId) ?? false,
+          ...(own?.capMicros !== undefined && { capMicros: own.capMicros }),
+          usedMicros: own?.usedMicros ?? 0,
+        },
+      }),
+    };
+    return entry;
+  });
+
+  const kindsOf = Effect.fn("ComputeProviders.kinds")(function* (
+    entries: ReadonlyArray<ComputeProviderEntry>,
+  ) {
+    return yield* Effect.forEach(
+      yield* local.kinds,
+      Effect.fnUntraced(function* ({ provider, accounts, installed, sizes }) {
+        const mine = entries.filter(
+          (entry) => entry.provider === provider && entry.environmentId === environmentId,
+        );
+        const signedIn =
+          accounts && installed && !mine.some((entry) => entry.setup?.account?.by === "machine")
+            ? yield* local
+                .test(provider, { by: "machine" }, recent)
+                .pipe(Effect.orElseSucceed(() => null))
+            : null;
+        const used = mine.some((entry) => entry.setup?.account?.name === signedIn?.account);
+        const kind: ComputeProviderKind = {
+          provider,
+          accounts,
+          sizes,
+          ...(installed
+            ? !accounts && mine.length && { problem: "added" as const }
+            : { problem: "not_installed" as const }),
+          ...(signedIn?.account && !used && { machineAccount: signedIn.account }),
+        };
+        return kind;
+      }),
+      { concurrency: 4 },
+    );
+  });
+
+  const read = Effect.fn("ComputeProviders.read")(function* (forAdmin: boolean) {
+    const observedAtMs = yield* Clock.currentTimeMillis;
+    const adapters = yield* added;
+    const budget = (yield* store.budget.get(1))?.value ?? null;
+    const order = budget && providerBudgets(budget, adapters).map((one) => one.adapterId);
+    const sorted = order
+      ? order.flatMap((id) => adapters.filter((adapter) => adapter.adapterId === id))
+      : adapters;
+    const entries = yield* Effect.forEach(sorted, (one) => entryOf(one, budget, forAdmin), {
+      concurrency: 8,
+    });
+    const view: ComputeProviders = {
+      observedAtMs,
+      strategy: budget?.strategy ?? "order",
+      providers: entries,
+      ...(forAdmin && {
+        setup: {
+          budget,
+          inUse: (yield* quotaUse(store, observedAtMs)).inUse,
+          kinds: yield* kindsOf(entries),
+        },
+      }),
+    };
+    return view;
+  });
+
+  const subscribeProviders = (actor: ComputeActor) =>
+    Stream.fromEffect(
+      Effect.gen(function* () {
+        if (actor.kind !== "client") return yield* failure("denied", "permission");
+        yield* ports.verifyClient(actor);
+        return yield* read(actor.scopes.includes("compute:admin"));
+      }).pipe(publicResult),
+    ).pipe(Stream.repeat(Schedule.spaced("30 seconds")));
+
+  const testProvider = Effect.fn("ComputeService.testProvider")(function* (
+    actor: ComputeActor,
+    input: ComputeTestProviderInput,
+  ) {
+    yield* administrator(ports, actor);
+    return "adapterId" in input
+      ? yield* local.check(input.adapterId)
+      : yield* local.test(input.provider, input.account);
+  }, publicResult);
+
+  /** The provider that uses an account already. Without a name, only the machine's own is known. */
+  const userOf = Effect.fn("ComputeProviders.userOf")(function* (
+    provider: ComputeAdapter["provider"],
+    by: "key" | "machine",
+    name: string | undefined,
+    except: ComputeAdapterId | undefined,
+  ) {
+    for (const adapter of yield* added) {
+      if (adapter.provider !== provider || !isOwn(adapter) || adapter.adapterId === except)
+        continue;
+      if (by === "machine" && adapter.account?.by !== "key") return adapter.adapterId;
+      if (name && name === (yield* accountName(adapter))) return adapter.adapterId;
+    }
+    return null;
+  });
+
+  const accountName = (adapter: ComputeAdapter) =>
+    local.check(adapter.adapterId, recent).pipe(
+      Effect.map((check) => check.account),
+      Effect.orElseSucceed(() => adapter.account?.name),
+    );
+
+  /** What the row of a new one is, or was before it was removed. An id never gets a second account. */
+  const newRow = Effect.fn("ComputeProviders.newRow")(function* (
+    provider: ComputeAdapter["provider"],
+    accounts: boolean,
+  ) {
+    const first = ComputeProviderInstanceId.make(provider);
+    const earlier = yield* store.adapters.get(newAdapterId(first, environmentId));
+    const instanceId =
+      earlier && accounts
+        ? ComputeProviderInstanceId.make(`${provider}-${operationId().slice(0, 8)}`)
+        : first;
+    return { instanceId, earlier: accounts ? null : earlier };
+  });
+
+  const replaceBudget = Effect.fn("ComputeProviders.replaceBudget")(function* (
+    row: Stored<ComputeBudget> | null,
+    next: ComputeBudget,
+  ) {
+    yield* written(
+      row ? yield* store.budget.replace(next, row.version) : yield* store.budget.insert(next),
+    );
+  });
+
+  const saveProvider = Effect.fn("ComputeService.saveProvider")(function* (
+    actor: ComputeActor,
+    input: ComputeSaveProviderInput,
+  ) {
+    const { account: given, provider, name, enabled, capMicros, limits } = input;
+    const namespace = yield* administrator(ports, actor);
+    // The key stays out of the record of the request, its digest too.
+    const receipt = yield* newReceipt(namespace, "saveProvider", {
+      ...input,
+      account: given && { by: given.by },
+    });
+    if (yield* replay(store, receipt)) return yield* read(true);
+    const kind = (yield* local.kinds).find((one) => one.provider === provider);
+    if (!kind) return yield* failure("unsupported_surface", "provider");
+    const rates = yield* Effect.forEach(input.sizes, ({ product, hourlyMicros }) => {
+      const size = kind.sizes.find((one) => one.product === product);
+      if (!size) return Effect.fail(failure("invalid_request", "provider"));
+      const price = size.hourlyMicros ?? hourlyMicros;
+      return price === undefined
+        ? Effect.fail(failure("invalid_request", "rate"))
+        : Effect.succeed({ product, hourlyMicros: price });
+    });
+    const existing = input.adapterId
+      ? yield* required(yield* store.adapters.get(input.adapterId), "provider")
+      : null;
+    if (existing && (existing.value.removed || existing.value.provider !== provider))
+      return yield* failure("not_found", "provider");
+    if (existing && given && !isOwn(existing.value))
+      return yield* failure("invalid_request", "provider");
+
+    const account = given ?? (existing ? null : { by: "machine" as const });
+    const check = account && (yield* local.test(provider, account));
+    if (account) {
+      const user = yield* userOf(provider, account.by, check?.account, input.adapterId);
+      if (user)
+        return yield* new ComputeFailure({
+          code: "request_conflict",
+          reason: "account",
+          adapterId: user,
+        });
+      // Another account doesn't list what runs under this one, which would then count as gone.
+      if (existing && (yield* runningAt(existing.value.adapterId)).count > 0) {
+        const before = yield* accountName(existing.value);
+        if (!before || before !== check?.account) return yield* failure("busy", "running");
+      }
+    }
+    yield* administrator(ports, actor);
+
+    yield* store.transaction(
+      Effect.gen(function* () {
+        if (yield* replay(store, receipt)) return;
+        const fresh = existing ? null : yield* newRow(provider, kind.accounts);
+        const row = existing ? yield* store.adapters.get(existing.value.adapterId) : fresh?.earlier;
+        const instanceId = existing?.value.instanceId ?? fresh?.instanceId;
+        if (!instanceId || (existing && row?.value.revision !== input.expectedRevision))
+          return yield* failure("request_conflict", "policy");
+        const adapterId = existing?.value.adapterId ?? newAdapterId(instanceId, environmentId);
+        const kept = account
+          ? { by: account.by, ...(check?.account && { name: check.account }) }
+          : existing?.value.account;
+        const own = !existing || isOwn(existing.value);
+        const next: ComputeAdapter = {
+          adapterId,
+          environmentId: existing?.value.environmentId ?? environmentId,
+          linkId: existing?.value.linkId ?? null,
+          provider,
+          instanceId,
+          revision: (row?.value.revision ?? 0) + 1,
+          name,
+          enabled: true,
+          ...(!enabled && { off: true as const }),
+          capabilities: own ? local.capabilities : (existing?.value.capabilities ?? []),
+          ...(kept && { account: kept }),
+        };
+        yield* written(
+          row
+            ? yield* store.adapters.replace(next, row.version)
+            : yield* store.adapters.insert(next),
+        );
+
+        const budget = yield* store.budget.get(1);
+        const now = yield* Clock.currentTimeMillis;
+        const before: Omit<ComputeBudget["policy"], "revision"> | null =
+          budget?.value.policy ?? (limits ? { ...limits, startsAtMs: now, rates: [] } : null);
+        if (!before) return yield* failure("invalid_request", "policy");
+        const others = (before.createWithoutAsking ?? []).filter((id) => id !== adapterId);
+        const policy: ComputeBudget["policy"] = {
+          ...before,
+          revision: (budget?.value.policy.revision ?? 0) + 1,
+          rates: [
+            ...before.rates.filter((rate) => rate.adapterId !== adapterId),
+            ...rates.map((rate) => ({ adapterId, ...rate })),
+          ],
+          createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
+        };
+        if (!budget) yield* checkPolicy(policy);
+        const { reservedMicros = 0, committedMicros = 0, ...rest } = budget?.value ?? {};
+        const spent = { ...rest, policy, reservedMicros, committedMicros };
+        yield* replaceBudget(budget, {
+          ...spent,
+          providers: providerBudgets(budget?.value ?? spent, yield* added).map((one) => {
+            if (one.adapterId !== adapterId) return one;
+            const { usedMicros } = one;
+            return { adapterId, usedMicros, ...(capMicros !== undefined && { capMicros }) };
+          }),
+        });
+        yield* written(
+          yield* store.operations.insert({ ...receipt, state: "succeeded", adapterId }),
+        );
+        // Last, so that the account only changes with what is written here.
+        if (account) yield* local.use(instanceId, provider, account);
+      }),
+    );
+    return yield* read(true);
+  }, publicResult);
+
+  const removeProvider = Effect.fn("ComputeService.removeProvider")(function* (
+    actor: ComputeActor,
+    input: ComputeRemoveProviderInput,
+  ) {
+    const { adapterId, clientRequestId, stopRunning, withoutSaving } = input;
+    const namespace = yield* administrator(ports, actor);
+    const receipt = yield* newReceipt(namespace, "removeProvider", input);
+    if (yield* replay(store, receipt)) return yield* read(true);
+    const current = Effect.gen(function* () {
+      const row = yield* required(yield* store.adapters.get(adapterId), "provider");
+      if (row.value.removed) return yield* failure("not_found", "provider");
+      if (row.value.revision !== input.expectedRevision)
+        return yield* failure("request_conflict", "policy");
+      return row;
+    });
+    const { value } = yield* current;
+    const { targets, count } = yield* runningAt(adapterId);
+    if (count > 0 && !stopRunning) return yield* failure("busy", "running");
+    if (targets.length) {
+      // Nothing new may start while the others stop.
+      yield* store.transaction(
+        Effect.gen(function* () {
+          const row = yield* current;
+          yield* written(yield* store.adapters.replace({ ...row.value, off: true }, row.version));
+        }),
+      );
+      const stopped = yield* Effect.forEach(
+        targets,
+        (target) =>
+          stopSandbox(actor, {
+            clientRequestId: fingerprint([clientRequestId, target.targetId]),
+            target: ref(target),
+            ...(withoutSaving && { withoutSaving }),
+          }).pipe(Effect.result),
+        { concurrency: 4 },
+      );
+      const failures = stopped.flatMap((one) => (Result.isFailure(one) ? [one.failure] : []));
+      const unsaved = failures.flatMap((one) => one.unsaved ?? []);
+      if (unsaved.length)
+        return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
+      if (failures[0]) return yield* failures[0];
+    }
+    yield* store.transaction(
+      Effect.gen(function* () {
+        if (yield* replay(store, receipt)) return;
+        const row = yield* current;
+        if ((yield* runningAt(adapterId)).count > 0) return yield* failure("busy", "running");
+        const { account: _, off: _off, draining: _draining, ...rest } = row.value;
+        yield* written(
+          yield* store.adapters.replace(
+            { ...rest, revision: rest.revision + 1, enabled: false, removed: true },
+            row.version,
+          ),
+        );
+        const budget = yield* store.budget.get(1);
+        if (budget) {
+          const { policy } = budget.value;
+          yield* replaceBudget(budget, {
+            ...budget.value,
+            policy: {
+              ...policy,
+              revision: policy.revision + 1,
+              rates: policy.rates.filter((rate) => rate.adapterId !== adapterId),
+              createWithoutAsking: (policy.createWithoutAsking ?? []).filter(
+                (id) => id !== adapterId,
+              ),
+            },
+            // What it spent stays part of the total, so its entry stays too.
+            providers: providerBudgets(budget.value, [row.value]).map((one) =>
+              one.adapterId === adapterId ? { adapterId, usedMicros: one.usedMicros } : one,
+            ),
+          });
+        }
+        yield* written(
+          yield* store.operations.insert({ ...receipt, state: "succeeded", adapterId }),
+        );
+        if (isOwn(value)) yield* local.forget(value.instanceId);
+      }),
+    );
+    return yield* read(true);
+  }, publicResult);
+
+  const orderProviders = Effect.fn("ComputeService.orderProviders")(function* (
+    actor: ComputeActor,
+    input: ComputeOrderProvidersInput,
+  ) {
+    const { adapterIds, strategy } = input;
+    const namespace = yield* administrator(ports, actor);
+    const receipt = yield* newReceipt(namespace, "orderProviders", input);
+    yield* store.transaction(
+      Effect.gen(function* () {
+        if (yield* replay(store, receipt)) return;
+        const budget = yield* required(yield* store.budget.get(1), "policy");
+        const known = providerBudgets(budget.value, yield* added);
+        const first = [...new Set(adapterIds)].flatMap((id) =>
+          known.filter((one) => one.adapterId === id),
+        );
+        yield* replaceBudget(budget, {
+          ...budget.value,
+          strategy,
+          providers: [...first, ...known.filter((one) => !first.includes(one))],
+        });
+        yield* written(yield* store.operations.insert({ ...receipt, state: "succeeded" }));
+      }),
+    );
+    return yield* read(true);
+  }, publicResult);
+
+  return { subscribeProviders, testProvider, saveProvider, removeProvider, orderProviders };
+}

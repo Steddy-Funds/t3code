@@ -30,6 +30,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import type { ComputeLocalProviders } from "./Drivers.ts";
 import { connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
@@ -40,6 +41,7 @@ export interface ControllerPorts {
   /** The machine this server runs on, as `peers.raw` is a linked one. */
   readonly machine: ComputePeerPort["raw"];
   readonly drivers: ComputeTransport;
+  readonly providers: ComputeLocalProviders;
   readonly workspaces: ComputeWorkspacePort;
   readonly verifyClient: (
     actor: Extract<ComputeActor, { kind: "client" }>,
@@ -67,8 +69,8 @@ export const route = (
 ): ComputeRoute => ({ adapter, namespace, runtimeMode, interactionMode, operationId: id });
 
 /** Whether new sandboxes may be made there. */
-export const takesNew = ({ enabled, draining, capabilities }: ComputeAdapter) =>
-  enabled && !draining && capabilities.includes("create");
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
 
 export const getAdapter = Effect.fn("ComputeController.getAdapter")(function* (
   store: Store,

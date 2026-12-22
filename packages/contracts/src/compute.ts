@@ -217,6 +217,8 @@ export const ComputeAdapter = Schema.Struct({
    * provider by themselves. The others run until their time is up.
    */
   draining: Schema.optionalKey(Schema.Boolean),
+  /** Switched off by a person: it takes nothing new, and what runs goes on to its end. */
+  off: Schema.optionalKey(Schema.Literal(true)),
   capabilities: Schema.Array(Schema.Literals(["inventory", "channel", "create", "stop"])),
   /** Absent: the machine's own sign-in. */
   account: Schema.optionalKey(ComputeAccount),
@@ -796,6 +798,8 @@ export type ComputeProviderState = typeof ComputeProviderState.Type;
 
 export const ComputeProviderEntry = Schema.Struct({
   adapterId: ComputeAdapterId,
+  /** The machine that runs it: the server's own, or a linked one. */
+  environmentId: EnvironmentId,
   provider: ComputeProvider,
   name: Id,
   /** Off: nothing new there. What runs goes on. */

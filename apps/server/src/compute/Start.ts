@@ -40,6 +40,7 @@ import {
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
@@ -162,17 +163,17 @@ const logged =
 
 const createProblem = (
   error: ComputeFailure,
-  { provider }: ComputeAdapter,
+  { provider, adapterId }: ComputeAdapter,
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
   const { code, reason, quota } = error;
   if (quota) return { reason: "no_room", quota };
   // The provider also answers `cap`, for a start that it would charge for itself.
-  const overCap = reason === "cap" ? capProblem(budget, costMicros) : null;
+  const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
   if (code === "denied" && reason === "provider")
-    return { reason: "needs_setting", command: "sbx settings set browser.enabled false" };
+    return { reason: "needs_setting", command: CLOSE_BROWSER };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
   if (reason === "signed_out") return { reason: "signed_out" };
   if (code === "unavailable")
@@ -205,7 +206,7 @@ export function starts(
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
 
   const startPlace = Effect.fn("ComputeService.startPlace")(function* () {
-    const found = yield* readChoices(store);
+    const found = yield* readChoices(ports);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -297,7 +298,7 @@ export function starts(
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const found = yield* readChoices(store).pipe(
+    const found = yield* readChoices(ports).pipe(
       publicResult,
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );

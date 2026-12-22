@@ -45,19 +45,43 @@ import { saveAll } from "./workspace/AutoCapture.ts";
 /** What a thread still does while a save takes longer than this gets one more. */
 const quickSave = 30_000;
 
+/** Names the administrator's own requests. */
+export const administrator = Effect.fn("ComputeController.administrator")(function* (
+  ports: ControllerPorts,
+  actor: ComputeActor,
+) {
+  const client = yield* admin(actor);
+  yield* ports.verifyClient(client);
+  return fingerprint(["compute-admin", client.sessionId]);
+});
+
+/** Whether limits can count at all, now. */
+export const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
+  policy: ComputeBudget["policy"],
+) {
+  if (
+    policy.endsAtMs <= policy.startsAtMs ||
+    policy.endsAtMs <= (yield* Clock.currentTimeMillis) ||
+    ![
+      policy.capMicros,
+      policy.endsAtMs,
+      policy.maxTtlSeconds,
+      ...Object.values(policy.quota),
+      ...policy.rates.map((rate) => rate.hourlyMicros),
+    ].every(Number.isSafeInteger) ||
+    new Set(policy.rates.map((r) => fingerprint([r.adapterId, r.product]))).size !==
+      policy.rates.length
+  )
+    return yield* failure("invalid_request", "policy");
+});
+
 export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
 ) {
   const { store, policy } = ports;
-  const authenticate = Effect.fn("ComputeController.administrator")(function* (
-    actor: ComputeActor,
-  ) {
-    const client = yield* admin(actor);
-    yield* ports.verifyClient(client);
-    return fingerprint(["compute-admin", client.sessionId]);
-  });
+  const authenticate = (actor: ComputeActor) => administrator(ports, actor);
 
   const inventory = Effect.fn("ComputeService.inventory")(function* (actor: ComputeActor) {
     const namespace = yield* authenticate(actor);
@@ -114,9 +138,13 @@ export function administration(
           return yield* failure("denied", "link");
         if (input.draining && !(input.enabled && previous?.value.enabled))
           return yield* failure("invalid_request", "provider");
-        const { draining: _, ...known } = source;
+        const { draining: _, off: _off, removed, ...known } = source;
+        const kept = previous?.value.removed ? undefined : previous?.value;
+        // Nobody signs in again by turning on what was removed.
+        if (removed && !input.enabled) return yield* failure("not_found", "provider");
         const next: ComputeAdapter = {
           ...known,
+          ...(kept && { name: kept.name, ...(kept.account && { account: kept.account }) }),
           revision: input.expectedRevision + 1,
           enabled: input.enabled,
           ...(input.draining && { draining: true }),
@@ -166,20 +194,7 @@ export function administration(
           next.revision !== input.expectedRevision + 1
         )
           return yield* failure("request_conflict", "policy");
-        if (
-          next.endsAtMs <= next.startsAtMs ||
-          next.endsAtMs <= (yield* Clock.currentTimeMillis) ||
-          ![
-            next.capMicros,
-            next.endsAtMs,
-            next.maxTtlSeconds,
-            ...Object.values(next.quota),
-            ...next.rates.map((rate) => rate.hourlyMicros),
-          ].every(Number.isSafeInteger) ||
-          new Set(next.rates.map((r) => fingerprint([r.adapterId, r.product]))).size !==
-            next.rates.length
-        )
-          return yield* failure("invalid_request", "policy");
+        yield* checkPolicy(next);
         const reservedMicros = row?.value.reservedMicros ?? 0;
         const rollover =
           row &&
@@ -189,7 +204,16 @@ export function administration(
         const committedMicros = rollover ? 0 : (row?.value.committedMicros ?? 0);
         if (next.capMicros < reservedMicros + committedMicros)
           return yield* failure("budget_exceeded", "cap");
-        const budget: ComputeBudget = { policy: next, reservedMicros, committedMicros };
+        const { strategy, providers } = row?.value ?? {};
+        const budget: ComputeBudget = {
+          policy: next,
+          reservedMicros,
+          committedMicros,
+          ...(strategy && { strategy }),
+          ...(providers && {
+            providers: rollover ? providers.map((one) => ({ ...one, usedMicros: 0 })) : providers,
+          }),
+        };
         yield* written(
           row
             ? yield* store.budget.replace(budget, row.version)

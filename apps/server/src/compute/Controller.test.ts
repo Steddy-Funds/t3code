@@ -92,6 +92,7 @@ import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { makeWorkers, testProviders } from "./Workers.testkit.ts";
 import { workspaceAccess } from "./WorkspaceAccess.ts";
+import { sandboxAttachmentPath } from "./workspace/Attach.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 type MachineCommits = Effect.Success<ReturnType<ControllerPorts["workspaces"]["machineCommits"]>>;
@@ -3450,6 +3451,9 @@ it.effect("reads a file to publish only from the thread's folders and with the r
       await NodeFSP.writeFile(at("shot.png"), picture);
       await NodeFSP.writeFile(at("key.png"), `picture ${token}`);
       await NodeFSP.symlink("/etc/hostname", at("link.png"));
+      await NodeFSP.mkdir(at(".claude/skills/page"), { recursive: true });
+      await NodeFSP.writeFile(at(".claude/skills/page/shot.png"), picture);
+      await NodeFSP.symlink(at(".claude/skills/page"), at("page"));
     });
     const read = (path: string, maxBytes = picture.length) =>
       service.readToPublish(owner, { threadId, path, maxBytes });
@@ -3463,6 +3467,10 @@ it.effect("reads a file to publish only from the thread's folders and with the r
     assert.deepEqual(yield* refused("key.png"), ["denied", "saved_value"]);
     assert.deepEqual(yield* refused("link.png"), ["denied", "roots"]);
     assert.deepEqual(yield* refused("../shot.png"), ["denied", "roots"]);
+    // Files attached to messages are the whole sandbox's. What `.claude` holds never comes out.
+    assert.deepEqual(yield* refused(sandboxAttachmentPath("shot.png")), ["denied", "roots"]);
+    for (const path of [".claude/skills/page/shot.png", "page/shot.png"])
+      assert.deepEqual(yield* refused(path), ["denied", "withheld"]);
 
     const [grant] = (yield* store.grants.forThread(threadId)).filter(
       ({ value }) => value.scope.kind === "sandbox",

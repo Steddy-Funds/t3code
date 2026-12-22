@@ -165,6 +165,16 @@ export const ComputeCommitProblem = Schema.Struct({
 });
 export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
 
+const ComputeCommitRow = Schema.Struct({
+  id: ComputeCommit,
+  subject: Schema.String,
+  author: Schema.String,
+  atMs: NonNegativeInt,
+  /** Changed files. For a merge, only those that differ from both sides. */
+  files: NonNegativeInt,
+  merge: Schema.optionalKey(Schema.Literal(true)),
+});
+
 /** Commits made in a sandbox, and whether the project's own branch for the thread has them. */
 export const ComputeCommits = Schema.Struct({
   branch: TrimmedNonEmptyString,
@@ -174,16 +184,12 @@ export const ComputeCommits = Schema.Struct({
   /** `branch` is at `head`. */
   applied: Schema.Boolean,
   /** Not on `branch` before this, newest first. */
-  commits: Schema.Array(
-    Schema.Struct({
-      id: ComputeCommit,
-      subject: Schema.String,
-      author: Schema.String,
-      atMs: NonNegativeInt,
-      /** Changed files. For a merge, only those that differ from both sides. */
-      files: NonNegativeInt,
-    }),
-  ),
+  commits: Schema.Array(ComputeCommitRow),
+  /**
+   * On this machine before this and on no remote yet. With `instead` also those of the thread's
+   * earlier branches, and some of these can be among `commits` too.
+   */
+  brought: Schema.optionalKey(Schema.Array(ComputeCommitRow)),
   /** Files between `base` and `head` that can run code on the forge. */
   ciFiles: Schema.Array(Schema.String),
   /** Changed files that are in no commit. They stay in the sandbox. */
@@ -265,6 +271,22 @@ export const ComputeChanges = Schema.Struct({
   ...Seen,
 });
 export type ComputeChanges = typeof ComputeChanges.Type;
+
+export const ComputeCommitDetails = Schema.Struct({
+  /** Cut when it is very long. */
+  message: Schema.String,
+  /** It has more than one parent. `changes` compares it with the first. */
+  merge: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeCommitDetails = typeof ComputeCommitDetails.Type;
+
+/** What one commit changed. */
+export const ComputeCommitChanges = Schema.Struct({
+  ...ComputeCommitDetails.fields,
+  changes: ComputeChanges,
+  ...Seen,
+});
+export type ComputeCommitChanges = typeof ComputeCommitChanges.Type;
 
 export const ComputeSkillBundle = Schema.Struct({
   ...ComputeSkillSource.fields,

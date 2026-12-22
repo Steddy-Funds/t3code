@@ -38,7 +38,11 @@ import {
   computeRawPermission,
 } from "./computeOperation.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
-import { ComputeCaptureExceptions, ComputeChanges } from "./computeWorkspace.ts";
+import {
+  ComputeCaptureExceptions,
+  ComputeChanges,
+  ComputeCommitDetails,
+} from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
 export const COMPUTE_CHUNK_MAX_BASE64 = 256 * 1024;
@@ -88,7 +92,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
     tip: Schema.NullOr(ComputeCommit),
   }),
   // Only reads. Without a start it compares with `HEAD`.
-  Schema.Struct({ kind: Schema.Literal("changes"), start: Schema.optionalKey(ComputeCommit) }),
+  Schema.Struct({
+    kind: Schema.Literal("changes"),
+    start: Schema.optionalKey(ComputeCommit),
+    /** Only what this commit changed. A worker from before it was added compares all files. */
+    commit: Schema.optionalKey(ComputeCommit),
+  }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
     kind: Schema.Literal("receive"),
@@ -121,7 +130,12 @@ export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
 
 export const ComputeWorkerCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("sample") }),
-  Schema.Struct({ kind: Schema.Literal("dispatch"), operation: ComputeInlineOperation }),
+  Schema.Struct({
+    kind: Schema.Literal("dispatch"),
+    operation: ComputeInlineOperation,
+    /** What it reads leaves the sandbox: only from the roots, and no file T3 keeps back. */
+    toPublish: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     kind: Schema.Literal("dispatch"),
     operation: ComputeProcessOperation,
@@ -202,7 +216,12 @@ export const ComputeWorkerResult = Schema.Union([
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
-  Schema.Struct({ kind: Schema.Literal("changes"), changes: ComputeChanges }),
+  Schema.Struct({
+    kind: Schema.Literal("changes"),
+    changes: ComputeChanges,
+    /** Of the `commit` that was asked for. */
+    commit: Schema.optionalKey(ComputeCommitDetails),
+  }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

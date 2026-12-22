@@ -8,6 +8,7 @@ import type {
   ComputeBringCommitsInput,
   ComputeCaptureExceptions,
   ComputeChanges,
+  ComputeCommitChanges,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
@@ -176,6 +177,7 @@ type ReadWorkspace = {
     ComputeInlineOperation,
     { kind: "read" | "list" | "search" | "skill" }
   >;
+  readonly toPublish?: boolean;
 };
 
 export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {
@@ -291,6 +293,10 @@ export interface ComputeWorkspacePort {
   readonly changes: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) => Result<ComputeChanges>;
+  readonly commitChanges: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    commit: string,
+  ) => Result<ComputeCommitChanges>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */

@@ -2,6 +2,7 @@ import type { RepositoryIdentity } from "@t3tools/contracts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { pushProblem } from "../compute/workspace/Publish.ts";
 import { GitVcsDriver, RepositoryHooks } from "../vcs/GitVcsDriver.ts";
@@ -19,13 +20,23 @@ interface Picture {
   readonly extension: string;
 }
 
+/** Why the pictures are not up, and whether the same call can work later or once a file is changed. */
+export class PicturesNotPushedError extends Schema.TaggedError<PicturesNotPushedError>()(
+  "PicturesNotPushedError",
+  { detail: Schema.String, retry: Schema.Boolean, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 const EXTENSIONS: Readonly<Record<string, string>> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
 };
 
-/** Null for anything that is not a PNG, JPEG or WebP, whatever its name says. */
+/** By the first bytes, whatever the name says. Null for anything but a PNG, JPEG or WebP. */
 export const pictureExtension = (bytes: Uint8Array) =>
   EXTENSIONS[imageMimeTypeFromBytes(bytes) ?? ""] ?? null;
 
@@ -79,7 +90,7 @@ const T3 = {
 
 /**
  * Replaces the pull request's branch of pictures, which has one commit and no history, with this
- * machine's login and without the project's own hooks. Returns what stopped it, or null.
+ * machine's login and without the project's own hooks.
  */
 export const pushPictures = Effect.fn("PullRequestPictures.push")(
   function* (
@@ -102,18 +113,31 @@ export const pushPictures = Effect.fn("PullRequestPictures.push")(
       }).pipe(Effect.map(({ stdout }) => stdout.trim()));
 
     const repository = `${pullRequest.host}/${pullRequest.repository}`.toLowerCase();
-    const remotes = (yield* git(["remote", "-v"])).split("\n").flatMap((line) => {
-      const [, name, url] = /^(\S+)\t(.+) \(push\)$/.exec(line) ?? [];
-      return name && url ? [{ name, repository: normalizeGitRemoteUrl(url).toLowerCase() }] : [];
-    });
-    // An SSH alias hides the host from the URL. The project's identity has it looked up.
+    const remotes = new Map<string, { fetch: string[]; push: string[] }>();
+    for (const line of (yield* git(["remote", "-v"])).split("\n")) {
+      const [, name, url, use] = /^(\S+)\t(.+) \((fetch|push)\)(?: \[.*\])?$/.exec(line) ?? [];
+      if (!name || !url) continue;
+      const urls = remotes.get(name) ?? { fetch: [], push: [] };
+      urls[use === "push" ? "push" : "fetch"].push(url);
+      remotes.set(name, urls);
+    }
+    // A push goes to every push address of a remote.
+    const single = [...remotes].flatMap(([name, { fetch, push }]) =>
+      push.length === 1 ? [{ name, fetch: fetch[0], push: push[0]! }] : [],
+    );
+    // An SSH alias hides the host from the URL. The project's identity has it looked up, but only for
+    // the address a remote fetches from.
     const known = ownPullRequestRepositories(identity).find(
       ({ key }) => `${key.host}/${key.repository}`.toLowerCase() === repository,
     )?.locator.remoteName;
     const remote =
-      remotes.find((candidate) => candidate.repository === repository) ??
-      remotes.find(({ name }) => name === known);
-    if (!remote) return `This project has no Git remote for ${pullRequest.repository}.`;
+      single.find(({ push }) => normalizeGitRemoteUrl(push).toLowerCase() === repository) ??
+      single.find(({ name, fetch, push }) => name === known && push === fetch);
+    if (!remote)
+      return yield* new PicturesNotPushedError({
+        detail: `This project has no Git remote that pushes to ${pullRequest.repository} and nowhere else.`,
+        retry: false,
+      });
 
     const entries: string[] = [];
     for (const [index, { extension, bytes }] of files.entries()) {
@@ -139,10 +163,19 @@ export const pushPictures = Effect.fn("PullRequestPictures.push")(
       timeoutMs: 5 * 60_000,
       pushes: true,
     });
-    return exitCode === 0 ? null : pushProblem(stderr).message;
+    if (exitCode === 0) return;
+    const { kind, message } = pushProblem(stderr);
+    return yield* new PicturesNotPushedError({ detail: message, retry: kind === "unreachable" });
   },
   Effect.catchTags({
-    GitCommandError: () => Effect.succeed("Git could not make or push the pictures' commit."),
+    GitCommandError: (cause) =>
+      Effect.fail(
+        new PicturesNotPushedError({
+          detail: "Git could not make or push the pictures' commit.",
+          retry: true,
+          cause,
+        }),
+      ),
   }),
   Effect.provideService(RepositoryHooks, { _tag: "none" }),
 );

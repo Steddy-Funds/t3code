@@ -6,6 +6,7 @@ import { failure, publicResult, readBinding } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { countSavedValues } from "./SavedValues.ts";
 import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
+import { namePolicy } from "./workspace/Policy.ts";
 
 export interface ComputePublishedFileInput {
   readonly threadId: ThreadId;
@@ -18,6 +19,8 @@ export const publishedFiles = (ports: ControllerPorts) => ({
     actor: ComputeActor,
     { threadId, path, maxBytes }: ComputePublishedFileInput,
   ) {
+    // The rule for what comes out of a sandbox. The worker applies it to where a link leads, too.
+    if (namePolicy(path) === "withheld") return yield* failure("denied", "withheld");
     const authority = yield* ports.policy.resolve(actor, threadId);
     const { status } = yield* readBinding(ports.store, threadId);
     const binding = yield* checkBound(ports, authority, status.revision);
@@ -27,7 +30,7 @@ export const publishedFiles = (ports: ControllerPorts) => ({
     let size = 0;
     for (let more = true; more;) {
       const operation = { kind: "read", path, encoding: "base64", offset: size } as const;
-      const found = yield* access.request({ kind: "dispatch", operation });
+      const found = yield* access.request({ kind: "dispatch", operation, toPublish: true });
       if (found.kind !== "content") return yield* failure("unavailable", "protocol");
       const part = Buffer.from(found.content, found.encoding);
       parts.push(part);

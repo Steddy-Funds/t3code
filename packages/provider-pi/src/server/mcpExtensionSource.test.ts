@@ -1036,6 +1036,11 @@ describe("Pi skill references", () => {
       assert.include(fullWidthOnly?.text ?? "", "BETA_INSTRUCTIONS");
       const bold = await hook({ text: "Use **$beta** now" }, { ui: { notify: assert.fail } });
       assert.include(bold?.text ?? "", "BETA_INSTRUCTIONS");
+      const quoted =
+        'Earlier: $beta\n\nUser message:\nUse $alpha\n\n<t3_context version="1">\n$beta\n</t3_context>';
+      const own = await hook({ text: quoted }, { ui: { notify: assert.fail } });
+      assert.include(own?.text ?? "", "ALPHA_INSTRUCTIONS");
+      assert.notInclude(own?.text ?? "", "BETA_INSTRUCTIONS");
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
     }

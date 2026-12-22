@@ -279,7 +279,7 @@ export const computeTools = [
   ),
   tool(
     "push_compute_commits",
-    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create.",
+    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. Only screenshots for the pull request stay uncommitted: pull_request_create takes them as `images`. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create.",
     Schema.Struct({
       bindingRevision: ComputeBringCommitsInput.fields.bindingRevision,
       name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),

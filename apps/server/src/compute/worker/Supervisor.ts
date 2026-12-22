@@ -595,10 +595,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             // Served here only by the file helper, which has just a job's rights.
             return yield* (
               options.files?.(message) ??
-              files(context.roots, operation, {
-                jobRights: true,
-                attachments: attachmentsDirectory,
-              })
+              files(
+                context.roots,
+                operation,
+                command.toPublish ? {} : { jobRights: true, attachments: attachmentsDirectory },
+              )
             );
           if (!options.skill) return yield* failure("unavailable", "skill_bundle");
           return yield* options.skill(context, operation);

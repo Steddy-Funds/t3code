@@ -49,15 +49,16 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   const { place, rule, problem, linkRefusal } = onlyMachine
     ? { place: "machine" as const }
     : yield* launches.placeOf(input);
-  const obstacle = onlyMachine ?? linkRefusal ?? (rule && rule !== "link" ? OBSTACLES[rule] : undefined);
+  const obstacle =
+    onlyMachine ?? linkRefusal ?? (rule && rule !== "link" ? OBSTACLES[rule] : undefined);
   const threadStart = launches
     .threadStart({ ...input, providerInstanceId: input.modelSelection.instanceId })
     .pipe(Effect.orElseSucceed(() => null));
   if (asked === "sandbox") {
-    const start = obstacle ? null : yield* threadStart;
-    const refusal =
-      obstacle ??
-      (start ? start.problem && why(start.problem) : "The user hasn't set up sandboxes here.");
+    const start = yield* threadStart;
+    const refusal = start
+      ? (obstacle ?? (start.problem && why(start.problem)))
+      : "The user hasn't set up sandboxes here.";
     if (refusal) return yield* refused(`${refusal} Nothing was started.`);
     return { place };
   }

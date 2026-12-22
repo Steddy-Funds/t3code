@@ -49,6 +49,7 @@ export function commitsOut(
       return yield* workspaces.commits(value, input);
     });
     const { status } = yield* readBinding(store, threadId, bindingRevision);
+    if (input.uncommitted) return yield* saved(status.binding?.snapshotDigest ?? null);
     if (orSaved && status.binding && (yield* isGone(store, status.binding)))
       return yield* saved(status.binding.snapshotDigest);
     const binding = yield* checkBound(ports, authority, bindingRevision);
@@ -107,7 +108,16 @@ export function commitsOut(
 
   const bringCommits = Effect.fn("ComputeService.bringCommits")(function* (
     actor: ComputeActor,
-    { threadId, bindingRevision, expectedHead, orSaved, branch, name, push }: ComputeBringRequest,
+    {
+      threadId,
+      bindingRevision,
+      expectedHead,
+      orSaved,
+      uncommitted,
+      branch,
+      name,
+      push,
+    }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
     const { status } = yield* readBinding(store, threadId, bindingRevision);
@@ -125,6 +135,7 @@ export function commitsOut(
       ...(typed === undefined ? {} : { branch: typed }),
       ...(expectedHead === undefined ? {} : { expectedHead }),
       ...(orSaved === undefined ? {} : { orSaved }),
+      ...(uncommitted === undefined ? {} : { uncommitted }),
     });
     if (!found.applied) return found;
     const note = (before: string | undefined) =>
@@ -149,5 +160,5 @@ export function commitsOut(
     yield* save(bound, undefined, own, found, false);
   }, publicResult);
 
-  return { commits, bringCommits, noteWork };
+  return { commits, bringCommits, noteWork, readCommits: read };
 }

@@ -54,7 +54,13 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
-import type { ComputeActor, ComputeAuthority, ComputeBringRequest } from "./ComputePorts.ts";
+import type {
+  ComputeActor,
+  ComputeAuthority,
+  ComputeBringRequest,
+  ComputeChildWork,
+  ComputeChildWorkInput,
+} from "./ComputePorts.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
@@ -131,6 +137,11 @@ export class ComputeService extends Context.Service<
      * it. A refusal is a result with `problems`, a failed push one with `pushProblem`.
      */
     readonly bringCommits: Call<ComputeBringRequest, ComputeCommits>;
+    /**
+     * Brings the commits of the thread's own child to a branch where the thread works. Null when
+     * the child has no sandbox of its own.
+     */
+    readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;

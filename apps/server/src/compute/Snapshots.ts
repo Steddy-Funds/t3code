@@ -14,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
+import { childWork } from "./ChildWork.ts";
 import { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
@@ -101,7 +102,7 @@ export function snapshots(ports: ControllerPorts) {
     locks.set(id, lock);
     return lock;
   };
-  const { commits, bringCommits, noteWork } = commitsOut(ports, lockOf);
+  const { commits, bringCommits, noteWork, readCommits } = commitsOut(ports, lockOf);
   const capture = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* captureOnce(actor, input);
@@ -247,5 +248,6 @@ export function snapshots(ports: ControllerPorts) {
     if (value.threadId !== input.threadId) return yield* failure("denied", "permission");
     return value;
   }, publicResult);
-  return { capture, commits, bringCommits, snapshot, runRecord };
+  const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
+  return { capture, commits, bringCommits, bringChildWork, snapshot, runRecord };
 }

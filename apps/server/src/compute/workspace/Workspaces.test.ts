@@ -571,6 +571,97 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
   }).pipe(Effect.scoped),
 );
 
+it.effect("gives a child's commits to its parent's sandbox, also what it left uncommitted", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const parent = yield* startedFrom(dir);
+      const { project, start } = parent;
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      write(parent.root, "parent.md", "committed in the parent only\n");
+      const from = commitAll(parent.root, "the parent's own");
+      write(parent.root, "run.sh", "echo the parent goes on\n");
+      const began = snapshotOf(yield* workspaces.capture(parent.access, input));
+
+      const child = sandbox(dir, "work-b", { root: NodePath.join(dir, "child") });
+      const { digest: _digest, verifiedAtMs: _at, ...content } = began;
+      const moved = { ...content, bases: [{ ...began.bases[0]!, root: child.root }] };
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const blobs = yield* Effect.promise(() =>
+        openBlobs(NodePath.join(stateDir, "compute", "blobs")),
+      );
+      const digest = yield* Effect.promise(() => blobs.put(manifestBytes(moved)));
+      yield* store.workspaces.insert(
+        yield* workspaces.restore(child.access, { ...began, ...moved, digest }),
+      );
+      const before = everything(project);
+      const own = "t3-child/look";
+      const wanted = { threadId, bindingRevision: 1, own, apply: false, packed: true };
+      const give = Effect.fnUntraced(function* (uncommitted = false) {
+        const source = uncommitted
+          ? snapshotOf(yield* workspaces.capture(child.access, input))
+          : child.access;
+        const found = yield* workspaces.commits(source, { ...wanted, uncommitted });
+        assert.deepEqual(found.problems, []);
+        const { head, pack } = found;
+        if (!pack) return assert.fail("expected commits");
+        return {
+          head,
+          branch: yield* workspaces.receive(parent.access, { branch: own, head, pack }),
+        };
+      });
+      // The parent's own commit is new to the project, but not to the parent.
+      assert.isNull((yield* give()).branch);
+
+      write(child.root, "one.md", "one\n");
+      git(child.root, "add", "one.md");
+      git(child.root, "commit", "-qm", "one");
+      const { head, branch } = yield* give();
+      assert.strictEqual(branch, own);
+      assert.strictEqual(git(parent.root, "rev-parse", own).trim(), head);
+      assert.strictEqual(git(parent.root, "rev-parse", "HEAD").trim(), from);
+      assert.isFalse(exists(parent.root, "one.md"));
+      assert.strictEqual(text(parent.root, "run.sh"), "echo the parent goes on\n");
+
+      // Staged and then changed again, new, and deleted: what the files are now counts.
+      write(child.root, "one.md", "staged\n");
+      git(child.root, "add", "one.md");
+      write(child.root, "one.md", "changed again\n");
+      write(child.root, "new.md", "new\n");
+      write(child.root, ".env.local", "TOKEN=stays\n");
+      NodeFS.rmSync(NodePath.join(child.root, "same.txt"));
+      const all = yield* give(true);
+      assert.strictEqual(all.branch, own);
+      assert.strictEqual(git(parent.root, "rev-parse", `${own}~1`).trim(), head);
+      assert.sameMembers(git(parent.root, "diff", "--name-status", head, own).trim().split("\n"), [
+        "A\tnew.md",
+        "M\tone.md",
+        "M\trun.sh",
+        "D\tsame.txt",
+      ]);
+      assert.strictEqual(git(parent.root, "show", `${own}:one.md`), "changed again\n");
+      assert.strictEqual(git(child.root, "rev-parse", "HEAD").trim(), head);
+
+      // The child went another way, and nothing of the first branch is lost.
+      git(child.root, "commit", "-qm", "two");
+      assert.strictEqual((yield* give()).branch, `${own}-2`);
+      git(parent.root, "checkout", "-q", "--", "run.sh");
+      git(parent.root, "merge", "-q", "--no-edit", `${own}-2`);
+      assert.isNull((yield* give()).branch);
+      assert.strictEqual(everything(project), before);
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), start);
+
+      write(child.root, "app/.env", "TOKEN=new\n");
+      git(child.root, "add", "--sparse", "-f", "app/.env");
+      git(child.root, "commit", "-qm", "a secret");
+      const refused = yield* workspaces.commits(child.access, wanted);
+      assert.strictEqual(refused.problems[0]?.rule, "withheld_file");
+      assert.notProperty(refused, "pack");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 const refusals: ReadonlyArray<{
   readonly name: string;
   readonly rule: ComputeCommitProblem["rule"];

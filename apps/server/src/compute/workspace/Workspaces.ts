@@ -251,7 +251,7 @@ const make = Effect.gen(function* () {
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
     branch: string,
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
-    { threadId, apply, expectedHead }: ComputeCommitsRequest,
+    { threadId, apply, expectedHead, packed, uncommitted }: ComputeCommitsRequest,
   ) {
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
@@ -261,23 +261,23 @@ const make = Effect.gen(function* () {
     // It was filled by its worker, so nothing here says where its history belongs.
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const cwd = yield* projectFolder(threadId);
-    const tip = yield* attempt(() => branchTip(cwd, branch));
+    const tip = yield* attempt(() => branchTip({ cwd }, branch));
     const result =
       "request" in from
-        ? yield* from.request({ kind: "commits", start, tip })
+        ? { ...(yield* from.request({ kind: "commits", start, tip })), changes: [] }
         : yield* attempt(() => savedCommits(from, blobs));
     if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
     const { head, pack } = result;
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
     if (pack && "request" in from) yield* download(from, [pack]);
-    const received = { ...result, head };
+    const received = { ...result, head, changes: uncommitted ? result.changes : [] };
     const found = yield* Effect.scoped(
       fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
         storage,
         Effect.flatMap((scratch) =>
           attempt(() =>
-            importCommits({ cwd, scratch, start, branch, tip, apply, received }, blobs),
+            importCommits({ cwd, scratch, start, branch, tip, apply, packed, received }, blobs),
           ),
         ),
       ),
@@ -301,6 +301,16 @@ const make = Effect.gen(function* () {
       if (!taken(next)) return { ...next, instead: { branch, reason } };
     }
     return first;
+  });
+
+  const receive = Effect.fn("ComputeWorkspaces.receive")(function* (
+    access: ComputeWorkspaceAccess,
+    commits: Parameters<ComputeWorkspacePort["receive"]>[1],
+  ) {
+    yield* upload(access, [commits.pack]);
+    const result = yield* access.request({ kind: "receive", ...commits });
+    if (result.kind !== "received") return yield* failure("snapshot_mismatch", "protocol");
+    return result.branch;
   });
 
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
@@ -532,6 +542,7 @@ const make = Effect.gen(function* () {
     prepare,
     capture,
     commits,
+    receive,
     branchName,
     branch,
     push,

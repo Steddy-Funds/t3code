@@ -3017,23 +3017,12 @@ describe("OrchestratorMcpService provider resolution", () => {
       const layerTest = OrchestratorMcpService.layer.pipe(
         Layer.provide(
           layerStub({
-            bound: (threadId) => Effect.sync(() => threadId === ownSandbox),
+            bound: () => Effect.succeed(false),
             authority: () => Effect.succeed({ grants: [{ scope: { kind: "create" } }] } as never),
-            binding: (_, { threadId }) =>
-              Effect.sync(
-                () =>
-                  ({
-                    threadId,
-                    revision: 3,
-                    binding: threadId === ownSandbox ? { workspaceId: "its-own" } : null,
-                  }) as never,
+            bringChildWork: (_, { childThreadId }) =>
+              Effect.sync(() =>
+                childThreadId === ownSandbox ? { branch: "t3/look", uncommitted: 2 } : null,
               ),
-            bringCommits: (actor, input) =>
-              Effect.sync(() => {
-                assert.deepEqual(actor, { kind: "thread", threadId: ownSandbox! });
-                assert.include(input, { bindingRevision: 3, push: false, orSaved: true });
-                return { branch: "t3/look", applied: true, uncommitted: 2, problems: [] } as never;
-              }),
           }),
         ),
         Layer.provide(

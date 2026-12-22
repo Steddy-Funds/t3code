@@ -1,0 +1,80 @@
+import type { ComputeCaptureInput, ComputeWorkspaceId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import type * as Semaphore from "effect/Semaphore";
+
+import type { commitsOut } from "./Commits.ts";
+import type { ComputeActor, ComputeChildWork, ComputeChildWorkInput } from "./ComputePorts.ts";
+import type { ComputeService } from "./ComputeService.ts";
+import { failure, operationId, publicResult, readBinding } from "./Core.ts";
+import type { ControllerPorts } from "./Routing.ts";
+import { problemText } from "./workspace/Commits.ts";
+import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+
+type Out = ReturnType<typeof commitsOut>;
+
+export const childWork = (
+  ports: ControllerPorts,
+  {
+    lockOf,
+    capture,
+    bringCommits,
+    readCommits,
+  }: Pick<Out, "bringCommits" | "readCommits"> & {
+    readonly lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore;
+    readonly capture: ComputeService["Service"]["capture"];
+  },
+) =>
+  Effect.fn("ComputeService.bringChildWork")(function* (
+    actor: ComputeActor,
+    { threadId, childThreadId, uncommitted = false }: ComputeChildWorkInput,
+  ): Effect.fn.Return<ComputeChildWork | null, Effect.Error<ReturnType<Out["readCommits"]>>> {
+    const { store, policy, workspaces } = ports;
+    const child = (yield* readBinding(store, childThreadId)).status;
+    const parent = (yield* readBinding(store, threadId)).status;
+    if (!child.binding || child.binding.workspaceId === parent.binding?.workspaceId) return null;
+    const authority = yield* policy.resolve(actor, threadId);
+    const edge = (yield* store.delegations.get(childThreadId))?.value;
+    if (edge?.parentThreadId !== threadId || edge.fork) return yield* failure("not_found");
+
+    const itself = { kind: "thread", threadId: childThreadId } as const;
+    const bound: Pick<ComputeCaptureInput, "threadId" | "bindingRevision"> = {
+      threadId: childThreadId,
+      bindingRevision: child.revision,
+    };
+    if (uncommitted && !(yield* isGone(store, child.binding)))
+      yield* capture(itself, { ...bound, clientRequestId: operationId() }).pipe(
+        Effect.catchIf(
+          (error) => error.code === "unavailable",
+          () => Effect.void,
+        ),
+      );
+    const wanted = { ...bound, orSaved: true, uncommitted };
+    const result = (
+      found: Effect.Success<ReturnType<Out["readCommits"]>>,
+      branch: string | null,
+    ) => {
+      const [problem] = found.problems;
+      return {
+        ...(branch && { branch }),
+        ...(found.uncommitted && { uncommitted: found.uncommitted }),
+        ...(problem && {
+          problem: `The child has to change this before its commits can come: ${problemText(problem, found)}`,
+        }),
+      };
+    };
+    if (!parent.binding) {
+      const found = yield* bringCommits(itself, { ...wanted, push: false });
+      return result(found, found.applied ? found.branch : null);
+    }
+    const own = (yield* workspaces.branchName(childThreadId)).replace(/^t3\//, "t3-child/");
+    const found = yield* readCommits(itself, { ...wanted, own, apply: false, packed: true });
+    const { head, pack } = found;
+    if (!pack) return result(found, null);
+    const binding = yield* checkBound(ports, authority, parent.revision);
+    const access = workspaceAccess(ports, actor, authority, binding, "bind");
+    // A capture there would clear what is only half sent.
+    const branch = yield* lockOf(binding.workspaceId).withPermit(
+      workspaces.receive(access, { branch: own, head, pack }),
+    );
+    return result(found, branch);
+  }, publicResult);

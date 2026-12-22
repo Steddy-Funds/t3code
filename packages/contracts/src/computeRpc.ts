@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
@@ -257,6 +258,16 @@ export const ComputeSaveProviderInput = Schema.Struct({
 });
 export type ComputeSaveProviderInput = typeof ComputeSaveProviderInput.Type;
 
+/** Installs Docker Sandboxes on the server's machine, signs in and saves the provider. */
+export const ComputeSetUpProviderInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  /** Absent: goes on with what was asked for before. */
+  save: Schema.optionalKey(
+    Schema.Struct(Struct.omit(ComputeSaveProviderInput.fields, ["clientRequestId"])),
+  ),
+});
+export type ComputeSetUpProviderInput = typeof ComputeSetUpProviderInput.Type;
+
 export const ComputeRemoveProviderInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   adapterId: ComputeAdapterId,
@@ -397,6 +408,8 @@ export const COMPUTE_WS_METHODS = {
   computeSubscribeProviders: "compute.subscribeProviders",
   computeTestProvider: "compute.testProvider",
   computeSaveProvider: "compute.saveProvider",
+  computeSetUpProvider: "compute.setUpProvider",
+  computeCancelSetUp: "compute.cancelSetUp",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
@@ -473,6 +486,12 @@ export const WsComputeRpcs = [
     success: ComputeProviders,
     error,
   }),
+  Rpc.make(M.computeSetUpProvider, {
+    payload: ComputeSetUpProviderInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeCancelSetUp, { payload: Empty, success: ComputeProviders, error }),
   Rpc.make(M.computeRemoveProvider, {
     payload: ComputeRemoveProviderInput,
     success: ComputeProviders,

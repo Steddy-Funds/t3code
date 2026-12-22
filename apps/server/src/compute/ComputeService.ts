@@ -45,6 +45,7 @@ import type {
   ComputeRunRecord,
   ComputeSandboxStart,
   ComputeSaveProviderInput,
+  ComputeSetUpProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -128,6 +129,9 @@ export class ComputeService extends Context.Service<
     ) => Stream.Stream<ComputeProviders, ComputeFailure>;
     readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
     readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    /** Goes on by itself. `subscribeProviders` says how far it is and what it needs. */
+    readonly setUpProvider: Call<ComputeSetUpProviderInput, ComputeProviders>;
+    readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;

@@ -24,6 +24,7 @@ import { boatAccount, makeBoat } from "./boat/BoatDriver.ts";
 import { failure, newAdapterId } from "./Core.ts";
 import type { SandboxProvider } from "./SandboxProvider.ts";
 import { makeSbx } from "./sbx/SbxDriver.ts";
+import { makeSbxSetup } from "./sbx/SbxSetup.ts";
 
 export type ComputeAccountInput = NonNullable<ComputeSaveProviderInput["account"]>;
 
@@ -139,6 +140,9 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
 
   return {
     get,
+
+    /** Getting Docker Sandboxes onto this machine. */
+    setup: yield* makeSbxSetup({ command: options.sbx }),
 
     /** What the provider says of the account it uses. */
     check: Effect.fn("ComputeInstances.check")(function* (

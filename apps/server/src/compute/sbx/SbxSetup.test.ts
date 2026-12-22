@@ -1,0 +1,261 @@
+// Stand-in programs only: nothing here installs anything or contacts Docker.
+// oxlint-disable effecttsgo/node-builtin-import -- The stand-ins are real executables, so every spawned command is recorded.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeTimers from "node:timers/promises";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import type { ComputeSetupState } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+
+import * as ProcessRunner from "../../processRunner.ts";
+import { makeSbxSetup, signInPage, supportedInstaller } from "./SbxSetup.ts";
+
+const live = ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
+const PAGE = "https://login.docker.com/activate?user_code=ABCD-EFGH";
+
+/** An Ubuntu machine whose files say what is there: `sbx`, `signed-in`, `no-sudo` and so on. */
+const machine = Effect.fn(function* () {
+  const folder = yield* Effect.acquireRelease(
+    Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-sbx-setup-"))),
+    (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+  );
+  const file = (name: string) => NodePath.join(folder, name);
+  const put = (name: string, text = "") =>
+    Effect.promise(() => NodeFSP.writeFile(file(name), text, { mode: 0o755 }));
+  const drop = (name: string) => Effect.promise(() => NodeFSP.rm(file(name)));
+  const program = (name: string, body: string) =>
+    put(name, `#!/bin/sh\necho "${name} $*" >> '${folder}/calls'\nat='${folder}'\n${body}\n`);
+  const sbx = `case "$*" in
+    version) ;;
+    *diagnose*)
+      auth=fail; [ -e "$at/signed-in" ] && auth=pass
+      kvm=pass; [ -e "$at/no-kvm-right" ] && kvm=fail
+      printf '{"checks":[{"id":"authentication","status":"%s"},{"id":"virtualization","status":"%s"}]}' $auth $kvm ;;
+    login)
+      echo "By logging in, you agree: https://www.docker.com/legal/ "
+      echo "Open this URL to sign in: ${PAGE}"
+      while [ ! -e "$at/approve" ]; do [ -e "$at/refuse" ] && exit 1; sleep 0.05; done
+      touch "$at/signed-in" ;;
+  esac`;
+  yield* put("os-release", 'ID=ubuntu\nVERSION_ID="24.04"\n');
+  yield* put("kvm");
+  yield* put("calls");
+  yield* program("sudo", '[ -e "$at/no-sudo" ] && exit 1\nshift\nexec "$@"');
+  yield* program("curl", "exit 0");
+  yield* program("dpkg", "exit 0");
+  yield* program("dpkg-query", 'cat "$at/package" 2>/dev/null');
+  yield* program("usermod", "exit 0");
+  yield* program("setfacl", 'rm -f "$at/no-kvm-right"');
+  yield* program("id", "echo me");
+  yield* put("sbx.new", `#!/bin/sh\necho "sbx $*" >> '${folder}/calls'\nat='${folder}'\n${sbx}\n`);
+  yield* program(
+    "apt-get",
+    `case "$*" in
+      download*)
+        [ -e "$at/offline" ] && { echo "E: Failed to fetch docker-sbx" >&2; exit 100; }
+        touch docker-sbx_1_amd64.deb ;;
+      *install*)
+        touch "$at/installing"
+        while [ -e "$at/slow" ]; do sleep 0.05; done
+        cp "$at/sbx.new" "$at/sbx"; printf 'install ok installed' > "$at/package" ;;
+    esac`,
+  );
+  const setup = yield* makeSbxSetup({
+    command: "sbx",
+    kvm: file("kvm"),
+    osRelease: file("os-release"),
+  }).pipe(
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.Architecture, "x64"),
+    Effect.provideService(HostProcess.KernelRelease, "6.8.0"),
+    Effect.provideService(HostProcess.Username, "me"),
+    Effect.provideService(HostProcess.Environment, { PATH: `${folder}:/usr/bin:/bin` }),
+  );
+  const states = yield* Queue.unbounded<ComputeSetupState | null>();
+  yield* setup.changes.pipe(
+    Stream.runForEach((state) => Queue.offer(states, state)),
+    Effect.forkScoped,
+  );
+  yield* Effect.yieldNow;
+  /** Everything it said until `done`, which is the last of it. */
+  const until = Effect.fnUntraced(function* (done: (state: ComputeSetupState | null) => boolean) {
+    const seen: Array<ComputeSetupState | null> = [];
+    while (true) {
+      const state = yield* Queue.take(states);
+      seen.push(state);
+      if (done(state)) return seen;
+    }
+  });
+  const calls = Effect.promise(() => NodeFSP.readFile(file("calls"), "utf8"));
+  let on = 0;
+  const start = setup.start(Effect.sync(() => void on++));
+  /** What a person does in a terminal: a whole installation, and the sign-in. */
+  const byHand = Effect.gen(function* () {
+    yield* Effect.promise(() => NodeFSP.copyFile(file("sbx.new"), file("sbx")));
+    yield* put("package", "install ok installed");
+    yield* put("signed-in");
+  });
+  return { setup, file, put, drop, calls, until, start, byHand, turnedOn: () => on };
+});
+const ended = (state: ComputeSetupState | null) => state?.kind !== "running";
+const signingIn = (state: ComputeSetupState | null) => state?.kind === "running" && !!state.signIn;
+
+it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
+  it.effect("installs, shows Docker's page for the sign-in and turns it on", () =>
+    Effect.gen(function* () {
+      const { put, until, start, calls, turnedOn } = yield* machine();
+      yield* start;
+      yield* start;
+      const seen = yield* until(signingIn);
+      assert.deepEqual(seen.at(-1), {
+        kind: "running",
+        step: "signing_in",
+        signIn: { url: PAGE, code: "ABCD-EFGH" },
+      });
+      assert.equal(turnedOn(), 0);
+      yield* put("approve");
+      assert.isNull((yield* until(ended)).at(-1));
+      assert.equal(turnedOn(), 1);
+      const made = yield* calls;
+      assert.equal(made.match(/^apt-get .*install/gm)?.length, 1);
+      assert.include(made, "REPO_ONLY=1 sh ");
+      assert.include(made, "sbx --no-input policy init balanced");
+    }),
+  );
+
+  it.effect("names the one command that needs a password, and goes on after it", () =>
+    Effect.gen(function* () {
+      const { put, until, start, calls, byHand, turnedOn } = yield* machine();
+      yield* put("no-sudo");
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), {
+        kind: "needs",
+        need: "password",
+        command:
+          "curl -fsSL https://get.docker.com | sudo REPO_ONLY=1 sh && sudo apt-get install -y docker-sbx",
+      });
+      assert.notInclude(yield* calls, "apt-get");
+      assert.equal(turnedOn(), 0);
+
+      yield* byHand;
+      yield* start;
+      assert.isNull((yield* until(ended)).at(-1));
+      assert.equal(turnedOn(), 1);
+      assert.notInclude(yield* calls, "curl");
+    }),
+  );
+
+  it.effect("starts over after a cut-off download or a half-installed package", () =>
+    Effect.gen(function* () {
+      const { put, drop, until, start, calls, byHand, turnedOn } = yield* machine();
+      yield* put("offline");
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), {
+        kind: "failed",
+        step: "installing",
+        detail: "E: Failed to fetch docker-sbx",
+      });
+
+      yield* drop("offline");
+      yield* byHand;
+      yield* put("package", "install ok unpacked");
+      yield* start;
+      assert.isNull((yield* until(ended)).at(-1));
+      assert.equal(turnedOn(), 1);
+      assert.match(yield* calls, /^apt-get .*install/m);
+    }),
+  );
+
+  it.effect("ends a cancelled sign-in at once, and an installation once the package is whole", () =>
+    Effect.gen(function* () {
+      const { file, put, drop, until, start, setup, turnedOn } = yield* machine();
+      yield* put("slow");
+      yield* start;
+      yield* Effect.promise(async () => {
+        while (!(await NodeFSP.stat(file("installing")).catch(() => null)))
+          await NodeTimers.setTimeout(20);
+      });
+      yield* setup.cancel;
+      const stopping = yield* until((state) => state?.kind === "running" && !!state.stopping);
+      assert.deepEqual(stopping.at(-1), {
+        kind: "running",
+        step: "installing",
+        stopping: true,
+      });
+      yield* drop("slow");
+      assert.isNull((yield* until(ended)).at(-1));
+      assert.equal(
+        yield* Effect.promise(() => NodeFSP.readFile(file("package"), "utf8")),
+        "install ok installed",
+      );
+
+      yield* start;
+      yield* until(signingIn);
+      yield* setup.cancel;
+      assert.isNull((yield* until(ended)).at(-1));
+      yield* start;
+      yield* until(signingIn);
+      yield* put("refuse");
+      assert.deepEqual((yield* until(ended)).at(-1), { kind: "needs", need: "sign_in" });
+      assert.equal(turnedOn(), 0);
+    }),
+  );
+
+  it.effect("gives the server's user the right to run virtual machines", () =>
+    Effect.gen(function* () {
+      const { file, put, drop, until, start, calls, byHand, turnedOn } = yield* machine();
+      yield* byHand;
+      yield* put("no-kvm-right");
+      yield* put("no-sudo");
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), {
+        kind: "needs",
+        need: "password",
+        command: `sudo usermod -aG kvm me && sudo setfacl -m u:me:rw ${file("kvm")}`,
+      });
+      yield* drop("no-sudo");
+      yield* start;
+      assert.isNull((yield* until(ended)).at(-1));
+      assert.include(yield* calls, "usermod -aG kvm me");
+      assert.equal(turnedOn(), 1);
+
+      yield* put("no-kvm-right");
+      yield* drop("kvm");
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), { kind: "needs", need: "virtualization" });
+    }),
+  );
+});
+
+it("installs only where Docker supports it", () => {
+  const on = (
+    platform: NodeJS.Platform,
+    architecture: NodeJS.Architecture,
+    kernelRelease: string,
+    osRelease = "",
+  ) => supportedInstaller({ platform, architecture, kernelRelease, osRelease });
+  const ubuntu = (version: string) => `NAME="Ubuntu"\nVERSION_ID="${version}"\nID=ubuntu\n`;
+  assert.equal(on("linux", "arm64", "6.8.0", ubuntu("24.04")), "apt");
+  assert.isNull(on("linux", "x64", "5.15.0", ubuntu("22.04")));
+  assert.isNull(on("linux", "x64", "6.8.0", 'ID=linuxmint\nID_LIKE="ubuntu"\nVERSION_ID="24.04"\n'));
+  assert.equal(on("darwin", "arm64", "23.0.0"), "homebrew");
+  assert.isNull(on("darwin", "arm64", "22.6.0"));
+  assert.isNull(on("darwin", "x64", "24.0.0"));
+  assert.equal(on("win32", "x64", "10.0.22631"), "winget");
+  assert.isNull(on("win32", "x64", "10.0.19045"));
+});
+
+it("takes the sign-in page only from Docker, and only once its line is whole", () => {
+  assert.deepEqual(signInPage(`Open this URL to sign in: ${PAGE}\n`), {
+    url: PAGE,
+    code: "ABCD-EFGH",
+  });
+  assert.isNull(signInPage(`Open this URL to sign in: ${PAGE}`));
+  assert.isNull(signInPage("https://docker.com.example.org/activate?user_code=ABCD-EFGH\n"));
+});

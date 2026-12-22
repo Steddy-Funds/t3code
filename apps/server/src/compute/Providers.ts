@@ -15,6 +15,7 @@ import {
   type ComputeRemoveProviderInput,
   type ComputeSandboxTarget,
   type ComputeSaveProviderInput,
+  type ComputeSetUpProviderInput,
   type ComputeTargetId,
   type ComputeTestProviderInput,
   type ComputeUnsaved,
@@ -248,20 +249,26 @@ export function providers(
           budget,
           inUse: (yield* quotaUse(store, observedAtMs)).inUse,
           kinds: yield* kindsOf(entries),
+          docker: yield* local.setup.look,
         },
       }),
     };
     return view;
   });
 
-  const subscribeProviders = (actor: ComputeActor) =>
-    Stream.fromEffect(
-      Effect.gen(function* () {
-        if (actor.kind !== "client") return yield* failure("denied", "permission");
-        yield* ports.verifyClient(actor);
-        return yield* read(actor.scopes.includes("compute:admin"));
-      }).pipe(publicResult),
-    ).pipe(Stream.repeat(Schedule.spaced("30 seconds")));
+  const subscribeProviders = (actor: ComputeActor) => {
+    const forAdmin = actor.kind === "client" && actor.scopes.includes("compute:admin");
+    const now = Effect.gen(function* () {
+      if (actor.kind !== "client") return yield* failure("denied", "permission");
+      yield* ports.verifyClient(actor);
+      return yield* read(forAdmin);
+    }).pipe(publicResult);
+    return Stream.void.pipe(
+      Stream.repeat(Schedule.spaced("30 seconds")),
+      Stream.merge(forAdmin ? Stream.map(local.setup.changes, () => undefined) : Stream.empty),
+      Stream.mapEffect(() => now),
+    );
+  };
 
   const testProvider = Effect.fn("ComputeService.testProvider")(function* (
     actor: ComputeActor,
@@ -460,6 +467,29 @@ export function providers(
     return yield* read(true);
   }, publicResult);
 
+  let asked: Omit<ComputeSaveProviderInput, "clientRequestId"> | null = null;
+  const setUpProvider = Effect.fn("ComputeService.setUpProvider")(function* (
+    actor: ComputeActor,
+    { clientRequestId, save = asked ?? undefined }: ComputeSetUpProviderInput,
+  ) {
+    yield* administrator(ports, actor);
+    if (!save) return yield* failure("not_found", "provider");
+    if (save.provider !== "sbx") return yield* failure("unsupported_surface", "provider");
+    asked = save;
+    const saved = saveProvider(actor, { ...save, clientRequestId });
+    const { adapterId } = save;
+    // What it said before it was ready may still be remembered.
+    const anew = adapterId ? Effect.ignore(local.check(adapterId)) : Effect.void;
+    yield* local.setup.start(Effect.andThen(anew, saved));
+    return yield* read(true);
+  }, publicResult);
+
+  const cancelSetUp = Effect.fn("ComputeService.cancelSetUp")(function* (actor: ComputeActor) {
+    yield* administrator(ports, actor);
+    yield* local.setup.cancel;
+    return yield* read(true);
+  }, publicResult);
+
   const removeProvider = Effect.fn("ComputeService.removeProvider")(function* (
     actor: ComputeActor,
     input: ComputeRemoveProviderInput,
@@ -600,5 +630,13 @@ export function providers(
     return yield* read(true);
   }, publicResult);
 
-  return { subscribeProviders, testProvider, saveProvider, removeProvider, orderProviders };
+  return {
+    subscribeProviders,
+    testProvider,
+    saveProvider,
+    setUpProvider,
+    cancelSetUp,
+    removeProvider,
+    orderProviders,
+  };
 }

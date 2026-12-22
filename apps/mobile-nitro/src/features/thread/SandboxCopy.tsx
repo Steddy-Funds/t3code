@@ -9,13 +9,14 @@ import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3t
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import type { ReactNode } from "react";
-import { View } from "nitro-ui-renderer";
+import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { useOpenThreadSandboxed, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
 
@@ -94,6 +95,41 @@ export function SandboxUnreadable({
   );
 }
 
+/** apps/mobile's HostCopyNotice, under this machine's own files. */
+function HostCopyNotice({
+  machine,
+  onHide,
+}: {
+  readonly machine: string;
+  readonly onHide: () => void;
+}) {
+  const m = useMessages();
+  const theme = useTheme();
+  const insets = useSafeArea("left", "right", "bottom");
+  return (
+    <View style={{ background: theme.card }}>
+      <View layout={{ height: 1 }} style={{ background: theme.separator }} />
+      <View
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          paddingLeft: insets.left + 16,
+          paddingRight: insets.right + 16,
+          paddingBottom: insets.bottom,
+        }}
+      >
+        <View layout={{ flex: 1 }}>
+          <Text fontSize={13} lineHeight={18} color={theme.foreground} numberOfLines={0}>
+            {m(msg`These are ${{ machine }}’s files. This thread’s are in its sandbox.`)}
+          </Text>
+        </View>
+        <TextButton label={m(msg("Hide"))} onPress={onHide} />
+      </View>
+    </View>
+  );
+}
+
 /**
  * apps/mobile's behindSandbox: in place of a sandboxed thread's files here, `renderSandbox` shows those
  * in its sandbox until a tap opens this machine's.
@@ -117,7 +153,14 @@ export function BehindSandbox({
   const machine =
     useAtomValue(environmentPresentations.presentationAtom(threadRef.environmentId))?.entry.target
       .label ?? m(msg("This machine"));
-  if (!sandboxed || shown) return children;
+  if (!sandboxed) return children;
+  if (shown)
+    return (
+      <View layout={{ flex: 1 }}>
+        <View layout={{ flex: 1 }}>{children}</View>
+        <HostCopyNotice machine={machine} onHide={() => setShown(false)} />
+      </View>
+    );
   const hostCopy = { label: m(msg`Open ${{ machine }}’s copy`), open: () => setShown(true) };
   // While it is being made, the sandbox has nothing to show.
   if (status?.binding)

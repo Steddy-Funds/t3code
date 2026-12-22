@@ -111,8 +111,6 @@ const revisionedFamily = (query: Atom.Atom<unknown>) => {
  * revision other than the last one read refetches a cached query. `undefined` reads without
  * taking part. `startedUnder` records a fetch such a read starts as read under that revision;
  * `detail` is one reader's own second revision, which the other readers neither see nor reset.
- * `queued` lets a read that runs finish and then reads once more, for one that can take longer than
- * the time between two revisions.
  */
 export function revisionedQuery<A>(
   query: Atom.Atom<A>,
@@ -120,6 +118,7 @@ export function revisionedQuery<A>(
   options: {
     readonly startedUnder?: string | undefined;
     readonly detail?: string;
+    /** Lets a read that runs finish and then reads once more: one can outlast a revision. */
     readonly queued?: true;
   } = {},
 ): Atom.Atom<A> {

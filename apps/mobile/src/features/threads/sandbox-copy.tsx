@@ -6,10 +6,14 @@ import { Atom } from "effect/reactivity";
 import { type Msg, useGT, useMessages } from "gt-react-native";
 import type { ComponentType, ReactNode } from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useSearchToolbarInset } from "../../components/ui/useBarInset";
 import { useOpenThreadSandboxed, useThreadCompute } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { SandboxChanges, SandboxFile, SandboxFiles } from "./sandbox-files";
@@ -62,6 +66,36 @@ export function behindSandbox<Props extends ThreadScreenProps>(
   };
 }
 
+/** At the bottom: the screen it is under draws its own bar at the top. */
+function HostCopyNotice({
+  machine,
+  view,
+  onHide,
+}: {
+  readonly machine: string;
+  readonly view: SandboxedView;
+  readonly onHide: () => void;
+}) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const searchInset = useSearchToolbarInset(view === "files" ? {} : undefined);
+  return (
+    <View
+      className="flex-row items-center gap-3 border-t border-border bg-card pt-3"
+      style={{
+        paddingLeft: insets.left + 16,
+        paddingRight: insets.right + 16,
+        paddingBottom: Math.max(insets.bottom + searchInset, 12),
+      }}
+    >
+      <AppText textRole="footnote" className="min-w-0 flex-1 text-foreground">
+        {gt`These are ${{ machine }}’s files. This thread’s are in its sandbox.`}
+      </AppText>
+      <Button size="compact" label={gt`Hide`} onPress={onHide} />
+    </View>
+  );
+}
+
 function HostCopy({
   threadRef,
   title,
@@ -87,7 +121,14 @@ function HostCopy({
     useAtomValue(environmentIdentitiesAtom).find(
       ({ environmentId }) => environmentId === threadRef.environmentId,
     )?.label ?? gt`This machine`;
-  if (!sandboxed || shown) return children;
+  if (!sandboxed) return children;
+  if (shown)
+    return (
+      <View className="flex-1 bg-sheet">
+        <View className="flex-1">{children}</View>
+        <HostCopyNotice machine={machine} view={view} onHide={() => setShown(false)} />
+      </View>
+    );
   const hostCopy = { label: gt`Open ${{ machine }}’s copy`, open: () => setShown(true) };
   // While it is being made, the sandbox has nothing to show.
   if (status?.binding) {

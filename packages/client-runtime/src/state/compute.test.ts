@@ -343,8 +343,11 @@ it.effect("reads changes again after the read that runs, and keeps what did not 
     expect(asked).toEqual([undefined]);
     yield* Deferred.succeed(answered, undefined);
     yield* Deferred.await(second);
-    const shown = AtomRegistry.getResult(registry, under("3"), { suspendOnWaiting: true });
-    expect(yield* shown).toEqual({ ...found, savedAtMs: 5 });
+    const shown = yield* AtomRegistry.toStreamResult(registry, under("3")).pipe(
+      Stream.filter(({ savedAtMs }) => savedAtMs !== undefined),
+      Stream.runHead,
+    );
+    expect(shown).toEqual(Option.some({ ...found, savedAtMs: 5 }));
     expect(asked).toEqual([undefined, found.digest]);
 
     // One folder of the tree comes from the last save, so the tree is only as new as that.

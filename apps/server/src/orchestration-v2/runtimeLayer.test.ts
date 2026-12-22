@@ -1,4 +1,4 @@
-import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerBound, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
@@ -4805,7 +4805,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
 
 const SCRATCH_ROOT = "/tmp/runtime-layer-promotion-scratch";
 const SCRATCH_PROJECT_ID = ProjectId.make("runtime-layer-promotion-scratch");
+const sandboxed = new Set<ThreadId>();
 const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
+  Layer.provide(layerBound(sandboxed)),
   Layer.provide(
     Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
       scratchRoot: Effect.succeedSome(SCRATCH_ROOT),
@@ -4889,6 +4891,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         threadId: siblingId,
       });
 
+      sandboxed.add(threadId);
+      const refused = yield* promotion.promote({ threadId }).pipe(Effect.flip);
+      assert.match(refused.message, /Return it to its machine first/);
+      sandboxed.delete(threadId);
       const { projectId } = yield* promotion.promote({ threadId });
 
       const project = yield* projects.getById(projectId);
@@ -4939,6 +4945,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         creationSource: "web",
       });
       const target = { type: "project", projectId: newProjectId } as const;
+      sandboxed.add(threadId);
+      const refused = yield* workspace.moveWorkspace({ threadId, target }).pipe(Effect.flip);
+      assert.match(refused.message, /Return it to its machine first/);
+      sandboxed.delete(threadId);
       const moved = yield* workspace.moveWorkspace({ threadId, target });
       assert.deepEqual(moved, { projectId: newProjectId, cwd: destination });
       const shell = yield* shellOf(threadId);

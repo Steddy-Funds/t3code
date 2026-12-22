@@ -146,10 +146,7 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     for (const { value } of yield* store.jobs.forThread(next.threadId))
       if (sameTarget(value.target, next.target) && !complete(yield* settle(value.jobId)))
         return yield* failure("busy", "job");
-    for (const { value: job } of yield* store.jobs.offloaded(
-      next.threadId,
-      next.target.targetId,
-    )) {
+    for (const { value: job } of yield* store.jobs.offloaded(next.threadId, next.target.targetId)) {
       const { sourceSnapshotDigest } = job;
       if (!sourceSnapshotDigest || !sameTarget(job.target, next.target)) continue;
       const held = (yield* store.workspaces.get(job.workspaceId))?.value;
@@ -207,12 +204,10 @@ export const offloadWork = (
     );
     const { revision: bindingRevision } = (yield* readBinding(store, threadId)).status;
     const binding = yield* checkBound(ports, authority, bindingRevision);
-    const saved = yield* files
-      .saved(actor, authority, binding, job, source, "offload")
-      .pipe(
-        files.alone({ threadId, target: job.target }),
-        Effect.catchIf(isMerge, () => Effect.succeed(null)),
-      );
+    const saved = yield* files.saved(actor, authority, binding, job, source, "offload").pipe(
+      files.alone({ threadId, target: job.target }),
+      Effect.catchIf(isMerge, () => Effect.succeed(null)),
+    );
     if (!saved)
       return {
         problem:

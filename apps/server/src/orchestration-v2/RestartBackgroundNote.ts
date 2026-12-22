@@ -333,9 +333,10 @@ type ElsewhereCommand = Pick<CommandItem, "input" | "status" | "exitCode" | "els
 function elsewhereOutcome({ status, exitCode, elsewhere }: ElsewhereCommand): string {
   if (status === "cancelled") return "they stopped it";
   if (exitCode !== undefined) return `exit code ${exitCode}`;
-  const { code, reason } = elsewhere?.failure ?? {};
+  const failure = elsewhere?.failure;
   // From the provider it is about the sandbox that was to be made for it.
-  if (code === "outcome_unknown" && reason !== "provider") return "nobody knows how it ended";
+  if (failure?.code === "outcome_unknown" && failure.reason !== "provider")
+    return "nobody knows how it ended";
   return elsewhere?.jobId === undefined ? "it did not start" : "it was cut off";
 }
 

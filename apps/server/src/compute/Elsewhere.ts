@@ -320,7 +320,7 @@ export function elsewhere(
     /** What was made for a command that then doesn't run. Its own error is the one that counts. */
     const undo = (
       error: ComputeFailure | ComputeStoreError,
-      effect: Effect.Effect<void, unknown>,
+      effect: Effect.Effect<void, ComputeFailure | ComputeStoreError>,
     ) =>
       error._tag === "ComputeFailure" && mayRun(error)
         ? Effect.void

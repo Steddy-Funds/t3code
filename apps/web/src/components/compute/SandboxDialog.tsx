@@ -64,7 +64,7 @@ import {
   useSandboxSnapshot,
   useSaveProblem,
 } from "./SandboxStatus";
-import { SandboxTargets } from "./SandboxTargets";
+import { SandboxTargets, SharedSandbox } from "./SandboxTargets";
 import { Fact, SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 

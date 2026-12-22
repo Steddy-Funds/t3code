@@ -548,8 +548,9 @@ function CapRow({
   readonly limits: ComputeBudget;
   readonly pending: boolean;
   readonly onSave: (
-    change: Pick<ComputeProviderSave, "total" | "monthlyFromMs"> & {
+    change: Pick<ComputeProviderSave, "monthlyFromMs"> & {
       readonly capMicros: number | null;
+      readonly total: ComputeProviderSave["total"];
     },
   ) => void;
 }) {

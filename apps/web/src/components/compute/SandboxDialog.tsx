@@ -41,6 +41,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   type openSandboxDialog,
   sandboxDialog,
   useSandboxHostName,
@@ -186,6 +187,7 @@ function SandboxStep({
 }) {
   const { status, threadRef, go } = props;
   const { binding } = status;
+  const bringsWork = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const back = () => go({ kind: "overview" });
   switch (step.kind) {
     case "access":
@@ -235,7 +237,11 @@ function SandboxStep({
     case "move":
       return <MoveSandbox {...props} binding={binding} created={created} />;
     case "return":
-      return <LeaveSandbox {...props} binding={binding} />;
+      return bringsWork ? (
+        <LeaveSandbox {...props} binding={binding} />
+      ) : (
+        <UnbindSandbox {...props} binding={binding} />
+      );
     case "commits":
       return <SandboxCommits {...props} binding={binding} />;
   }
@@ -1230,6 +1236,53 @@ function Withheld({ page }: { readonly page: ComputeSnapshotPage }) {
       )}
     </span>
   ) : null;
+}
+
+/** The return on a server without `compute.return`: nothing comes along. */
+function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const machine = useSandboxHostName(environmentId)(environmentId);
+  const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  const count = status.work?.newCommits ?? 0;
+  return (
+    <SandboxView
+      title={gt`Return to ${{ machine }}?`}
+      error={error}
+      onBack={() => go({ kind: "overview" })}
+      footer={
+        <Button
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            void send(
+              unbind({ environmentId, input: { threadId, bindingRevision: binding.revision } }),
+              onClose,
+            )
+          }
+        >
+          {gt`Return to ${{ machine }}`}
+        </Button>
+      }
+    >
+      {count > 0 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="min-w-0 flex-1">
+            {gt`${plural({ count }, { one: part`${{ count }} commit stays in the sandbox.`, other: part`${{ count }} commits stay in the sandbox.` })}`}
+          </span>
+          <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
+            {status.work?.remote ? <T>Push them first</T> : <T>Get them first</T>}
+          </Button>
+        </div>
+      ) : null}
+      <p>
+        {status.connection === "stopped"
+          ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along.`
+          : gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
+      </p>
+    </SandboxView>
+  );
 }
 
 function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {

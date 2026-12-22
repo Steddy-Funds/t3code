@@ -54,6 +54,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   useSandboxHostName,
   useThreadCompute,
 } from "../../state/compute";
@@ -182,7 +183,8 @@ function SandboxNote({
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
+  const bringsWork = useAtomValue(computeReturnAtom(threadRef.environmentId));
+  const wayOn = bringsWork ? null : computeSavedWayOn(binding, status, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>

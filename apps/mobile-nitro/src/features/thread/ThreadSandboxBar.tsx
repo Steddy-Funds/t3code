@@ -52,7 +52,12 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeAdminAtom, computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import {
+  computeAdminAtom,
+  computeEnvironment,
+  computeReturnAtom,
+  useThreadCompute,
+} from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -189,7 +194,8 @@ function SandboxNote({
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
+  const bringsWork = useAtomValue(computeReturnAtom(threadRef.environmentId));
+  const wayOn = bringsWork ? null : computeSavedWayOn(binding, status, m);
   return note ? (
     <View>
       <View layout={{ gap: 2, paddingLeft: 20 }}>

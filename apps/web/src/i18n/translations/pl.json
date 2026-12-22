@@ -27174,6 +27174,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Wróć na ", ["machine"]],
+  "c957b01f1d42b921": [
+    "Wątek działa dalej na swoich plikach na ",
+    ["machine"],
+    ". Pliki zmienione w piaskownicy zostają w piaskownicy."
+  ],
   "794ff79e07ca8623": "Worktree wątku ma commity, których nie ma w piaskownicy",
   "e32c5b223f8a5e0f": [
     [
@@ -27674,8 +27679,27 @@
   "a6659f0381292ed3": "Pliki tego wątku są w jego piaskownicy.",
   "0c4d5cb2ebc1f038": "W piaskownicy nie ma tego pliku.",
   "b0852bf093b48b02": ["Zarezerwowano do ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit zostaje w piaskownicy."],
+        "other": [["count"], " commita zostaje w piaskownicy."],
+        "few": [["count"], " commity zostają w piaskownicy."],
+        "many": [["count"], " commitów zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "Wątek będzie kontynuowany z plikami na komputerze ",
+    ["machine"],
+    ". Zmiany wprowadzone w piaskownicy nie zostaną przeniesione."
+  ],
   "5af3cce488d3f75c": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
   "4382ef22379bd6f1": "Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
+  "d8c3e5c650d93e02": "Najpierw wypchnij",
+  "f5be9300a44952d7": "Najpierw pobierz",
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],

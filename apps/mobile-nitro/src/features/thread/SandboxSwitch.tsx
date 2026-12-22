@@ -17,7 +17,7 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, computeSwitchAtom } from "../../state/compute.ts";
+import { computeEnvironment, computeReturnAtom, computeSwitchAtom } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -132,8 +132,9 @@ export function StartSandboxAgain({ threadRef, status }: SwitchProps) {
   const theme = useTheme();
   const m = useMessages();
   const { allowed, pending, error, switchTo } = useSwitch({ threadRef, status });
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const asked = status.switching?.to === "sandbox";
-  if (!allowed || status.connection !== "stopped") return null;
+  if (!allowed || !startsAgain || status.connection !== "stopped") return null;
   if (!asked && (status.continues || status.cannotContinue)) return null;
   return (
     <View>

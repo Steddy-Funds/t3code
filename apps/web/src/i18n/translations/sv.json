@@ -25260,6 +25260,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
+  "c957b01f1d42b921": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Filer som ändrats i sandlådan stannar i sandlådan."
+  ],
   "794ff79e07ca8623": "Trådens worktree har commits som sandlådan saknar",
   "e32c5b223f8a5e0f": [
     [
@@ -25735,8 +25740,25 @@
   "a6659f0381292ed3": "Den här trådens filer finns i dess sandlåda.",
   "0c4d5cb2ebc1f038": "Filen finns inte i sandlådan.",
   "b0852bf093b48b02": ["Reserverad till ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit blir kvar i sandlådan."],
+        "other": [["count"], " commits blir kvar i sandlådan."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Ändringar som gjorts i sandlådan följer inte med."
+  ],
   "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
   "4382ef22379bd6f1": "Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
+  "d8c3e5c650d93e02": "Pusha dem först",
+  "f5be9300a44952d7": "Hämta dem först",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
   "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],

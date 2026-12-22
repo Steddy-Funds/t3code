@@ -798,7 +798,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeSwitch"
+        "computeV1" | "computeSandboxRows" | "computeSwitch" | "computeReturn"
       >;
     };
   } | null>;
@@ -832,6 +832,13 @@ export function createThreadSandboxAtoms(options: {
         get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
         get(compute.switch.permissionAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
+  );
+
+  /** Whether work comes back with a thread there, and an ended sandbox can start again. */
+  const returnAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
+    ).pipe(Atom.withLabel(`compute:return-supported:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -927,6 +934,7 @@ export function createThreadSandboxAtoms(options: {
     supportedAtom,
     adminAtom,
     switchAtom,
+    returnAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,

@@ -25503,6 +25503,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Zurück zu ", ["machine"]],
+  "c957b01f1d42b921": [
+    "Der Thread macht mit seinen Dateien auf ",
+    ["machine"],
+    " weiter. In der Sandbox geänderte Dateien bleiben in der Sandbox."
+  ],
   "794ff79e07ca8623": "Der Worktree des Threads hat Commits, die der Sandbox fehlen",
   "e32c5b223f8a5e0f": [
     [
@@ -25986,8 +25991,25 @@
   "a6659f0381292ed3": "Die Dateien dieses Threads sind in seiner Sandbox.",
   "0c4d5cb2ebc1f038": "Diese Datei gibt es in der Sandbox nicht.",
   "b0852bf093b48b02": ["Reserviert bis ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit bleibt in der Sandbox."],
+        "other": [["count"], " Commits bleiben in der Sandbox."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "Der Thread macht mit seinen Dateien auf ",
+    ["machine"],
+    " weiter. In der Sandbox gemachte Änderungen kommen nicht mit."
+  ],
   "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
   "4382ef22379bd6f1": "Der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere lokale Branches und Stashes kommen auch mit.",
+  "d8c3e5c650d93e02": "Zuerst pushen",
+  "f5be9300a44952d7": "Zuerst holen",
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
   "528118b3d676901f": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde bis ", ["until"]],

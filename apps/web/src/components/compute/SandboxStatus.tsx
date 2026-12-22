@@ -37,6 +37,7 @@ import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import {
   computeEnvironment,
+  computeReturnAtom,
   computeSwitchAtom,
   openSandboxDialog,
   useSandboxHostName,
@@ -399,8 +400,10 @@ function SandboxSwitchActions({ threadRef, status }: Pick<BoundProps, "threadRef
 /** For a sandbox that ended and that T3 Code doesn’t replace by itself, since a person made it. */
 function StartAgain({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const asked = status.switching?.to === "sandbox";
-  if (!allowed || (!asked && (status.continues || status.cannotContinue))) return null;
+  if (!allowed || !startsAgain || (!asked && (status.continues || status.cannotContinue)))
+    return null;
   return (
     <>
       {error ? (

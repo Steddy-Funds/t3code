@@ -18,7 +18,7 @@ import { View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { computeEnvironment, computeSwitchAtom } from "../../state/compute";
+import { computeEnvironment, computeReturnAtom, computeSwitchAtom } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -117,8 +117,9 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
 export function StartSandboxAgain({ threadRef, status }: SwitchProps) {
   const gt = useGT();
   const { allowed, pending, error, switchTo } = useSwitch({ threadRef, status });
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const asked = status.switching?.to === "sandbox";
-  if (!allowed || status.connection !== "stopped") return null;
+  if (!allowed || !startsAgain || status.connection !== "stopped") return null;
   if (!asked && (status.continues || status.cannotContinue)) return null;
   return (
     <View className="gap-0.5">

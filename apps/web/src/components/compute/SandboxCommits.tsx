@@ -34,6 +34,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   openSandboxDialog,
   sandboxDialog,
   useSandboxHostName,
@@ -67,6 +68,7 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
   const allowed = useAtomValue(
     computeEnvironment.bringCommits.permissionAtom(threadRef.environmentId),
   );
+  const commits = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const work = useThreadCompute(threadRef)?.work;
   if (!work) return null;
   const { uncommitted, branch, branchState } = work;
@@ -104,14 +106,24 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
         <WorkRow
           icon={<GitCommitHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
           action={
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={!allowed}
-              onClick={() => openSandboxDialog(threadRef, "commits")}
-            >
-              <T>Commit…</T>
-            </Button>
+            commits ? (
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={!allowed}
+                onClick={() => openSandboxDialog(threadRef, "commits")}
+              >
+                <T>Commit…</T>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT })}
+              >
+                <T>Ask the agent to commit</T>
+              </Button>
+            )
           }
         >
           {gt`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`}
@@ -187,6 +199,7 @@ export function SandboxCommits({
   const machine = useSandboxHostName(environmentId)(environmentId);
   const format = useClientSettings((settings) => settings.timestampFormat);
   const allowed = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  const commits = useAtomValue(computeReturnAtom(environmentId));
   const bringCommits = useAtomCommand(computeEnvironment.bringCommits, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const query = useEnvironmentQuery(
@@ -406,7 +419,7 @@ export function SandboxCommits({
               <T>Ask the agent to commit</T>
             </Button>
           </div>
-          {blocked ? null : (
+          {blocked || !commits ? null : (
             <Input
               size="sm"
               aria-label={gt`Commit message`}

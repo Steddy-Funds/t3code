@@ -71,3 +71,19 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   const overCap = capProblem(budget, maxCostMicros);
   return overCap ? no(overCap) : { plan: { resources, ttlSeconds, maxCostMicros } };
 });
+
+/** The sandbox T3 would make for the thread now, or the first limit in the way. */
+export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const found = yield* readChoices(store);
+  if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
+  let first: ComputeStartProblem | null = null;
+  for (const { adapter, rate } of found.choices) {
+    const allowed = yield* allowance(store, threadId, found.budget, rate);
+    if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
+    first ??= allowed.problem;
+  }
+  return first && { problem: first };
+});

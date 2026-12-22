@@ -828,6 +828,16 @@ it.effect.each(["free", "hourly"] as const)(
         (yield* service.authorized(guest, { threadId: guestId })).map(({ kind }) => kind),
         ["create"],
       );
+      yield* TestClock.adjust("10 seconds");
+      const advised = yield* service.advise(guest, { threadId: guestId });
+      assert.deepInclude(advised.sandboxes[0], {
+        shared: true,
+        readingAgeSeconds: 10,
+        threads: 1,
+        threadsOnHost: 1,
+        hourlyUsd: price === "hourly" ? 0.000001 : 0,
+      });
+      assert.deepInclude(advised.new, { provider: "sbx", maxCostMicros: 1 });
       const { target } = binding;
       const { revision: bindingRevision } = yield* service.bind(guest, {
         threadId: guestId,

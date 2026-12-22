@@ -146,9 +146,9 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List eligible running sandboxes, recent usage, reservations and costs. Never starts a worker.",
+    'List the running sandboxes this thread may use, in the order T3 Code would choose them, and what a `new` one would cost. Prefer one that runs and has room. In a `shared` one you work in the same files as another thread: join it with bind_compute and the source {"kind":"worker"}, or from your own sandbox name it as the `target` of a single compute call. It needs no reservation. Never starts anything.',
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.list(a, i),
+    (s, a, i) => s.advise(a, i),
   ),
   tool(
     "place_compute",

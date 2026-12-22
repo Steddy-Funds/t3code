@@ -5,6 +5,7 @@ import * as Stream from "effect/Stream";
 
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
+import { advice } from "./Advice.ts";
 import { abandon, bindings } from "./Bindings.ts";
 import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
@@ -27,6 +28,7 @@ export function makeController(ports: ControllerPorts, previews: Previews = new 
   return ComputeService.of({
     ...administration(ports, deliverCancel),
     ...sandboxes,
+    ...advice(ports, sandboxes.list),
     ...bound,
     ...starts(ports, { ...sandboxes, recoverCreate }, { ...bound, leave, startFromParent }),
     ...snapshots(ports),

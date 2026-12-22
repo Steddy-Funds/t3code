@@ -18108,7 +18108,8 @@
     }
   ],
   "670ac89e2632abd4": "Adicionar um valor salvo",
-  "228374d10a868018": "Ninguém poderá lê-lo aqui de novo. Os agentes podem usá-lo assim que for salvo, para tudo o que a chave permite.",
+  "e178160e3f691fbf": "Estas configurações nunca mais o mostrarão. Os agentes podem usá-lo assim que for salvo, para tudo o que a chave permite. Se um comando o gravar em um arquivo, quem puder abrir os arquivos da thread o verá ali.",
+  "d42a5963d29c7bdf": "Revogue também a chave antiga onde ela foi criada, pois um sandbox ainda pode ter uma cópia.",
   "5e30f0a44711f04a": "Nome",
   "1c7e271fa4073c8d": "Valor",
   "0aed6e958d5fffcd": "Não foi possível salvar a regra de agrupamento",
@@ -19067,6 +19068,7 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Os comandos não poderão mais usá-lo. Revogue também a chave onde ela foi criada, pois um sandbox ainda pode ter uma cópia.",
   "0d5b3b39f92c04e4": "Remover provedor",
   "7702fc857b2ebb7c": [
     "Nada lê de ",

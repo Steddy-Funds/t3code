@@ -18149,7 +18149,8 @@
     " ersetzen"
   ],
   "670ac89e2632abd4": "Gespeicherten Wert hinzufügen",
-  "228374d10a868018": "Niemand kann den Wert hier wieder lesen. Agenten können ihn nach dem Speichern sofort verwenden, für alles, was der Schlüssel erlaubt.",
+  "e178160e3f691fbf": "Diese Einstellungen zeigen den Wert nie wieder an. Agenten können ihn nach dem Speichern sofort verwenden, für alles, was der Schlüssel erlaubt. Schreibt ein Befehl ihn in eine Datei, sehen ihn dort alle, die die Dateien des Threads öffnen können.",
+  "d42a5963d29c7bdf": "Widerrufe den alten Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten.",
   "5e30f0a44711f04a": "Name",
   "1c7e271fa4073c8d": "Wert",
   "0aed6e958d5fffcd": "Gruppierungsregel konnte nicht gespeichert werden",
@@ -19098,6 +19099,7 @@
     },
     " entfernen?"
   ],
+  "f2530ed70e92e765": "Befehle können den Wert dann nicht mehr verwenden. Widerrufe den Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten.",
   "0d5b3b39f92c04e4": "Anbieter entfernen",
   "7702fc857b2ebb7c": [
     "Nichts liest aus ",

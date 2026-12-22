@@ -55,7 +55,7 @@ To stop using a provider without cutting anyone off, turn on **Empty Docker Sand
 
 ## When a sandbox ends
 
-A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done, and so does one T3 Code started whose thread went back to your machine. A sandbox whose threads are all settled stops too. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up. In the last 15 minutes, the cube in the thread's header shows the time left.
+A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done, and so does one T3 Code started whose thread went back to your machine. A sandbox whose threads are all settled stops too. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up. Files left out only because a [saved value](#give-commands-a-login-or-key) was added to them don't hold it up once the thread lists them. In the last 15 minutes, the cube in the thread's header shows the time left.
 
 If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or what's in the way of a new one. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 
@@ -106,7 +106,7 @@ Some files are left out, and everything else is saved without them. The thread d
 
 - New files over 32 MB, files with a second name on the disk (hard links), and files named as if they hold credentials. Choose **Save too…** to have them saved. A large file is then also saved when it changes later, any other only as it is now. You can also have the agent commit a large file, since files in Git are saved whatever their size.
 - Links that lead out of the project, and Git repositories inside it. These can't be saved.
-- Files to which one of the project's [saved values](#give-commands-a-login-or-key) was added. These can't be saved either. Once the thread lists them, they don't keep an unused sandbox running.
+- Files to which one of the project's [saved values](#give-commands-a-login-or-key) was added. These can't be saved either.
 
 If the sandbox ends before that, these files are lost.
 

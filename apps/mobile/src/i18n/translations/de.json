@@ -2563,7 +2563,7 @@
   "a359bc4328ef13ba": ["In der Arbeitsbereichsdatei aufgeführt · ", ["path"]],
   "7b91f1dff48bbdf3": ["Die Änderung an ", ["name"], " konnte nicht gespeichert werden"],
   "3d82e47755a19e14": [["name"], " entfernen?"],
-  "efac689e9ba5f077": "Befehle können den Wert dann nicht mehr verwenden. Du kannst ihn im Web oder auf dem Desktop wieder hinzufügen.",
+  "e1fe752d0bed1cec": "Befehle können den Wert dann nicht mehr verwenden. Widerrufe den Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten. Du kannst ihn im Web oder auf dem Desktop wieder hinzufügen.",
   "8da524b4bb310141": "Entfernen",
   "6b790262919a7486": [
     [

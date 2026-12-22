@@ -2597,7 +2597,7 @@
   "a359bc4328ef13ba": ["Listada no arquivo de workspace · ", ["path"]],
   "7b91f1dff48bbdf3": ["Não foi possível salvar a alteração em ", ["name"]],
   "3d82e47755a19e14": ["Remover ", ["name"], "?"],
-  "efac689e9ba5f077": "Os comandos não poderão mais usá-lo. Você pode adicioná-lo de novo na web ou no desktop.",
+  "e1fe752d0bed1cec": "Os comandos não poderão mais usá-lo. Revogue também a chave onde ela foi criada, pois um sandbox ainda pode ter uma cópia. Você pode adicioná-lo de novo na web ou no desktop.",
   "8da524b4bb310141": "Remover",
   "6b790262919a7486": [
     [

@@ -17854,7 +17854,8 @@
     }
   ],
   "670ac89e2632abd4": "Add a saved value",
-  "228374d10a868018": "Nobody can read it here again. Agents can use it as soon as it is saved, for anything the key allows.",
+  "e178160e3f691fbf": "These settings never show it again. Agents can use it as soon as it is saved, for anything the key allows. If a command writes it to a file, people who can open the thread’s files see it there.",
+  "d42a5963d29c7bdf": "Also revoke the old key where it came from, since a sandbox can still hold a copy.",
   "5e30f0a44711f04a": "Name",
   "1c7e271fa4073c8d": "Value",
   "0aed6e958d5fffcd": "Could not save grouping rule",
@@ -18813,6 +18814,7 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy.",
   "0d5b3b39f92c04e4": "Remove provider",
   "7702fc857b2ebb7c": [
     "Nothing reads from ",

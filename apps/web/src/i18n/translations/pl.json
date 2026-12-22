@@ -19531,7 +19531,8 @@
     }
   ],
   "670ac89e2632abd4": "Dodaj zapisaną wartość",
-  "228374d10a868018": "Nikt nie odczyta jej tu ponownie. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz.",
+  "e178160e3f691fbf": "Te ustawienia nigdy więcej jej nie pokażą. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz. Jeśli polecenie zapisze ją w pliku, zobaczą ją tam osoby, które mogą otwierać pliki wątku.",
+  "d42a5963d29c7bdf": "Unieważnij też stary klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
   "5e30f0a44711f04a": "Nazwa",
   "1c7e271fa4073c8d": "Wartość",
   "0aed6e958d5fffcd": "Nie udało się zapisać reguły grupowania",
@@ -20508,6 +20509,7 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Polecenia nie będą już mogły jej używać. Unieważnij też klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
   "0d5b3b39f92c04e4": "Usuń dostawcę",
   "7702fc857b2ebb7c": [
     "Nic nie odczytuje z ",

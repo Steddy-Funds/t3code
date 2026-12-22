@@ -2606,7 +2606,7 @@
   "a359bc4328ef13ba": ["Listé dans le fichier d’espace de travail · ", ["path"]],
   "7b91f1dff48bbdf3": ["Impossible d’enregistrer la modification de ", ["name"]],
   "3d82e47755a19e14": ["Supprimer ", ["name"], " ?"],
-  "efac689e9ba5f077": "Les commandes ne pourront plus l’utiliser. Vous pourrez l’ajouter à nouveau sur le web ou l’application de bureau.",
+  "e1fe752d0bed1cec": "Les commandes ne pourront plus l’utiliser. Révoquez aussi la clé là où elle a été créée, car un bac à sable peut encore en contenir une copie. Vous pourrez l’ajouter à nouveau sur le web ou l’application de bureau.",
   "8da524b4bb310141": "Supprimer",
   "6b790262919a7486": [
     [

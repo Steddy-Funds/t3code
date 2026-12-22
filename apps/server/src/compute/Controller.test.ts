@@ -3121,7 +3121,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { store, service } = yield* fixture([docker]);
-      yield* service.bind(owner, bind);
+      const commit = "a".repeat(40);
+      yield* service.bind(owner, { ...bind, source: { kind: "revision", commit } });
       const context = yield* service.session(owner, { threadId });
       if (!context) return assert.fail("a bound thread needs a session");
       const attemptId = RunAttemptId.make("attempt");
@@ -3155,6 +3156,8 @@ it.effect(
         "not_found",
       );
       assert.equal((yield* service.runFile(admin, file)).path, "/run");
+      // Nothing was saved in it yet, so a new sandbox gets the commit it started from.
+      assert.deepEqual(yield* service.runSource(run), { commit });
 
       // The parent of a task reads its runs and finds them in its own list.
       yield* store.delegations.insert({

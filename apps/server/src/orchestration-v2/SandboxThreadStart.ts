@@ -1,5 +1,6 @@
 import {
   CommandId,
+  type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
   type ComputeStartProblem,
@@ -19,6 +20,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { ComputeService } from "../compute/ComputeService.ts";
+import { isFailure } from "../compute/Core.ts";
 import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -33,6 +35,24 @@ import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadL
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const isStartFailure = Schema.is(ComputeStartFailure);
+
+const RUN_TEXT = {
+  machine: "Only a new sandbox can start with the files of an earlier run.",
+  project: "That run is not in this project.",
+  removed: "The files that run started with are no longer kept. Start from a branch instead.",
+  unread: "The files that run started with could not be read. Try again.",
+};
+
+/** Why a new thread can't start with what an earlier run started with. */
+export class SandboxRunError extends Schema.TaggedError<SandboxRunError>()("SandboxRunError", {
+  reason: Schema.Literals(["machine", "project", "removed", "unread"]),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return RUN_TEXT[this.reason];
+  }
+}
+const isSandboxRunError = Schema.is(SandboxRunError);
 
 export interface SandboxPreparation {
   readonly commandId: CommandId;
@@ -234,6 +254,42 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const runSource = Effect.fn("SandboxThreadStart.runSource")(
+    function* (run: ComputeRunInput, projectId: ProjectId) {
+      const thread = yield* threads.getThreadShell(run.threadId);
+      const project = Option.getOrUndefined(yield* projects.getById(projectId));
+      if (!project || thread?.projectId !== projectId)
+        return yield* new SandboxRunError({ reason: "project" });
+      const source = yield* compute.runSource(run);
+      const kept =
+        !("commit" in source) ||
+        (yield* git.hasCommit({ cwd: project.workspaceRoot, refName: source.commit }));
+      return kept ? source : yield* new SandboxRunError({ reason: "removed" });
+    },
+    Effect.mapError((cause) =>
+      isSandboxRunError(cause)
+        ? cause
+        : new SandboxRunError({
+            reason: isFailure(cause) && cause.code === "not_found" ? "removed" : "unread",
+            cause,
+          }),
+    ),
+    Effect.tapError(({ reason, cause }) =>
+      Effect.logWarning("A thread can't start from a run", { reason, cause }),
+    ),
+  );
+
+  /** Says it before the thread is made. */
+  const checkRun = Effect.fn("SandboxThreadStart.checkRun")(function* ({
+    projectId,
+    workspaceStrategy: strategy,
+    place,
+  }: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy" | "place">) {
+    if (strategy.type !== "root" || !strategy.fromRun) return;
+    if (place !== "sandbox") return yield* new SandboxRunError({ reason: "machine" });
+    yield* runSource(strategy.fromRun, projectId);
+  });
+
   const prepare = Effect.fn("SandboxThreadStart.prepare")(function* (
     { commandId, projectId, workspaceStrategy: strategy }: SandboxPreparation,
     threadId: ThreadId,
@@ -275,6 +331,18 @@ export const make = Effect.gen(function* () {
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
+      const fromRun =
+        strategy.type === "root" && strategy.fromRun
+          ? runSource(strategy.fromRun, projectId).pipe(
+              Effect.mapError(
+                ({ message }) =>
+                  new ComputeStartFailure({
+                    start: { problem: { reason: "copy" } },
+                    detail: message,
+                  }),
+              ),
+            )
+          : null;
       const starting = compute.startSandbox({
         threadId,
         source: snapshotDigest
@@ -282,7 +350,7 @@ export const make = Effect.gen(function* () {
           : // One that worked in a sandbox goes on with what that one left.
             binding?.state === "bound"
             ? null
-            : yield* fromCommit,
+            : yield* fromRun ?? fromCommit,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;
@@ -324,7 +392,14 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return { threadStart, placeOf, prepare, drop: compute.dropSandbox, bound: compute.bound };
+  return {
+    threadStart,
+    placeOf,
+    checkRun,
+    prepare,
+    drop: compute.dropSandbox,
+    bound: compute.bound,
+  };
 });
 
 /** What a failed start says. Anything unforeseen is a sandbox that wasn't made. */

@@ -2,6 +2,7 @@ import { assert, expect, it, vi } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CommandId,
+  type ComputeDigest,
   EventId,
   MessageId,
   ProjectId,
@@ -954,6 +955,7 @@ const makeSandboxFixture = (options: Omit<LaunchFixtureOptions, "workspaceRoot">
 const layerStarts = (
   startSandbox: ComputeService["Service"]["startSandbox"],
   parentFiles: ComputeService["Service"]["parentFiles"] = () => Effect.succeed(null),
+  runSource: ComputeService["Service"]["runSource"] = () => Effect.die("unexpected run"),
 ) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
@@ -961,6 +963,7 @@ const layerStarts = (
     binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
     bound: () => Effect.succeed(false),
     parentFiles,
+    runSource,
     startSandbox,
     dropSandbox,
   });
@@ -1039,6 +1042,77 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
     ]);
     assert.isNull(started.thread.worktreePath);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("starts a thread with what a run started with, or says before it that it can't", () => {
+  const digest = "d".repeat(64) as ComputeDigest;
+  const sources: Array<unknown> = [];
+  let kept = true;
+  const compute = layerStarts(
+    ({ source }) => {
+      sources.push(source);
+      return Effect.succeed({ adapterName: "Docker Sandboxes" });
+    },
+    undefined,
+    () =>
+      kept
+        ? Effect.succeed({ snapshotDigest: digest })
+        : Effect.fail(failure("not_found", "digest")),
+  );
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const first = yield* launches.launch({
+      ...launchInput({ command: "command:run:first", message: "Build it" }),
+      place: "sandbox",
+    });
+    const workspaceStrategy = {
+      type: "root" as const,
+      fromRun: { threadId: first.threadId, runId: first.projection.runs[0]!.id },
+    };
+    const again = { projectId, workspaceStrategy, place: "sandbox" as const };
+    yield* launches.checkRun(again);
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:run:again",
+        message: "Build it",
+        workspace: workspaceStrategy,
+      }),
+      place: "sandbox",
+    });
+    yield* awaitRunStatus(threadId, "starting");
+    assert.deepEqual(sources, [{ commit: "a".repeat(40) }, { snapshotDigest: digest }]);
+
+    const elsewhere = ProjectId.make("project:elsewhere");
+    kept = false;
+    const refused = yield* Effect.forEach(
+      [{ ...again, place: "machine" as const }, { ...again, projectId: elsewhere }, again],
+      (input) => Effect.flip(launches.checkRun(input)),
+    );
+    assert.deepEqual(
+      refused.map(({ reason }) => reason),
+      ["machine", "project", "removed"],
+    );
+    // Kept when it was checked, and gone when the sandbox was made.
+    const late = yield* launches.launch({
+      ...launchInput({
+        command: "command:run:late",
+        message: "Build it",
+        workspace: workspaceStrategy,
+      }),
+      place: "sandbox",
+    });
+    const { runs, turnItems } = yield* awaitRunStatus(late.threadId, "failed");
+    assert.include(
+      latestRootProviderFailure(runs[0] ?? null, turnItems)?.message,
+      "no longer kept",
+    );
+    assert.lengthOf(sources, 2);
   }).pipe(Effect.provide(harness.layer));
 });
 

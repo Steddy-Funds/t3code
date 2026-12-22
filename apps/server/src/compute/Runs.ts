@@ -1,4 +1,5 @@
 import type {
+  ComputeDigest,
   ComputeRun,
   ComputeRunAttempt,
   ComputeRunInput,
@@ -28,6 +29,10 @@ export interface ComputeRunFileInput {
   readonly attemptId: RunAttemptId;
   readonly file: "log" | "instructions";
 }
+
+export type ComputeRunSource =
+  | { readonly commit: string }
+  | { readonly snapshotDigest: ComputeDigest };
 
 const reachedAgent = ({ outcome }: ComputeRunRecord) =>
   outcome !== "admitted" && outcome !== "denied";
@@ -115,6 +120,22 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
       yield* mayRead(actor, threadId);
       const rows = yield* store.runs.family(threadId, beforeMs, RUNS_AT_A_TIME);
       return rows.map(({ value }) => value);
+    }, publicResult),
+    /** What a new sandbox needs to start the way this run last did. */
+    runSource: Effect.fn("ComputeService.runSource")(function* ({
+      threadId,
+      runId,
+    }: ComputeRunInput): Effect.fn.Return<
+      ComputeRunSource,
+      Effect.Error<ReturnType<typeof filesOf>>
+    > {
+      const [newest] = yield* store.runs.attempts(threadId, runId);
+      const { value: record } = yield* required(newest ?? null);
+      const files = yield* filesOf(record);
+      if (files?.kind === "commit") return { commit: files.commit };
+      if (!record.snapshotDigest || !files || files.contents === "removed")
+        return yield* failure("not_found", "digest");
+      return { snapshotDigest: record.snapshotDigest };
     }, publicResult),
     /** A file to download. Whoever gets its path may read it. */
     runFile: Effect.fn("ComputeService.runFile")(function* (

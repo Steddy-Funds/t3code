@@ -417,6 +417,7 @@ const layerStartupDependencies = (options: {
           ),
         prepareRun: () => Effect.void,
         placeOf: () => Effect.succeed({ place: "machine" }),
+        checkRun: () => Effect.void,
         threadStart: () => Effect.succeed(null),
       }),
     ),

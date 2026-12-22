@@ -6,9 +6,11 @@ import {
   ComputeTargetId,
   ComputeWorkspaceId,
   EventId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type ComputeCommitProblem,
   type ComputeSkillSource,
@@ -56,6 +58,7 @@ import {
 } from "./Workspaces.testkit.ts";
 
 const threadId = ThreadId.make("thread-a");
+const again = ThreadId.make("thread-again");
 const target = { targetId: ComputeTargetId.make("target"), generation: 1 };
 const remote = "https://example.test/approved/skills.git";
 type Command = Parameters<ComputeWorkspaceAccess["request"]>[0];
@@ -1274,6 +1277,38 @@ describe("ComputeWorkspaces context", () => {
           commit: merged,
           selection: ["skills/build", "channels.yaml"],
         });
+        // A thread that starts from a run gets that run's, whatever the agent loads now.
+        const { store, now } = yield* addThread(NodePath.join(dir, "again"), again, "again");
+        const { runs } = yield* ComputeStore.ComputeStore;
+        const earlier = { ...source!, commit: "a".repeat(40) };
+        const run = runOf(threadId, { skills: { ...earlier, digest: "b".repeat(64) } });
+        yield* runs.insert(run);
+        yield* store.apply({
+          id: EventId.make("event-run-again"),
+          type: "run.created",
+          threadId: again,
+          occurredAt: now,
+          payload: {
+            id: RunId.make("run-again"),
+            threadId: again,
+            ordinal: 1,
+            providerInstanceId: codexProvider.instanceId,
+            modelSelection: { instanceId: codexProvider.instanceId, model: "test" },
+            providerThreadId: null,
+            userMessageId: MessageId.make("message-again"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "preparing",
+            place: "sandbox",
+            workspacePreparation: { type: "root", fromRun: { threadId, runId: run.runId } },
+            requestedAt: now,
+            startedAt: null,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        assert.deepStrictEqual(yield* workspaces.approvedSkills(again), earlier);
         assert.isTrue(yield* workspaces.skillDisabled(threadId, "OFF"));
         assert.isFalse(yield* workspaces.skillDisabled(threadId, "build"));
 

@@ -229,6 +229,7 @@ import {
 import {
   escapeClaudeFileReferences,
   hasClaudeSkillMention,
+  honorsClaudeComposedMark,
   planClaudeSkillDispatch,
   type ClaudeSkillTarget,
 } from "../../provider/Drivers/ClaudeSkillDispatch.ts";
@@ -300,7 +301,10 @@ import {
   providerProcessExitGuidance,
 } from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
-import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
+import {
+  CAPTURED_WINDOW_HEADING,
+  providerMessageTextWithAttachmentPaths,
+} from "@t3tools/provider-core/server/attachmentPrompt";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   ProviderAdapterDriverCreateError,
@@ -3626,25 +3630,52 @@ function isSupportedClaudeImageMimeType(
   return supportedClaudeImageMimeTypes.has(mimeType);
 }
 
-// Claude opens the files that a message's last text block names as `@path`. Handed-over context
-// goes in a block before it, so only what the user typed can do that.
+const ULTRATHINK = /^Ultrathink:\n?/u;
+
+// Claude opens the files that a message's last text block names as `@path`. Whatever stands before
+// the typed text goes in a block before it, so only what the user typed can do that. The effort
+// word counts only in the last block too.
 const claudePromptBlocks = (text: string, typedFrom = 0) => {
-  const split = typedFrom - INLINE_USER_HEADING.length;
-  return split > 0
-    ? [
-        { type: "text" as const, text: text.slice(0, split).trimEnd() },
-        { type: "text" as const, text: text.slice(split).trimStart() },
-      ]
-    : [{ type: "text" as const, text }];
+  const effort = ULTRATHINK.exec(text)?.[0] ?? "";
+  const before = text.slice(effort.length, typedFrom).trimEnd();
+  const heading = INLINE_USER_HEADING.trimEnd();
+  const context = before.endsWith(heading) ? before.slice(0, -heading.length).trimEnd() : before;
+  return context === ""
+    ? [{ type: "text" as const, text }]
+    : [
+        { type: "text" as const, text: context },
+        { type: "text" as const, text: effort + INLINE_USER_HEADING + text.slice(typedFrom) },
+      ];
 };
 
-// Nobody typed this message, so the agent decides which of the files it names to read.
-// A command must stay a command, and its arguments name files the same way.
-const withoutClaudeFileReferences = (message: SDKUserMessage): SDKUserMessage => {
+/** Where the typed text starts in `prompt`, which is the message's text trimmed and with a prefix. */
+const claudeTypedFrom = (
+  prompt: string,
+  message: ProviderAdapter.ProviderAdapterTurnMessage,
+  inlineContextLength?: number,
+) => {
+  const from = message.typedLength
+    ? Math.max(0, message.text.length - message.typedLength)
+    : inlineContextLength;
+  return from === undefined ? undefined : prompt.length - message.text.slice(from).trimEnd().length;
+};
+
+// The agent decides which of the files this message names to read. The mark for that also ends
+// commands and the effort word, so those get their references escaped instead.
+const withoutClaudeFileReferences = (
+  message: SDKUserMessage,
+  { version, typed }: { readonly version: string | null | undefined; readonly typed: boolean },
+): SDKUserMessage => {
   const { content } = message.message;
   const last = typeof content === "string" ? undefined : content.at(-1);
   const prompt = typeof content === "string" ? content : last?.type === "text" ? last.text : "";
-  if (!/^\/[^\s/]+(?:\s|$)/u.test(prompt)) return { ...message, client_composed: true };
+  if (
+    honorsClaudeComposedMark(version) &&
+    !(typed ? /\bultrathink\b/iu : ULTRATHINK).test(prompt) &&
+    !/^\/[^\s/]+(?:\s|$)/u.test(prompt)
+  ) {
+    return { ...message, client_composed: true };
+  }
   const text = escapeClaudeFileReferences(prompt);
   return {
     ...message,
@@ -3657,7 +3688,9 @@ const withoutClaudeFileReferences = (message: SDKUserMessage): SDKUserMessage =>
 };
 
 const typedByUser = (message: ProviderAdapter.ProviderAdapterTurnMessage) =>
-  message.createdBy === "user" && message.scheduledTaskId === undefined;
+  message.createdBy === "user" &&
+  message.scheduledTaskId === undefined &&
+  message.typedLength !== 0;
 
 export function makeClaudeUserMessage(input: {
   readonly text: string;
@@ -3952,7 +3985,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
     return message;
   }
 
-  const textWithAttachmentPaths = yield* providerMessageTextWithAttachmentPaths({
+  const promptWithAttachments = yield* providerMessageTextWithAttachmentPaths({
     text: input.text,
     attachments: input.attachments,
     agentPath: input.agentPath,
@@ -3963,6 +3996,10 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
     resolveAttachmentPath: (attachment) =>
       resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
   });
+  // Nobody typed what a captured window shows, so it goes in a block of its own.
+  const capturedAt = promptWithAttachments.indexOf(CAPTURED_WINDOW_HEADING, input.text.length);
+  const textWithAttachmentPaths =
+    capturedAt < 0 ? promptWithAttachments : promptWithAttachments.slice(0, capturedAt).trimEnd();
 
   const dispatch =
     input.skills === undefined
@@ -3973,6 +4010,9 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   // request limit for text, instructions, and SDK framing. The SDK does not
   // expose document/context-window capabilities, so use the 100-page limit
   // that also applies to models with less than a 1M-token context window.
+  if (capturedAt >= 0) {
+    content.push({ type: "text", text: promptWithAttachments.slice(capturedAt) });
+  }
   if (dispatch?.leadingText !== undefined) {
     content.push({ type: "text", text: dispatch.leadingText });
   }
@@ -6669,6 +6709,8 @@ export interface ClaudeAdapterOptions {
   readonly resolveSettings?: typeof resolveClaudeSettings;
   /** Runs this provider's status check, which renews a login close to its end. */
   readonly renewLogin?: Effect.Effect<unknown>;
+  /** The installed Claude Code; null while unknown. */
+  readonly installedVersion?: Effect.Effect<string | null>;
 }
 
 const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
@@ -6748,6 +6790,10 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
       resolveSettings,
     });
   const routeModelCatalog = adapterOptions.routeModelCatalog ?? Effect.succeed;
+  const installedVersion = adapterOptions.installedVersion ?? Effect.succeed(null);
+  // A sandbox thread's files are in the sandbox, and Claude would open this machine's.
+  const opensNamedFiles = (message: ProviderAdapter.ProviderAdapterTurnMessage) =>
+    !adapterOptions.isolated && typedByUser(message);
 
   // Claude Code's own subagent TTL setting, in its precedence order. Unset or unreadable means
   // Anthropic's default applies.
@@ -16153,6 +16199,12 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               turnInput.message.text,
               compileClaudeModelSelection(turnInput.modelSelection, turnCatalog).promptEffort,
             );
+            const typedFrom = claudeTypedFrom(
+              promptText,
+              turnInput.message,
+              turnInput.inlineContextLength,
+            );
+            const claudeVersion = yield* installedVersion;
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
             let appContextSent = false;
@@ -16172,14 +16224,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   : yield* makeClaudeUserMessageWithAttachments({
                       text: promptText,
                       // Mentions in inline handoff history are history, not this turn's skill.
-                      ...(turnInput.inlineContextLength === undefined
-                        ? {}
-                        : {
-                            skillMentionsFrom:
-                              promptText.length -
-                              turnInput.message.text.slice(turnInput.inlineContextLength).trimEnd()
-                                .length,
-                          }),
+                      ...(typedFrom === undefined ? {} : { skillMentionsFrom: typedFrom }),
                       attachments: turnInput.message.attachments,
                       attachmentsDir,
                       fileSystem,
@@ -16189,9 +16234,12 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                       agentPath: adapterOptions.isolated ? sandboxAttachmentPath : undefined,
                     }).pipe(
                       Effect.map((message) => {
-                        const prompt = typedByUser(turnInput.message)
+                        const prompt = opensNamedFiles(turnInput.message)
                           ? message
-                          : withoutClaudeFileReferences(message);
+                          : withoutClaudeFileReferences(message, {
+                              version: claudeVersion,
+                              typed: typedByUser(turnInput.message),
+                            });
                         const withContext = withClaudeAppContext(
                           prompt,
                           unseenClaudeAppContext(appContext, delivered),
@@ -16796,8 +16844,10 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                 )
               ).promptEffort,
             );
+            const typedFrom = claudeTypedFrom(promptText, turnInput.message);
             const prompt = yield* makeClaudeUserMessageWithAttachments({
               text: promptText,
+              ...(typedFrom === undefined ? {} : { skillMentionsFrom: typedFrom }),
               attachments: turnInput.message.attachments,
               // "now" can interrupt a reply or a tool that cannot move to the background.
               priority: "next",
@@ -16812,11 +16862,15 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             );
             // Claude holds slash-prefixed prompts for a separate turn even at "next" priority.
             // A second slash in the first word identifies a path, so send it literally.
-            const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
+            const literalPrompt: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
               ? { ...prompt, client_composed: true }
-              : typedByUser(turnInput.message)
-                ? prompt
-                : withoutClaudeFileReferences(prompt);
+              : prompt;
+            const steerMessage = opensNamedFiles(turnInput.message)
+              ? literalPrompt
+              : withoutClaudeFileReferences(literalPrompt, {
+                  version: existing.claudeCodeVersion ?? (yield* installedVersion),
+                  typed: typedByUser(turnInput.message),
+                });
             // Notes this turn's prompt or an earlier steer already carried are not sent again.
             const appContext = turnInput.appContext ?? [];
             const seenAppContext =
@@ -18434,12 +18488,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     ) {
       const { home, source } = yield* readSignIn();
       const profile = yield* harnessProfile(fileSystem, "claude", source, home, options.renewLogin);
+      const version = yield* ComputeClaude.preflight(
+        yield* ChildProcessSpawner.ChildProcessSpawner,
+        settings.binaryPath || "claude",
+        profile,
+      );
       const log = makeRunLog(fileSystem, options.stateDir);
       const isolated = yield* makeHostClaudeAdapter({
         ...options,
         isolated: true,
         settings: { ...settings, homePath: profile.profile, launchArgs: "" },
         environment: profile.env,
+        installedVersion: Effect.succeed(version),
         queryRunner: isolatedQueryRunner(options.queryRunner, profile, compute, log),
       });
       return isolatedRuntime(
@@ -18488,6 +18548,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       | "modelCatalog"
       | "routeModelCatalog"
       | "renewLogin"
+      | "installedVersion"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

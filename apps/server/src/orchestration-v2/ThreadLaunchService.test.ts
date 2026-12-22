@@ -1498,18 +1498,29 @@ it.effect(
   },
 );
 
-it.effect(
-  "makes no sandbox for an agent whose version it has to look up first and is too old",
-  () => {
+it.effect.each([
+  {
+    driver: "codex",
+    installed: "0.177.4",
+    needs: { agentName: "Codex", minimumVersion: "0.179.0" },
+  },
+  {
+    driver: "claudeAgent",
+    installed: "2.1.289",
+    needs: { agentName: "Claude Code", minimumVersion: "2.1.290" },
+  },
+])(
+  "makes no sandbox for a $driver whose version it has to look up first and is too old",
+  ({ driver, installed, needs }) => {
     const making = vi.fn(() => Effect.succeed({}));
     const provider = (installedVersion: string | null) =>
       ({ instanceId: modelSelection.instanceId, installedVersion, version: null }) as never;
     const harness = makeSandboxFixture({
-      adapters: [{ ...codexAdapter, computeV1: true }],
+      adapters: [{ ...codexAdapter, driver: ProviderDriverKind.make(driver), computeV1: true }],
       compute: layerStarts(making).layer,
       git: sandboxGit,
       providers: [provider(null)],
-      refreshedProviders: [provider("0.177.4")],
+      refreshedProviders: [provider(installed)],
     });
     return Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -1523,10 +1534,10 @@ it.effect(
       });
       const { turnItems } = yield* awaitRunStatus(threadId, "failed");
       const item = turnItems.find(({ type }) => type === "error");
-      assert.equal(
-        item?.type === "error" && item.failure.sandbox?.problem?.reason,
-        "agent_version",
-      );
+      assert.deepEqual(item?.type === "error" && item.failure.sandbox?.problem, {
+        reason: "agent_version",
+        ...needs,
+      });
       expect(making).not.toHaveBeenCalled();
     }).pipe(Effect.provide(harness.layer));
   },

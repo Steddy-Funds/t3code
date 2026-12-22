@@ -48,13 +48,20 @@ async function readChanges(cwd: string, cache?: LeafCache) {
   const asked = new Set(state.changes.flatMap((c) => (c.exception ? [c.path] : [])));
   const changes = state.changes.filter(({ path }) => listed.has(path) && !asked.has(path));
   const stayed = new Map<string, ComputeLeftOut["files"][number]>();
-  const stays = (path: string, reason: LeftReason, sizeBytes?: number) => {
+  const stays = (path: string, reason: LeftReason, sizeBytes?: number, unreadable?: boolean) => {
     // Git lists a repository as a folder.
     if (listed.has(path) || listed.has(`${path}/`))
-      stayed.set(path, { root: 0, path, reason, ...(sizeBytes && { sizeBytes }) });
+      stayed.set(path, {
+        root: 0,
+        path,
+        reason,
+        ...(sizeBytes && { sizeBytes }),
+        ...(unreadable && { unreadable }),
+      });
   };
   for (const path of state.withheld) stays(path, "name");
-  for (const { path, reason, sizeBytes } of state.leftOut) stays(path, reason, sizeBytes);
+  for (const { path, reason, sizeBytes, unreadable } of state.leftOut)
+    stays(path, reason, sizeBytes, unreadable);
   for (const { path, value, exception } of state.changes)
     if (exception) stays(path, exception, value.kind === "file" ? value.sizeBytes : undefined);
   return { ...state, changes, listed, stayed: [...stayed.values()] };
@@ -77,8 +84,12 @@ const asEntries = (changes: Awaited<ReturnType<typeof readChanges>>["changes"]) 
 /** Of a checkout's uncommitted files, those `importChanges` takes along and those it leaves. */
 export async function splitChanges(folder: string) {
   const cwd = await NodeFSP.realpath(folder);
-  const { changes, listed } = await readChanges(cwd);
+  const cache: LeafCache = new Map();
+  const { changes, listed } = await readChanges(cwd, cache);
   checkSize({ entries: asEntries(changes) }, []);
+  // Taking them along needs two reads that agree, and by then the sandbox is paid for.
+  if (fingerprint((await readChanges(cwd, cache)).changes) !== fingerprint(changes))
+    throw failure("busy", "workspace");
   const comes = new Set(changes.map(({ path }) => path));
   return { comes: [...comes], stays: [...listed].filter((path) => !comes.has(path)) };
 }
@@ -88,7 +99,8 @@ export const uncommittedFiles = async (folder: string) => [...(await changedPath
 
 /**
  * How far `commit` is from the branch it follows, by what this machine last fetched: `baseRef` where
- * that is one of a remote, else the upstream of `branch`, else the remote's default branch.
+ * that is one of a remote, else the upstream of `branch`, else the remote's default branch. That one
+ * is `base` where it has more than an upstream.
  */
 export async function readDivergence(
   cwd: string,
@@ -101,17 +113,24 @@ export async function readDivergence(
   const options: GitOptions = { cwd, allow: [1, 128] };
   const count = async (range: string[]) =>
     (await gitLine(["rev-list", "--count", ...range, "--"], options)) || "0";
-  const names = [
-    baseRef && `refs/remotes/${baseRef}`,
-    branch && `${branch}@{upstream}`,
-    "refs/remotes/origin/HEAD",
-  ];
-  for (const name of names) {
-    if (!name || !(await commitOf(options, name))) continue;
-    const follows = await gitLine(["rev-parse", "--abbrev-ref", name], options);
+  const nameOf = async (ref: string) =>
+    (await commitOf(options, ref)) && gitLine(["rev-parse", "--abbrev-ref", ref], options);
+  const behindOf = async (ref: string) => Number(await count([ref, `^${commit}`]));
+  const main = "refs/remotes/origin/HEAD";
+  const names = [baseRef && `refs/remotes/${baseRef}`, branch && `${branch}@{upstream}`, main];
+  for (const ref of names) {
+    const follows = ref && (await nameOf(ref));
     if (!follows) continue;
-    const behind = Number(await count([name, `^${commit}`]));
-    return { follows, behind, ahead: Number(await count([commit, `^${name}`])) };
+    const ahead = Number(await count([commit, `^${ref}`]));
+    // A branch that was pushed follows itself, however far the project has moved on.
+    const base = baseRef === undefined && ref !== main ? await nameOf(main) : null;
+    const behindBase = base && base !== follows ? await behindOf(main) : 0;
+    return {
+      follows,
+      behind: await behindOf(ref),
+      ahead,
+      ...(base && behindBase && { base: { name: base, behind: behindBase } }),
+    };
   }
   return null;
 }

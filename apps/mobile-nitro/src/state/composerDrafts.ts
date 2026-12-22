@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   type ComposerContextRecord,
@@ -45,6 +46,7 @@ const NewChat = Schema.Struct({
   ),
   uncommitted: Schema.optionalKey(Schema.Boolean),
   pullRequestReference: Schema.optionalKey(Schema.String),
+  fromRun: Schema.optionalKey(DraftFromRun),
 });
 
 // What a new chat's composer holds only in memory: its model and permission picks and its files,

@@ -9,7 +9,8 @@ import type {
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { fileBasename } from "@t3tools/shared/path";
 import { AsyncResult } from "effect/reactivity";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import {
@@ -24,6 +25,7 @@ import {
 import type { DetailRoutes } from "../../routes.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import { useInspectorPane } from "../../navigation/splitView.ts";
+import { computeEnvironment } from "../../state/compute.ts";
 import { useFilesystemReadAccess } from "../../state/filesystem.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
@@ -36,7 +38,13 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
-import { BehindSandbox } from "../thread/SandboxCopy.tsx";
+import {
+  BehindSandbox,
+  SandboxBar,
+  type SandboxScreenProps,
+  SandboxUnreadable,
+  useSandboxFilesRevision,
+} from "../thread/SandboxCopy.tsx";
 import {
   ancestorDirectories,
   buildFileTree,
@@ -230,9 +238,122 @@ function ThreadFilesBrowser(props: FilesBrowserProps) {
     <BehindSandbox
       threadRef={{ environmentId, threadId }}
       title={m(msg({ context: "screen title, workspace files" })`Files`)}
+      renderSandbox={(screen) => <SandboxFiles {...screen} {...props} />}
     >
       <FilesBrowser {...props} />
     </BehindSandbox>
+  );
+}
+
+/** The files of a sandboxed thread, each folder read when it is opened. */
+function SandboxFiles({
+  initialDirectory,
+  selectedPath,
+  onOpenFile,
+  ...screen
+}: SandboxScreenProps & FilesBrowserProps) {
+  const {
+    threadRef: { environmentId, threadId },
+    binding: { roots, revision: bindingRevision },
+  } = screen;
+  const theme = useTheme();
+  const m = useMessages();
+  const inspectorPane = useInspectorPane();
+  const insets = useSafeArea("left", "right", "bottom");
+  const revision = useSandboxFilesRevision(screen);
+  const [expanded, setExpanded] = useState(() =>
+    initialExpandedSet(initialDirectory, selectedPath),
+  );
+  const atom = useMemo(
+    () =>
+      computeEnvironment.folders(environmentId, { threadId, bindingRevision }, expanded, revision),
+    [environmentId, threadId, bindingRevision, expanded, revision],
+  );
+  const { top, entries, loading, truncated, failure } = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const [rows] = useState(() => new ListDataSource<Rows>());
+  const handlers: FileTreeHandlers = {
+    onToggleDirectory: (path, expand) =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (expand) next.add(path);
+        else next.delete(path);
+        return next;
+      }),
+    onOpenFile,
+  };
+  const error = failure && formatQueryError(failure, m);
+
+  // The native List owns its rows outside React.
+  useEffect(() => {
+    const note = (key: string, text: string): ListItem<Rows> => ({
+      type: "note",
+      key,
+      data: { text },
+    });
+    const message = (icon: string, title: string): ListItem<Rows> => ({
+      type: "message",
+      key: "message",
+      data: { icon, title, detail: "" },
+    });
+    const items = flattenFileTree({ nodes: buildFileTree(entries), expanded }).map(
+      ({ node, depth }): ListItem<Rows> => ({
+        type: "entry",
+        key: node.path,
+        data: {
+          node,
+          depth,
+          expanded: expanded.has(node.path),
+          loading: loading.has(node.path),
+          selected: node.kind === "file" && node.path === selectedPath,
+        },
+      }),
+    );
+    rows.replaceData([
+      ...(error === null ? [] : [note("error", error)]),
+      ...items,
+      ...(items.length > 0
+        ? []
+        : [
+            top === null
+              ? message("ellipsis", m(msg("Loading files…")))
+              : message("folder", m(msg("This folder is empty"))),
+          ]),
+      ...(truncated ? [note("truncated", m(msg("A folder has more files than are listed.")))] : []),
+    ]);
+  }, [entries, expanded, loading, selectedPath, error, top, truncated, rows, m]);
+
+  return (
+    <FileTreeHandlersContext.Provider value={handlers}>
+      <View
+        layout={{ flex: 1 }}
+        style={{ background: inspectorPane !== null ? theme.sheet : theme.screen }}
+      >
+        <SandboxBar
+          {...screen}
+          title={m(msg({ context: "screen title, workspace files" })`Files`)}
+          about={fileBasename(roots[0] ?? "")}
+          source={top}
+        />
+        {top === null && error !== null ? (
+          <SandboxUnreadable {...screen} detail={error} onRetry={refresh} />
+        ) : (
+          <List
+            dataSource={rows}
+            renderers={renderers}
+            estimatedItemSize={Platform.OS === "android" ? 48 : 46}
+            contentPadding={{
+              left: insets.left,
+              right: insets.right,
+              top: 8,
+              bottom: Platform.OS === "android" ? insets.bottom + 16 : 16,
+            }}
+            refreshControl={{ refreshing: false, onRefresh: refresh }}
+            layout={{ flex: 1 }}
+          />
+        )}
+      </View>
+    </FileTreeHandlersContext.Provider>
   );
 }
 

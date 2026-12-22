@@ -39,7 +39,10 @@ const parents = new Map();
 const real = (folder) => {
   if (!parents.has(folder)) {
     let found = null;
-    try { found = fs.realpathSync(folder); } catch {}
+    try { found = fs.realpathSync(folder); } catch (error) {
+      // What is in a folder of another user is there, and must not count as deleted.
+      if (error.code === "EACCES") throw error;
+    }
     parents.set(folder, found === folder);
   }
   return parents.get(folder);
@@ -123,7 +126,6 @@ export async function readFiles<Request extends FileRequest>(
       for (const request of requests) {
         const found = JSON.parse(await line()) as Found;
         if (found.kind === "busy") throw failure("busy", "workspace");
-        if (found.kind === "denied") throw failure("denied", "roots");
         if (found.kind === "special") throw failure("unsupported_surface", "workspace");
         await use(request, found, found.kind === "file" ? checked(found.size) : nothing());
       }

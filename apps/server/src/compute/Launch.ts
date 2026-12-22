@@ -79,9 +79,13 @@ const startChangesText = {
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 
+/** For a thread in a sandbox without Docker. */
+export const DOCKER_BY_USER =
+  "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose New sandbox… under Sandbox… in this thread's menu. Until then, do the work that needs none.";
+
 const stayedText = (stayed: ComputeLeftOut | undefined) =>
   stayed
-    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    ? `These uncommitted files stayed on the user's machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
     : "";
 
 export function computeInstructions(context: ComputeSessionContext) {
@@ -93,8 +97,10 @@ export function computeInstructions(context: ComputeSessionContext) {
     instructions,
     skillIndex,
     sandboxName,
+    docker,
     hostName,
     machines,
+    savedValues,
   } = context;
   const location = {
     provider: binding.provider,
@@ -107,20 +113,27 @@ export function computeInstructions(context: ComputeSessionContext) {
     roots: binding.roots,
     authorized: grants.map((grant) => grant.scope),
     machines,
+    savedValues,
   };
   return [
-    "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
+    `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : ` ${DOCKER_BY_USER}`} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
+    docker
+      ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Containers, images and volumes are gone after a move and when the sandbox ends."
+      : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the sandbox is unavailable, do what the tool's answer says. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
-    "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
+    `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.some(({ access }) => !access)
-      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
+      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
       : machines?.length
         ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
         : "",
+    savedValues?.length
+      ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
+      : "",
     startChanges ? startChangesText[startChanges] : "",
     stayedText(stayed),
     JSON.stringify(location),
@@ -152,12 +165,19 @@ const leftReasons = {
   link: "a symbolic link that leads out of the project or to a file T3 keeps back",
   repository: "a Git repository of its own",
 };
+const UNREADABLE = "only another user of the sandbox can read it, such as a container's";
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
-  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes }) => {
-    const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
-    return `- ${roots[root] ?? "."}/${path}${size}: ${leftReasons[reason]}`;
-  });
+  const named = files
+    .slice(0, 10)
+    .map(({ root, path, reason, unreadable, sizeBytes, savedValue, savedValueRetired }) => {
+      const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
+      const held = savedValueRetired
+        ? `it holds a saved value that was removed or replaced, ${savedValue}`
+        : `it holds the saved value ${savedValue}`;
+      const why = savedValue ? held : unreadable ? UNREADABLE : leftReasons[reason];
+      return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
+    });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
     "\n",
   );
@@ -167,7 +187,10 @@ function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
 function leftOutText({ leftOut, binding }: ComputeSessionContext) {
   if (!leftOut) return "";
   const has = (...reasons: ReadonlyArray<keyof typeof leftReasons>) =>
-    leftOut.files.some(({ reason }) => reasons.includes(reason));
+    leftOut.files.some(
+      ({ reason, unreadable, savedValue }) =>
+        !unreadable && !savedValue && reasons.includes(reason),
+    );
   return [
     `T3 saves this sandbox after each turn, and these are not in the save. They are lost when the sandbox ends:\n${leftList(leftOut, binding.roots)}`,
     has("size", "hard_link", "name")
@@ -175,6 +198,15 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
+      : "",
+    leftOut.files.some(({ unreadable }) => unreadable)
+      ? "T3 can't save what you can't read. Keep a database's files in a named volume, or let Git ignore them. If their content matters, write a dump into the project."
+      : "",
+    leftOut.files.some(({ savedValue, savedValueRetired }) => savedValue && !savedValueRetired)
+      ? "Nobody can have a file saved that holds a saved value. Do not commit it either: T3 would refuse to push. Take the value out and have the program read the environment variable."
+      : "",
+    leftOut.files.some(({ savedValueRetired }) => savedValueRetired)
+      ? "Nobody can have a file saved either that holds a removed or replaced value, and T3 refuses to push it. Take that value out. If it is an ordinary word in this project and no secret, leave the file as it is and tell the user: where T3 lists the file, they can say that it wasn't a secret."
       : "",
   ]
     .filter(Boolean)
@@ -213,10 +245,14 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   const withheld = withheldCount
     ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out for a name that suggests credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
     : "";
+  const containers = continued.docker
+    ? "Its Docker containers, images and volumes are gone, with any data in them."
+    : "";
   if (continued.planned)
     return [
       `T3 moved this thread to another sandbox: ${sandboxName ?? "a new one"} (${binding.provider}${hostName ? `, on ${hostName}` : ""}). Its files, commits, local branches and stashes came along, uncommitted changes included. They are now in ${binding.roots.join(", ")}, wherever they were before.`,
       "Every command and service of the old one has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+      containers,
       withheld,
       left,
       "Install and start again what you still need.",
@@ -230,6 +266,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   return [
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
     "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+    containers,
     refsText(refsLeft),
     withheld,
     left,
@@ -241,6 +278,13 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
 
 const files = (count: number) => (count === 1 ? "1 changed file" : `${count} changed files`);
 
+const tookAlong = {
+  own: "The uncommitted changes of this thread's worktree came along.",
+  shared:
+    "The uncommitted changes of the worktree came along. T3 did not make it for this thread alone, so they can be someone else's: commit only your own, by name.",
+  stayed: "What was uncommitted in this thread's folder there stayed there.",
+};
+
 /** Said once, on the first turn in a sandbox after the thread worked on the machine. */
 function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (!cameBack) return "";
@@ -248,9 +292,15 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (started)
     return [
       `This thread moved from the user's machine ${machine} into a sandbox, and goes on here. Your files are in ${binding.roots.join(", ")}, wherever they were before, at commit ${started.commit}${started.branch ? ` on \`${started.branch}\`` : ""}.`,
-      `Uncommitted changes came along from a worktree of this thread's own. Those in the project's folder stayed on ${machine}. What Git ignores, such as node_modules, and what ran there are not here: install and start what you need. Nothing can be fetched here.`,
+      started.wasOn
+        ? `When you asked for the move, that folder was on \`${started.wasOn}\`. Check that this work belongs on the commit it has now, and tell the user if not.`
+        : "",
+      started.uncommitted ? tookAlong[started.uncommitted] : "",
+      `What Git ignores, such as node_modules, and what ran there are not here: install and start what you need. Nothing can be fetched here.`,
       "Compare `git status` and `git log` with what you remember before you go on.",
-    ].join(" ");
+    ]
+      .filter(Boolean)
+      .join(" ");
   return [
     `This thread worked on the user's machine ${machine} and is back in a sandbox, a new one. Your files are in ${binding.roots.join(", ")}.`,
     restored
@@ -275,10 +325,21 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
 
+/** The same for its own subagents: they end with the session that the thread leaves. */
+export const subagentsProblem = (subagents: ReadonlyArray<string>) =>
+  `Subagents of yours still run here: ${subagents.map((label) => `"${label}"`).join(", ")}. They would end when this thread moves, with their work half done. Wait until they are done, or stop them, then call switch_to_sandbox again if you still need to.`;
+
+/** Why a switch was not asked for after all: nothing would have gone on in the other place. */
+export const notQueued =
+  "T3 could not queue your `continuationPrompt`, so this thread does not switch and still works where it did. Call this tool once more. If that fails too, do what can be done here, and tell the user what is left undone.";
+
 const noSandbox = {
   not_allowed: "T3 may not make a sandbox without asking here",
   limits_ended: "The time that the user's limits allow sandboxes for is over",
   spending_cap: "The user's spending limit leaves nothing for another sandbox",
+  size: "The sandbox size of this project is larger than the limits or any provider allow",
+  provider_off: "The provider picked for this thread's sandboxes is switched off or removed",
+  provider_asks: "The provider picked for this thread's sandboxes creates none without asking",
 } satisfies Record<NoWayBack, string>;
 
 /** Said to an agent that leaves nothing behind which T3 can see. */
@@ -308,9 +369,18 @@ export const oneWayProblem = ({
     .filter(Boolean)
     .join(" ");
 
+const wayBack = {
+  not_allowed: "turn on Create without asking in the sandbox settings",
+  limits_ended: "change the limits in the sandbox settings",
+  spending_cap: "change the limits in the sandbox settings",
+  size: "choose a smaller size for the project or raise the limits",
+  provider_off: "turn that provider on or pick another for this thread",
+  provider_asks: "turn on Create without asking there or pick another provider for this thread",
+} satisfies Record<NoWayBack, string>;
+
 /** Why the agent that asked to go back stays. */
 export const noWayBackProblem = (why: NoWayBack) =>
-  `${noSandbox[why]}, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can ${why === "not_allowed" ? "turn on Create without asking" : "change the limits"} in the sandbox settings.`;
+  `${noSandbox[why]}, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can ${wayBack[why]}.`;
 
 const switchProblems = {
   unsaved:
@@ -342,7 +412,7 @@ export function takenBackText(takenBack: ComputeBindingStatus["takenBack"]) {
 /** Said once, on the first turn that stays on this machine although it was to go to a sandbox. */
 export const returnProblemText = ({ children = [], start }: ComputeSwitchProblem) =>
   start
-    ? `This thread did not go to a sandbox. ${cannotStart(start).message} ${STAYS_HERE}`
+    ? `This thread did not go to a sandbox. ${cannotStart(start).message} ${STAYS_HERE} Don't call switch_to_sandbox again unless the user asks for it or what stood in the way is gone: each try can cost what a sandbox costs.`
     : `This thread did not go to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
 
 /**
@@ -369,7 +439,7 @@ export function lostText({ lost, savedAtMs }: Pick<ComputeOnMachine, "lost" | "s
 }
 
 function switchedText(
-  { uncommitted, withheldCount, reason }: ComputeOnMachine,
+  { uncommitted, withheldCount, docker, reason, copiesStayed }: ComputeOnMachine,
   { branch, start, oneWay }: Returned,
   worktree: "own" | "new" | null,
 ) {
@@ -389,6 +459,10 @@ function switchedText(
     : worktree === "new" && start
       ? `It starts from ${start.commit}, the commit the sandbox started from.`
       : "";
+  const copies =
+    worktree === "own" && copiesStayed
+      ? `Uncommitted files here can be this thread's own from before it went into the sandbox, which had copies of them and worked on those. Git merges nothing over such a file. For each one, see \`git diff\`${branch ? ` and what \`${branch}\` has` : ""}: restore it if the later version is there, and keep it if not. One you don't know can be the user's.`
+      : "";
   return [
     uncommitted
       ? `${files(uncommitted)} there, in no commit, are saved${oneWay ? ", but you can't get them back by yourself: tell the user if this work needs them" : " and are back once you call switch_to_sandbox"}.`
@@ -396,14 +470,18 @@ function switchedText(
     withheldCount
       ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out of that save for a name that suggests credentials.`
       : "",
-    worktree
-      ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
-      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
+    docker
+      ? "Docker containers, images and volumes of the sandbox did not come along, with any data in them."
+      : "",
+    // Before the worktree: an agent that reads of that first moves there with all its work.
     oneWay
       ? `${noSandbox[oneWay]}, so you can't go back to one by yourself. Finish the task here.`
       : reason
-        ? "Finish the task here. Call switch_to_sandbox only when much work is left that needs nothing on this machine, and no thread you started is at work here."
+        ? "Do here what needs this machine. Then decide, before you change a file: if much work is left that needs nothing on this machine, and no thread you started is at work here, call switch_to_sandbox and do that work there. Otherwise finish the task here."
         : "",
+    worktree
+      ? `This is this thread's own worktree: change files here. ${[copies, commits, worktree === "new" && target].filter(Boolean).join(" ")}`.trim()
+      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you finish the task here and will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
   ];
 }
 

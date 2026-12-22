@@ -11,6 +11,7 @@ import {
   NORMAL_PRIORITY_THREAD_TAG,
   CheckpointId,
   CheckpointScopeId,
+  type ComputeAdapterId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
@@ -210,6 +211,8 @@ interface StartThreadBootstrap {
     readonly place?: "sandbox" | "machine" | undefined;
     /** The run whose files and skills a sandbox starts with. Goes without `prepareWorktree`. */
     readonly fromRun?: { readonly threadId: ThreadId; readonly runId: RunId } | undefined;
+    /** The one provider a sandbox may be made at; absent leaves the choice to the server. */
+    readonly sandboxAdapterId?: ComputeAdapterId | undefined;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -997,6 +1000,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
+  const sandbox = bootstrap?.sandboxAdapterId && { sandboxAdapterId: bootstrap.sandboxAdapterId };
   if (bootstrap !== undefined || prepareWorktree !== undefined) {
     const thread =
       bootstrap ??
@@ -1021,6 +1025,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ...(prepareWorktree.repositories === undefined
               ? {}
               : { repositories: prepareWorktree.repositories }),
+            ...sandbox,
           }
         : bootstrap?.worktreePath
           ? {
@@ -1034,6 +1039,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
                 ? {}
                 : { branch: bootstrap.branch }),
               ...(bootstrap?.fromRun === undefined ? {} : { fromRun: bootstrap.fromRun }),
+              ...sandbox,
             };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,

@@ -25,6 +25,7 @@ import {
   openThread,
   operationId,
   publicResult,
+  publicStatus,
   readBinding,
   ref,
   required,
@@ -45,6 +46,7 @@ export interface SwitchOptions {
   readonly onwardTo?: EnvironmentId;
   /** What a thread's first sandbox starts from, in place of its folder's commit. */
   readonly base?: ComputeSwitch["base"];
+  readonly wasOn?: ComputeSwitch["wasOn"];
 }
 
 const reasonOf = (error: ComputeFailure | ComputeStoreError): Reason => {
@@ -145,7 +147,7 @@ export function switches(
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
   { capture, commits, bringCommits }: Pick<Service, "capture" | "commits" | "bringCommits">,
 ) {
-  const { store, policy } = ports;
+  const { store, policy, workspaces } = ports;
 
   /** A turn that ends later would leave its changes where the thread no longer works. */
   const heldBy = Effect.fn("ComputeSwitch.heldBy")(function* (
@@ -170,7 +172,7 @@ export function switches(
 
   const maySwitch = Effect.fn("ComputeService.maySwitch")(function* (threadId: ThreadId) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
-    return (yield* policy.machines(authority)).mayAsk;
+    return (yield* policy.machines(authority)).maySwitch;
   }, publicResult);
 
   /**
@@ -203,7 +205,7 @@ export function switches(
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
     { threadId, bindingRevision, clientRequestId, to, reason, withChildren }: ComputeSwitchInput,
-    { onwardTo, base }: SwitchOptions = {},
+    { onwardTo, base, wasOn }: SwitchOptions = {},
   ) {
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
@@ -223,7 +225,7 @@ export function switches(
         const { switching, takenBack: _, ...rest } = status;
         // One that failed is asked for again, also under its old id.
         const asked = switching?.clientRequestId === clientRequestId && !switching.problem;
-        if ((!to && !switching) || asked) return status;
+        if ((!to && !switching) || asked) return publicStatus(status);
         // A person can only repeat what its agent asked for.
         const first = actor.kind === "thread" || switching?.to === "sandbox";
         if (to) {
@@ -235,7 +237,7 @@ export function switches(
             return yield* failure("invalid_request", "workspace");
           if (move && !move.problem) return yield* failure("busy", "workspace");
         }
-        const from = actor.kind === "thread" ? base : switching?.base;
+        const from = actor.kind === "thread" ? { base, wasOn } : { ...switching };
         const next: ComputeBindingStatus = to
           ? {
               ...rest,
@@ -247,7 +249,8 @@ export function switches(
                 // What a move goes on with is its own, and ends with it.
                 ...(actor.kind !== "client" && !onwardTo && { byAgent: true }),
                 ...(onwardTo && { onwardTo }),
-                ...(from && { base: from }),
+                ...(from.base && { base: from.base }),
+                ...(from.wasOn && { wasOn: from.wasOn }),
                 ...(withChildren && { withChildren }),
                 ...(problem && { problem }),
               },
@@ -263,7 +266,7 @@ export function switches(
             ? yield* store.bindings.replace(next, row.version)
             : yield* store.bindings.insert(next),
         );
-        return next;
+        return publicStatus(next);
       }),
     );
   }, publicResult);
@@ -350,12 +353,16 @@ export function switches(
     if (isLast && commitsLeft) return "one_way";
     // One that ended before its first save left nothing to come back to.
     const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
+    const left = (yield* store.targets.get(binding.target.targetId))?.value;
+    const copies = (yield* store.workspaces.get(binding.workspaceId))?.value.changesFolder;
     const record = {
       name: yield* policy.thisMachine,
       sinceMs: yield* Clock.currentTimeMillis,
       ...(out?.uncommitted && { uncommitted: out.uncommitted }),
       ...(withheldCount && { withheldCount }),
+      ...(left?.docker && { docker: left.docker }),
       ...(saved && commitsLeft && { commitsLeft: true as const }),
+      ...(copies && { copiesStayed: true as const }),
       ...(lost && { lost }),
       ...(reason && { reason }),
     };
@@ -456,6 +463,8 @@ export function switches(
     maySwitch,
     stranded,
     childrenAtWork: policy.childrenAtWork,
+    atWorkIn: policy.atWorkIn,
+    ownWorktree: workspaces.ownWorktree,
     applySwitch,
     returning,
     startFailed,

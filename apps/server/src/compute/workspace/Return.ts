@@ -81,7 +81,7 @@ async function isStaged(entry: string | undefined, value: Value | undefined, opt
   return hash.digest("hex") === digest;
 }
 
-/** What the index has of each path. One with a conflict equals no entry of a commit. */
+/** What the index has of each path. One with a conflict has a last number other than 0. */
 const staging = async (options: GitOptions) =>
   new Map(
     (await gitRecords(["ls-files", "-z", "--stage"], options)).map((record) => {
@@ -93,9 +93,46 @@ const staging = async (options: GitOptions) =>
 const names = (args: readonly string[], options: GitOptions) =>
   gitRecords(["diff-tree", "-r", "-z", "--name-only", "--no-renames", ...args], options);
 
+const setIndex = (lines: readonly string[], options: GitOptions) =>
+  git(["update-index", "-z", "--index-info"], {
+    ...options,
+    input: lines.map((line) => `${line}\0`).join(""),
+  });
+
+/**
+ * Gives files the version that `later` has of them, in the index too. Git writes a file in place, so
+ * it does that beside them and none is ever half written or missing.
+ */
+async function writeLater(
+  paths: readonly string[],
+  later: ReadonlyMap<string, string>,
+  options: GitOptions,
+) {
+  if (!paths.length) return;
+  // Without the size of the file it had before, by which Git would call the new one changed.
+  await setIndex(
+    paths.map((path) => `${later.get(path)}\t${path}`),
+    options,
+  );
+  const beside = await NodeFSP.mkdtemp(NodePath.join(options.cwd, ".t3-return-"));
+  try {
+    await git(["checkout-index", "-q", `--prefix=${NodePath.basename(beside)}/`, "-z", "--stdin"], {
+      ...options,
+      input: paths.map((path) => `${path}\0`).join(""),
+    });
+    for (const path of paths) {
+      const file = NodePath.join(options.cwd, path);
+      await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+      await NodeFSP.rename(NodePath.join(beside, path), file);
+    }
+  } finally {
+    await NodeFSP.rm(beside, { recursive: true, force: true });
+  }
+}
+
 /**
  * Gives files the version of a commit that `HEAD` moves to next. Git leaves a file alone then, for
- * its index has that version. At any point in between a file is either as it was or as it will be.
+ * its index has that version. A return that is cut off in between can be asked for again.
  */
 async function replace(
   paths: readonly string[],
@@ -107,22 +144,17 @@ async function replace(
   if (!paths.length) return;
   const gone = paths.filter((path) => !later.has(path));
   const kept = paths.filter((path) => later.has(path));
-  const input = (lines: readonly string[]) => ({
-    ...options,
-    input: lines.map((line) => `${line}\0`).join(""),
-  });
-  const lines = [
-    ...gone.map((path) => `0 ${"0".repeat(head.length)}\t${path}`),
-    ...kept.map((path) => `${later.get(path)}\t${path}`),
-  ];
-  await git(["update-index", "-z", "--index-info"], input(lines));
+  await setIndex(
+    gone.map((path) => `0 ${"0".repeat(head.length)}\t${path}`),
+    options,
+  );
   const deleted = { kind: "deleted" as const };
   await applyWorktree(
     options.cwd,
     gone.map((path) => ({ path, value: deleted })),
     blobs,
   );
-  await git(["checkout-index", "-f", "-q", "-z", "--stdin"], input(kept));
+  await writeLater(kept, later, options);
 }
 
 export interface Arrival {
@@ -173,7 +205,11 @@ export async function arrive(
     await gitRecords(["ls-tree", "-r", "-z", "--name-only", "--full-tree", here], { cwd }),
   );
   const index = await staging({ cwd });
-  const firstStaged = latest(started.filter(({ layer }) => layer === "index"));
+  // Those of a stash or a patch that didn't fit are there without any merge under way.
+  const unmerged = [...index].flatMap(([path, entry]) => (entry.endsWith(" 0") ? [] : [path]));
+  if (unmerged.length) return unmerged.sort();
+  const staged = entries.filter(({ layer }) => layer === "index");
+  const known = [staged, started.filter(({ layer }) => layer === "index")].map(latest);
   const later = new Map(
     behind
       ? [...(await headEntries(head, { cwd }))].map(([path, { mode, object }]) => [
@@ -182,22 +218,33 @@ export async function arrive(
         ])
       : [],
   );
-  /** What is staged can differ from the file, and then somebody may have staged it since. */
-  const cameAlong = async (path: string) => {
-    const value = first.get(path);
-    if (!value || !(await isValue(NodePath.join(cwd, path), value))) return false;
-    // Git would write over a file or a link where the folder has to be.
+  /** Git would write over a file or a link where a folder has to be. */
+  const inFolders = async (path: string) => {
     for (let at = NodePath.dirname(path); at !== "."; at = NodePath.dirname(at)) {
       const found = await statOf(NodePath.join(cwd, at));
       if (found && !found.isDirectory()) return false;
     }
+    return true;
+  };
+  /** Whether nothing is lost with what is staged. It can differ from the file, and be somebody's. */
+  const knownStaged = async (path: string) => {
     const state = changed.get(path);
-    if (!state || state.includes(" ")) return true;
+    if (!state || state[0] === " ") return true;
     const entry = index.get(path);
-    return (
-      (moved.has(path) && entry === later.get(path)) ||
-      (await isStaged(entry, firstStaged.get(path), { cwd }))
-    );
+    if (moved.has(path) && entry === later.get(path)) return true;
+    // The same as the file. Of a quiet one Git doesn't look.
+    if (state[1] === " " && !quiet.has(path))
+      if (entry || !(await statOf(NodePath.join(cwd, path)))) return true;
+    for (const values of known) if (await isStaged(entry, values.get(path), { cwd })) return true;
+    return false;
+  };
+  const isThere = async (path: string, value: Value) =>
+    (value.kind === "deleted" || (await inFolders(path))) &&
+    (await isValue(NodePath.join(cwd, path), value)) &&
+    (await knownStaged(path));
+  const cameAlong = async (path: string) => {
+    const value = first.get(path);
+    return value !== undefined && (await inFolders(path)) && (await isThere(path, value));
   };
   /** A return that was cut off before `HEAD` moved leaves files that are the sandbox's already. */
   const arrived = async (path: string) =>
@@ -209,11 +256,9 @@ export async function arrive(
     const file = NodePath.join(cwd, path);
     const value = wanted.get(path);
     if (moved.has(path)) {
-      if (!quiet.has(path)) {
-        if (await arrived(path)) return true;
-        if (await cameAlong(path)) return replaced.push(path) > 0;
-      }
-    } else if (value && ((await isValue(file, value)) || (await cameAlong(path)))) return true;
+      if (!quiet.has(path) && ((await arrived(path)) || (await cameAlong(path))))
+        return replaced.push(path) > 0;
+    } else if (value && ((await isThere(path, value)) || (await cameAlong(path)))) return true;
     if (changed.has(path) || (value && newer.has(path))) return false;
     if (quiet.has(path) && (await statOf(file))) return false;
     if (tracked.has(path)) return true;
@@ -249,13 +294,19 @@ export async function arrive(
     await replace(replaced, head, later, own, blobs);
     const merge = ["merge", "-q", "--ff-only", "--no-autostash", "--no-verify-signatures", head];
     await git(merge, own);
+    // The commits can say how those files are written, and Git left them alone.
+    if ([...moved].some((path) => NodePath.basename(path) === ".gitattributes"))
+      await writeLater(
+        replaced.filter((path) => later.has(path)),
+        later,
+        own,
+      );
   }
   await applyWorktree(
     cwd,
     [...wanted].map(([path, value]) => ({ path, value })),
     blobs,
   );
-  const staged = entries.filter(({ layer }) => layer === "index");
   await stageEntries({ cwd }, head.length, staged, blobs);
   await git(["update-index", "-q", "--refresh"], { ...own, allow: [1] });
   return [];

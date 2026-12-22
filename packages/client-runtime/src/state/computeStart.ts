@@ -1,50 +1,63 @@
-import type {
-  ComputeBindingStatus,
-  ComputeInventory,
-  ComputeLeftOut,
-  ComputeResources,
-  ComputeSandboxes,
-  ComputeSandboxStart,
-  ComputeStartPlace,
-  ComputeStartProblem,
-  ComputeSwitchProblem,
-  ComputeThreadStart,
-  RuntimeMode,
-  WorktreeSetupSnapshot,
-  WorktreeSetupStageId,
+import {
+  type ComputeAdapter,
+  type ComputeBindingStatus,
+  type ComputeInventory,
+  type ComputeLeftOut,
+  type ComputeResources,
+  type ComputeSandboxes,
+  type ComputeSandboxStart,
+  type ComputeStartChoice,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
+  type ComputeSwitchProblem,
+  type ComputeThreadStart,
+  holdsSandboxSize,
+  type NewThreadPlace,
+  type OrchestrationV2ThreadShell,
+  type RuntimeMode,
+  SANDBOX_SIZES,
+  type ServerSettings,
+  type WorktreeSetupSnapshot,
+  type WorktreeSetupStageId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
   computeGiB,
   computeLeftOutNames,
+  computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
   type ComputeSandboxItem,
   formatMicros,
 } from "./compute.ts";
+import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
- * picked for it is on the machine.
+ * picked for it is on the machine. With a provider picked it starts there or not at all, so the
+ * server is asked for that also where it can't, and says why.
  */
 export const computePlace = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
+  providerPicked = false,
 ): ComputeStartPlace =>
-  start.problem !== undefined || worktreePicked ? "machine" : (chosen ?? start.default);
+  providerPicked && !worktreePicked
+    ? "sandbox"
+    : start.problem !== undefined || worktreePicked
+      ? "machine"
+      : (chosen ?? start.default);
 
-/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
+/** Why a thread that would start in a sandbox doesn't; undefined when it does. */
 export const computePlaceBlocked = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
-) =>
-  start.default === "sandbox" && chosen !== "machine" && !worktreePicked
-    ? start.problem
-    : undefined;
+) => ((chosen ?? start.default) === "sandbox" && !worktreePicked ? start.problem : undefined);
 
 /**
  * Where the threads of a scheduled task run, or undefined where there is no choice to show. A
@@ -62,6 +75,58 @@ export const scheduledTaskPlace = (
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
 export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+
+/** The providers a new sandbox can be made at, where there is more than one to pick from. */
+export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
+  problem === undefined && choices.length > 1 ? choices : [];
+
+export const computeNewSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox made at this provider" })`New sandbox · ${{ provider: name }}`);
+
+/** The most a new sandbox costs, or null where it is free. */
+export function computeMostCost(
+  { maxCostMicros, ttlSeconds }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">,
+  resolve: M,
+): string | null {
+  if (maxCostMicros === 0) return null;
+  const price = formatMicros(maxCostMicros);
+  // Limits that end soon leave a few seconds less than the time they say.
+  const minutes = Math.round(ttlSeconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 > 0
+    ? hours === 0
+      ? resolve(
+          msg`Up to ${{ price }} for ${plural(
+            { count: minutes },
+            { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` },
+          )}`,
+        )
+      : resolve(msg`Up to ${{ price }} for ${{ hours }} h ${{ minutes: minutes % 60 }} min`)
+    : resolve(
+        msg`Up to ${{ price }} for ${plural(
+          { count: hours },
+          { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` },
+        )}`,
+      );
+}
+
+/** How large a new sandbox is and the most it costs, as far as either is known. */
+export const computeChoiceFacts = (choice: ComputeStartChoice, resolve: M) =>
+  [choice.size && productSizeLabel(choice, resolve), computeMostCost(choice, resolve)]
+    .filter(Boolean)
+    .join(" · ");
+
+export const computeChoiceLabel = (choice: ComputeStartChoice, resolve: M) =>
+  [choice.name, computeChoiceFacts(choice, resolve)].filter(Boolean).join(" · ");
+
+/** Where the next message makes a new sandbox, once that costs money or there was a choice. */
+export const computeNextLabel = (
+  { continues, next, pickedAdapterId, otherChoices }: ComputeBindingStatus,
+  resolve: M,
+): string | null =>
+  continues && next && (next.maxCostMicros > 0 || pickedAdapterId || otherChoices?.length)
+    ? resolve(msg`Next sandbox: ${{ sandbox: computeChoiceLabel(next, resolve) }}`)
+    : null;
 
 /** A day the spending limits still cover, though they end at midnight after it. */
 const lastDay = (endsAtMs: number) =>
@@ -92,7 +157,9 @@ export function computePlaceReason(
     case "agent_version":
       return problem.minimumVersion === undefined
         ? resolve(msg("Needs a newer Codex"))
-        : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
+        : resolve(
+            msg`Needs ${{ agent: problem.agentName ?? "Codex" }} ${{ version: problem.minimumVersion }} or later`,
+          );
     case "agent_login":
       return resolve(msg("Needs an API key or a token"));
     case "access_mode":
@@ -111,14 +178,58 @@ export function computePlaceReason(
       return resolve(msg("Only a repository’s top folder"));
     case "emptying":
       return resolve(msg("The provider is being emptied"));
+    case "host_version":
+      return resolve(msg("The sandbox’s machine needs a newer T3 Code"));
+    case "provider_off":
+      return resolve(msg("The picked provider is switched off or removed"));
+    case "provider_asks":
+      return resolve(msg("The picked provider creates none without asking"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
         : resolve(msg`Spending limits ended ${{ day: lastDay(problem.limitsEndAtMs) }}`);
+    case "no_starts":
+      return computeNoStartsLabel(null, problem.startsAgainAtMs, resolve);
     default:
       return resolve(msg("Not available for this thread"));
   }
 }
+
+/** Beside the sandbox among the places of a new thread: why it can't have one, or the default. */
+export function computePlaceNote(
+  { default: place, setBy, problem }: ComputeThreadStart,
+  runtimeMode: RuntimeMode,
+  resolve: M,
+) {
+  if (problem) return computePlaceReason(problem, runtimeMode, resolve);
+  const sandbox = place === "sandbox";
+  switch (setBy) {
+    case "project":
+      return resolve(
+        sandbox ? msg("Default for this project") : msg("This project starts on the machine"),
+      );
+    case "projects":
+      return resolve(
+        sandbox ? msg("Default for all projects") : msg("All projects start on the machine"),
+      );
+    default:
+      return resolve(
+        sandbox ? msg("Default on this server") : msg("This server starts threads on the machine"),
+      );
+  }
+}
+
+export const NEW_THREAD_PLACE_TITLE = msg("Start new threads");
+export const NEW_THREAD_PLACE_NOTE = msg(
+  "Sandboxes need Create without asking in Settings → Compute. You can pick another place for each thread in the message box.",
+);
+export const newThreadPlaceChoices = (
+  resolve: M,
+): ReadonlyArray<{ readonly value: NewThreadPlace; readonly title: string }> => [
+  { value: "server", title: resolve(msg("Server default")) },
+  { value: "sandbox", title: resolve(msg("In a sandbox")) },
+  { value: "machine", title: resolve(msg("On the machine")) },
+];
 
 /** Said before sending, where a sandbox is the default and this thread can't have one. */
 export const computePlaceBlockedLabel = (
@@ -254,6 +365,24 @@ export function sandboxStartCopy(
                 ),
       });
     }
+    case "size":
+      return copy(resolve(msg("This project’s sandbox size doesn’t fit")), {
+        fix: "limits",
+        line: resolve(
+          msg(
+            "It is larger than the limits or any provider allow. Choose a smaller size in the project’s settings, or raise the limits.",
+          ),
+        ),
+      });
+    case "no_docker":
+      return copy(resolve(msg("No provider here can run Docker in a sandbox")), {
+        fix: "settings",
+        line: resolve(
+          msg(
+            "Turn off Docker in sandboxes in the project’s settings, or update T3 Code on the machine that runs the sandboxes.",
+          ),
+        ),
+      });
     case "spending_cap": {
       const { spend, limitsEndAtMs } = problem;
       return copy(resolve(msg("Spending limit reached")), {
@@ -279,17 +408,41 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg("It takes no new sandboxes.")),
       });
+    case "provider_off":
+      return copy(
+        resolve(msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
+    case "provider_asks":
+      return copy(
+        resolve(
+          msg`${{ provider: problem.adapterName ?? provider }} no longer creates sandboxes without asking`,
+        ),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
     case "signed_out":
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
+    case "no_starts":
+      return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
     case "not_running":
       return copy(resolve(msg`${{ provider }} isn’t running`), {
         line: resolve(msg`Start it on ${{ machine }}.`),
       });
     case "no_answer":
-      return copy(resolve(msg`${{ provider }} didn’t answer`));
+      return sandbox.targetName === undefined
+        ? copy(resolve(msg`${{ provider }} didn’t answer`))
+        : copy(resolve(msg("The new sandbox didn’t answer")), {
+            line: resolve(msg("It was stopped. Try again to get another one.")),
+          });
     case "needs_setting":
       return copy(resolve(msg`${{ provider }} needs a setting`), {
         line: resolve(msg`Run this on ${{ machine }}:`),
@@ -462,8 +615,6 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
-const DEFAULT_SANDBOX = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
-
 /** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
 export const computeSandboxesLeft = (
   limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
@@ -473,11 +624,62 @@ export const computeSandboxesLeft = (
     0,
     Math.floor(
       Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / DEFAULT_SANDBOX.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / DEFAULT_SANDBOX.memoryBytes,
+        (limit.cpuMillicores - inUse.cpuMillicores) / SANDBOX_SIZES.standard.cpuMillicores,
+        (limit.memoryBytes - inUse.memoryBytes) / SANDBOX_SIZES.standard.memoryBytes,
       ),
     ),
   );
+
+/** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
+
+/** What a thread's new sandbox has to hold, as the server reads it from the project. */
+export function sandboxWanted(
+  settings: ServerSettings | null | undefined,
+  thread: Pick<OrchestrationV2ThreadShell, "projectId" | "lineage"> | null,
+) {
+  return {
+    size: settings
+      ? resolveProjectSettings(settings, thread?.projectId ?? null).settings.sandboxSize
+      : "standard",
+    isTask: thread?.lineage.relationshipToParent === "subagent",
+  } as const;
+}
+
+/** A new sandbox at one provider, which T3 makes without a grant. */
+export interface NewSandbox {
+  readonly key: string;
+  readonly adapter: ComputeAdapter;
+  readonly hourlyMicros: number;
+  /** Absent where only the server knows. */
+  readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
+}
+
+/** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
+export const newSandboxes = (
+  { adapters, budget, sizes }: ComputeInventory,
+  { size, isTask }: ReturnType<typeof sandboxWanted>,
+): readonly NewSandbox[] =>
+  (budget?.policy.createWithoutAsking ?? [])
+    .flatMap((adapterId): NewSandbox[] => {
+      const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
+      const products = (budget?.policy.rates ?? [])
+        .filter((rate) => rate.adapterId === adapterId)
+        .map(({ product, hourlyMicros }) => ({
+          hourlyMicros,
+          fixed: sizes?.find((one) => one.adapterId === adapterId && one.product === product),
+        }))
+        .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+      const taken =
+        products.find(({ fixed }) => !fixed || holdsSandboxSize(fixed, size)) ?? products[0];
+      if (!adapter || !takesNew(adapter) || !taken) return [];
+      const { hourlyMicros, fixed } = taken;
+      const asked = isTask && size === "standard" ? undefined : SANDBOX_SIZES[size];
+      const gets = sizes && (fixed ?? asked);
+      return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
+    })
+    .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
 
 type SwitchStatus = Pick<
   ComputeBindingStatus,

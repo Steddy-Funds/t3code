@@ -24,6 +24,8 @@ import {
   pendingStoppedDelegatedTasks,
   pendingStoppedPullRequestWatches,
   previousTurnInterruptedOnFailure,
+  isAwaitedWork,
+  restartCancelledBackgroundWorkNote,
   restartContinuationNote,
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
@@ -48,6 +50,22 @@ function run(
     ...extra,
   } as OrchestrationV2Run;
 }
+
+it("tells what a move ended apart from what a restart did, and waits for none of it", () => {
+  const moved = {
+    kind: "monitor" as const,
+    label: "vp run dev",
+    awaited: true as const,
+    moved: true as const,
+  };
+  assert.isFalse(isAwaitedWork(moved));
+  const note = restartCancelledBackgroundWorkNote([...lost, moved]);
+  assert.match(
+    note,
+    /server restarted.*\n- subagent: .*\nNote: this still ran.*\n- monitor: vp run dev$/,
+  );
+  assert.notInclude(restartCancelledBackgroundWorkNote([moved]), "restarted");
+});
 
 const turnFor = (source: OrchestrationV2Run) => ({
   runAttemptId: source.activeAttemptId,

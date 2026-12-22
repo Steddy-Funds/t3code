@@ -369,6 +369,11 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  /**
+   * How many characters at the end of the text its sender typed. Absent for all of them, zero once
+   * an agent changed the text. Providers let only typed text open the files it names.
+   */
+  typedLength: Schema.optional(NonNegativeInt),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),
@@ -388,3 +393,10 @@ export const OrchestrationMessageContext = Schema.Struct({
     ),
 });
 export type OrchestrationMessageContext = typeof OrchestrationMessageContext.Type;
+
+/** For text the sender only approved, such as a message from an MCP app. */
+export const UNTYPED_MESSAGE_CONTEXT: OrchestrationMessageContext = {
+  version: 1,
+  typedLength: 0,
+  records: [],
+};

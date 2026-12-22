@@ -4,6 +4,7 @@ import {
   type ComputeDelegation,
   type ComputeGrant,
   type ComputeSandboxPermission,
+  type ComputeTargetRef,
   type OrchestrationV2AppThread,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -17,6 +18,7 @@ import {
   failure,
   fingerprint,
   isShared,
+  mayRunInSandbox,
   ownGrants,
   publicResult,
   sameTarget,
@@ -100,6 +102,9 @@ export const atWorkIn = Effect.fn("ComputePolicy.atWorkIn")(function* (
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;
 
+const isForeign = (thread: OrchestrationV2AppThread) =>
+  Boolean(thread.linkOrigin || thread.delegatedFrom || thread.guestShare);
+
 /** A top-level thread of this server that is not a fork, whoever started it. */
 export const ownPrimary = (thread: OrchestrationV2AppThread) =>
   thread.lineage.parentThreadId === null &&
@@ -147,9 +152,12 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 ) {
   const binding = (yield* store.bindings.get(threadId))?.value.binding;
   const bound = binding?.state === "blocked" ? null : binding;
+  // With Docker a job becomes root there, and could read or change another thread's work.
+  const closed = (yield* store.targets.all()).flatMap(({ value }) => (value.docker ? [value] : []));
   return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
     const { scope, revokedAtMs } = value;
     if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
+    if (closed.some((target) => sameTarget(target, scope.target))) return [];
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const own = fingerprint(threadId).slice(0, 8);
@@ -164,13 +172,31 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
   ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
 
+/** Whether a thread may also use what it was given outside its own sandbox. */
+export const isFull = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
+  runtimeMode === "full-access" && interactionMode === "default";
+
 function scopeGrants(
-  grants: readonly ComputeGrant[],
+  all: readonly ComputeGrant[],
   mode: RuntimeMode,
   interaction: ProviderInteractionMode,
+  threadId: ThreadId,
+  worksIn: ComputeTargetRef | null | undefined,
 ): ComputeGrant[] {
-  const full = mode === "full-access" && interaction === "default";
-  if (full) return [...grants];
+  if (isFull({ runtimeMode: mode, interactionMode: interaction })) return [...all];
+  // One that works in a sandbox leaves those of the threads above it alone.
+  const grants = all.filter(
+    (grant) =>
+      !worksIn ||
+      grant.scope.kind !== "sandbox" ||
+      grant.threadId === threadId ||
+      sameTarget(grant.scope.target, worksIn),
+  );
+  if (mayRunInSandbox({ runtimeMode: mode, interactionMode: interaction }))
+    return ownGrants(grants, worksIn).filter((grant) => grant.scope.kind !== "raw");
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
   if (interaction !== "plan" && mode !== "approval-required") {
     allowed.add("write");
@@ -202,6 +228,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   const now = yield* Clock.currentTimeMillis;
   const chain: Array<{ thread: OrchestrationV2AppThread; edge: ComputeDelegation | null }> = [];
   const seen = new Set<ThreadId>();
+  let missing = false;
   let id: ThreadId | null = threadId;
   while (id !== null) {
     if (seen.has(id)) return yield* failure("denied", "policy");
@@ -213,7 +240,10 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
         () => Effect.succeed(null),
       ),
     );
-    if (thread === null) break;
+    if (thread === null) {
+      missing = true;
+      break;
+    }
     const edge: ComputeDelegation | null = (yield* store.delegations.get(id))?.value ?? null;
     if (edge && localParent(thread) !== edge.parentThreadId)
       return yield* failure("denied", "policy");
@@ -223,8 +253,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  const worksIn = (yield* store.bindings.get(threadId))?.value.binding?.target;
   const inMode = (all: readonly ComputeGrant[]) =>
-    actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
+    actor.kind === "t3"
+      ? [...all]
+      : scopeGrants(all, runtimeMode, interactionMode, threadId, worksIn);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
   for (const { thread, edge } of chain.reverse()) {
@@ -287,6 +320,9 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     interactionMode,
     grants,
     own,
+    // Nobody can say any more whom a missing one worked for.
+    orphaned: missing,
+    foreign: missing || chain.some(({ thread }) => isForeign(thread)),
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

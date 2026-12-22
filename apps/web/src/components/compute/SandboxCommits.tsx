@@ -24,7 +24,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { GitBranchIcon, GitCommitHorizontalIcon, UploadIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -44,7 +44,6 @@ import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
-import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -59,10 +58,22 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SandboxFiles, SandboxView } from "./SandboxView";
+import { StopLookingFor } from "./StopLookingFor";
 import { useSandboxRequest } from "./useSandboxRequest";
 
+const SandboxCommit = lazy(() =>
+  import("./SandboxCommit").then((module) => ({ default: module.SandboxCommit })),
+);
+
 /** What a sandboxed thread has to bring out, where other threads commit and push. */
-export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function SandboxWork({
+  threadRef,
+  onLeave,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** Closes what the rows stand in, before one of them opens something else. */
+  readonly onLeave?: (() => void) | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const allowed = useAtomValue(
@@ -75,16 +86,18 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
   const label = computeWorkLabel(work, m);
   if (label !== null)
     return (
-      <ThreadDetailsControl
-        size="xs"
-        variant="ghost"
-        part="row"
+      <Button
+        size="sm"
+        className="w-full"
         disabled={!allowed}
-        onClick={() => openSandboxDialog(threadRef, "commits")}
+        onClick={() => {
+          onLeave?.();
+          openSandboxDialog(threadRef, "commits");
+        }}
       >
-        <UploadIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-        <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>{label}</span>
-      </ThreadDetailsControl>
+        <UploadIcon aria-hidden />
+        <span className="min-w-0 truncate">{label}</span>
+      </Button>
     );
   return (
     <>
@@ -93,7 +106,7 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
           icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
           action={
             branchState === "pushed" ? (
-              <AskForPullRequest threadRef={threadRef} branch={branch} />
+              <AskForPullRequest threadRef={threadRef} branch={branch} onLeave={onLeave} />
             ) : null
           }
         >
@@ -111,7 +124,10 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
                 variant="outline"
                 size="xs"
                 disabled={!allowed}
-                onClick={() => openSandboxDialog(threadRef, "commits")}
+                onClick={() => {
+                  onLeave?.();
+                  openSandboxDialog(threadRef, "commits");
+                }}
               >
                 <T>Commit…</T>
               </Button>
@@ -119,7 +135,10 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
               <Button
                 variant="outline"
                 size="xs"
-                onClick={() => writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT })}
+                onClick={() => {
+                  onLeave?.();
+                  writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT });
+                }}
               >
                 <T>Ask the agent to commit</T>
               </Button>
@@ -143,7 +162,7 @@ function WorkRow({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1 text-xs">
+    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1">
       <span className="flex min-w-0 max-w-full grow items-center gap-1.5 whitespace-nowrap">
         {icon}
         <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 text-ellipsis")}>
@@ -158,9 +177,11 @@ function WorkRow({
 function AskForPullRequest({
   threadRef,
   branch,
+  onLeave,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly branch: string;
+  readonly onLeave: (() => void) | undefined;
 }) {
   const thread = useQuietThreadShell(threadRef);
   const { number } = useThreadDisplayedPullRequest(
@@ -174,7 +195,10 @@ function AskForPullRequest({
     <Button
       variant="outline"
       size="xs"
-      onClick={() => writeHandoffToComposer(threadRef, { prompt: pullRequestPrompt(branch) })}
+      onClick={() => {
+        onLeave?.();
+        writeHandoffToComposer(threadRef, { prompt: pullRequestPrompt(branch) });
+      }}
     >
       <T>Ask for a pull request</T>
     </Button>
@@ -211,6 +235,7 @@ export function SandboxCommits({
   const [refused, setRefused] = useState<ComputeCommits | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
+  const [opened, setOpened] = useState<ComputeCommits["commits"][number] | null>(null);
   const [typedMessage, setTypedMessage] = useState("");
   const announce = useAnnounceBranch(threadRef);
 
@@ -223,6 +248,17 @@ export function SandboxCommits({
     work ?? {},
     typedMessage,
   );
+  const listed = new Set(found?.commits.map(({ id }) => id));
+  const brought = new Set(found?.brought?.map(({ id }) => id));
+  const rows = [
+    ...(found?.commits ?? []).map((commit) => ({
+      commit,
+      here: found?.applied === true || brought.has(commit.id),
+    })),
+    ...(found?.brought ?? [])
+      .filter(({ id }) => !listed.has(id))
+      .map((commit) => ({ commit, here: true })),
+  ];
 
   const ask = (prompt: string) => {
     writeHandoffToComposer(threadRef, { prompt });
@@ -361,6 +397,14 @@ export function SandboxCommits({
       }
     >
       {notice ? <Notice notice={notice} threadRef={threadRef} ask={ask} onClose={onClose} /> : null}
+      <StopLookingFor
+        threadRef={threadRef}
+        found={found.problems}
+        onDone={() => {
+          setRefused(null);
+          query.refresh();
+        }}
+      />
       {found.savedAtMs === undefined ? null : (
         <p className="text-muted-foreground">
           {gt`From the last saved files (${{ time: formatDayAwareTimestamp(new Date(found.savedAtMs).toISOString(), format, undefined, undefined, m) }})`}
@@ -386,26 +430,47 @@ export function SandboxCommits({
           />
         </label>
       )}
-      {count === 0 ? null : (
+      {rows.length === 0 ? null : (
         <ul
           className="flex max-h-64 flex-col overflow-y-auto rounded-lg border"
           aria-label={gt`Commits`}
         >
-          {found.commits.map(({ id, subject, files }) => (
-            <li
-              key={id}
-              className="flex min-h-8 shrink-0 items-center gap-3 border-b px-3 text-xs last:border-b-0"
-            >
-              <span className="font-mono text-muted-foreground">{shortCommit(id)}</span>
-              <span className="min-w-0 flex-1 truncate">
-                <Var>{subject}</Var>
-              </span>
-              <span className="shrink-0 text-muted-foreground">
-                {gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })}`}
-              </span>
+          {rows.map(({ commit, here }) => (
+            <li key={commit.id} className="shrink-0 border-b last:border-b-0">
+              <button
+                type="button"
+                disabled={pending}
+                className="flex min-h-8 w-full items-center gap-3 px-3 text-left text-xs -outline-offset-2 enabled:hover:bg-accent"
+                onClick={() => setOpened(commit)}
+              >
+                <span className="font-mono text-muted-foreground">{shortCommit(commit.id)}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <Var>{commit.subject}</Var>
+                </span>
+                {here ? (
+                  <span className="max-w-40 shrink-0 truncate text-muted-foreground">
+                    {gt`On ${{ machine }}`}
+                  </span>
+                ) : null}
+                {commit.merge ? null : (
+                  <span className="shrink-0 text-muted-foreground">
+                    {gt`${plural({ count: commit.files }, { one: part`${{ count: commit.files }} file`, other: part`${{ count: commit.files }} files` })}`}
+                  </span>
+                )}
+              </button>
             </li>
           ))}
         </ul>
+      )}
+      {opened === null ? null : (
+        <Suspense>
+          <SandboxCommit
+            threadRef={threadRef}
+            binding={binding}
+            commit={opened}
+            onBack={() => setOpened(null)}
+          />
+        </Suspense>
       )}
       {found.uncommitted === 0 ? null : (
         <div className="flex flex-col gap-2">

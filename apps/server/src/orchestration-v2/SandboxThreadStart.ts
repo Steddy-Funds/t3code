@@ -1,6 +1,8 @@
 import {
   CommandId,
   type ComputeBindingStatus,
+  isRuntimeModeAbove,
+  ComputeCommit,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
@@ -12,6 +14,7 @@ import {
   type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -21,7 +24,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { ComputeService } from "../compute/ComputeService.ts";
-import { isFailure } from "../compute/Core.ts";
+import { failure, isFailure } from "../compute/Core.ts";
+import { linkRefusal } from "../compute/Refusals.ts";
 import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -30,12 +34,19 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
-import { FIRST_ISOLATED } from "./Adapters/ComputeCodex.ts";
+import * as ComputeClaude from "./Adapters/ComputeClaude.ts";
+import * as ComputeCodex from "./Adapters/ComputeCodex.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
+const FIRST_ISOLATED = new Map<string, { agentName: string; minimumVersion: string }>([
+  ["codex", { agentName: "Codex", minimumVersion: ComputeCodex.FIRST_ISOLATED }],
+  ["claudeAgent", { agentName: "Claude Code", minimumVersion: ComputeClaude.FIRST_ISOLATED }],
+]);
+
 const isStartFailure = Schema.is(ComputeStartFailure);
+const isCommitId = Schema.is(ComputeCommit);
 
 const RUN_TEXT = {
   machine: "Only a new sandbox can start with the files of an earlier run.",
@@ -47,9 +58,13 @@ const RUN_TEXT = {
 /** Why a new thread can't start with what an earlier run started with. */
 export class SandboxRunError extends Schema.TaggedError<SandboxRunError>()("SandboxRunError", {
   reason: Schema.Literals(["machine", "project", "removed", "unread"]),
+  /** The commit those files were changes on, if the project still has it. */
+  commit: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    if (this.commit)
+      return `The files that run started with are no longer kept. They were changes on commit ${this.commit}, which the project still has.`;
     return RUN_TEXT[this.reason];
   }
 }
@@ -64,6 +79,8 @@ export interface SandboxPreparation {
 interface SandboxPlace {
   readonly place: ComputeStartPlace;
   readonly rule?: "message" | "link" | "folder";
+  /** What an agent reads where the rule is "link". */
+  readonly linkRefusal?: string;
   /** Why it can't have the sandbox it would get by default. */
   readonly problem?: ComputeStartProblem;
 }
@@ -92,25 +109,27 @@ export const make = Effect.gen(function* () {
       yield* adapters.get(providerInstanceId).pipe(Effect.option),
     );
     if (!adapter?.computeV1) return { reason: "agent" } satisfies ComputeStartProblem;
-    if (adapter.driver === "codex") {
+    const needed = FIRST_ISOLATED.get(adapter.driver);
+    if (needed) {
       const versionIn = (all: ReadonlyArray<ServerProvider>) => {
         const provider = all.find(({ instanceId }) => instanceId === providerInstanceId);
         return provider?.installedVersion ?? provider?.version;
       };
       // Just after T3 starts it hasn't looked yet, and a sandbox made for an old one is wasted.
+      // An update in a terminal goes unnoticed too, so a version that is too old is read again.
+      const isOld = (version: string) => compareSemverVersions(version, needed.minimumVersion) < 0;
+      const known = versionIn(yield* providers.getProviders);
       const version =
-        versionIn(yield* providers.getProviders) ??
-        versionIn(yield* providers.refreshInstance(providerInstanceId));
-      if (version && compareSemverVersions(version, FIRST_ISOLATED) < 0)
-        return {
-          reason: "agent_version",
-          minimumVersion: FIRST_ISOLATED,
-        } satisfies ComputeStartProblem;
+        known && !isOld(known)
+          ? known
+          : versionIn(yield* providers.refreshInstance(providerInstanceId));
+      if (version && isOld(version))
+        return { reason: "agent_version", ...needed } satisfies ComputeStartProblem;
     }
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
       return { reason: "agent_login" } satisfies ComputeStartProblem;
     const ceiling = settings.managedPolicy?.limits?.maxRuntimeMode ?? "full-access";
-    if (runtimeMode !== "full-access" || ceiling !== "full-access")
+    if (isRuntimeModeAbove("auto", runtimeMode) || isRuntimeModeAbove("auto", ceiling))
       return { reason: "access_mode" } satisfies ComputeStartProblem;
     if (interactionMode !== "default")
       return { reason: "interaction_mode" } satisfies ComputeStartProblem;
@@ -119,6 +138,8 @@ export const make = Effect.gen(function* () {
 
   const projectProblem = Effect.fn("SandboxThreadStart.projectProblem")(function* (
     projectId: ProjectId,
+    /** The worktree it starts from, which can be on a branch that differs. */
+    worktree?: string | null,
   ) {
     const noRepository: ComputeStartProblem = { reason: "no_repository" };
     if (yield* managedFolders.isScratchProject(projectId)) return noRepository;
@@ -139,7 +160,7 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => false));
     if (!committed) return { reason: "no_commit" } satisfies ComputeStartProblem;
     const modules = yield* fileSystem
-      .readFileString(path.join(cwd, ".gitmodules"))
+      .readFileString(path.join(worktree ?? cwd, ".gitmodules"))
       .pipe(Effect.orElseSucceed(() => ""));
     if (modules.includes("[submodule"))
       return { reason: "submodules" } satisfies ComputeStartProblem;
@@ -152,17 +173,31 @@ export const make = Effect.gen(function* () {
       : null;
   });
 
+  const threadProblem = Effect.fn("SandboxThreadStart.threadProblem")(function* (
+    input: ComputeThreadStartInput,
+  ) {
+    return (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId));
+  });
+
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
     input: ComputeThreadStartInput,
   ) {
-    const place = yield* compute.startPlace();
+    const { settings: saved, sources } = yield* settings.getSettings.pipe(
+      Effect.map((all) => resolveProjectSettings(all, input.projectId)),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+    const place = yield* compute.startPlace(saved.sandboxSize);
     if (!place) return null;
-    const problem =
-      (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
+    const problem = (yield* threadProblem(input)) ?? place.problem;
+    const { newThreadPlace } = saved;
     const start: ComputeThreadStart = {
-      default: place.default,
+      ...place,
       takesUncommitted: true,
+      ...(newThreadPlace !== "server" && {
+        default: newThreadPlace,
+        setBy: sources.newThreadPlace === "project" ? "project" : "projects",
+      }),
       ...(problem && { problem }),
     };
     return start;
@@ -197,7 +232,12 @@ export const make = Effect.gen(function* () {
       (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
     const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
-    const machine: SandboxPlace = { place: "machine", ...(rule && { rule }) };
+    const machine: SandboxPlace = {
+      place: "machine",
+      ...(rule && { rule }),
+      ...(rule === "link" &&
+        linkOrigin && { linkRefusal: linkRefusal(linkOrigin, yield* compute.thisMachine, "new") }),
+    };
     // Neither has the right to make a sandbox without someone being asked.
     if (!initialMessage || linkOrigin || workflowRun) return machine;
     if (place) return { ...machine, place };
@@ -238,6 +278,8 @@ export const make = Effect.gen(function* () {
       return source(commitSha, branch);
     }
     const { baseRef, startFromOrigin, uncommitted } = strategy;
+    // Git would take it for the name of a branch, and the sandbox's branch would be called that.
+    if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
     if (uncommitted) {
       // Changes of another branch than the one that was shown are not what was asked for.
       const branch = yield* git.currentBranch(cwd);
@@ -273,10 +315,11 @@ export const make = Effect.gen(function* () {
       if (!project || thread?.projectId !== projectId)
         return yield* new SandboxRunError({ reason: "project" });
       const source = yield* compute.runSource(run);
-      const kept =
-        !("commit" in source) ||
-        (yield* git.hasCommit({ cwd: project.workspaceRoot, refName: source.commit }));
-      return kept ? source : yield* new SandboxRunError({ reason: "removed" });
+      if ("snapshotDigest" in source) return source;
+      const commit = "commit" in source ? source.commit : source.removedFrom;
+      const kept = yield* git.hasCommit({ cwd: project.workspaceRoot, refName: commit });
+      if (kept && "commit" in source) return source;
+      return yield* new SandboxRunError({ reason: "removed", ...(kept && { commit }) });
     },
     Effect.mapError((cause) =>
       isSandboxRunError(cause)
@@ -308,9 +351,10 @@ export const make = Effect.gen(function* () {
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const { binding, ended, switching, onMachine } = yield* compute
+    const { binding, ended, switching, onMachine, pickedAdapterId } = yield* compute
       .binding({ kind: "thread", threadId }, { threadId })
       .pipe(Effect.orElseSucceed((): Partial<ComputeBindingStatus> => ({})));
+    const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
     // It works here and never had a sandbox, so nothing but its folder has its files.
     const first = !binding && !onMachine && switching?.to === "sandbox";
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
@@ -363,7 +407,12 @@ export const make = Effect.gen(function* () {
       const project = Option.getOrUndefined(yield* projects.getById(projectId));
       if (!thread || !project) return yield* cannotStart({ reason: "other" });
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
-      const start = yield* threadStart({ ...thread, projectId });
+      const input = { ...thread, projectId };
+      const start =
+        (pickedAdapterId ?? only)
+          ? // What is wrong with a picked provider is said, with its name, where it would make one.
+            { problem: yield* threadProblem(input) }
+          : yield* threadStart(input);
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
       const snapshotDigest = yield* compute.parentFiles(threadId);
       const fromFolder = readSource(strategy, project.workspaceRoot).pipe(
@@ -390,6 +439,7 @@ export const make = Effect.gen(function* () {
           : null;
       const starting = compute.startSandbox({
         threadId,
+        ...(only && { only }),
         source: snapshotDigest
           ? { snapshotDigest }
           : // One that worked in a sandbox goes on with what that one left.

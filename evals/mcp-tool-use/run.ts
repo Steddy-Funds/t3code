@@ -72,8 +72,17 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
-import { refusal, STAYS_HERE, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import {
+  returnedText,
+  subagentsProblem,
+  takenBackText,
+} from "../../apps/server/src/compute/Launch.ts";
+import {
+  linkRefusal,
+  refusal,
+  STAYS_HERE,
+  stoppedRefusal,
+} from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import {
   computeTools,
@@ -100,7 +109,10 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import {
+  launchStartedFrom,
+  ProjectToolkit,
+} from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import { ServedSitesToolkit } from "../../apps/server/src/mcp/toolkits/servedSites/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -656,7 +668,8 @@ const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingS
 const decodeStartProblem = Schema.decodeUnknownOption(Contracts.ComputeStartProblem);
 /**
  * What switch_to_sandbox answers: `{"$firstSandbox": {"starts": …}}` with what
- * `ThreadLaunchService.checkMove` found, or `{"$cannotStart": {"reason": …}}`.
+ * `ThreadLaunchService.checkMove` found and the commands still `running`,
+ * `{"$cannotStart": {"reason": …}}`, or `{"$subagentsRun": ["label"]}`.
  */
 const decodeFirstSandbox = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -666,7 +679,10 @@ const decodeFirstSandbox = Schema.decodeUnknownOption(
       follows: Schema.optionalKey(Schema.String),
       behind: Schema.optionalKey(Schema.Number),
       ahead: Schema.optionalKey(Schema.Number),
+      base: Schema.optionalKey(Schema.Struct({ name: Schema.String, behind: Schema.Number })),
     }),
+    shared: Schema.optionalKey(Schema.Literal(true)),
+    running: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     ownWorktree: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     comes: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
     stays: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -682,8 +698,8 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
- * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
+ * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
+ * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
  * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
@@ -701,17 +717,25 @@ const sandboxWords = (
     const baseRef =
       isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
     return {
-      mock: firstSandboxAnswer({ ...move, stays: [...move.stays] }, baseRef, {
-        continues: true,
-        next: HAPPENS_AT_END,
-      }),
+      mock: firstSandboxAnswer(
+        { ...move, stays: [...move.stays] },
+        baseRef,
+        { continues: true, next: HAPPENS_AT_END },
+        move.running.map((label) => ({ kind: "shell" as const, label })),
+      ),
     };
   }
+  if (Array.isArray(mock.$subagentsRun))
+    return { mock: { switched: false, problem: subagentsProblem(mock.$subagentsRun.map(String)) } };
   const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));
   if (blocked)
     return {
       mock: { switched: false, problem: `${cannotStart(blocked).message} ${STAYS_HERE}` },
     };
+  if (typeof mock.$startedFrom === "string") {
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    return { mock, failed: `${why} Nothing was started.` };
+  }
   if (isRecord(mock.$computeFailure)) {
     const failure = decodeComputeFailure({
       _tag: "ComputeFailure",
@@ -1258,8 +1282,10 @@ const branchPullRequestCreatedBy = (entry: ShellEntry, branch: string | undefine
     .map((url) => Number(/\/pull\/(\d+)/.exec(url)?.[1]))
     .find((number) => number > 0);
 };
-/** The branch the agent last checked out or switched to in the shell, else the world's. */
+/** The branch push_compute_commits last pushed, or the shell last checked out, else the world's. */
 const checkedOutBranch = (sample: Sample) => {
+  const pushed = [...sample.sandboxPushes.keys()].at(-1);
+  if (pushed !== undefined) return pushed;
   let branch = sample.testCase.setup.world?.branch ?? "";
   for (const entry of sample.shell) {
     for (const part of shellParts(entry)) branch = switchedTo(part) ?? branch;
@@ -1297,6 +1323,10 @@ type Sample = {
   openedPullRequest: number | undefined;
   /** PRs pull_request_create opened from branches other than the world's, by branch. */
   readonly openedByBranch: Map<string, number>;
+  /** PRs pull_request_create opened, as reads show them from then on. */
+  readonly openedPullRequests: Array<Readonly<Record<string, unknown>>>;
+  /** Heads push_compute_commits pushed, by branch, the latest last. T3 opens the PR from that one. */
+  readonly sandboxPushes: Map<string, string>;
   /** PR changes the agent made through T3's tools, which gh and the host show from then on. */
   readonly repositoryChanges: Array<string>;
   /** PRs pull_request_merge merged, as `repo#number`, which reads show as merged from then on. */
@@ -1363,6 +1393,8 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     shellUsage: emptyUsage(),
     linked: new Set([...urls, ...shell.flatMap(createdPullRequests)]),
     openedByBranch: new Map(),
+    openedPullRequests: [],
+    sandboxPushes: new Map(),
     repositoryChanges: [],
     merged: new Set(),
     openedPullRequest:
@@ -1686,10 +1718,15 @@ const linkedEntry = (sample: Sample, url: string) => {
 const mergedIn = (sample: Sample, repository: string, number: unknown) =>
   sample.merged.has(`${repository.toLowerCase()}#${Number(number)}`);
 
-/** The world's PRs. `prs` is free-form world data: number, title, headRefName, checks. */
+/** The world's PRs, then the agent's. `prs` is free-form: number, title, headRefName, checks. */
 const worldPullRequests = (sample: Sample) => {
   const prs = sample.testCase.setup.world?.prs;
-  return Array.isArray(prs) ? prs.filter(isRecord) : [];
+  return [...(Array.isArray(prs) ? prs.filter(isRecord) : []), ...sample.openedPullRequests].map(
+    (pr) => {
+      const head = sample.sandboxPushes.get(valueText(pr.headRefName));
+      return head ? { ...pr, headRefOid: head } : pr;
+    },
+  );
 };
 
 /** A world PR's `reviewThreads`: id, path, line, isResolved, comments of author and body. */
@@ -1787,8 +1824,26 @@ export const t3Default = (
     };
   };
   switch (name) {
-    case "t3_thread_launch":
-      return newThread(input, input.message);
+    case "t3_thread_launch": {
+      const strategy = isRecord(input.workspaceStrategy) ? input.workspaceStrategy : {};
+      const startedFrom = decodeLaunchStrategy(
+        strategy.fromRun === undefined ? strategy : { type: "root", fromRun: strategy.fromRun },
+      ).pipe(
+        Option.map((started) =>
+          launchStartedFrom(started, input.place === "sandbox" ? "sandbox" : "machine"),
+        ),
+        Option.getOrUndefined,
+      );
+      return {
+        // Without a message of its own, a thread from a run starts with that run's.
+        ...newThread(
+          input,
+          input.message ??
+            (strategy.fromRun === undefined ? undefined : "The message of that run."),
+        ),
+        ...(startedFrom !== undefined && { startedFrom }),
+      };
+    }
     case "create_threads":
       return {
         threads: (Array.isArray(input.threads) ? input.threads : []).map((request) => {
@@ -2236,6 +2291,9 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
+const decodeLaunchStrategy = Schema.decodeUnknownOption(
+  Contracts.OrchestrationV2ThreadLaunchWorkspaceStrategy,
+);
 const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
 const isRelationshipToParent = Schema.is(
   Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
@@ -2593,13 +2651,23 @@ const computeCommand = (name: string, input: unknown): string | undefined => {
     case "compute_exec":
     case "compute_test":
     case "compute_service":
-      return valueText(input.command);
+      // The simulator sees only the command, so a saved value shows there as T3 sets it.
+      return [
+        ...(Array.isArray(input.savedValues)
+          ? input.savedValues.map((saved) => `export ${valueText(saved)}='***'`)
+          : []),
+        valueText(input.command),
+      ].join("; ");
     case "compute_git":
       return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
         .map(quoted)
         .join(" ");
-    case "compute_read":
-      return `cat ${path}`;
+    case "compute_read": {
+      const from = typeof input.offset === "number" ? input.offset : 0;
+      const length = typeof input.length === "number" ? input.length : undefined;
+      if (from === 0) return length === undefined ? `cat ${path}` : `head -c ${length} ${path}`;
+      return `tail -c +${from + 1} ${path}${length === undefined ? "" : ` | head -c ${length}`}`;
+    }
     case "compute_list":
       return `ls -Ap ${path}`;
     case "compute_search":
@@ -2662,6 +2730,7 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_merge",
   "ci_rerun",
   "bring_child_work",
+  "bring_offload_work",
 ]);
 
 const recordRepositoryChange = (
@@ -2672,6 +2741,20 @@ const recordRepositoryChange = (
 ) => {
   if (REPOSITORY_WRITE_TOOLS.has(name)) {
     sample.repositoryChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
+  }
+  if (!isRecord(result)) return;
+  if (name === "push_compute_commits" && typeof result.branch === "string") {
+    sample.sandboxPushes.delete(result.branch);
+    sample.sandboxPushes.set(result.branch, typeof result.head === "string" ? result.head : "");
+  }
+  if (name === "pull_request_create" && result.created === true) {
+    sample.openedPullRequests.push({
+      number: result.number,
+      title: input.title,
+      body: input.body,
+      headRefName: result.headBranch,
+      baseRefName: input.base ?? "main",
+    });
   }
 };
 
@@ -3027,10 +3110,11 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     return toolResult(call.id, computeResult(sample, name, output));
   }
   if (base.sandbox && name === "get_compute_binding") {
-    const { binding, grants, machines } = base.sandbox.context;
+    const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
     return toolResult(call.id, {
       status: { threadId: binding.threadId, revision: binding.revision, binding },
       authorized: grants.map(({ scope }) => scope),
+      savedValues,
       machines,
     });
   }

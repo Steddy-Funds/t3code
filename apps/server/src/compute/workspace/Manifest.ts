@@ -10,6 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { failure, fingerprint } from "../Core.ts";
+import { type ComputeSavedValue, heldValue } from "../SavedValues.ts";
 import { sizeLimit } from "./Blobs.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 
@@ -24,6 +25,8 @@ export const WorkspaceBase = Schema.Struct({
   git: Schema.Boolean,
   branch: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4096))),
   commit: Schema.NullOr(ComputeCommit),
+  /** Where the thread began. The packs have it too, unless the sandbox had lost it by then. */
+  start: Schema.optionalKey(ComputeCommit),
   /** Commits whose parents were left behind. */
   shallow: Schema.Array(ComputeCommit).check(Schema.isMaxLength(4096)),
   /** May be from an earlier snapshot. Read both through `packsOf`. */
@@ -106,6 +109,36 @@ export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: Compu
   const sorted = files.toSorted((a, b) => a.root - b.root || compareText(a.path, b.path));
   return { leftOut: { count: files.length, files: sorted.slice(0, 100) } };
 }
+/** Whether a person who has seen `shown` has seen everything in `left`. */
+export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
+  shown !== undefined &&
+  left.count <= shown.count &&
+  left.files.every(({ root, path }) =>
+    shown.files.some((file) => file.root === root && file.path === path),
+  );
+/** The manifest without the files that `values` names as holding a saved value. */
+export function withoutFiles<A extends ManifestContent>(
+  manifest: A,
+  values: ReadonlyMap<ComputeSnapshotEntry, ComputeSavedValue>,
+): A {
+  const { entries, leftOut } = manifest;
+  // Every state of a path goes, since an older one alone would look like the file as it is now.
+  const at = ({ root, path }: { readonly root: number; readonly path: string }) =>
+    `${root}\0${path}`;
+  const dropped = new Map<string, ComputeLeftOut["files"][number]>();
+  for (const entry of entries) {
+    const { root, path } = entry;
+    const value = values.get(entry);
+    if (value) dropped.set(at(entry), { root, path, reason: "name", ...heldValue(value) });
+  }
+  if (!dropped.size) return manifest;
+  const files = [...dropped.values(), ...(leftOut?.files ?? [])].slice(0, 100);
+  return {
+    ...manifest,
+    entries: entries.filter((entry) => !dropped.has(at(entry))),
+    leftOut: { count: dropped.size + (leftOut?.count ?? 0), files },
+  };
+}
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>
   decoded(() => decodeBase(Buffer.from(source).toString("utf8")));
@@ -173,4 +206,14 @@ export function captureExceptions(
   ];
   if (paths.length > 4096) throw failure("invalid_request", "quota");
   return { digest: fingerprint(pending), paths };
+}
+
+/** What a person approved for a snapshot, in the forms a later capture takes it. */
+export function approvedIn(snapshot: Pick<ManifestContent, "entries"> | undefined) {
+  const approved = (snapshot?.entries ?? []).filter(({ approval }) => approval === "exception");
+  const digests = approved.map((entry) => {
+    const { root, path } = entry;
+    return { root, path, digest: fingerprint(entry) };
+  });
+  return { approved, digests, exceptions: captureExceptions(approved) };
 }

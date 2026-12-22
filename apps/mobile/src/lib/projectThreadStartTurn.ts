@@ -7,6 +7,7 @@ import {
   type OrchestrationMessageContext,
   type ProjectId,
   type ProviderInteractionMode,
+  type RunId,
   type RuntimeMode,
 } from "@t3tools/contracts";
 import {
@@ -40,6 +41,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly startFromOrigin: boolean;
   /** Where the thread runs; absent leaves it to the server. */
   readonly place?: "sandbox" | "machine";
+  /** The run whose files and skills a sandbox starts with. Goes with the local mode. */
+  readonly fromRun?: { readonly threadId: ThreadId; readonly runId: RunId };
   /** A sandbox takes the checkout's uncommitted changes along. */
   readonly uncommitted?: boolean;
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
@@ -80,6 +83,9 @@ export function buildProjectThreadStartTurnInput(
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         ...(spec.place === undefined ? {} : { place: spec.place }),
+        ...(spec.fromRun === undefined
+          ? {}
+          : { fromRun: { threadId: spec.fromRun.threadId, runId: spec.fromRun.runId } }),
         createdAt: spec.createdAt,
       },
       ...(isWorktree

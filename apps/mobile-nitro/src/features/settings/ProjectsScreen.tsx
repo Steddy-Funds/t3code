@@ -37,6 +37,7 @@ import {
   ToggleRow,
 } from "./controls.tsx";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection.tsx";
+import { ProjectSavedValuesSection } from "./ProjectSavedValuesSection.tsx";
 
 type Navigation = StackNavigationProp<SettingsRoutes & AddProjectRoutes>;
 
@@ -271,6 +272,17 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
             members.length === 1
               ? m(msg("Repositories"))
               : m(msg`Repositories · ${{ environment: labelOf(member) ?? m(msg("Environment")) }}`)
+          }
+        />
+      ))}
+      {members.map((member) => (
+        <ProjectSavedValuesSection
+          key={`${member.environmentId}:${member.id}`}
+          member={member}
+          title={
+            members.length === 1
+              ? m(msg("Saved values"))
+              : m(msg`Saved values · ${{ environment: labelOf(member) ?? m(msg("Environment")) }}`)
           }
         />
       ))}

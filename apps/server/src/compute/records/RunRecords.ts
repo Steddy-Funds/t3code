@@ -133,7 +133,7 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
 }, publicResult);
 
 type Progress = Partial<
-  Pick<ComputeRunRecord, "endedAtMs" | "costMicros" | "outcome" | "checkpointId">
+  Pick<ComputeRunRecord, "endedAtMs" | "costMicros" | "outcome" | "checkpointId" | "savedValues">
 > & { readonly jobs?: ReadonlyArray<ComputeJobId> };
 
 const updateRun = Effect.fn("ComputeRuns.update")(function* (
@@ -152,16 +152,22 @@ const updateRun = Effect.fn("ComputeRuns.update")(function* (
   return yield* failure("busy", "storage");
 });
 
-/** Names a job in the record of the run whose agent started it, if one is under way. */
+/** Names a job, and the saved values it got, in the record of the run under way, if there is one. */
 export const addRunJob = Effect.fn("ComputeRuns.addJob")(function* (
   store: Store,
   threadId: ThreadId,
   jobId: ComputeJobId,
+  names: readonly string[] = [],
 ) {
   const run = yield* store.runs.active(threadId);
   if (run)
-    yield* updateRun(store, run.value.attemptId, ({ jobs }) =>
-      jobs.includes(jobId) ? null : { jobs: [...jobs, jobId] },
+    yield* updateRun(store, run.value.attemptId, ({ jobs, savedValues = [] }) =>
+      jobs.includes(jobId)
+        ? null
+        : {
+            jobs: [...jobs, jobId],
+            ...(names.length && { savedValues: [...new Set([...savedValues, ...names])] }),
+          },
     );
 }, publicResult);
 

@@ -335,13 +335,14 @@ layer("ComputeStore", (it) => {
         (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at,
           updated_at, deleted_at, payload_json)
         VALUES (${child}, 'p', 't', 'codex', 'auto', 'default', '', '', 'now', '{}')`;
+      assert.deepStrictEqual(yield* store.runs.attempts(child, childRun.runId), []);
       const kept = (yield* store.runs.kept()).filter(
         ({ attemptId }) => attemptId !== childRun.attemptId,
       );
       assert.deepStrictEqual(kept, yield* store.runs.kept());
       assert.deepStrictEqual(kept, [
-        { attemptId: second.attemptId, endedAtMs: null, snapshots: [digest] },
-        { attemptId: record.attemptId, endedAtMs: 10, snapshots: [] },
+        { attemptId: second.attemptId, threadId, endedAtMs: null, snapshots: [digest] },
+        { attemptId: record.attemptId, threadId, endedAtMs: 10, snapshots: [] },
       ]);
     }),
   );

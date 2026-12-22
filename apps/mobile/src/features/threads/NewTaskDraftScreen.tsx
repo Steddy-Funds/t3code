@@ -3,12 +3,14 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
-  computePlaceReason,
+  computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
+import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import {
   computeUncommittedDetail,
   computeUncommittedLabel,
   computeUncommittedShortLabel,
+  savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { Menu } from "../../components/ui/Menu";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -948,11 +950,14 @@ export function NewTaskDraftScreen(props: {
     startsNewWorktree &&
     flow.place !== "sandbox" &&
     (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
-  const { placeOffer, uncommitted } = flow;
+  const { placeOffer, fromRun, uncommitted } = flow;
   const inSandbox = flow.place === "sandbox";
+  const sandboxLabel = fromRun
+    ? computeRunAgainLabel(fromRun.files, savedAtLabel, m)
+    : computeNewSandboxLabel(m);
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
-      {placeOffer === null ? (
+      {placeOffer === null && !fromRun ? (
         <ComposerInlineControl
           accessibilityHint={
             flow.workspaceMode === "local"
@@ -983,18 +988,14 @@ export function NewTaskDraftScreen(props: {
               title: computeNewSandboxLabel(m),
               image: "cube",
               state: inSandbox ? "on" : "off",
-              ...(placeOffer.problem
-                ? {
-                    subtitle: computePlaceReason(placeOffer.problem, flow.runtimeMode, m),
-                    attributes: { disabled: true },
-                  }
-                : {}),
+              ...(placeOffer && { subtitle: computePlaceNote(placeOffer, flow.runtimeMode, m) }),
+              ...(placeOffer?.problem ? { attributes: { disabled: true } } : {}),
             },
             {
               id: "local",
               title: gt`Current checkout`,
               image: "folder",
-              state: flow.workspaceMode === "local" ? "on" : "off",
+              state: flow.workspaceMode === "local" && !inSandbox ? "on" : "off",
             },
             {
               id: "worktree",
@@ -1004,12 +1005,13 @@ export function NewTaskDraftScreen(props: {
             },
           ]}
           onPressAction={({ nativeEvent: { event } }) => {
+            if (event === "sandbox" && fromRun) return;
             if (event === "sandbox" || event === "local" || event === "worktree")
               flow.setWorkspaceMode(event);
           }}
         >
           <ComposerInlineControl
-            accessibilityLabel={gt`Workspace: ${{ workspace: inSandbox ? computeNewSandboxLabel(m) : workspaceLabel }}`}
+            accessibilityLabel={gt`Workspace: ${{ workspace: inSandbox ? sandboxLabel : workspaceLabel }}`}
             disabled={isComposerInteractionLocked}
             {...(inSandbox
               ? { icon: "cube" as const }
@@ -1022,7 +1024,7 @@ export function NewTaskDraftScreen(props: {
                     />
                   ),
                 })}
-            label={inSandbox ? computeNewSandboxLabel(m) : workspaceLabel}
+            label={inSandbox ? sandboxLabel : workspaceLabel}
             maxWidth="100%"
           />
         </Menu>
@@ -1053,7 +1055,7 @@ export function NewTaskDraftScreen(props: {
           />
         </View>
       ) : null}
-      {startsNewWorktree && !flow.isGitRepo ? (
+      {fromRun ? null : startsNewWorktree && !flow.isGitRepo ? (
         <View className="min-h-8 min-w-0 shrink justify-center px-2">
           <Text className="text-sm text-foreground-muted" numberOfLines={1}>
             <T>Each repository starts from its own default branch</T>

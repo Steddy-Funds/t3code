@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -38,6 +39,7 @@ import {
   computeCostMicros,
   computeErrorCopy,
   computeLeaseSeconds,
+  computeSandboxRow,
   computeStateLabel,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
@@ -45,6 +47,7 @@ import {
   formatMicros,
 } from "./compute.ts";
 import { createSandboxFleetAtom } from "./computeFleet.ts";
+import { revisionedQuery } from "./revisionedQuery.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
 const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
@@ -104,7 +107,7 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   const lost = { savedAtMs: 1, changedSinceSave: true } as const;
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
-  expect(detail({ changedSinceSave: true })).toContain("no snapshot");
+  expect(detail({ changedSinceSave: true })).toBe("None of its files were saved.");
   const files = ["a", "b", "c", "d", "e", "f"].map(
     (path) => ({ root: 0, path, reason: "size", sizeBytes: 48 * 1024 ** 2 }) as const,
   );
@@ -121,6 +124,35 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toContain(
     "tries to make some",
   );
+});
+
+it("says above the composer what the next message does, and nothing while the sandbox works", () => {
+  const row = (
+    status: Parameters<typeof computeSandboxRow>[1],
+    state: ComputeBinding["state"] = "bound",
+  ) => computeSandboxRow({ state }, status, () => "14:20", mSource);
+  const ended = { connection: "stopped", savedAtMs: 1 } as const;
+  const lost = { ...ended, changedSinceSave: true } as const;
+  expect(row({ connection: "ready" })).toBeNull();
+  expect(row({ connection: "connecting" })).toBeNull();
+  expect(row(ended, "replacing")).toBeNull();
+  expect(row({ connection: "unreachable" })).toBe("The sandbox doesn’t answer");
+  expect(row({ ...ended, continues: true })).toBe(
+    "Sandbox ended · your next message starts a new one",
+  );
+  expect(row({ ...lost, continues: true })).toBe(
+    "Sandbox ended · your next message starts a new one with the files of 14:20",
+  );
+  expect(row({ connection: "stopped", changedSinceSave: true, continues: true })).toContain(
+    "without its changes",
+  );
+  expect(row({ ...lost, continues: true, cannotContinue: { reason: "spending_cap" } })).toBe(
+    "Sandbox ended · spending limit reached · changes after 14:20 are lost",
+  );
+  expect(row({ ...ended, cannotContinue: { reason: "spending_cap" } })).toBe(
+    "Sandbox ended · spending limit reached",
+  );
+  expect(row(lost, "blocked")).toBe("Sandbox ended · its files are saved up to 14:20");
 });
 
 it("never calls a sandbox ready from its binding alone", () => {
@@ -296,6 +328,66 @@ it.effect("knows a started thread's sandbox from its first moment, and that it r
     registry.set(runs, [{ ...run, status: "failed" }]);
     yield* read;
     expect(registry.get(sandboxed)).toBe(false);
+  }),
+);
+
+it.effect("reads changes again after the read that runs, and keeps what did not change", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const sandbox = { threadId: ThreadId.make("thread"), bindingRevision: 1 };
+    const found = {
+      files: [{ path: "a.md", change: "added", additions: 1, deletions: 0 }],
+      patch: "a patch",
+      truncated: false,
+      withheld: 0,
+      digest: "a".repeat(64),
+    };
+    const asked: Array<string | undefined> = [];
+    const [first, second, answered] = [
+      yield* Deferred.make<void>(),
+      yield* Deferred.make<void>(),
+      yield* Deferred.make<void>(),
+    ];
+    const { compute, registry } = yield* connect(environmentId, {
+      [WS_METHODS.computeChanges]: ({ known }: { readonly known?: string }) =>
+        Effect.gen(function* () {
+          asked.push(known);
+          yield* Deferred.succeed(asked.length === 1 ? first : second, undefined);
+          yield* Deferred.await(answered);
+          return known ? { ...found, files: [], patch: "", unchanged: true, savedAtMs: 5 } : found;
+        }),
+      [WS_METHODS.computeFiles]: ({ path }: { readonly path: string }) =>
+        Effect.succeed({
+          entries: path === "" ? [{ name: "src", kind: "directory" }] : [],
+          truncated: false,
+          ...(path !== "" && { savedAtMs: 7 }),
+        }),
+    });
+    const query = compute.changes({ environmentId, input: sandbox });
+    const under = (revision: string) => revisionedQuery(query, revision, { queued: true });
+    registry.mount(under("1"));
+    yield* Deferred.await(first);
+    registry.mount(under("2"));
+    registry.mount(under("3"));
+    yield* Effect.promise(() => Promise.resolve());
+    expect(asked).toEqual([undefined]);
+    yield* Deferred.succeed(answered, undefined);
+    yield* Deferred.await(second);
+    const shown = yield* AtomRegistry.toStreamResult(registry, under("3")).pipe(
+      Stream.filter(({ savedAtMs }) => savedAtMs !== undefined),
+      Stream.runHead,
+    );
+    expect(shown).toEqual(Option.some({ ...found, savedAtMs: 5 }));
+    expect(asked).toEqual([undefined, found.digest]);
+
+    // One folder of the tree comes from the last save, so the tree is only as new as that.
+    const tree = compute.folders(environmentId, sandbox, ["src"], "1");
+    registry.mount(tree);
+    yield* AtomRegistry.toStream(registry, tree).pipe(
+      Stream.takeUntil(({ loading }) => loading.size === 0),
+      Stream.runDrain,
+    );
+    expect(registry.get(tree).top?.savedAtMs).toBe(7);
   }),
 );
 

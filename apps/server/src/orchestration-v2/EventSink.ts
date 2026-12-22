@@ -244,6 +244,8 @@ export interface EventSinkV2Shape {
     readonly cancelUnsettledEffects?: EffectCancellation;
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
+    /** A thread created here inherits no right to a machine. */
+    readonly withoutMachines?: boolean;
   }) => Effect.Effect<
     {
       readonly receipt: CommandReceiptStore.CommandReceiptV2;
@@ -597,7 +599,10 @@ const layerBase: Layer.Layer<
 
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
+      Effect.fnUntraced(function* (
+        storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+        withoutMachines = false,
+      ) {
         yield* projectionStore.applyStoredEvents(storedEvents);
         yield* ThreadSnoozeLog.recordThreadSnoozeTransitions(storedEvents).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -617,6 +622,7 @@ const layerBase: Layer.Layer<
                     event.threadId === stored.event.threadId &&
                     event.payload.workspacePreparation !== undefined,
                 ),
+              withoutMachines,
             ).pipe(
               Effect.provideService(ComputeStore.ComputeStore, computeStore),
               Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
@@ -1225,7 +1231,7 @@ const layerBase: Layer.Layer<
               new Error(`Command ${input.commandId} produced no orchestration events.`),
             );
           }
-          const outcomes = yield* applyStoredEvents(storedEvents);
+          const outcomes = yield* applyStoredEvents(storedEvents, input.withoutMachines);
           const cancelledEffectIds = yield* cancelUnsettledEffects(
             input.threadId,
             input.cancelUnsettledEffects,

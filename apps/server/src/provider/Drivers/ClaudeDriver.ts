@@ -197,6 +197,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
+    const installedVersion = Effect.suspend(() => snapshot.getSnapshot).pipe(
+      Effect.map(({ version }) => version),
+    );
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,
@@ -222,6 +225,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             modelCatalog,
             routeModelCatalog: modelRoutes.route,
             renewLogin: Effect.suspend(() => checkUsageLimits).pipe(Effect.ignore),
+            installedVersion,
           },
         ),
     });
@@ -230,6 +234,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
       modelCatalog,
       modelRoutes.route,
+      installedVersion,
     );
 
     // The organization ID comes from Claude's sign-in file, which T3 reads only with usage access.

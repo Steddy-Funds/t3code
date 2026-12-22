@@ -160,6 +160,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -7432,6 +7433,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        runtimeMode: command.runtimeMode,
+        modelSelection: command.modelSelection,
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
@@ -9221,7 +9224,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.notification !== undefined &&
       (command.createdBy !== "agent" ||
-        (command.creationSource !== "server" && command.creationSource !== "provider") ||
+        // `mcp`: what an agent that changes places goes on with, which its user sees as a summary.
+        (command.creationSource !== "server" &&
+          command.creationSource !== "provider" &&
+          command.creationSource !== "mcp") ||
         (dispatchMode.type !== "queue_after_active" &&
           !(
             command.restartContinuationOfRunId !== undefined &&
@@ -9231,7 +9237,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Notifications must be server- or provider-created queued messages.",
+        cause: "Notifications must be queued messages from the server, a provider or a tool.",
       });
     }
     let delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"] | undefined;
@@ -10333,6 +10339,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
         ...(freshContext ? { freshContext: true } : {}),
+        // The run drops its `workspacePreparation` once the files are there; the message keeps this.
+        ...(run.workspacePreparation?.type === "root" && run.workspacePreparation.fromRun
+          ? { fromRun: run.workspacePreparation.fromRun }
+          : {}),
         ...(run.contextHandoffId === null ? modelSwitchSince(projection, modelSelection) : {}),
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =
@@ -13831,6 +13841,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : ("completed" as const);
       let answerModel: ModelSelection | undefined;
       const replies: string[] = [];
+      // The questions are an agent's words, so only the answer that ends the message is typed text.
+      let typedLength = 0;
       if (
         runtimeRequest.responseCapability.type === "message" &&
         resolvedNodeStatus !== "cancelled"
@@ -13887,6 +13899,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             answer.length === 0
           ) {
             replies.push(`${question.question}\nNone selected`);
+            typedLength = 0;
             continue;
           }
           const answered = isMessageQuestionAnswer(answer);
@@ -13901,9 +13914,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           if (!answered) {
             replies.push(question.question);
+            typedLength = 0;
             continue;
           }
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          const reply = formatQuestionReplyText(question, answer);
+          replies.push(`${question.question}\n${reply}`);
+          // So is an option's label, except for what was typed after it.
+          const entries = [answer].flat();
+          const lastPicked = entries.findLastIndex((entry) =>
+            question.options.some(({ label, value }) => entry === label || entry === value),
+          );
+          typedLength = entries
+            .slice(lastPicked + 1)
+            .join(", ")
+            .trim().length;
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({
@@ -14131,9 +14155,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
+          context: { version: 1 as const, records: [], typedLength },
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
-          createdBy: "user" as const,
-          creationSource: "server" as const,
+          createdBy: command.createdBy ?? ("user" as const),
+          creationSource:
+            command.createdBy === "agent"
+              ? (command.creationSource ?? ("mcp" as const))
+              : ("server" as const),
           ...(answerModel === undefined ? {} : { modelSelection: answerModel }),
           dispatchMode,
         };
@@ -14916,6 +14944,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
     const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
+    // Text an agent wrote stays that when a person changes it again.
+    const context =
+      command.createdBy === "agent" || queuedMessage.context?.typedLength !== undefined
+        ? {
+            ...(command.context ?? queuedMessage.context ?? { version: 1 as const, records: [] }),
+            typedLength: 0,
+          }
+        : command.context;
     yield* emitEvent({
       type: "message.updated",
       threadId: command.threadId,
@@ -14927,7 +14963,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
         text: command.text,
         ...editedAttachments,
-        ...(command.context ? { context: command.context } : {}),
+        ...(context ? { context } : {}),
         updatedAt: now,
       }),
     });
@@ -14943,7 +14979,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...queuedTurnItem,
           text: command.text,
           ...editedAttachments,
-          ...(command.context ? { context: command.context } : {}),
+          ...(context ? { context } : {}),
           updatedAt: now,
         }),
       });
@@ -15189,8 +15225,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...state.preparationItem,
           status: "completed",
-          title: "Workspace ready",
-          output: "Workspace preparation completed.",
+          ...(command.place === "machine"
+            ? {
+                title: "No sandbox started",
+                output: "The sandbox did not start, so the turn runs on this machine.",
+              }
+            : { title: "Workspace ready", output: "Workspace preparation completed." }),
           exitCode: 0,
           completedAt: now,
           updatedAt: now,
@@ -15321,6 +15361,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           "error",
           "run_interrupt_request",
           "run_interrupt_result",
+          "user_message",
         ],
         turnItemRunId: command.runId,
       },
@@ -15409,11 +15450,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
     const { place: earlierPlace, continuesSandbox, forSandbox, ...retried } = state.run;
     const place = command.place ?? earlierPlace;
+    const { workspacePreparation: preparation } = retried;
+    // Only a sandbox gets an earlier run's files, so on the machine nothing may say it has them.
+    const leavesRun = place !== "sandbox" && preparation?.type === "root" && preparation.fromRun;
+    if (leavesRun)
+      for (const item of projection.turnItems) {
+        if (item.type !== "user_message" || !item.fromRun) continue;
+        yield* emitEvent({
+          ...scope,
+          type: "turn-item.updated",
+          payload: { ...Struct.omit(item, ["fromRun"]), updatedAt: now },
+        });
+      }
     yield* emitEvent({
       ...scope,
       type: "run.updated",
       payload: {
         ...retried,
+        ...(leavesRun && { workspacePreparation: Struct.omit(preparation, ["fromRun"]) }),
         ...(place === "sandbox" && { place, ...(continuesSandbox && { continuesSandbox }) }),
         ...((place === "sandbox" ? forSandbox : command.forSandbox) && { forSandbox: true }),
         status: "preparing",
@@ -20019,12 +20073,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies OrchestratorV2DispatchResult;
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
+    // A sandbox with a right to the machine would carry its task past the limit there.
+    const withoutMachines =
+      (command.type === "delegated_task.request" || command.type === "thread.fork") &&
+      command.createdBy === "agent" &&
+      (yield* serverSettings.getSettings.pipe(Effect.orDie)).agentTaskMachineMode !== "full-access";
     const committed = yield* eventSink
       .commitCommand({
         commandId: command.commandId,
         threadId: commandThreadId(command),
         commandType: command.type,
         acceptedAt,
+        withoutMachines,
         events:
           cancelledTask === undefined
             ? plan.events

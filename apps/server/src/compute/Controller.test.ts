@@ -2580,40 +2580,39 @@ it.effect("moves a thread without ending what its fork runs in the same folder",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  "moved",
-  "switched to the machine",
-] as const)("deletes what a thread leaves in a sandbox that another one keeps: %s", (how) =>
-  Effect.gen(function* () {
-    const made = yield* movable;
-    const { store, status, binding, old, requests } = made;
-    const workspaceId = ComputeWorkspaceId.make("another's");
-    const others = { ...binding, threadId: thirdId, workspaceId, roots: [threadRoot(thirdId)] };
-    yield* store.bindings.insert({ threadId: thirdId, revision: 1, binding: others });
-    yield* overTime(
-      made,
-      Effect.fnUntraced(function* (service, pass) {
-        if (how === "moved")
-          yield* service.move(admin, {
-            threadId,
-            bindingRevision: binding.revision,
-            clientRequestId: "move",
-            to: { kind: "new", adapterId: boat.adapterId },
-          });
-        else {
-          yield* switchTo({ ...made, service }, "machine", "there");
-          assert.isNotNull(yield* service.applySwitch(threadId));
-        }
-        yield* pass(2);
-        assert.equal((yield* status).binding?.provider, how === "moved" ? "boat" : undefined);
-        assert.equal(yield* old, "running");
-        const emptied = requests.flatMap(({ command, context, target }) =>
-          command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
-        );
-        assert.deepEqual(emptied, [{ target: binding.target, workspaceId: binding.workspaceId }]);
-      }),
-    );
-  }).pipe(Effect.provide(layer)),
+it.effect.each(["moved", "switched to the machine"] as const)(
+  "deletes what a thread leaves in a sandbox that another one keeps: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const made = yield* movable;
+      const { store, status, binding, old, requests } = made;
+      const workspaceId = ComputeWorkspaceId.make("another's");
+      const others = { ...binding, threadId: thirdId, workspaceId, roots: [threadRoot(thirdId)] };
+      yield* store.bindings.insert({ threadId: thirdId, revision: 1, binding: others });
+      yield* overTime(
+        made,
+        Effect.fnUntraced(function* (service, pass) {
+          if (how === "moved")
+            yield* service.move(admin, {
+              threadId,
+              bindingRevision: binding.revision,
+              clientRequestId: "move",
+              to: { kind: "new", adapterId: boat.adapterId },
+            });
+          else {
+            yield* switchTo({ ...made, service }, "machine", "there");
+            assert.isNotNull(yield* service.applySwitch(threadId));
+          }
+          yield* pass(2);
+          assert.equal((yield* status).binding?.provider, how === "moved" ? "boat" : undefined);
+          assert.equal(yield* old, "running");
+          const emptied = requests.flatMap(({ command, context, target }) =>
+            command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
+          );
+          assert.deepEqual(emptied, [{ target: binding.target, workspaceId: binding.workspaceId }]);
+        }),
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([

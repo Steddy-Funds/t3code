@@ -15782,6 +15782,7 @@
   ],
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
   "bb23253eb8b9565a": "Um job desta thread deixou arquivos nesse sandbox e não foi possível salvá-los. Escolha outro sandbox.",
+  "ae2f6df44eb584eb": "Novo sandbox",
   "a0491ce8042bddfc": [
     "Até ",
     ["price"],

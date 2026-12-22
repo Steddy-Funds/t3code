@@ -15842,6 +15842,7 @@
   ],
   "2d5a8f8892eb78be": "In dieser Sandbox liegen schon die Dateien eines anderen Threads.",
   "bb23253eb8b9565a": "Ein Job dieses Threads hat Dateien in dieser Sandbox hinterlassen, die nicht gespeichert werden konnten. Wähle eine andere Sandbox.",
+  "ae2f6df44eb584eb": "Neue Sandbox",
   "a0491ce8042bddfc": [
     "Bis zu ",
     ["price"],

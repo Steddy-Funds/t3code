@@ -15796,6 +15796,7 @@
   ],
   "2d5a8f8892eb78be": "Ese sandbox ya contiene los archivos de otro hilo.",
   "bb23253eb8b9565a": "Un trabajo de este hilo dejó archivos en ese sandbox y no se pudieron guardar. Elige otro sandbox.",
+  "ae2f6df44eb584eb": "Nuevo sandbox",
   "a0491ce8042bddfc": [
     "Hasta ",
     ["price"],

@@ -15514,6 +15514,7 @@
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
   "bb23253eb8b9565a": "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
+  "ae2f6df44eb584eb": "New sandbox",
   "a0491ce8042bddfc": [
     "Up to ",
     ["price"],

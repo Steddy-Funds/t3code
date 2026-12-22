@@ -219,7 +219,10 @@ it.effect.each([
       registry,
     }).allAtom(environmentId);
     registry.mount(all);
-    if (asked.length > 0) yield* AtomRegistry.getResult(registry, all);
+    yield* AtomRegistry.toStream(registry, all).pipe(
+      Stream.takeUntil((result) => asked.length === 0 || AsyncResult.isSuccess(result)),
+      Stream.runDrain,
+    );
     expect(calls).toEqual(asked);
   }),
 );

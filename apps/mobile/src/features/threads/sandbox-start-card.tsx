@@ -203,7 +203,6 @@ function SandboxInUse({
   readonly environmentId: EnvironmentId;
   readonly nowMs: number;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const { target, threadIds } = item;
   const [threadId] = threadIds;

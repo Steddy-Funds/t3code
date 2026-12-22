@@ -52,6 +52,25 @@ export const go = (workerBytes = 0, nodeBytes = 0) =>
   new TextEncoder().encode(`go ${workerBytes} ${nodeBytes}\n`);
 
 /**
+ * A port that Docker publishes from a network with IPv6 is open to everyone at the sandbox's public
+ * address: its packets are forwarded, and Boat's firewall only covers what the sandbox itself
+ * receives. Docker leaves a table that isn't its own alone.
+ */
+const CLOSE_CONTAINERS = `outside=$({ ip -4 route show default; ip -6 route show default; } |
+  sed -n 's/.* dev \\([^ ]*\\).*/"\\1"/p' | sort -u | paste -sd, -)
+nft -f - << END
+table inet t3_compute
+delete table inet t3_compute
+table inet t3_compute {
+  chain forward {
+    type filter hook forward priority -10
+    iifname { $outside } ct state new drop
+  }
+}
+END
+`;
+
+/**
  * Ends whatever an earlier worker left running, brings the worker up to date and starts it. It can
  * run again at any point: files, workspace records and skills stay. It joins the worker's group
  * before it looks at the owner, so a late one is either killed or refused, also halfway. The image
@@ -60,7 +79,8 @@ export const go = (workerBytes = 0, nodeBytes = 0) =>
 export const start = (
   { targetId, generation }: ComputeTargetRef,
   owner: string,
-  docker = false,
+  docker: boolean,
+  local: boolean,
 ) => `umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
@@ -78,7 +98,7 @@ echo 1 > /proc/sys/fs/protected_hardlinks
 echo 1 > /proc/sys/fs/protected_symlinks
 id t3-job > /dev/null 2>&1 ||
   useradd --create-home --home-dir /home/t3-job --user-group --shell /bin/bash t3-job
-rm -rf ${ROOT}/worker ${ROOT}/node.part
+${docker && !local ? CLOSE_CONTAINERS : ""}rm -rf ${ROOT}/worker ${ROOT}/node.part
 rm -f ${PARTS}*
 mkdir -p ${ROOT}/skills ${ROOT}/worker/node_modules ${ROOT}/node.part
 # Its headers are a third of the files' size, and node-gyp downloads its own.

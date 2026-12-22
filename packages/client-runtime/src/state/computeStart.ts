@@ -15,7 +15,13 @@ import type {
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
-import { computeGiB, computeLeftOutNames, computeProviderName, formatMicros } from "./compute.ts";
+import {
+  computeGiB,
+  computeLeftOutNames,
+  computeNoStartsLabel,
+  computeProviderName,
+  formatMicros,
+} from "./compute.ts";
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
@@ -107,6 +113,8 @@ export function computePlaceReason(
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
         : resolve(msg`Spending limits ended ${{ day: lastDay(problem.limitsEndAtMs) }}`);
+    case "no_starts":
+      return computeNoStartsLabel(problem.startsAgainAtMs, resolve);
     default:
       return resolve(msg("Not available for this thread"));
   }
@@ -276,6 +284,8 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
+    case "no_starts":
+      return copy(computeNoStartsLabel(problem.startsAgainAtMs, resolve));
     case "not_running":
       return copy(resolve(msg`${{ provider }} isn’t running`), {
         line: resolve(msg`Start it on ${{ machine }}.`),

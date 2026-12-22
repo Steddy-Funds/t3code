@@ -23,7 +23,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
-  type ComputeFailure,
+  ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHoldId,
@@ -1045,6 +1045,13 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
         createWithoutAsking: [docker.adapterId, boat.adapterId],
       },
     });
+    const startsAgainAtMs = now + 60_000;
+    state.providerRefuses = new ComputeFailure({ code: "busy", reason: "rate", startsAgainAtMs });
+    const { problem } = (yield* start.pipe(Effect.flip)).start;
+    assert.deepEqual(problem, { reason: "no_starts", startsAgainAtMs });
+    assert.lengthOf(calls.splice(0), 2);
+    assert.lengthOf(yield* store.operations.pending(), 0);
+    state.providerRefuses = null;
     state.silent = "sbx";
     assert.deepInclude(yield* start, { provider: "boat", targetName: "created" });
     assert.lengthOf(yield* store.operations.pending(), 1);
@@ -1543,6 +1550,12 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     const seen = yield* read({ ...admin, scopes: ["orchestration:read"] });
     assert.notProperty(seen, "setup");
     for (const entry of seen.providers) assert.notProperty(entry, "setup");
+    added.used.set(key, now + 60_000);
+    assert.deepInclude(
+      (yield* read(admin)).providers.find((entry) => entry.name === "Work"),
+      { state: "no_starts", startsAgainAtMs: now + 60_000 },
+    );
+    added.used.clear();
 
     // Here the account's name is its key, so only the name may hold it.
     const { value } = (yield* store.adapters.get(work.adapterId))!;

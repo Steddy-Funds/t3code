@@ -62,6 +62,8 @@ const adapter: ComputeAdapter = {
 export const testProviders = (environmentId: EnvironmentId) => {
   const accounts = new Map<string, string>();
   const room = new Map<string, number>();
+  /** Accounts whose plan has no more starts, and until when. */
+  const used = new Map<string, number>();
   const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
   const kinds = [
     { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
@@ -77,7 +79,12 @@ export const testProviders = (environmentId: EnvironmentId) => {
   const checkOf = (account: string, sizes: ComputeProviderCheck["sizes"] = []) =>
     account === "wrong"
       ? Effect.fail(failure("unavailable", "signed_out"))
-      : Effect.succeed({ account, canStart: 3, hoursLeft: null, sizes });
+      : Effect.sync(() => {
+          const startsAgainAtMs = used.get(account);
+          const left =
+            startsAgainAtMs === undefined ? { canStart: 3 } : { canStart: 0, startsAgainAtMs };
+          return { account, ...left, hoursLeft: null, sizes };
+        });
   const named = (account: ComputeAccountInput) => (account.by === "key" ? account.key : "machine");
   const providers: ComputeLocalProviders = {
     capabilities: ["inventory", "channel", "create", "stop"],
@@ -96,7 +103,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room };
+  return { providers, accounts, room, used };
 };
 
 const pipe = Effect.gen(function* () {

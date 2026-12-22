@@ -68,6 +68,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
+  no_starts: "All starts of the sandbox provider's plan are used for now.",
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   needs_setting: "The sandbox provider needs a setting.",
@@ -167,15 +168,16 @@ const createProblem = (
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
-  const { code, reason, quota } = error;
+  const { code, reason, quota, startsAgainAtMs } = error;
   if (quota) return { reason: "no_room", quota };
-  // The provider also answers `cap`, for a start that it would charge for itself.
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
   if (code === "denied" && reason === "provider")
     return { reason: "needs_setting", command: CLOSE_BROWSER };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
   if (reason === "signed_out") return { reason: "signed_out" };
+  if (code === "busy" && reason === "rate")
+    return { reason: "no_starts", ...(startsAgainAtMs !== undefined && { startsAgainAtMs }) };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
   return { reason: refused(error) && code !== "not_found" ? "other" : "no_answer" };

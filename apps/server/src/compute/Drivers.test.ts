@@ -815,18 +815,34 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         for (const [name, value] of Object.entries(files)) yield* write(name, value);
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
-        const error = yield* failed(drivers.create(route, yield* provision("boat")));
+        const { code, reason, startsAgainAtMs } = yield* Effect.flip(
+          drivers.create(route, yield* provision("boat")),
+        );
+        const error = { code, reason, ...(startsAgainAtMs && { startsAgainAtMs }) };
         return { error, sent: (yield* calls).filter((call) => call.includes(" new ")).length };
       });
       const refusal = (status: number) => ({
         refusal: { event: "error", code: "nope", error: `token ${KEY}`, status },
       });
+      const used = {
+        canStart: true,
+        nextStartDollars: null,
+        startBlockedReason: null,
+        startWindowFull: { cause: "plan", freesAt: "2026-12-22T19:18:17.552Z", window: "day" },
+      };
+      const startsAgainAtMs = Date.UTC(2026, 11, 22, 19, 18, 17, 552);
+      assert.deepEqual(yield* attempt({ "limits.json": used }), {
+        error: { code: "busy", reason: "rate", startsAgainAtMs },
+        sent: 0,
+      });
       for (const [files, code, reason, sent] of [
-        [{ "limits.json": { nextStartDollars: 0.03 } }, "budget_exceeded", "cap", 0],
+        [{ "limits.json": { nextStartDollars: 0.03 } }, "busy", "rate", 0],
+        [{ "limits.json": { canStart: true, nextStartDollars: null } }, "busy", "rate", 0],
         [{ "boat.json": "not signed in" }, "unavailable", "quota", 0],
         [{ signedOut: refusal(401).refusal }, "unavailable", "signed_out", 0],
         [refusal(401), "unavailable", "signed_out", 1],
         [refusal(429), "busy", "rate", 1],
+        [{ refusal: { event: "error", code: "rate_limited" } }, "busy", "rate", 1],
         [refusal(403), "unavailable", "quota", 1],
       ] as const)
         assert.deepEqual(yield* attempt(files), { error: { code, reason }, sent });

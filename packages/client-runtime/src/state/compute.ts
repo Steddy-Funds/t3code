@@ -387,6 +387,13 @@ export function computeCostLabel(
 /** A size in GB, without the zero of a whole one. */
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
 
+/** Why a provider makes no new sandbox once its plan's starts are used. They come back within a day. */
+export function computeNoStartsLabel(againAtMs: number | undefined, resolve: M): string {
+  if (againAtMs === undefined) return resolve(msg("All starts of this plan are used for now"));
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  return resolve(msg`All starts of this plan are used until ${{ time: time.format(againAtMs) }}`);
+}
+
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
   return resolve(
     msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB memory · ${{ disk: computeGiB(resources.diskBytes) }} GB disk`,
@@ -937,7 +944,12 @@ export function grantableTargets(
 
 /** Why a sandbox request failed and what to do next, in the active language. */
 export function computeFailureCopy(
-  { code, reason, quota }: Pick<ComputeFailure, "code" | "reason" | "quota">,
+  {
+    code,
+    reason,
+    quota,
+    startsAgainAtMs,
+  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -1036,7 +1048,9 @@ export function computeFailureCopy(
           ? resolve(msg("Threads still use that sandbox."))
           : reason === "roots"
             ? resolve(msg("That sandbox already holds another thread's files."))
-            : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+            : reason === "rate"
+              ? computeNoStartsLabel(startsAgainAtMs, resolve)
+              : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return resolve(msg("That no longer exists."));
     case "invalid_request":

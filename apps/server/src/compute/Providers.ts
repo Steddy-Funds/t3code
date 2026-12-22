@@ -161,8 +161,13 @@ export function providers(
   ) {
     const { adapterId, provider, name, account = { by: "machine" }, revision } = adapter;
     const checked = yield* checkOf(adapter, recent).pipe(Effect.result);
-    const state = Result.isSuccess(checked) ? "ready" : stateOf(checked.failure, adapter);
     const check = Result.isSuccess(checked) ? checked.success : null;
+    const startsAgainAtMs = check?.startsAgainAtMs;
+    const state = Result.isFailure(checked)
+      ? stateOf(checked.failure, adapter)
+      : startsAgainAtMs === undefined
+        ? "ready"
+        : "no_starts";
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
     const entry: ComputeProviderEntry = {
@@ -172,6 +177,7 @@ export function providers(
       name,
       enabled: adapter.enabled && !adapter.draining && !adapter.off,
       state,
+      ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: (yield* runningAt(adapterId)).count,
       ...(forAdmin && {

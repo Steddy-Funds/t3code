@@ -134,8 +134,6 @@ function MachineAccessForm({
             // Uncontrolled: another machine brings its own folders.
             key={draft.environmentId ?? ""}
             multiline
-            autoCapitalize="none"
-            autoCorrect={false}
             defaultValue={computeAccessFolders(choice, draft)}
             onTextChanged={({ text }) => setDraft((current) => ({ ...current, folders: text }))}
             layout={{ minHeight: 96 }}

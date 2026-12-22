@@ -63,7 +63,11 @@ export function NewTaskMachineAccessRouteScreen() {
               <Text className="text-foreground-muted">
                 {computeAccessLabel(accessChoice, accessMachineName, runtimeMode, m)}
               </Text>
-              <Button fullWidth label={gt`Start without access`} onPress={() => choose(undefined)} />
+              <Button
+                fullWidth
+                label={gt`Start without access`}
+                onPress={() => choose(undefined)}
+              />
             </>
           )}
         </ScreenScrollView>

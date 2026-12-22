@@ -27055,7 +27055,7 @@
   "f7ee9e475078ca3b": "Ceny nowych piaskownic, $ za godzinę",
   "44d7289e095e99dd": "Zapisz limity",
   "5f97429c78186aba": "Tworzenie bez pytania",
-  "eac9f4d410183ab7": "Wątki z pełnym dostępem oraz wątki, które uruchamiają, mogą samodzielnie tworzyć piaskownice i w nich pracować w ramach powyższych limitów.",
+  "9a80c802cd593d02": "Wątki w trybie „Auto” lub „Pełny dostęp” oraz wątki, które uruchamiają, mogą samodzielnie tworzyć piaskownice i w nich pracować w ramach powyższych limitów.",
   "dd244731761249f2": "piaskownica sandbox compute docker boat budżet wydatki limit cena stawki limity",
   "e5af8050272decd4": "Piaskownica…",
   "9ea20e3d3433f19a": "Czego może używać ten wątek",

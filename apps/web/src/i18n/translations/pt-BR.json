@@ -25342,7 +25342,7 @@
   "f7ee9e475078ca3b": "Preços de novos sandboxes, $ por hora",
   "44d7289e095e99dd": "Salvar limites",
   "5f97429c78186aba": "Criar sem perguntar",
-  "eac9f4d410183ab7": "Threads com acesso total, e os threads que eles iniciam, podem criar sandboxes e trabalhar neles por conta própria, dentro dos limites acima.",
+  "9a80c802cd593d02": "Threads em “Auto” ou “Acesso total”, e os threads que eles iniciam, podem criar sandboxes e trabalhar neles por conta própria, dentro dos limites acima.",
   "dd244731761249f2": "sandbox computação docker boat orçamento gastos limite preço tarifas limites",
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "O que este thread pode usar",

@@ -1,13 +1,22 @@
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-const { enqueueNewChat, restoreDraftAttachments } = vi.hoisted(() => ({
+const { enqueueNewChat, restoreDraftAttachments, takeQueuedChat } = vi.hoisted(() => ({
   enqueueNewChat: vi.fn<typeof import("./threadOutbox.ts").enqueueNewChat>(async () => ({
     queued: true,
   })),
   restoreDraftAttachments: vi.fn(),
+  takeQueuedChat: vi.fn<typeof import("./threadOutbox.ts").takeQueuedChat>(),
 }));
 
 const photo = {
@@ -71,6 +80,7 @@ vi.mock("./server.ts", () => ({ serverEnvironment: { configValueAtom: () => Atom
 vi.mock("./threadOutbox.ts", () => ({
   enqueueNewChat,
   pendingTasksAtom: Atom.make([]),
+  takeQueuedChat,
   startThreadOutbox: vi.fn(async () => true).mockImplementationOnce(() => outboxReady.promise),
   threadPendingMessageAtom: (key: string) => (key === "env:queued" ? queued : Atom.make(null)),
 }));
@@ -96,6 +106,7 @@ import {
   newChatDraftAtom,
   newChatSent,
   pendingTasksAtom,
+  reopenRunAgain,
   resetNewChat,
   selectNewChatProject,
   restoreUnsentNewChats,
@@ -269,4 +280,50 @@ it("runs a sandbox run again from its files until another workspace is chosen", 
   await send();
   expect(enqueueNewChat.mock.calls[1]?.[0]).not.toHaveProperty("fromRun");
   expect(enqueueNewChat.mock.calls[1]?.[0]).not.toHaveProperty("place");
+});
+
+it("makes a refused run again a draft again, but not one the outbox still sends", async () => {
+  appAtomRegistry.set(newChatDraftAtom, null);
+  const chat = {
+    environmentId: EnvironmentId.make("env"),
+    projectId: ProjectId.make("project"),
+    projectTitle: "Project",
+    projectCwd: "/repo",
+    threadId: ThreadId.make("refused"),
+    text: "Fix the build",
+    title: "Fix the build",
+    attachments: [photo],
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    runtimeMode: "approval-required" as const,
+    interactionMode: "default" as const,
+    workspaceMode: "local" as const,
+    branch: null,
+    startFromOrigin: false,
+    place: "sandbox" as const,
+    fromRun: {
+      threadId: ThreadId.make("first"),
+      runId: RunId.make("run"),
+      files: { savedAtMs: 1 },
+    },
+    messageId: MessageId.make("message"),
+    commandId: CommandId.make("command"),
+    createdAt: "2026-12-22T00:00:00.000Z",
+    failure: "The run's files are gone.",
+  };
+  takeQueuedChat.mockResolvedValueOnce(null);
+  expect(await reopenRunAgain(chat)).toBe(false);
+  expect(appAtomRegistry.get(newChatDraftAtom)).toBeNull();
+  expect(drafts.readComposerDraft("env:thread")).toEqual({ text: "", records: [] });
+
+  takeQueuedChat.mockResolvedValueOnce(chat);
+  expect(await reopenRunAgain(chat)).toBe(true);
+  expect(drafts.readComposerDraft("env:thread")).toMatchObject({
+    text: "Fix the build",
+    newChatPicks: { modelSelection: chat.modelSelection, runtimeMode: "approval-required" },
+  });
+  expect(restoreDraftAttachments).toHaveBeenLastCalledWith("env:thread", "env", [photo]);
+  expect(appAtomRegistry.get(newChatDraftAtom)).toMatchObject({
+    place: "sandbox",
+    fromRun: chat.fromRun,
+  });
 });

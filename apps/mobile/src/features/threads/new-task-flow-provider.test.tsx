@@ -486,3 +486,22 @@ it("saves the effort chosen in the picker over the previously remembered effort"
     options,
   });
 });
+
+it("takes a run again off its sandbox while the sandbox offer is unknown", async () => {
+  using screen = setup();
+  const draftId = mocks.createDraft(screen.projects[0]);
+  mocks.writeSettings(draftId, {
+    workspaceSelection: {
+      mode: "local",
+      branch: null,
+      worktreePath: null,
+      place: "sandbox",
+      fromRun: { threadId: "first", runId: "run", files: { savedAtMs: 1 } },
+    },
+  });
+  await screen.render(true, undefined, draftId);
+  act(() => screen.current.setWorkspaceMode("local"));
+  const { workspaceSelection } = screen.snapshot(draftId);
+  expect(workspaceSelection).toMatchObject({ mode: "local", place: "machine" });
+  expect(workspaceSelection).not.toHaveProperty("fromRun");
+});

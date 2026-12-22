@@ -85,7 +85,7 @@ const QueuedNewChat = Schema.Struct({
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
-  /** Why the server refused it; it then waits for Retry or Delete. */
+  /** Why the server refused it; it then waits for Retry, Edit or Delete. */
   failure: Schema.optional(Schema.String),
 });
 export type QueuedNewChat = typeof QueuedNewChat.Type;
@@ -304,7 +304,7 @@ function scheduleRetry(chat: QueuedNewChat) {
   setTimeout(() => toggle(retryingAtom, chat.messageId, false), threadOutboxRetryDelayMs(attempt));
 }
 
-/** A refused chat stays listed as Unsent for Retry or Delete; the alert says why it stopped. */
+/** A refused chat stays listed as Unsent for Retry, Edit or Delete; the alert says why it stopped. */
 function fail(chat: QueuedNewChat, message: string) {
   attempts.delete(chat.messageId);
   alert(mNow(msg("Could not start thread")), message);
@@ -517,11 +517,10 @@ export function holdQueuedChat(messageId: MessageId): () => void {
   return () => toggle(heldAtom, messageId, false);
 }
 
-/** Drops an unsent chat and its attachment files; false when it is being sent. */
-export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
-  if (inFlight.has(messageId)) return false;
+/** Takes an unsent chat out and keeps its attachment files; null when it is being sent or gone. */
+export async function takeQueuedChat(messageId: MessageId): Promise<QueuedNewChat | null> {
   const chat = readOutbox().find((entry) => entry.messageId === messageId);
-  if (chat === undefined) return true;
+  if (chat === undefined || inFlight.has(messageId)) return null;
   attempts.delete(messageId);
   try {
     await replaceChat(messageId, () => null);
@@ -532,7 +531,14 @@ export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
     }
     throw error;
   }
-  discardAttachmentFiles(chat.attachments);
+  return chat;
+}
+
+/** Drops an unsent chat and its attachment files; false when it is being sent. */
+export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
+  if (inFlight.has(messageId)) return false;
+  const chat = await takeQueuedChat(messageId);
+  if (chat !== null) discardAttachmentFiles(chat.attachments);
   return true;
 }
 

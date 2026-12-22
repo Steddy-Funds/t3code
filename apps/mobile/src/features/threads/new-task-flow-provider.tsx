@@ -809,7 +809,8 @@ export function NewTaskFlowProvider(
             : mode === "local"
               ? localSelection.worktreePath
               : selectedWorktreePath,
-        ...(placeOffer ? { place: choice === "sandbox" ? "sandbox" : "machine" } : {}),
+        // A run-again draft offers the sandbox too, also before the offer is known.
+        ...(placeOffer || fromRun ? { place: choice === "sandbox" ? "sandbox" : "machine" } : {}),
         ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
         ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
         // Refs have not named the current branch yet; the selection follows it.

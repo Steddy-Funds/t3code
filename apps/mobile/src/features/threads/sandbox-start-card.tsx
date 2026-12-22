@@ -27,7 +27,7 @@ import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { allSandboxesAtom, computeAdminAtom, useThreadAgentName } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
-import { ReturnFromSandbox, useThreadMachineName } from "./SandboxSheet";
+import { ReturnButton, SandboxSheet, useThreadMachineName } from "./SandboxSheet";
 import {
   SetupElapsed,
   SetupHeaderLabel,
@@ -49,6 +49,7 @@ export function SandboxStartCard({
   const m = useMessages();
   const running = snapshot.phase === "running";
   const [busy, setBusy] = useState(false);
+  const [returning, setReturning] = useState(false);
   const machine = useThreadMachineName(environmentId);
   const shell = useThreadShell({ environmentId, threadId: snapshot.threadId });
   const agent = useThreadAgentName({ environmentId, threadId: snapshot.threadId });
@@ -140,9 +141,10 @@ export function SandboxStartCard({
             />
           ) : null}
           {continues ? (
-            <ReturnFromSandbox
-              threadRef={{ environmentId, threadId: snapshot.threadId }}
+            <ReturnButton
+              environmentId={environmentId}
               fullWidth
+              onPress={() => setReturning(true)}
             />
           ) : onStartAgain ? (
             <Button
@@ -154,6 +156,13 @@ export function SandboxStartCard({
           ) : null}
         </View>
       )}
+      {returning ? (
+        <SandboxSheet
+          threadRef={{ environmentId, threadId: snapshot.threadId }}
+          initial="return"
+          onClose={() => setReturning(false)}
+        />
+      ) : null}
     </View>
   );
 }

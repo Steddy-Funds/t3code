@@ -5,6 +5,8 @@ import {
   computeLeftOutLabel,
   computeMoving,
   computeProviderName,
+  computeReservesAnother,
+  computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -34,7 +36,7 @@ import type {
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { type ColorValue, Text, TextInput, View } from "nitro-ui-renderer";
 
@@ -147,6 +149,11 @@ export function SandboxSheet() {
   const threadRef = { environmentId, threadId };
   const status = useThreadCompute(threadRef);
   const request = useSandboxRequest();
+  const left = status !== null && status.binding === null;
+  // The thread left its sandbox, here or on another device. Its own request may have closed this.
+  useEffect(() => {
+    if (left && navigation.isFocused()) navigation.goBack();
+  }, [left, navigation]);
   const props = status?.binding
     ? {
         threadRef,
@@ -210,7 +217,7 @@ function Footer({
 
 function Return({
   threadRef: { environmentId, threadId },
-  status: { connection, work },
+  status,
   binding,
   machine,
   request,
@@ -218,7 +225,9 @@ function Return({
   onClose,
 }: StepProps & { readonly onCommits: () => void }) {
   const m = useMessages();
+  const { connection, work } = status;
   const count = work?.newCommits ?? 0;
+  const wayOn = computeSavedWayOn(binding, status, m);
   return (
     <>
       {count > 0 ? (
@@ -248,6 +257,7 @@ function Return({
               msg`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`,
             )}
       </Line>
+      {wayOn ? <Line>{wayOn}</Line> : null}
       <Footer request={request}>
         <Button
           label={m(msg`Return to ${{ machine }}`)}
@@ -346,6 +356,15 @@ function NewSandbox({
       {leftOut ? (
         <Line color={theme.warningForeground}>{computeLeftOutLabel(leftOut, m)}</Line>
       ) : null}
+      {computeReservesAnother(status) ? (
+        <Line>
+          {m(
+            msg(
+              "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
+            ),
+          )}
+        </Line>
+      ) : null}
       {cheapest ? (
         <Line color={theme.muted}>
           {[
@@ -422,6 +441,10 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
     askAgent(threadRef, prompt);
     onClose();
   };
+  const doneLabel = (name: string, push: boolean) =>
+    push
+      ? m(msg`Pushed ${{ branch: name }}`)
+      : m(msg`${{ branch: name }} is on ${{ machine }}`);
   const bring = async (push: boolean) => {
     if (found === null) return;
     const brought = await send(
@@ -449,7 +472,11 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
       const refusal = computeCommitsNotice(brought.value, remote, machine, m);
       if (refusal && !navigation.isFocused())
         alert(refusal.title, [refusal.output, ...refusal.lines].filter(Boolean).join("\n"));
-    } else setDone({ branch: brought.value.branch, push });
+    } else {
+      setDone({ branch: brought.value.branch, push });
+      if (!navigation.isFocused())
+        alert(mNow(msg("Sandbox")), doneLabel(brought.value.branch, push));
+    }
   };
 
   const close = (
@@ -463,11 +490,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   if (done !== null)
     return (
       <>
-        <Line>
-          {done.push
-            ? m(msg`Pushed ${{ branch: done.branch }}`)
-            : m(msg`${{ branch: done.branch }} is on ${{ machine }}`)}
-        </Line>
+        <Line>{doneLabel(done.branch, done.push)}</Line>
         <Footer request={request}>
           {done.push ? (
             <Button

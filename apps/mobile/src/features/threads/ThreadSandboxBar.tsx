@@ -14,6 +14,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSavedWayOn,
   computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
@@ -25,7 +26,11 @@ import {
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
-import { COMMIT_PROMPT, computeWorkLabel } from "@t3tools/client-runtime/state/compute-work";
+import {
+  COMMIT_PROMPT,
+  computeWorkLabel,
+  pullRequestPrompt,
+} from "@t3tools/client-runtime/state/compute-work";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -55,10 +60,12 @@ import {
 import { useThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useThreadPr } from "../../state/use-thread-pr";
 import {
   askAgent,
-  ReturnFromSandbox,
-  SandboxSheetButton,
+  ReturnButton,
+  SandboxSheet,
+  type SandboxStep,
   useThreadMachineName,
 } from "./SandboxSheet";
 
@@ -96,6 +103,7 @@ function BoundSandbox({
   const gt = useGT();
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
+  const [step, setStep] = useState<SandboxStep | null>(null);
   const name = status.targetName;
   const connection = status.connection;
   const host = useSandboxHostName(threadRef.environmentId, binding.environmentId);
@@ -129,7 +137,7 @@ function BoundSandbox({
       </Pressable>
       {startShown ? null : (
         <>
-          <SandboxNote threadRef={threadRef} status={status} binding={binding} />
+          <SandboxNote threadRef={threadRef} status={status} binding={binding} open={setStep} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
         </>
       )}
@@ -140,7 +148,11 @@ function BoundSandbox({
           binding={binding}
           host={host}
           timeLeft={left?.label ?? null}
+          open={setStep}
         />
+      ) : null}
+      {step ? (
+        <SandboxSheet threadRef={threadRef} initial={step} onClose={() => setStep(null)} />
       ) : null}
     </View>
   );
@@ -151,22 +163,31 @@ function SandboxNote({
   threadRef,
   status,
   binding,
+  open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
+  readonly open: (step: SandboxStep) => void;
 }) {
   const { connection, continues = false } = status;
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
+  const wayOn = computeSavedWayOn(binding, status, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
+      {wayOn ? <Text className="text-xs text-foreground-muted">{wayOn}</Text> : null}
       {lost && !continues ? (
         <View className="-ml-5">
-          <ReturnFromSandbox threadRef={threadRef} tone="text" size="compact" />
+          <ReturnButton
+            environmentId={threadRef.environmentId}
+            tone="text"
+            size="compact"
+            onPress={() => open("return")}
+          />
         </View>
       ) : null}
     </View>
@@ -318,12 +339,14 @@ function SandboxDetails({
   binding,
   host,
   timeLeft,
+  open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly host: string;
   readonly timeLeft: string | null;
+  readonly open: (step: SandboxStep) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -398,7 +421,12 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
-      <SandboxActions threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+      <SandboxActions
+        threadRef={{ environmentId, threadId }}
+        status={status}
+        binding={binding}
+        open={open}
+      />
     </View>
   );
 }
@@ -408,10 +436,12 @@ function SandboxActions({
   threadRef,
   status,
   binding,
+  open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
+  readonly open: (step: SandboxStep) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -422,6 +452,7 @@ function SandboxActions({
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
+  const pullRequest = useThreadPr(useThreadShell(threadRef));
   return (
     <>
       {uncommitted > 0 ? (
@@ -431,13 +462,12 @@ function SandboxActions({
       ) : null}
       <View className="-ml-5 flex-row flex-wrap">
         {commits !== null ? (
-          <SandboxSheetButton
-            threadRef={threadRef}
-            step="commits"
+          <Button
             label={commits}
             tone="text"
             size="compact"
             disabled={!mayBring}
+            onPress={() => open("commits")}
           />
         ) : uncommitted > 0 ? (
           <Button
@@ -447,17 +477,29 @@ function SandboxActions({
             onPress={() => askAgent(threadRef, COMMIT_PROMPT)}
           />
         ) : null}
+        {commits === null && work?.branchState === "pushed" && pullRequest === null ? (
+          <Button
+            label={gt`Ask for a pull request`}
+            tone="text"
+            size="compact"
+            onPress={() => askAgent(threadRef, pullRequestPrompt(work.branch))}
+          />
+        ) : null}
         {admin && computeActions(binding, status.connection).has("move") ? (
-          <SandboxSheetButton
-            threadRef={threadRef}
-            step="new"
+          <Button
             label={gt`New sandbox…`}
             tone="text"
             size="compact"
             disabled={computeMoving(status)}
+            onPress={() => open("new")}
           />
         ) : null}
-        <ReturnFromSandbox threadRef={threadRef} tone="text" size="compact" />
+        <ReturnButton
+          environmentId={environmentId}
+          tone="text"
+          size="compact"
+          onPress={() => open("return")}
+        />
       </View>
     </>
   );

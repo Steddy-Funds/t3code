@@ -5,6 +5,8 @@ import {
   computeLeftOutLabel,
   computeMoving,
   computeProviderName,
+  computeReservesAnother,
+  computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -31,12 +33,13 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react-native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button, type ButtonProps } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { Sheet } from "../../components/ui/Sheet";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { computeEnvironment, useThreadCompute } from "../../state/compute";
@@ -45,7 +48,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../state/use-composer-drafts";
 
-type Step = "commits" | "new" | "return";
+export type SandboxStep = "commits" | "new" | "return";
 
 interface StepProps {
   readonly threadRef: ScopedThreadRef;
@@ -53,7 +56,7 @@ interface StepProps {
   readonly binding: ComputeBinding;
   readonly machine: string;
   readonly request: ReturnType<typeof useSandboxRequest>;
-  readonly go: (step: Step) => void;
+  readonly go: (step: SandboxStep) => void;
   readonly onClose: () => void;
 }
 
@@ -75,66 +78,58 @@ export function askAgent({ environmentId, threadId }: ScopedThreadRef, prompt: s
 }
 
 function useSandboxRequest() {
+  const gt = useGT();
   const m = useMessages();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const shown = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a request that outlives the sheet tells how it ended in an alert
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  /** Says it in an alert if the sheet was closed meanwhile. */
+  const tellIfClosed = (message: string, title = gt`Sandbox`) => {
+    if (!shown.current) Dialog.alert(title, message);
+  };
   const send = async <A, E>(result: Promise<AtomCommandResult<A, E>>, onDone?: () => void) => {
     setPending(true);
     setError(null);
     const settled = await result;
     setPending(false);
     if (settled._tag === "Success") onDone?.();
-    else if (!isAtomCommandInterrupted(settled))
-      setError(computeErrorMessage(squashAtomCommandFailure(settled), m));
+    else if (!isAtomCommandInterrupted(settled)) {
+      const message = computeErrorMessage(squashAtomCommandFailure(settled), m);
+      setError(message);
+      tellIfClosed(message);
+    }
     return settled;
   };
-  return { pending, error, send };
+  return { pending, error, send, tellIfClosed };
 }
 
-/** A button that opens one of the sheets below. */
-export function SandboxSheetButton({
-  threadRef,
-  step,
+/** Opens the sheet below on `return`, for those who may return the thread. */
+export function ReturnButton({
+  environmentId,
   ...button
-}: Omit<ButtonProps, "onPress"> & {
-  readonly threadRef: ScopedThreadRef;
-  readonly step: Step;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button {...button} onPress={() => setOpen(true)} />
-      {open ? (
-        <SandboxSheet threadRef={threadRef} initial={step} onClose={() => setOpen(false)} />
-      ) : null}
-    </>
-  );
-}
-
-export function ReturnFromSandbox({
-  threadRef,
-  ...button
-}: { readonly threadRef: ScopedThreadRef } & Pick<ButtonProps, "tone" | "size" | "fullWidth">) {
+}: { readonly environmentId: EnvironmentId } & Omit<ButtonProps, "label">) {
   const gt = useGT();
-  const { environmentId } = threadRef;
   const machine = useThreadMachineName(environmentId);
   return useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId)) ? (
-    <SandboxSheetButton
-      {...button}
-      threadRef={threadRef}
-      step="return"
-      label={gt`Return to ${{ machine }}…`}
-    />
+    <Button {...button} label={gt`Return to ${{ machine }}…`} />
   ) : null;
 }
 
-function SandboxSheet({
+/** Belongs where the thread's sandbox is shown: a button inside can go while the sheet is open. */
+export function SandboxSheet({
   threadRef,
   initial,
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly initial: Step;
+  readonly initial: SandboxStep;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -155,8 +150,8 @@ function SandboxSheet({
             : gt`Return to ${{ machine }}?`
       }
       onClose={onClose}
-      // How it ends is told in this sheet.
-      dismissDisabled={request.pending}
+      // A push can take minutes. How the others end is told in this sheet.
+      dismissDisabled={request.pending && step !== "commits"}
     >
       <ScrollView
         nestedScrollEnabled
@@ -197,8 +192,10 @@ function Footer({
 function Return({ threadRef, status, binding, machine, request, go, onClose }: StepProps) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
   const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
   const count = status.work?.newCommits ?? 0;
+  const wayOn = computeSavedWayOn(binding, status, m);
   return (
     <>
       {count > 0 ? (
@@ -222,6 +219,7 @@ function Return({ threadRef, status, binding, machine, request, go, onClose }: S
           ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along.`
           : gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
       </Text>
+      {wayOn ? <Text className="text-sm text-foreground">{wayOn}</Text> : null}
       <Footer request={request}>
         <Button
           label={gt`Return to ${{ machine }}`}
@@ -303,6 +301,14 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
       {leftOut ? (
         <Text className="text-sm text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
       ) : null}
+      {computeReservesAnother(status) ? (
+        <Text className="text-sm text-foreground">
+          <T>
+            This thread has another sandbox reserved. To go on there instead, move it on the web or
+            desktop.
+          </T>
+        </Text>
+      ) : null}
       {cheapest ? (
         <Text className="text-sm text-foreground-muted">
           {[
@@ -369,7 +375,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   const [done, setDone] = useState<{ readonly branch: string; readonly push: boolean } | null>(
     null,
   );
-  const { pending, send } = request;
+  const { pending, send, tellIfClosed } = request;
 
   const found = refused ?? query.data;
   const remote = work?.remote ?? null;
@@ -379,6 +385,8 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
     askAgent(threadRef, prompt);
     onClose();
   };
+  const doneLabel = (name: string, push: boolean) =>
+    push ? gt`Pushed ${{ branch: name }}` : gt`${{ branch: name }} is on ${{ machine }}`;
   const bring = async (push: boolean) => {
     if (found === null) return;
     setPushing(push);
@@ -397,16 +405,24 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
     if (result._tag === "Failure") {
       setRefused(null);
       query.refresh();
-    } else if (result.value.problems.length > 0 || result.value.pushProblem)
+    } else if (result.value.problems.length > 0 || result.value.pushProblem) {
       setRefused(result.value);
-    else setDone({ branch: result.value.branch, push });
+      const refusal = computeCommitsNotice(result.value, remote, machine, m);
+      if (refusal)
+        tellIfClosed(
+          [refusal.output, ...refusal.lines].filter(Boolean).join("\n"),
+          refusal.title,
+        );
+    } else {
+      setDone({ branch: result.value.branch, push });
+      tellIfClosed(doneLabel(result.value.branch, push));
+    }
   };
 
   const close = (
     <Button
       label={gt({ context: "button that closes the dialog" })`Close`}
       fullWidth
-      disabled={pending}
       onPress={onClose}
     />
   );
@@ -414,9 +430,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
     return (
       <>
         <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
-          {done.push
-            ? gt`Pushed ${{ branch: done.branch }}`
-            : gt`${{ branch: done.branch }} is on ${{ machine }}`}
+          {doneLabel(done.branch, done.push)}
         </Text>
         <Footer request={request}>
           {done.push ? (
@@ -546,10 +560,10 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
                 onPress={() => void bring(false)}
               />
             )}
-            {found.applied ? (
+            {found.applied || pending ? (
               close
             ) : (
-              <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
+              <Button label={gt`Cancel`} fullWidth onPress={onClose} />
             )}
           </>
         )}

@@ -723,6 +723,34 @@ export function computeActions(
   return actions;
 }
 
+/** What a return to the machine ends: the way on that only the web and desktop offer. */
+export function computeSavedWayOn(
+  binding: ComputeBinding,
+  { connection, continues }: Pick<ComputeBindingStatus, "connection" | "continues">,
+  resolve: M,
+): string | null {
+  const lost = connection === "stopped" || connection === "unreachable";
+  return lost && !continues && computeActions(binding, connection).has("replace")
+    ? resolve(
+        msg(
+          "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+        ),
+      )
+    : null;
+}
+
+/** Whether the thread has a sandbox reserved besides the one it is in. */
+export const computeReservesAnother = ({
+  binding,
+  holds = [],
+}: Pick<ComputeBindingStatus, "binding" | "holds">) =>
+  holds.some(
+    ({ kind, state, target }) =>
+      kind === "exclusive" &&
+      (state === "held" || state === "consumed") &&
+      (binding === null || !sameComputeTarget(target, binding.target)),
+  );
+
 /** Whether a move is under way. One that failed waits for a person. */
 export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
   move !== undefined && move.problem === undefined;

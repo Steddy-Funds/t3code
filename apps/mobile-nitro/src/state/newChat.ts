@@ -33,10 +33,14 @@ import {
   restoreDraftAttachments,
 } from "./composerAttachments.ts";
 import {
+  clearComposerDraft,
   type ComposerDraft,
   composerDraftsAtom,
+  flushComposerDrafts,
   forgetNewChatTarget,
+  restoreComposerDraft,
   setComposerDraftText,
+  setNewChatTarget,
   waitForComposerDraftsLoaded,
 } from "./composerDrafts.ts";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -47,7 +51,9 @@ import { takeReviewComments, waitForReviewCommentsLoaded } from "./reviewComment
 import {
   enqueueNewChat,
   pendingTasksAtom as queuedTasksAtom,
+  type QueuedNewChat,
   startThreadOutbox,
+  takeQueuedChat,
   threadPendingMessageAtom,
 } from "./threadOutbox.ts";
 import { composerSettingsAtom, environmentProjects, environmentThreadShells } from "./threads.ts";
@@ -274,6 +280,45 @@ export async function beginNewChatFromRun(input: {
   appAtomRegistry.set(composerSettingsAtom(ref), { modelSelection, runtimeMode });
   setComposerDraftText(`${ref.environmentId}:${ref.threadId}`, prompt);
   appAtomRegistry.set(newChatDraftAtom, draft);
+}
+
+/**
+ * Makes a refused "run again" the open draft again, so that it can start from something else than
+ * the run's files. False when it is no longer in the outbox.
+ */
+export async function reopenRunAgain(chat: QueuedNewChat): Promise<boolean> {
+  await waitForComposerDraftsLoaded();
+  const { environmentId, projectId, modelSelection, runtimeMode, attachments, fromRun } = chat;
+  const draft = {
+    ...freshDraft(),
+    environmentId,
+    projectId,
+    workspaceMode: chat.workspaceMode,
+    place: chat.place ?? null,
+    ...(fromRun === undefined ? {} : { fromRun }),
+  };
+  const key = `${environmentId}:${draft.threadId}`;
+  // Saved before the outbox lets go of it, so the message is never in neither.
+  restoreComposerDraft(key, chat.text, chat.context?.records ?? []);
+  setNewChatTarget(draft, { modelSelection, runtimeMode, attachments });
+  await flushComposerDrafts();
+  let taken = false;
+  try {
+    taken = (await takeQueuedChat(chat.messageId)) !== null;
+  } finally {
+    if (!taken) {
+      clearComposerDraft(key);
+      forgetNewChatTarget(key);
+    }
+  }
+  if (!taken) return false;
+  appAtomRegistry.set(composerSettingsAtom({ environmentId, threadId: draft.threadId }), {
+    modelSelection,
+    runtimeMode,
+  });
+  restoreDraftAttachments(key, environmentId, attachments);
+  appAtomRegistry.set(newChatDraftAtom, draft);
+  return true;
 }
 
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {

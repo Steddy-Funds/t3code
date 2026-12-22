@@ -69,6 +69,17 @@ const content = (manifest: ComputeSnapshotManifest) => {
   return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
 };
 
+const files = (
+  { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
+  without: ReadonlyArray<{ readonly root: number; readonly path: string }>,
+) =>
+  fingerprint([
+    bases,
+    sortEntries(entries.filter((entry) => !without.some(isAt(entry)))),
+    withheld,
+    withheldCount,
+  ]);
+
 const isAt = (at: { readonly root: number; readonly path: string }) => (file: typeof at) =>
   file.root === at.root && file.path === at.path;
 
@@ -230,7 +241,11 @@ export function snapshots(ports: ControllerPorts) {
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
     const asked = actor.kind !== "t3" || ASKED.test(input.clientRequestId);
     /** Without what this save settles. A turn or a person sees what their own save left out. */
-    const saved = ({ saveProblem: _, untold, ...rest }: ComputeBindingStatus) => {
+    const saved = ({
+      saveProblem: _,
+      untold,
+      ...rest
+    }: ComputeBindingStatus): ComputeBindingStatus => {
       const { leftOut } = result;
       if (asked || !leftOut) return rest;
       const listed = previous?.workspaceId === result.workspaceId ? previous.leftOut : undefined;
@@ -263,12 +278,10 @@ export function snapshots(ports: ControllerPorts) {
     if (previous && lost.length) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       const next = saved(status);
-      const others = previous.entries.filter((entry) => !lost.some(isAt(entry)));
       // Before a deadline, newer work counts for more than an older state of these files.
       const keeps =
         reclaims ||
-        content({ ...previous, entries: others, leftOut: undefined }) ===
-          content({ ...result, leftOut: undefined });
+        files(previous, lost) === files(result, []);
       if (keeps && !isTold(next.untold, savedAtMs)) {
         if (row) yield* store.bindings.replace(next, row.version);
         return { kind: "captured", snapshot: summary(result) };

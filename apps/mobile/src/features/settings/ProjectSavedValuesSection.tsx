@@ -38,11 +38,20 @@ export function ProjectSavedValuesSection(props: {
   if (!config || values.length === 0) return null;
   const disabled = !canChange || saving;
 
-  const save = async (name: string, change: { readonly enabled: boolean } | null) => {
+  const save = async (
+    name: string,
+    change: { readonly enabled: boolean } | null,
+    noSecret = false,
+  ) => {
     setSaving(true);
     const result = await updateSettings({
       environmentId,
-      input: { patch: { projectSavedValues: { [projectId]: { [name]: change } } } },
+      input: {
+        patch: {
+          projectSavedValues: { [projectId]: { [name]: change } },
+          ...(noSecret && { forgetSavedValues: { [projectId]: [name] } }),
+        },
+      },
     });
     setSaving(false);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
@@ -67,13 +76,22 @@ export function ProjectSavedValuesSection(props: {
                 accessibilityLabel={gt`Remove ${{ name }}`}
                 disabled={disabled}
                 onPress={() =>
-                  Dialog.confirm({
-                    title: gt`Remove ${{ name }}?`,
-                    message: gt`Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy. You can add it again on the web or desktop.`,
-                    confirmText: gt({ context: "verb, deletes a saved login or key" })`Remove`,
-                    destructive: true,
-                    onConfirm: () => void save(name, null),
-                  })
+                  Dialog.alert(
+                    gt`Remove ${{ name }}?`,
+                    `${gt`Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy. You can add it again on the web or desktop.`}\n\n${gt`T3 Code goes on hiding it, and keeps files that hold it out of saves and pushes, for as long as a sandbox or save can still have it.`}`,
+                    [
+                      { text: gt`Cancel`, style: "cancel" },
+                      {
+                        text: gt`Remove, it wasn’t a secret`,
+                        onPress: () => void save(name, null, true),
+                      },
+                      {
+                        text: gt({ context: "verb, deletes a saved login or key" })`Remove`,
+                        style: "destructive",
+                        onPress: () => void save(name, null),
+                      },
+                    ],
+                  )
                 }
                 className="rounded-full border border-border bg-card px-3 py-1.5 disabled:opacity-40"
               >

@@ -20,7 +20,7 @@ import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, confirmAlert } from "../../ui/uikit.ts";
+import { alert, showAlert } from "../../ui/uikit.ts";
 import { Switch } from "./controls.tsx";
 
 /** Values are added on the web and desktop. Here a person can switch one off or remove it. */
@@ -38,14 +38,23 @@ export function ProjectSavedValuesSection(props: {
   if (!config || values.length === 0) return null;
   const inert = !canChange || saving;
 
-  const save = async (name: string, change: { readonly enabled: boolean } | null) => {
+  const save = async (
+    name: string,
+    change: { readonly enabled: boolean } | null,
+    noSecret = false,
+  ) => {
     setSaving(true);
     const result = await runAtomCommand(
       appAtomRegistry,
       serverEnvironment.updateSettings,
       {
         environmentId,
-        input: { patch: { projectSavedValues: { [projectId]: { [name]: change } } } },
+        input: {
+          patch: {
+            projectSavedValues: { [projectId]: { [name]: change } },
+            ...(noSecret && { forgetSavedValues: { [projectId]: [name] } }),
+          },
+        },
       },
       { reportFailure: false },
     );
@@ -59,17 +68,27 @@ export function ProjectSavedValuesSection(props: {
   };
 
   const remove = (name: string) =>
-    void confirmAlert({
-      title: m(msg`Remove ${{ name }}?`),
-      message: m(
+    void showAlert(
+      m(msg`Remove ${{ name }}?`),
+      `${m(
         msg(
           "Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy. You can add it again on the web or desktop.",
         ),
-      ),
-      confirmTitle: m(msg({ context: "verb, deletes a saved login or key" })`Remove`),
-      destructive: true,
-    }).then((confirmed) => {
-      if (confirmed) void save(name, null);
+      )}\n\n${m(
+        msg(
+          "T3 Code goes on hiding it, and keeps files that hold it out of saves and pushes, for as long as a sandbox or save can still have it.",
+        ),
+      )}`,
+      [
+        { title: m(msg("Cancel")), style: "cancel" },
+        { title: m(msg("Remove, it wasn’t a secret")) },
+        {
+          title: m(msg({ context: "verb, deletes a saved login or key" })`Remove`),
+          style: "destructive",
+        },
+      ],
+    ).then((choice) => {
+      if (choice > 0) void save(name, null, choice === 1);
     });
 
   return (

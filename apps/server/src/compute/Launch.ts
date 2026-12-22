@@ -129,14 +129,16 @@ const leftReasons = {
 };
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
-  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes, savedValue, savedValueRetired }) => {
-    const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
-    const held = savedValueRetired
-      ? `it holds a saved value that was removed or replaced, ${savedValue}`
-      : `it holds the saved value ${savedValue}`;
-    const why = savedValue ? held : leftReasons[reason];
-    return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
-  });
+  const named = files
+    .slice(0, 10)
+    .map(({ root, path, reason, sizeBytes, savedValue, savedValueRetired }) => {
+      const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
+      const held = savedValueRetired
+        ? `it holds a saved value that was removed or replaced, ${savedValue}`
+        : `it holds the saved value ${savedValue}`;
+      const why = savedValue ? held : leftReasons[reason];
+      return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
+    });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
     "\n",
   );

@@ -389,8 +389,7 @@ export async function importCommits(
     rule: ComputeCommitProblem["rule"],
     { commit, path }: Introduced,
     value?: ComputeSavedValue,
-  ) =>
-    problems.push({ rule, commit, ...(path ? { path } : {}), ...(value && heldValue(value)) });
+  ) => problems.push({ rule, commit, ...(path ? { path } : {}), ...(value && heldValue(value)) });
   const toRead = new Map<string, Introduced[]>();
   for (const file of files) {
     const { path, mode, before, object } = file;

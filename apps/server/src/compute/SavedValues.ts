@@ -205,7 +205,10 @@ export function hideSavedValues(values: Values) {
       ),
       ...(instead && { instead: { ...instead, branch: hide(instead.branch) } }),
       ...(pushProblem && {
-        pushProblem: { ...pushProblem, message: hide(pushProblem.message).slice(0, LONGEST_MESSAGE) },
+        pushProblem: {
+          ...pushProblem,
+          message: hide(pushProblem.message).slice(0, LONGEST_MESSAGE),
+        },
       }),
     };
   };

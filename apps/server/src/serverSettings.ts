@@ -1618,17 +1618,21 @@ const make = Effect.gen(function* () {
       }
       retired.set(projectId, [...others, { name, value, retiredAtMs }]);
     }
-    const writes = yield* Effect.forEach([...retired].filter(([, values]) => values.length > 0), ([projectId, values]) =>
-      encodeRetiredSavedValues(values).pipe(
-        Effect.map((json) => ({
-          kind: "write" as const,
-          secretName: retiredSecretNameOf(projectId),
-          value: textEncoder.encode(json),
-        })),
-        Effect.mapError(secretFailure("write-secret")),
-      ),
+    const writes = yield* Effect.forEach(
+      [...retired].filter(([, values]) => values.length > 0),
+      ([projectId, values]) =>
+        encodeRetiredSavedValues(values).pipe(
+          Effect.map((json) => ({
+            kind: "write" as const,
+            secretName: retiredSecretNameOf(projectId),
+            value: textEncoder.encode(json),
+          })),
+          Effect.mapError(secretFailure("write-secret")),
+        ),
     );
-    const emptied = [...retired].flatMap(([projectId, values]) => (values.length ? [] : [projectId]));
+    const emptied = [...retired].flatMap(([projectId, values]) =>
+      values.length ? [] : [projectId],
+    );
     const removals = [...cleared, ...emptied].map((projectId) => ({
       kind: "remove" as const,
       secretName: retiredSecretNameOf(projectId),

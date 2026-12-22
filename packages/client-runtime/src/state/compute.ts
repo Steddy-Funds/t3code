@@ -626,9 +626,13 @@ export const NAMED_TO_APPROVE = 20;
 
 /** A file that a save left out, and why where that is known. */
 export function computeLeftOutFile(
-  { path, reason, sizeBytes, savedValue }: LeftOutFile,
+  { path, reason, sizeBytes, savedValue, savedValueRetired }: LeftOutFile,
   resolve: M,
 ): string {
+  if (savedValue !== undefined && savedValueRetired)
+    return resolve(
+      msg`${{ path }} (holds ${{ name: savedValue }}, a saved value that was removed or replaced)`,
+    );
   if (savedValue !== undefined)
     return resolve(msg`${{ path }} (holds the saved value ${{ name: savedValue }})`);
   switch (reason) {

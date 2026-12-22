@@ -716,9 +716,10 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     yield* write("user");
     assert.deepEqual(yield* open(), opened);
 
-    const more = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ localPort: 40_100 + n }));
+    const free = Effect.map(Effect.scoped(echo), (one) => ({ localPort: one.port }));
+    const more = yield* Effect.replicateEffect(free, 7);
     for (const one of more) assert.deepEqual(yield* open(one), { ...opened, ...one });
-    assert.equal(yield* refusal({ localPort: 40_108 }), "busy quota");
+    assert.equal(yield* refusal(yield* free), "busy quota");
     for (const one of more) yield* service.closePort(agent, { threadId, ...one });
 
     // Threads can't be told apart there, and another one is in it.
@@ -734,7 +735,7 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     assert.deepEqual(yield* open(more[0]), { ...opened, ...more[0] });
     yield* store.targets.replace({ ...sandbox.value, docker: true }, sandbox.version);
     assert.isNull(yield* exchange(localPort, sent));
-    assert.equal(yield* refusal({ localPort: 40_102 }), "busy workspace");
+    assert.equal(yield* refusal(more[1]), "busy workspace");
     const row = yield* store.targets.get(sandbox.value.targetId);
     if (row) yield* store.targets.replace(sandbox.value, row.version);
     yield* service.closePort(agent, { threadId, localPort });

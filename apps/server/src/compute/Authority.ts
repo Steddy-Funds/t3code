@@ -187,6 +187,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     runtimeMode,
     interactionMode,
     grants,
+    own,
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

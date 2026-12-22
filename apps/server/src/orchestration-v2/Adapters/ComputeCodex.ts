@@ -96,7 +96,7 @@ export const connect = Effect.fn("ComputeCodex.connect")(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
-    const tools = (yield* client.listTools()).filter((t) => isBoundTool(t.name));
+    const tools = (yield* client.listTools()).filter((t) => isBoundTool(t.name, true));
     if (!tools.some((t) => t.name === "compute_read"))
       return yield* failure("unsupported_surface", "protocol");
     const calls = new Set<string>();

@@ -73,6 +73,8 @@ export interface ComputeAuthority {
   readonly interactionMode: ProviderInteractionMode;
   readonly policyRevision: number;
   readonly grants: ReadonlyArray<ComputeGrant>;
+  /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
+  readonly own?: boolean;
 }
 
 export interface ComputePolicyPort {

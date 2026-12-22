@@ -23,6 +23,7 @@ import { requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
+import { isComputeBound } from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import { makeBoundary } from "./ComputeTools.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
@@ -148,7 +149,7 @@ const makeHandler = Effect.gen(function* () {
       );
     }
     const allowedInSession = computeBoundary(scope.thread).pipe(
-      Effect.map((access) => access !== "bound" && access !== "restricted"),
+      Effect.map(({ compute }) => !isComputeBound(compute) && compute !== "restricted"),
       Effect.orElseSucceed(() => false),
     );
     if (!(yield* allowedInSession)) return HttpServerResponse.empty({ status: 403 });

@@ -256,6 +256,19 @@ const entry = new Set([
 export const isEntryTool = (name: string) => entry.has(name);
 const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
-const delegation = new Set(["delegate_task", "task_status", "task_cancel"]);
-/** The tools a bound thread's harness may see. */
-export const isBoundTool = (name: string) => isComputeTool(name) || delegation.has(name);
+const everyThread = new Set(["delegate_task", "task_status", "task_cancel", "t3_submit_output"]);
+const ownThread = new Set([
+  "orchestrator_capabilities",
+  "t3_thread_launch",
+  "create_threads",
+  "t3_thread_send",
+  "t3_thread_read",
+  "t3_thread_list",
+  "t3_thread_wait",
+  "schedule_task",
+  "list_scheduled_tasks",
+  "delete_scheduled_task",
+]);
+/** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */
+export const isBoundTool = (name: string, own: boolean) =>
+  isComputeTool(name) || everyThread.has(name) || (own && ownThread.has(name));

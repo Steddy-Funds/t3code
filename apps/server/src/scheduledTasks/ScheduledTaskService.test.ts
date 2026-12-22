@@ -29,6 +29,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -201,7 +202,7 @@ it.effect(
               ScheduledTaskService.layer.pipe(Layer.provide(layerUnbound)),
               Layer.mergeAll(
                 ManagedPolicy.layerTest(),
-                Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+                layerOnMachine({
                   launch: () =>
                     Ref.updateAndGet(dispatched, (n) => n + 1).pipe(
                       Effect.andThen((n) =>
@@ -305,7 +306,7 @@ const restartAfterInterruptedOnceRun = (accepted: boolean) =>
             ScheduledTaskService.layer.pipe(Layer.provide(layerUnbound)),
             Layer.mergeAll(
               ManagedPolicy.layerTest(),
-              Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              layerOnMachine({
                 launch: (input) =>
                   Ref.update(launches, (all) => [...all, input.initialMessage?.text ?? ""]).pipe(
                     Effect.as({
@@ -404,7 +405,7 @@ const restartAfterInterruptedFixedTimeRun = (options: {
             ScheduledTaskService.layer.pipe(Layer.provide(layerUnbound)),
             Layer.mergeAll(
               ManagedPolicy.layerTest(),
-              Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+              layerOnMachine({
                 launch: (input) =>
                   Ref.update(launches, (all) => [...all, input.initialMessage?.text ?? ""]).pipe(
                     Effect.as({
@@ -489,7 +490,7 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          layerOnMachine(),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             sendToThread: () =>
               Deferred.succeed(started, undefined).pipe(
@@ -564,7 +565,7 @@ it.effect.each([
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          layerOnMachine(),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             sendToThread: (input) => Ref.set(sent, input.messageId).pipe(Effect.as({} as never)),
             getThreadShell: () => Effect.succeed(threadShell(projectId)),
@@ -658,7 +659,7 @@ it.effect("a one-time task is removed once its turn completes", () =>
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          layerOnMachine(),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             sendToThread: (input) => Ref.set(sent, input.messageId).pipe(Effect.as({} as never)),
             getThreadShell: () => Effect.succeed(threadShell(projectId)),
@@ -728,7 +729,7 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          layerOnMachine({
             launch: () =>
               Ref.update(launches, (n) => n + 1).pipe(
                 Effect.as({ threadId: launched, resumed: false } as never),
@@ -824,7 +825,7 @@ it.effect("a launch that fails because the project is gone records that reason",
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          layerOnMachine({
             launch: (input) =>
               Effect.fail(
                 new ThreadLaunchService.ThreadLaunchError({
@@ -886,7 +887,7 @@ it.effect.each([
         Layer.provide(
           Layer.mergeAll(
             ManagedPolicy.layerTest(),
-            Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+            layerOnMachine(),
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: () => Effect.succeed(threadShell(projectId)),
               sendToThread: (input) =>
@@ -963,7 +964,7 @@ it.effect("refuses saving an enabled task above the policy ceiling", () =>
             organization: "Example Corp",
             limits: { maxRuntimeMode: "auto-accept-edits" },
           }),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          layerOnMachine(),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
           }),
@@ -1043,7 +1044,7 @@ it.effect("checks a task's destination thread only when the destination changes"
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          layerOnMachine(),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: (threadId) =>
               Ref.get(shells).pipe(Effect.map((all) => all.get(threadId) ?? null)),
@@ -1126,7 +1127,7 @@ it.effect("a task paused while the scheduler checks for a queued run does not st
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          layerOnMachine(),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
             getThreadRecords: () =>

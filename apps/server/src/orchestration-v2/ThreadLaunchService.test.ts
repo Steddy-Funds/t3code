@@ -36,6 +36,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -3491,6 +3492,11 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
     const [failed] = projection.runs;
     const item = projection.turnItems.find(({ type }) => type === "error");
     assert.equal(failed?.place, "sandbox");
+    // What a scheduled task's run says.
+    assert.include(
+      latestRootProviderFailure(failed ?? null, projection.turnItems)?.message,
+      "Docker Sandboxes",
+    );
     assert.deepEqual(item?.type === "error" && item.failure.sandbox, {
       adapterName: "Docker Sandboxes",
       problem: { reason: "no_answer" },
@@ -3542,7 +3548,6 @@ it.effect("gives up a sandbox that is being made, for this machine", () => {
         thread: "thread:launch:give-up",
         message: "First message",
       }),
-      place: "sandbox",
     });
     yield* Deferred.await(making);
     yield* launches.retryPreparation({
@@ -3583,7 +3588,9 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
       { workspaceStrategy: inFolder },
       { initialMessage: undefined },
       { reuseExistingThread: true },
-    ] as const)
+      { place: "sandbox", linkOrigin: { sessionId: "link", label: "Peer", access: "full-access" } },
+      { place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } },
+    ] as never[])
       assert.deepEqual(yield* placeOf({ ...thread, ...change }), { place: "machine" });
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],

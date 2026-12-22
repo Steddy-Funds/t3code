@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -60,7 +60,7 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
                 ),
               ),
       }),
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+      layerOnMachine(),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         namedProjectsRoot: "/projects",
         isScratchProject: () => Effect.succeed(false),
@@ -245,7 +245,7 @@ it.effect(
         NodeCrypto.layer,
         Scheduler.layer,
         ManagedPolicy.layerTest(),
-        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        layerOnMachine({
           launch: (input) =>
             Deferred.succeed(launched, input.title).pipe(
               Effect.as({ threadId: "thread-idle-poll", resumed: false } as never),
@@ -317,7 +317,7 @@ it.effect("a fixed-time slot missed while the server was off shows on the task",
       NodeCrypto.layer,
       Scheduler.layer,
       ManagedPolicy.layerTest(),
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+      layerOnMachine({
         launch: () =>
           Ref.update(launches, (count) => count + 1).pipe(
             Effect.as({ threadId: "thread-missed-slot", resumed: false } as never),
@@ -461,7 +461,7 @@ it.effect(
                   ),
                 ),
         }),
-        Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+        layerOnMachine(),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           namedProjectsRoot: "/projects",
           isScratchProject: () => Effect.succeed(false),
@@ -527,7 +527,7 @@ it.effect("a dispatch that never returns does not stop other due tasks", () =>
       NodeCrypto.layer,
       Scheduler.layer,
       ManagedPolicy.layerTest(),
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+      layerOnMachine({
         launch: (input) =>
           Ref.update(launched, (titles) => [...titles, input.title]).pipe(
             Effect.andThen(

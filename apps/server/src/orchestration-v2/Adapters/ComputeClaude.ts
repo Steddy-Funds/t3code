@@ -108,7 +108,7 @@ export function unexpectedSurface(
   const tools = server?.tools?.map(({ name }) => name) ?? [];
   if (server?.name !== SERVER || server.status !== "connected" || !tools.includes("compute_read"))
     return "Claude did not connect to the sandbox tools.";
-  if (others.length > 0 || !tools.every(isBoundTool))
+  if (others.length > 0 || !tools.every((name) => isBoundTool(name, true)))
     return "Claude loaded tools from outside the sandbox.";
   if (
     !usage ||

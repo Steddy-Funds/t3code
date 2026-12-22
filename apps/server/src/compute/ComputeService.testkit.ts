@@ -6,6 +6,7 @@ import * as Stream from "effect/Stream";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
+import { failure } from "./Core.ts";
 
 // Fresh, or a test's own database would share its migrations with this one and stay without tables.
 export const layerEmptyStore = ComputeStore.layer.pipe(
@@ -73,6 +74,7 @@ export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
       working: () => Effect.succeed(false),
       onBindingChange: () => Effect.void,
       startPlace: () => Effect.succeed(null),
+      authority: () => Effect.fail(failure("denied")),
     }),
     layerEmptyStore,
   );

@@ -8,6 +8,7 @@ import {
   type ComputeBudget,
   type ComputeLinkedSandbox,
   type ComputeOrderProvidersInput,
+  type ComputeOverdueSandbox,
   type ComputeProviderEntry,
   type ComputeProviderKind,
   type ComputeProviders,
@@ -25,9 +26,11 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
-import { quotaUse } from "./Accounting.ts";
-import { administrator, unsavedWork, withPolicy } from "./Administration.ts";
+import { currentBudget, quotaUse, settleEnded, SILENT_MS } from "./Accounting.ts";
+import { administrator, monthStart, unsavedWork, withPolicy } from "./Administration.ts";
+import { renewalOf } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
@@ -61,6 +64,8 @@ const stateOf = (
   return provider === "sbx" ? "not_running" : "no_answer";
 };
 
+const FULL_ACCESS = { runtimeMode: "full-access", interactionMode: "default" } as const;
+
 export function providers(
   ports: ControllerPorts,
   stopSandbox: ComputeService["Service"]["stopSandbox"],
@@ -72,49 +77,78 @@ export function providers(
     rows.map((row) => row.value).filter((adapter) => !adapter.removed),
   );
 
-  const mayRun = Effect.fn("ComputeProviders.mayRun")(function* (target: ComputeSandboxTarget) {
-    const { status, expiresAtMs, targetId } = target;
-    // A provider that no longer answers never says that one ended.
-    if (expiresAtMs !== null && expiresAtMs <= (yield* Clock.currentTimeMillis)) return false;
+  const isOverdue = ({ expiresAtMs }: ComputeSandboxTarget, now: number) =>
+    expiresAtMs !== null && expiresAtMs <= now;
+
+  const mayRun = Effect.fn("ComputeProviders.mayRun")(function* (
+    target: ComputeSandboxTarget,
+    lent = false,
+  ) {
+    const { status, targetId } = target;
     if (!["starting", "running", "stopping", "unknown"].includes(status)) return false;
-    const receipts = yield* store.operations.ofTarget(targetId);
-    return !receipts.some(
-      ({ value }) =>
-        value.verb === "stop" &&
-        value.state === "succeeded" &&
-        value.target &&
-        sameTarget(value.target, target),
-    );
+    const receipts = (yield* store.operations.ofTarget(targetId))
+      .map((row) => row.value)
+      .filter((value) => value.target && sameTarget(value.target, target));
+    // Past its time only a listing ends it, not the answer to a stop. One that costs nothing isn't
+    // looked at that long, and the money for a linked machine's is kept there.
+    if (isOverdue(target, yield* Clock.currentTimeMillis))
+      return lent || receipts.some(({ unsettled }) => unsettled);
+    // One of T3's own only says so again after a stop that came to nothing.
+    if (!lent && status === "running") return true;
+    return !receipts.some(({ verb, state }) => verb === "stop" && state === "succeeded");
   });
 
   /**
    * Creates whose answer is still out count too, since one of those may run. Those of linked
-   * machines are listed apart: only there is it known whether their work is saved.
+   * machines are listed apart: only there is it known whether their work is saved. `asked` is what
+   * a look at the provider since then found, and which past their time a person gave a yes for.
    */
   const runningAt = Effect.fn("ComputeProviders.runningAt")(function* (
     adapterId: ComputeAdapterId,
-    gone: ReadonlySet<ComputeTargetId> = new Set(),
+    asked?: Effect.Success<ReturnType<typeof lookAt>> & {
+      readonly overdueGone: ReadonlyArray<ComputeTargetId>;
+    },
   ) {
     const now = yield* Clock.currentTimeMillis;
+    const overdue: ComputeOverdueSandbox[] = [];
+    const counts = Effect.fnUntraced(function* (target: ComputeSandboxTarget, lent: boolean) {
+      const late = isOverdue(target, now);
+      // Nothing here looks at a linked machine's all the time.
+      const { targetId, name, listedAtMs = 0 } = target;
+      const old = lent && now - listedAtMs >= SILENT_MS;
+      if (late && (asked ? asked.overdueGone.includes(targetId) : old)) return false;
+      if (!(yield* mayRun(target, lent))) return false;
+      if (late)
+        overdue.push({
+          targetId,
+          name,
+          ...(asked && listedAtMs >= asked.since && { listed: true as const }),
+        });
+      return true;
+    });
     const lent = new Set<ComputeTargetId>();
     const linked: ComputeLinkedSandbox[] = [];
     for (const { value } of yield* store.operations.lent(adapterId, now)) {
       const { createdTarget: made, lentTo } = value;
       if (made) lent.add(made.targetId);
-      if (!lentTo || (made && gone.has(made.targetId))) continue;
+      if (!lentTo || (made && asked?.gone.has(made.targetId))) continue;
       const target = made && ((yield* store.targets.get(made.targetId))?.value ?? made);
-      if (target && !(yield* mayRun(target))) continue;
+      if (target && !(yield* counts(target, true))) continue;
       linked.push({ machine: lentTo.machine, ...(target && { name: target.name }) });
     }
     const targets: ComputeSandboxTarget[] = [];
     for (const { value } of yield* store.targets.forAdapter(adapterId))
-      if (!lent.has(value.targetId) && (yield* mayRun(value))) targets.push(value);
+      if (!lent.has(value.targetId) && (yield* counts(value, false))) targets.push(value);
     const creates = yield* store.operations.provisions(now);
     const unanswered = creates.filter(
       ({ value }) => value.adapterId === adapterId && !value.target,
     ).length;
-    return { targets, linked, count: targets.length + linked.length + unanswered };
+    return { targets, linked, overdue, count: targets.length + linked.length + unanswered };
   });
+  const isUnsettled = (adapterId: ComputeAdapterId) =>
+    Effect.map(store.operations.unsettled(), (rows) =>
+      rows.some(({ value }) => value.adapterId === adapterId),
+    );
 
   /** Asks the provider what runs, and names what linked machines made there that is gone. */
   const lookAt = Effect.fn("ComputeProviders.lookAt")(function* (
@@ -122,24 +156,28 @@ export function providers(
     namespace: string,
   ) {
     const gone = new Set<ComputeTargetId>();
-    if (!isOwn(adapter)) return gone;
-    const now = yield* Clock.currentTimeMillis;
-    const lent = yield* store.operations.lent(adapter.adapterId, now);
-    const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
-    if (!(yield* refreshAdapter(ports, adapter, { namespace, ...modes }))) return gone;
+    const since = yield* Clock.currentTimeMillis;
+    const look = { gone, since };
+    if (!isOwn(adapter)) return look;
+    const lent = yield* store.operations.lent(adapter.adapterId, since);
+    if (!(yield* refreshAdapter(ports, adapter, { namespace, ...FULL_ACCESS }))) return look;
+    yield* settleEnded(store);
     for (const { value } of lent) {
       const id = value.createdTarget?.targetId;
       if (id && !(yield* store.targets.get(id))) gone.add(id);
     }
-    return gone;
+    return look;
   });
 
-  const isRunning = ({ linked }: { readonly linked: readonly ComputeLinkedSandbox[] }) =>
-    new ComputeFailure({
+  const isRunning = ({ linked, overdue }: Effect.Success<ReturnType<typeof runningAt>>) => {
+    const unseen = overdue.filter(({ listed }) => !listed);
+    return new ComputeFailure({
       code: "busy",
       reason: "running",
       ...(linked.length > 0 && { linked }),
+      ...(overdue.length > 0 && { overdue: unseen.length > 0 ? unseen : overdue.slice(0, 1) }),
     });
+  };
 
   const checkOf = (adapter: ComputeAdapter, maxAgeMs?: number) =>
     isOwn(adapter)
@@ -170,6 +208,8 @@ export function providers(
         : "no_starts";
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
+    const renewsAtMs = own ? renewalOf(own) : null;
+    const { count, overdue } = yield* runningAt(adapterId);
     const entry: ComputeProviderEntry = {
       adapterId,
       environmentId: adapter.environmentId,
@@ -179,7 +219,8 @@ export function providers(
       state,
       ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
-      running: (yield* runningAt(adapterId)).count,
+      running: count,
+      ...(overdue.length > 0 && { overdue: overdue.length }),
       ...(forAdmin && {
         setup: {
           revision,
@@ -191,6 +232,10 @@ export function providers(
           createWithoutAsking: budget?.policy.createWithoutAsking?.includes(adapterId) ?? false,
           ...(own?.capMicros !== undefined && { capMicros: own.capMicros }),
           usedMicros: own?.usedMicros ?? 0,
+          ...(own?.monthlyFromMs !== undefined && {
+            monthlyFromMs: own.monthlyFromMs,
+            ...(renewsAtMs !== null && { renewsAtMs }),
+          }),
         },
       }),
     };
@@ -231,7 +276,7 @@ export function providers(
   const read = Effect.fn("ComputeProviders.read")(function* (forAdmin: boolean) {
     const observedAtMs = yield* Clock.currentTimeMillis;
     const adapters = yield* added;
-    const budget = (yield* store.budget.get(1))?.value ?? null;
+    const budget = (yield* currentBudget(store))?.value ?? null;
     const order = budget && providerBudgets(budget, adapters).map((one) => one.adapterId);
     const sorted = order
       ? order.flatMap((id) => adapters.filter((adapter) => adapter.adapterId === id))
@@ -368,9 +413,9 @@ export function providers(
       if (user) return yield* isTaken(user);
       const before = existing && (yield* accountName(existing.value));
       if (existing && (!before || before !== check?.account)) {
-        const gone = yield* lookAt(existing.value, namespace);
+        const look = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
-          const running = yield* runningAt(existing.value.adapterId, gone);
+          const running = yield* runningAt(existing.value.adapterId, { ...look, overdueGone: [] });
           if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
@@ -416,10 +461,13 @@ export function providers(
             : yield* store.adapters.insert(next),
         );
 
-        const budget = yield* store.budget.get(1);
+        const budget = yield* currentBudget(store);
         const now = yield* Clock.currentTimeMillis;
         const before: Omit<ComputeBudget["policy"], "revision"> | null =
-          budget?.value.policy ?? (limits ? { ...limits, startsAtMs: now, rates: [] } : null);
+          budget?.value.policy ??
+          (limits
+            ? { ...Struct.omit(limits, ["monthlyFromMs"]), startsAtMs: now, rates: [] }
+            : null);
         if (!before) return yield* failure("invalid_request", "policy");
         if (total && budget?.value.policy.revision !== total.expectedRevision)
           return yield* failure("request_conflict", "policy");
@@ -439,14 +487,28 @@ export function providers(
           createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
         };
         const changed =
-          budget && !total ? { ...budget.value, policy } : yield* withPolicy(budget?.value, policy);
+          budget && !total
+            ? { ...budget.value, policy }
+            : yield* withPolicy(
+                store,
+                budget?.value,
+                policy,
+                budget ? undefined : limits?.monthlyFromMs,
+              );
         const spent = { ...changed, policy: budget?.value.policy ?? policy };
+        const hadMonth = budget?.value.providers?.find(
+          (one) => one.adapterId === adapterId,
+        )?.monthlyFromMs;
+        const month = input.monthlyFromMs === undefined ? hadMonth : input.monthlyFromMs;
+        const monthlyFromMs =
+          capMicros === undefined ? undefined : yield* monthStart(month ?? undefined, hadMonth);
         yield* replaceBudget(budget, {
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
-            const { usedMicros } = one;
-            return { adapterId, usedMicros, ...(capMicros !== undefined && { capMicros }) };
+            const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+            if (capMicros === undefined) return counted;
+            return { ...counted, capMicros, ...(monthlyFromMs !== undefined && { monthlyFromMs }) };
           }),
         });
         yield* written(
@@ -463,7 +525,7 @@ export function providers(
     actor: ComputeActor,
     input: ComputeRemoveProviderInput,
   ) {
-    const { adapterId, clientRequestId, stopRunning, withoutSaving = [] } = input;
+    const { adapterId, clientRequestId, stopRunning, withoutSaving = [], overdueGone = [] } = input;
     const namespace = yield* administrator(ports, actor);
     const receipt = yield* newReceipt(namespace, "removeProvider", input);
     if (yield* replay(store, receipt)) return yield* read(true);
@@ -475,9 +537,10 @@ export function providers(
       return row;
     });
     const { value } = yield* current;
-    const gone = yield* lookAt(value, namespace);
+    const look = yield* lookAt(value, namespace);
+    const stillRuns = runningAt(adapterId, { ...look, overdueGone });
     const toStop = Effect.gen(function* () {
-      const running = yield* runningAt(adapterId, gone);
+      const running = yield* stillRuns;
       if (running.count > (stopRunning ? running.targets.length : 0))
         return yield* isRunning(running);
       return running.targets;
@@ -491,7 +554,7 @@ export function providers(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;
         const row = yield* current;
-        const running = yield* runningAt(adapterId, gone);
+        const running = yield* stillRuns;
         if (running.count > 0) return yield* isRunning(running);
         const { account: _, off: _off, draining: _draining, ...rest } = row.value;
         yield* written(
@@ -500,7 +563,7 @@ export function providers(
             row.version,
           ),
         );
-        const budget = yield* store.budget.get(1);
+        const budget = yield* currentBudget(store);
         if (budget) {
           const { policy } = budget.value;
           yield* replaceBudget(budget, {
@@ -514,9 +577,10 @@ export function providers(
               ),
             },
             // What it spent stays part of the total, so its entry stays too.
-            providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) =>
-              one.adapterId === adapterId ? { adapterId, usedMicros: one.usedMicros } : one,
-            ),
+            providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
+              const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+              return one.adapterId === adapterId ? counted : one;
+            }),
           });
         }
         yield* written(
@@ -553,8 +617,21 @@ export function providers(
       const failures = stopped.flatMap((one) => (Result.isFailure(one) ? [one.failure] : []));
       const more = failures.flatMap((one) => one.unsaved ?? []);
       if (more.length) return yield* ask(more);
-      if (failures[0]) return yield* failures[0];
+      if (failures[0]) {
+        const running = yield* stillRuns;
+        return yield* running.overdue.length > 0 ? isRunning(running) : failures[0];
+      }
     });
+    // Nobody asks it again after this. What it doesn't show as stopped then counts in full.
+    const lastLook = Effect.gen(function* () {
+      for (let looks = 0; looks < 12 && (yield* isUnsettled(adapterId)); looks++) {
+        if (looks > 0) yield* Effect.sleep("5 seconds");
+        yield* refreshAdapter(ports, value, { namespace, ...FULL_ACCESS });
+        yield* settleEnded(store);
+        const rows = yield* store.targets.forAdapter(adapterId);
+        if (!rows.some((row) => row.value.status === "stopping")) return;
+      }
+    }).pipe(Effect.ignore);
     // Nothing new may start while the others stop. If one doesn't, all is as it was before.
     yield* Effect.acquireUseRelease(
       store.transaction(
@@ -564,7 +641,7 @@ export function providers(
           return row;
         }),
       ),
-      () => Effect.andThen(stopAll, remove),
+      () => stopAll.pipe(Effect.andThen(lastLook), Effect.andThen(remove)),
       (before, exit) =>
         Exit.isFailure(exit)
           ? store.adapters.replace(before.value, before.version + 1).pipe(Effect.ignore)
@@ -583,7 +660,7 @@ export function providers(
     yield* store.transaction(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;
-        const budget = yield* required(yield* store.budget.get(1), "policy");
+        const budget = yield* required(yield* currentBudget(store), "policy");
         const known = providerBudgets(budget.value, yield* added);
         const first = [...new Set(adapterIds)].flatMap((id) =>
           known.filter((one) => one.adapterId === id),

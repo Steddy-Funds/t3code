@@ -28,6 +28,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -62,13 +65,13 @@ const host = Effect.fn(function* () {
     (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
   );
   const file = (name: string) => NodePath.join(folder, name);
+  // Whole at once, since a stand-in may be reading it to write it back.
   const write = (name: string, value: unknown) =>
-    Effect.promise(() =>
-      NodeFSP.writeFile(
-        file(name),
-        typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value),
-      ),
-    );
+    Effect.promise(async () => {
+      const whole = typeof value === "string" || Buffer.isBuffer(value);
+      await NodeFSP.writeFile(file(`${name}.new`), whole ? value : JSON.stringify(value));
+      await NodeFSP.rename(file(`${name}.new`), file(name));
+    });
   const script = (name: string, body: string) =>
     Effect.promise(() =>
       NodeFSP.writeFile(
@@ -87,7 +90,7 @@ const host = Effect.fn(function* () {
         state=running; [ -e asleep ] && state=stopped
         printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
         [ ! -e lost ] ;;
-      stop) sed -i 's/running/stopped/' sbx.json ;;
+      stop) [ -e stubborn ] || sed -i 's/running/stopped/' sbx.json ;;
       settings) cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
@@ -1014,3 +1017,80 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       }),
   );
 });
+
+it.effect("asks one past its time to stop until the listing shows its end", () =>
+  Effect.gen(function* () {
+    const { start, list } = yield* host();
+    const at = 1_790_000_000_000;
+    yield* TestClock.setTime(at);
+    const adapterId = "boat:host";
+    const names = {
+      bx_aaaaaaa2: "stubborn",
+      bx_aaaaaaa3: "slow",
+      bx_aaaaaaa4: "broken",
+      bx_aaaaaaa5: "late",
+    };
+    const states: Record<string, string> = {
+      stubborn: "running",
+      slow: "running",
+      broken: "error",
+    };
+    const createdAt = "2026-12-20T10:00:00Z";
+    yield* list.write(
+      JSON.stringify({
+        sandboxes: Object.keys(names).map((resourceId) => ({
+          adapterId,
+          targetId: resourceId,
+          generation: 1,
+          resourceId,
+          createdAt,
+          product: "default",
+          expiresAtMs: at - 1,
+          cost: { kind: "unknown" },
+        })),
+        claims: [{ adapterId, name: "refused", expiresAtMs: at - 1 }],
+      }),
+    );
+    const calls: string[] = [];
+    const warnings: unknown[] = [];
+    const run: ProcessRunner.ProcessRunner["Service"]["run"] = ({ args }) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        const minute = (now - at) / 60_000;
+        const stops = Object.entries(names).find(([id]) => args.includes(id))?.[1];
+        calls.push(`${minute} ${stops ?? "list"}`);
+        if (stops === "slow") states.slow = "stopping";
+        const sandboxes = Object.entries(names).flatMap(([id, name]) =>
+          states[name] ? [{ id, name, state: states[name], type: "default", createdAt }] : [],
+        );
+        return {
+          stdout: JSON.stringify({ ok: true, type: "sandbox.list", sandboxes, pageInfo: lastPage }),
+          stderr: "",
+          code: ChildProcessSpawner.ExitCode(0),
+          timedOut: false,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+          stdoutInvalidUtf8: false,
+          stderrInvalidUtf8: false,
+        };
+      });
+    yield* start.pipe(
+      Effect.provideService(ProcessRunner.ProcessRunner, { run }),
+      Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
+    );
+    yield* TestClock.adjust("2 minutes");
+    states.late = "running";
+    yield* TestClock.adjust("5 minutes");
+    const asked = [
+      ["0 list", "0 stubborn", "0 slow"],
+      ["1 list", "1 stubborn"],
+      ["3 list", "3 stubborn", "3 late"],
+      ["7 list", "7 stubborn", "7 slow", "7 late"],
+    ].flat();
+    assert.deepEqual(calls, asked);
+    assert.lengthOf(warnings, asked.filter((call) => !call.endsWith("list")).length);
+    for (const id of ["stubborn", "slow", "late"]) states[id] = "stopped";
+    yield* TestClock.adjust("3 hours");
+    // A create that was refused may still turn up for an hour.
+    assert.deepEqual(calls.slice(asked.length), ["15 list", "30 list", "45 list", "60 list"]);
+  }).pipe(Effect.provide(live)),
+);

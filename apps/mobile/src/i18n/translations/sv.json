@@ -15381,9 +15381,11 @@
   "cde0a1933c345337": ["Delad användning till ", ["until"], ", högst ", ["price"]],
   "36b9ee9c264e76c4": ["Reserverad av en tråd till ", ["until"], ", högst ", ["price"]],
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Skulle ha stoppats ", ["time"]],
   "6556a9510af2abd8": ["Stoppas ", ["time"]],
   "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
   "9ce5b65e946b7361": ["till ", ["until"]],
+  "491c4a03e9244b54": ["Sätter gränsen för allt till ", ["cap"], " i månaden"],
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
   "16d131ad0de999e7": "Stoppa sandlådan",
@@ -15575,6 +15577,16 @@
   ],
   "e5d2d6ed33e358d1": ["slut omkring ", ["day"], " i det senaste dygnets takt"],
   "86d4ed6b56d243be": ["räcker tills nya kommer ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandlåda har gått över sin tid"],
+        "other": [["overdue"], " sandlådor har gått över sin tid"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Nyckeln har gått ut eller återkallats",
   "6ac112d1fd762a45": "Utloggad",
   "57a22d22bafcb893": "Inget svar",
@@ -15594,6 +15606,8 @@
   "c41559fcf7726518": "Lediga Machines först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
   "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
+  "135316d6c3975321": ["Börjar om ", ["day"], ", inom ", ["cap"], " i månaden för allt"],
+  "b4543fa388f7ce11": ["Börjar om ", ["day"], ", inom ", ["cap"], " för allt till ", ["end"]],
   "1b47646e9cbdde4c": "Liten",
   "1385dbf1d12edecf": "Medel",
   "29d01a21b68f3db0": "Stor",

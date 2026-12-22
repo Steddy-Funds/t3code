@@ -15605,9 +15605,11 @@
   "cde0a1933c345337": ["Usage partagé jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "36b9ee9c264e76c4": ["Réservé par un fil jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "29bdcddd899ad270": ["Réservé par un fil jusqu’au ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Aurait dû s’arrêter : ", ["time"]],
   "6556a9510af2abd8": ["S’arrête : ", ["time"]],
   "aa45e138e873a9ef": ["jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "9ce5b65e946b7361": ["jusqu’au ", ["until"]],
+  "491c4a03e9244b54": ["Fixe la limite pour tout à ", ["cap"], " par mois"],
   "10c3638d0c60eb2d": "Pas de bac à sable",
   "b2f0b69f3005fa52": "Il ne peut pas être relancé d’ici.",
   "16d131ad0de999e7": "Arrêter le bac à sable",
@@ -15799,6 +15801,16 @@
   ],
   "e5d2d6ed33e358d1": ["épuisées vers le ", ["day"], " au rythme du dernier jour"],
   "86d4ed6b56d243be": ["suffisant jusqu’aux nouvelles du ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " bac à sable a dépassé son temps"],
+        "other": [["overdue"], " bacs à sable ont dépassé leur temps"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",
@@ -15818,6 +15830,15 @@
   "c41559fcf7726518": "Les Machines inactives d’abord",
   "fbaa14665a8dfcca": ["Fixe la limite pour tout à ", ["cap"], ", jusqu’au ", ["day"]],
   "9a82e35c026be23f": ["Jusqu’au ", ["day"], ", dans les ", ["cap"], " pour tout"],
+  "135316d6c3975321": ["Repart à zéro le ", ["day"], ", dans les ", ["cap"], " par mois pour tout"],
+  "b4543fa388f7ce11": [
+    "Repart à zéro le ",
+    ["day"],
+    ", dans les ",
+    ["cap"],
+    " pour tout jusqu’au ",
+    ["end"]
+  ],
   "1b47646e9cbdde4c": "Petit",
   "1385dbf1d12edecf": "Moyen",
   "29d01a21b68f3db0": "Grand",

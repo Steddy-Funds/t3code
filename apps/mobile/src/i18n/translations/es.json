@@ -15543,9 +15543,11 @@
   "cde0a1933c345337": ["Uso compartido hasta ", ["until"], ", máximo ", ["price"]],
   "36b9ee9c264e76c4": ["Reservado por un hilo hasta ", ["until"], ", máximo ", ["price"]],
   "29bdcddd899ad270": ["Reservado por un hilo hasta ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Debía detenerse: ", ["time"]],
   "6556a9510af2abd8": ["Se detiene: ", ["time"]],
   "aa45e138e873a9ef": ["hasta ", ["until"], ", máximo ", ["price"]],
   "9ce5b65e946b7361": ["hasta ", ["until"]],
+  "491c4a03e9244b54": ["Fija el límite para todo en ", ["cap"], " al mes"],
   "10c3638d0c60eb2d": "Sin sandbox",
   "b2f0b69f3005fa52": "No se puede volver a iniciar desde aquí.",
   "16d131ad0de999e7": "Detener sandbox",
@@ -15737,6 +15739,16 @@
   ],
   "e5d2d6ed33e358d1": ["se agotan hacia el ", ["day"], " al ritmo del último día"],
   "86d4ed6b56d243be": ["suficientes hasta que lleguen nuevas el ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox ha superado su tiempo"],
+        "other": [["overdue"], " sandboxes han superado su tiempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Clave caducada o revocada",
   "6ac112d1fd762a45": "Sesión cerrada",
   "57a22d22bafcb893": "Sin respuesta",
@@ -15756,6 +15768,21 @@
   "c41559fcf7726518": "Primero las Machines inactivas",
   "fbaa14665a8dfcca": ["Fija el límite para todo en ", ["cap"], ", hasta el ", ["day"]],
   "9a82e35c026be23f": ["Hasta el ", ["day"], ", dentro de los ", ["cap"], " para todo"],
+  "135316d6c3975321": [
+    "Empieza de nuevo el ",
+    ["day"],
+    ", dentro de los ",
+    ["cap"],
+    " al mes para todo"
+  ],
+  "b4543fa388f7ce11": [
+    "Empieza de nuevo el ",
+    ["day"],
+    ", dentro de los ",
+    ["cap"],
+    " para todo hasta el ",
+    ["end"]
+  ],
   "1b47646e9cbdde4c": "Pequeño",
   "1385dbf1d12edecf": "Medio",
   "29d01a21b68f3db0": "Grande",

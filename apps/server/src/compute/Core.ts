@@ -28,6 +28,9 @@ import type { ComputeStore, ComputeStoreError, Stored } from "./ComputeStore.ts"
 
 export type Store = ComputeStore["Service"];
 
+/** How long a listing may still say `running` after a stop, before the stop has failed. */
+export const STOP_FAILED_MS = 5 * 60_000;
+
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
 

@@ -33,6 +33,9 @@ export type ComputeDigest = typeof ComputeDigest.Type;
 export const ComputePath = NonBlankString.check(Schema.isMaxLength(4096));
 export const ComputeClientRequestId = Id;
 
+/** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
+export const COMPUTE_STOP_AHEAD_MS = 2 * 60_000;
+
 export const ComputeFailureCode = Schema.Literals([
   "denied",
   "no_capacity",
@@ -152,6 +155,15 @@ export const ComputeLinkedSandbox = Schema.Struct({
 });
 export type ComputeLinkedSandbox = typeof ComputeLinkedSandbox.Type;
 
+/** A sandbox past its time that T3 couldn't see stop. */
+export const ComputeOverdueSandbox = Schema.Struct({
+  targetId: ComputeTargetId,
+  name: Schema.String,
+  /** The provider still lists it. Such a one is asked about by itself. */
+  listed: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeOverdueSandbox = typeof ComputeOverdueSandbox.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -161,6 +173,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
   /** With `running`: what only the machines that made it can stop, as their threads work there. */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
+  /** With `running`: those past their time that only a person can say are gone. */
+  overdue: Schema.optionalKey(Schema.Array(ComputeOverdueSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
@@ -363,11 +377,21 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** As for everything, with its own month. Absent: it starts again when everything does. */
+        monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+        countsFromMs: Schema.optionalKey(NonNegativeInt),
       }),
     ),
   ),
   /** Absent: `order`. */
   strategy: Schema.optionalKey(ComputeStrategy),
+  /**
+   * The spending starts again every month on this day and time, in UTC. The policy's start and end
+   * are then those of the current month, and the server moves them on. Absent: it ends for good.
+   */
+  monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+  /** Written by the server when a month starts: what ran before then counted in an earlier one. */
+  countsFromMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -393,6 +417,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
+  /** When its provider last listed it here. */
+  listedAtMs: Schema.optionalKey(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   cost: ComputeReuseCost,
@@ -883,6 +909,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
+  /** How many of those are past their time. */
+  overdue: Schema.optionalKey(PositiveInt),
   /** Only for administrators. */
   setup: Schema.optionalKey(
     Schema.Struct({
@@ -895,6 +923,9 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+      renewsAtMs: Schema.optionalKey(PositiveInt),
     }),
   ),
 });

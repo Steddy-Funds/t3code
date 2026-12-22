@@ -38,6 +38,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
@@ -249,7 +250,7 @@ export function bindings(
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
       ...(adapter && { adapterName: adapter.name }),
-      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
+      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(holds.length && { holds }),
     };
   }, publicResult);

@@ -16683,9 +16683,11 @@
   "cde0a1933c345337": ["Wspólne użycie do ", ["until"], ", najwyżej ", ["price"]],
   "36b9ee9c264e76c4": ["Zarezerwowana przez jeden wątek do ", ["until"], ", najwyżej ", ["price"]],
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
   "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
   "9ce5b65e946b7361": ["do ", ["until"]],
+  "491c4a03e9244b54": ["Ustawia limit dla wszystkiego na ", ["cap"], " miesięcznie"],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
@@ -16901,6 +16903,18 @@
   ],
   "e5d2d6ed33e358d1": ["w tempie z ostatniej doby skończą się około ", ["day"]],
   "86d4ed6b56d243be": ["wystarczy do ", ["day"], ", gdy dojdą nowe"],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " piaskownica przekroczyła swój czas"],
+        "few": [["overdue"], " piaskownice przekroczyły swój czas"],
+        "many": [["overdue"], " piaskownic przekroczyło swój czas"],
+        "other": [["overdue"], " piaskownicy przekroczyło swój czas"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",
@@ -16920,6 +16934,21 @@
   "c41559fcf7726518": "Najpierw bezczynne Machines",
   "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
   "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
+  "135316d6c3975321": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " miesięcznie na wszystko"
+  ],
+  "b4543fa388f7ce11": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " na wszystko do ",
+    ["end"]
+  ],
   "1b47646e9cbdde4c": "Mały",
   "1385dbf1d12edecf": "Średni",
   "29d01a21b68f3db0": "Duży",

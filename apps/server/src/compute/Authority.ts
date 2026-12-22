@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeGrantId,
   isRuntimeModeAbove,
   type ComputeBinding,
@@ -97,6 +98,9 @@ export const ownPrimary = (thread: OrchestrationV2AppThread) =>
   !thread.forkedFrom &&
   isLocal(thread);
 
+/** Longer than any sandbox runs, since the right to one ends with the right to create it. */
+const LENT_FOR_MS = 24 * 60 * 60_000;
+
 /** What the budget lets every own thread create. Never stored, so switching it off ends it. */
 const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(function* (
   store: Store,
@@ -106,10 +110,17 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
   const budget = (yield* currentBudget(store))?.value;
   const policy = budget?.policy;
   const grants: ComputeGrant[] = [];
-  if (!policy || now < policy.startsAtMs || now >= policy.endsAtMs) return grants;
+  if (!policy) return grants;
+  const counts = now >= policy.startsAtMs && now < policy.endsAtMs;
   for (const adapterId of policy.createWithoutAsking ?? []) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
-    const products = policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product);
+    // A linked machine has limits of its own.
+    const lent = adapter?.provider === COMPUTE_MACHINE;
+    const products = lent
+      ? [COMPUTE_MACHINE]
+      : counts
+        ? policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product)
+        : [];
     if (!adapter || !takesNew(adapter) || !products.length) continue;
     grants.push({
       grantId: ComputeGrantId.make(`setting:${adapterId}`),
@@ -118,8 +129,9 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
       revision: 1,
       scope: { kind: "create", adapterId, products },
       // A sandbox may run on into the next month, whose budget gives the right again.
-      expiresAtMs:
-        policy.endsAtMs + (budget?.monthlyFromMs === undefined ? 0 : policy.maxTtlSeconds * 1000),
+      expiresAtMs: lent
+        ? now + LENT_FOR_MS
+        : policy.endsAtMs + (budget?.monthlyFromMs === undefined ? 0 : policy.maxTtlSeconds * 1000),
       revokedAtMs: null,
     });
   }

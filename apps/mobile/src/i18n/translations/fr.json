@@ -3630,7 +3630,7 @@
   ],
   "522b0a03d2b2eae6": "Ce que les agents d’ici peuvent faire là-bas",
   "0f07629ec19e8b16": "Aucun projet n’est disponible sur cette machine.",
-  "08b6c2cfe79acd94": "Déplacement…",
+  "08b6c2cfe79acd94": "Transfert…",
   "ecda9fcf706022e0": "Ajouter le projet et déplacer",
   "d9923c1b9b9b32f5": "Déplacer",
   "5876a5055aedbd50": "Lier et déplacer",
@@ -16139,7 +16139,6 @@
   "dbc0086c962f29f7": "Non installé",
   "bcf5d2b8ea0f4f9f": "Un réglage est nécessaire",
   "c39cf12adbdb25a9": ["un en cours de création (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Arrêtez d’abord ceux-ci sur la machine qui les a créés : ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " n’a pas accepté cette clé."],
   "67dcd19023516c74": [["provider"], " n’a pas accepté cette connexion."],
   "750a5e2194c6d8f4": [["provider"], " utilise déjà ce compte."],
@@ -16148,7 +16147,7 @@
   "2c251a5b230cc4b9": "Dans cet ordre",
   "32e74876a2aadd64": "Le moins cher d’abord",
   "873ccdd1042ae1dd": "Le plus de place d’abord",
-  "c41559fcf7726518": "Les Machines inactives d’abord",
+  "c41559fcf7726518": "Les machines inactives d’abord",
   "fbaa14665a8dfcca": ["Fixe la limite pour tout à ", ["cap"], ", jusqu’au ", ["day"]],
   "9a82e35c026be23f": ["Jusqu’au ", ["day"], ", dans les ", ["cap"], " pour tout"],
   "135316d6c3975321": ["Repart à zéro le ", ["day"], ", dans les ", ["cap"], " par mois pour tout"],
@@ -16169,5 +16168,39 @@
   "1385dbf1d12edecf": "Moyen",
   "29d01a21b68f3db0": "Grand",
   "fe5152e353840f46": "Très grand",
-  "fd5b7317e3d19217": "Toute taille dans les limites"
+  "fd5b7317e3d19217": "Toute taille dans les limites",
+  "7991c8bd11d405b6": ["Utilisé par ", ["machine"]],
+  "91b896c30acb6b48": ["Un fournisseur sur ", ["machine"], " n’est pas en cours d’exécution"],
+  "bc42e81a0a2431fb": ["Un fournisseur sur ", ["machine"], " a besoin d’un réglage"],
+  "1191fe775916375f": [["provider"], " ne prête encore rien à ", ["machine"]],
+  "021e9d848dd42574": ["Autorisez ", ["machine"], " là-bas, dans Paramètres → Calcul."],
+  "1c2ba7605bde20c2": [["provider"], " ne prête rien pour le moment"],
+  "0fff8c7fe6a2a1af": "Aucun fournisseur n’y a « Créer sans demander » activé.",
+  "6adf51568f767e0a": [
+    "Seule la machine ",
+    ["machine"],
+    " peut enregistrer le travail qu’il contient. S’il en reste à enregistrer, le bac à sable n’est pas arrêté et vous décidez."
+  ],
+  "7425f30a1ac0eafc": ["Un fournisseur sur ", ["machine"], " est déconnecté"],
+  "c919c11e3c94ecb2": "Connectez-vous-y là-bas, dans Paramètres → Calcul.",
+  "720abaa5b5bd4795": [
+    "Pas arrêté : ",
+    ["machine"],
+    " a du travail non enregistré dans ce bac à sable, et seule cette machine peut l’enregistrer. Un arrêt sans enregistrer peut le faire perdre."
+  ],
+  "7d78550a67f82540": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée. Un arrêt sans enregistrer la fait perdre.",
+  "3fe90907c73fcf26": [["provider"], " (supprimé)"],
+  "d0585e172d2900d1": "Ne prête rien pour le moment",
+  "7c36d8e222819bc2": "Pas encore autorisée là-bas",
+  "8e7d2778e922e4a0": "N’est plus associé",
+  "cb25955b13a0cdf1": "Associé de nouveau, pas encore confirmé",
+  "f8c04ba60d19c928": "Rien n’a changé : cette machine-là n’a pas encore autorisé celle-ci. Autorisez-la là-bas dans Paramètres → Calcul, sous « Utilisé par », puis réessayez.",
+  "fc0e6bf75fecc019": "Rien n’a changé : ce qui a été dépensé ici ne tient pas dans la limite de l’autre machine. Abaissez la limite d’ici à ce qui est dépensé, relevez celle de là-bas de la différence, puis réessayez.",
+  "98136af50f89d07a": "Rien n’a changé : les limites de dépenses de l’autre machine ont pris fin.",
+  "6c7acfe260732be7": "Mettez d’abord à jour T3 Code sur cette machine.",
+  "91af52bddebae9ef": "Rien n’a changé : l’autre machine n’a pas répondu. Réessayez.",
+  "b673dea00adb5b7d": [
+    "Arrêtez d’abord ceux-ci, ici ou sur la machine qui les a créés : ",
+    ["sandboxes"]
+  ]
 }

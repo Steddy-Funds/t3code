@@ -6,6 +6,7 @@ import {
   computeLeftOutFile,
   computeMoving,
   computeProviderName,
+  computeTargetProvider,
   computeShortName,
   grantableTargets,
   sameComputeTarget,
@@ -549,7 +550,7 @@ function SandboxPlace({
     <span className="flex min-w-0 flex-1 flex-col text-muted-foreground">
       <SandboxName name={target.name} />
       <span className="truncate text-xs">
-        {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+        {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
       </span>
     </span>
   );

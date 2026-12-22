@@ -39,6 +39,25 @@ sbx settings set browser.enabled false
 
 What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
 
+## Use another machine's providers
+
+A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there.
+
+1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
+2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. The section appears once a provider is added there, and only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it before you finish adding: until then **Add** is refused and changes nothing.
+
+If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving, and their threads go on in a new sandbox from their last save. Linking the machine again ends the old link too: save first, and allow the new link under **Used by** afterwards. If the earlier link had already ended, or T3 Code restarted right after linking, the provider also waits until you confirm under **Settings → Compute** that it is still the same machine. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
+
+An administrator of the other machine can stop any sandbox there, under **Machines**. Only the machine whose thread works in it can save that work, so if some isn't saved, T3 Code says whose it is and offers **Stop without saving**. That also works while your app isn't an administrator of the machine whose thread it is.
+
+Providers of a linked machine that you turned on in an earlier version follow the same rules now: the other machine has to allow them under **Used by**, and what they spend counts under its limit. Sandboxes that already run there go on, also when you link the machine again. Sandboxes that the other machine made for its own threads are no longer listed.
+
+**From a limit on each machine to one limit.** What a machine spent under its own limit moves along and counts under the other's. To never allow more than you do now, go one machine at a time:
+
+1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. Providers you removed are listed too while what they spent still counts, those of the other machine included. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
+2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
+3. Then switch the next machine.
+
 ## Start new threads in a sandbox
 
 A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread in **Full access** or **Auto** on this T3 Code server:
@@ -47,7 +66,7 @@ A provider you add has **Create without asking** on, unless you turn it off. Whi
 - **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they name a machine: then they run there from the start. If it is known beforehand that one can't have a sandbox, it runs on the machine and the result says why. If its sandbox then can't be made, for example because no plan has a start left, its run fails with the reason. From a sandbox, only the agent of a thread of your own with full access can start one on a machine. Any other needs your access there first.
 - **Threads can create more sandboxes** in the sizes you chose for the provider and work in them, and so can the threads they start.
 
-With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first** or **Most room first**. For one thread, pick the provider in the message box, under **Sandbox**. The thread then joins only a sandbox there, and all that T3 Code makes for it are made there, also the ones it goes on in later. If that provider can't make one, the thread stops with the reason instead of going to another. **Use another provider** names the others with the most a sandbox can cost there, and the thread stays with the one you choose. After a sandbox has ended, you can also change the provider that way before the next message. A new sandbox that you make for the thread yourself changes it too, but moving into one that runs already doesn't. Forks and subagents begin with the provider of the thread they come from.
+With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first**, **Most room first**, or **Idle machines first**. For one thread, pick the provider in the message box, under **Sandbox**. The thread then joins only a sandbox there, and all that T3 Code makes for it are made there, also the ones it goes on in later. If that provider can't make one, the thread stops with the reason instead of going to another. **Use another provider** names the others with the most a sandbox can cost there, and the thread stays with the one you choose. After a sandbox has ended, you can also change the provider that way before the next message. A new sandbox that you make for the thread yourself changes it too, but moving into one that runs already doesn't. Forks and subagents begin with the provider of the thread they come from.
 
 Your spending cap and other limits still apply. The settings show what is in use now. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. One whose threads could get no new sandbox now is left alone, as when only the kept starts are left. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
 

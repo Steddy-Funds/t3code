@@ -98,6 +98,8 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
       return null;
     // Its money was counted already, so it has ended. One that costs nothing never has the mark.
     if (quote.reservedMicros > 0 && !unsettled) return null;
+    // The machine that lends it gives no more time yet, whatever the limits here say.
+    if (quote.source === "included") return { problem: { reason: "other" } as const };
     const grant = right.value;
     const rightEndsAtMs = grant.issuer === "setting" ? Infinity : grant.expiresAtMs;
     const hold = yield* holdOf(receipt);

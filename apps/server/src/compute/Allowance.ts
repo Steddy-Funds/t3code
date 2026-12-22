@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   isRuntimeModeAbove,
   SANDBOX_SIZES,
   type ComputeAdapter,
@@ -70,13 +71,31 @@ export const wantedFor = Effect.fn("ComputeAllowance.wantedFor")(function* (
 });
 type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "size" | "whole">;
 
+type Choosing = Pick<ControllerPorts, "store" | "providers" | "isIdle" | "lent">;
+
+/** How the providers compare that a linked machine lends. One that doesn't answer comes last. */
+const compareLent = Effect.fnUntraced(function* (
+  { lent }: Pick<ControllerPorts, "lent">,
+  adapter: ComputeAdapter,
+) {
+  const answer = yield* lent(adapter);
+  const usable = (answer?.allowed ? answer.providers : []).filter(
+    ({ enabled, state }) => enabled && state === "ready",
+  );
+  return {
+    hourlyMicros: Math.min(Number.MAX_SAFE_INTEGER, ...usable.map((one) => one.hourlyMicros)),
+    room: usable.reduce((sum, one) => sum + one.room, 0),
+    idle: usable.some((one) => one.idle && one.room > 0),
+  };
+});
+
 /**
  * The cheapest product of each provider that holds `size`, or else its cheapest, in the order the
  * user chose: of those `rights` name, or else of those that may be used without asking. There are none
  * while all of those are being emptied. A smaller one that costs less comes with it.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
-  { store, providers }: Pick<ControllerPorts, "store" | "providers">,
+  { store, providers, isIdle, lent }: Choosing,
   size: ComputeResources = SHARED_SIZE,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
@@ -86,7 +105,11 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
   for (const adapterId of new Set(adapterIds)) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
-    const rates = (budget?.policy.rates ?? [])
+    const known =
+      adapter?.provider === COMPUTE_MACHINE
+        ? [{ adapterId, product: COMPUTE_MACHINE, hourlyMicros: 0 }]
+        : (budget?.policy.rates ?? []);
+    const rates = known
       .filter(
         (rate) =>
           rate.adapterId === adapterId &&
@@ -107,21 +130,35 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
     (yield* store.adapters.all()).map((row) => row.value),
   ).map((one) => one.adapterId);
   choices.sort((a, b) => order.indexOf(a.adapter.adapterId) - order.indexOf(b.adapter.adapterId));
-  if (budget.strategy === "cheapest")
-    choices.sort((a, b) => a.rate.hourlyMicros - b.rate.hourlyMicros);
-  if (budget.strategy === "room" && choices.length > 1) {
-    const room = new Map(
-      yield* Effect.forEach(
-        order,
-        (id) => Effect.map(providers.room(id), (count) => [id, count] as const),
-        { concurrency: 8 },
-      ),
-    );
-    choices.sort(
-      (a, b) => (room.get(b.adapter.adapterId) ?? 0) - (room.get(a.adapter.adapterId) ?? 0),
-    );
-  }
-  return { budget, choices };
+  const { strategy = "order" } = budget;
+  if (strategy === "order" || choices.length < 2) return { budget, choices };
+  const compared = yield* Effect.forEach(
+    choices,
+    Effect.fnUntraced(function* (choice) {
+      const { adapter, rate } = choice;
+      if (adapter.provider === COMPUTE_MACHINE)
+        return { choice, ...(yield* compareLent({ lent }, adapter)) };
+      return {
+        choice,
+        hourlyMicros: rate.hourlyMicros,
+        room: strategy === "room" ? yield* providers.room(adapter.adapterId) : 0,
+        // Only Docker's sandboxes run on a person's own machine.
+        idle:
+          strategy === "idle" &&
+          adapter.provider === "sbx" &&
+          (yield* isIdle(adapter.environmentId)),
+      };
+    }),
+    { concurrency: 8 },
+  );
+  compared.sort((a, b) =>
+    strategy === "cheapest"
+      ? a.hourlyMicros - b.hourlyMicros
+      : strategy === "room"
+        ? b.room - a.room
+        : Number(b.idle) - Number(a.idle),
+  );
+  return { budget, choices: compared.map(({ choice }) => choice) };
 });
 
 /** When a provider's own limit starts again, if it has a month of its own. */
@@ -155,9 +192,11 @@ export const longest = (
     policy: { maxTtlSeconds, endsAtMs },
     monthlyFromMs,
   }: Pick<ComputeBudget, "policy" | "monthlyFromMs">,
-  { hourlyMicros }: Rate,
+  { hourlyMicros, product }: Rate,
   now: number,
 ) => {
+  // Its own server knows its limits, and answers with them.
+  if (product === COMPUTE_MACHINE) return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0 };
   const ttlSeconds = Math.min(
     FIRST_TTL_SECONDS,
     maxTtlSeconds,
@@ -181,6 +220,8 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
   const no = (problem: ComputeStartProblem) => ({ problem });
   const now = yield* Clock.currentTimeMillis;
   const { ttlSeconds, maxCostMicros } = longest(budget, rate, now);
+  if (provider === COMPUTE_MACHINE)
+    return { plan: { resources: size, ttlSeconds, maxCostMicros }, roomBeside: true };
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
   // Before the room, because no room that is made helps against it.
   const overCap = capProblem(budget, adapterId, maxCostMicros);
@@ -288,7 +329,7 @@ const rightsOf = Effect.fn("ComputeAllowance.rightsOf")(function* (
 
 /** Where else than at `here` the thread could have one now. Only a person can choose it. */
 export const otherChoices = Effect.fn("ComputeAllowance.otherChoices")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
+  ports: Choosing & Pick<ControllerPorts, "policy">,
   threadId: ThreadId,
   here: ComputeAdapterId | null,
 ) {
@@ -307,16 +348,21 @@ export const otherChoices = Effect.fn("ComputeAllowance.otherChoices")(function*
 
 /**
  * What the provider's plan has against a start for the thread now, null if nothing. Fails when that
- * can't be told, as for Boat on a linked machine, which only says so when asked for a start.
+ * can't be told, as for Boat on a linked machine, which only says so when asked for a start. One that
+ * lends its providers says when none of them has a start left.
  */
 export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
-  function* (
-    ports: ControllerPorts,
-    threadId: ThreadId,
-    { adapterId, environmentId, provider }: ComputeAdapter,
-  ) {
+  function* (ports: ControllerPorts, threadId: ThreadId, adapter: ComputeAdapter) {
+    const { adapterId, environmentId, provider } = adapter;
     if (environmentId !== ports.environmentId) {
       yield* transport(ports, environmentId).enrolled(environmentId, adapterId);
+      if (provider === COMPUTE_MACHINE) {
+        const lends = (yield* ports.lent(adapter))?.providers.filter(({ enabled }) => enabled);
+        if (lends?.length && lends.every(({ state }) => state === "no_starts")) {
+          const used: ComputeStartProblem = { reason: "no_starts" };
+          return used;
+        }
+      }
       if (provider !== "sbx") return yield* failure("unavailable", "provider");
       return null;
     }
@@ -345,7 +391,7 @@ export const mayStart = (ports: ControllerPorts, threadId: ThreadId, adapter: Co
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
+  ports: Choosing & Pick<ControllerPorts, "policy">,
   threadId: ThreadId,
   {
     rights,
@@ -390,7 +436,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
 
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
 export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
+  ports: Choosing & Pick<ControllerPorts, "policy">,
   threadId: ThreadId,
 ) {
   const picked = yield* pickedProvider(ports.store, threadId);
@@ -417,7 +463,7 @@ const LASTS = [
 export type NoWayBack = "not_allowed" | (typeof LASTS)[number];
 
 export const noWayBack = Effect.fn("ComputeAllowance.noWayBack")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
+  ports: Choosing & Pick<ControllerPorts, "policy">,
   threadId: ThreadId,
 ): Effect.fn.Return<NoWayBack | null, Effect.Error<ReturnType<typeof goesOn>>> {
   const next = yield* goesOn(ports, threadId);

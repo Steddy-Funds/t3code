@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { HostGpuTotals, HostTotals } from "./hostTotals.ts";
 import {
   initialVerdictState,
+  isIdle,
   stepVerdict,
   verdictChanged,
   type VerdictState,
@@ -571,4 +572,15 @@ describe("verdictChanged", () => {
     const prev = stressed("load", 13);
     expect(verdictChanged(prev, { ...prev, since: 99, clearSince: 50 })).toBe(false);
   });
+});
+
+it("calls a machine idle only while it is ok and does less than half of what it can", () => {
+  const idle = (reading: HostTotals | null, verdict: "ok" | "stressed" | "unknown" = "ok") =>
+    isIdle({ verdict, totals: reading });
+  expect(idle(load(3, { cpuCount: 8 }))).toBe(true);
+  expect(idle(load(4, { cpuCount: 8 }))).toBe(false);
+  expect(idle(load(3, { cpuCount: 8 }), "stressed")).toBe(false);
+  expect(idle(null)).toBe(false);
+  expect(idle(win32(0.2))).toBe(true);
+  expect(idle(win32(null))).toBe(false);
 });

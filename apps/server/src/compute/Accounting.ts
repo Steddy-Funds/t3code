@@ -10,6 +10,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Struct from "effect/Struct";
 
 import type { ComputeQuote, ComputeReceipt } from "./ComputeReceipt.ts";
 import type { Stored } from "./ComputeStore.ts";
@@ -48,7 +49,11 @@ export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
   let sandboxes = 0;
   for (const { value } of yield* store.operations.provisions(now)) {
     const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
-    if (!value.quote || (made && ["stopping", "stopped", "deleted"].includes(made.status)))
+    // What a linked machine lends takes its room there.
+    if (
+      value.quote?.source !== "budget" ||
+      (made && ["stopping", "stopped", "deleted"].includes(made.status))
+    )
       continue;
     if (value.quote.validUntilMs <= now && now - (made?.listedAtMs ?? 0) >= SILENT_MS) continue;
     sandboxes++;
@@ -164,7 +169,8 @@ export const currentBudget = Effect.fn("ComputeController.currentBudget")(functi
       const reservedFrom = yield* reservedSince(store);
       const start = monthDue(value, now);
       const next: ComputeBudget = {
-        ...value,
+        // What linked machines had spent before they switched counts in its own month only.
+        ...(start === null ? value : Struct.omit(value, ["moved"])),
         ...(start !== null &&
           value.monthlyFromMs !== undefined && {
             policy: { ...value.policy, ...monthAt(value.monthlyFromMs, now) },

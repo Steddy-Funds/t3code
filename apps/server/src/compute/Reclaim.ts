@@ -1,11 +1,13 @@
-import type {
-  ComputeBinding,
-  ComputeJobId,
-  ComputeQuotaUse,
-  ComputeSandboxTarget,
-  ComputeTargetRef,
-  ComputeWorkspaceId,
-  ThreadId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapter,
+  type ComputeBinding,
+  type ComputeJobId,
+  type ComputeQuotaUse,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ComputeWorkspaceId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -409,7 +411,8 @@ export function reclaim(
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const leaving =
-      (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
+      (target.leaving === true ||
+        (yield* store.adapters.get(target.adapterId))?.value.draining === true) &&
       (yield* allGoOn(receipt, threads));
     const after = leaving
       ? drainIdleAfter
@@ -455,12 +458,22 @@ export function reclaim(
    * longest first. Answers false, and stops none, where that is not enough.
    */
   const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
-    function* (threadId: ThreadId, { asked, inUse, limit }: ComputeQuotaUse) {
+    function* (
+      threadId: ThreadId,
+      { asked, inUse, limit }: ComputeQuotaUse,
+      { provider, adapterId }: ComputeAdapter,
+    ) {
       const now = yield* Clock.currentTimeMillis;
       const quiet = [];
       for (const { target, receipt } of yield* running(now)) {
         const users = yield* usersOf(target);
+        // A linked machine has limits of its own, so only what runs there makes room there.
+        const elsewhere =
+          provider === COMPUTE_MACHINE
+            ? target.adapterId !== adapterId
+            : target.provider === COMPUTE_MACHINE;
         if (
+          elsewhere ||
           !receipt.clientRequestId.startsWith(START) ||
           stopping.has(fingerprint(ref(target))) ||
           users.includes(threadId) ||

@@ -1,6 +1,8 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeCreateInput,
+  type ComputeCreateRequest,
   ComputeFailure,
   ComputeGrantId,
   ComputeHoldId,
@@ -33,8 +35,9 @@ import {
   releaseAllocation,
   reserve,
 } from "./Accounting.ts";
-import { keptStarts, productSize } from "./Allowance.ts";
+import { keptStarts, productSize, wantedFor } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   askedForDocker,
   failure,
@@ -63,7 +66,7 @@ import {
 } from "./Core.ts";
 import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
-import { budgetQuote, dimensions, mapResources, placements } from "./Placement.ts";
+import { budgetQuote, dimensions, includedQuote, mapResources, placements } from "./Placement.ts";
 import {
   getAdapter,
   getTarget,
@@ -92,6 +95,14 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "replace",
   "stop",
 ];
+
+type CreateRequest = typeof ComputeCreateRequest.Type &
+  Pick<ComputeProvision, "keepStarts" | "whole">;
+
+interface CreateOwner {
+  readonly actor: ComputeActor;
+  readonly threadId: ThreadId;
+}
 
 /** Ends a stop that failed or whose answer was lost. The next listing says what became of it. */
 export const notStopping = Effect.fn("ComputeController.notStopping")(function* (
@@ -269,10 +280,12 @@ export function capacity(
     return value.state === "dispatched" || value.state === "unknown" ? value : null;
   });
 
-  /** Gives the thread what the provider made for it. Its money stays reserved until it has stopped. */
+  /**
+   * Gives the thread what the provider made for it. Its money stays reserved until it has stopped.
+   * Without a thread it is a linked machine's, whose own server gives it to one.
+   */
   const recordCreated = Effect.fn("ComputeController.recordCreated")(function* (
-    actor: ComputeActor,
-    threadId: ThreadId,
+    owner: CreateOwner | null,
     adapter: ComputeAdapter,
     { operationId, product, resources, maxCostMicros, validUntilMs }: ComputeProvision,
     target: ComputeSandboxTarget,
@@ -285,7 +298,7 @@ export function capacity(
       expiresAtMs > validUntilMs
     )
       return yield* unknownOutcome(store, operationId);
-    const skills = yield* ports.workspaces.approvedSkills(threadId);
+    const skills = owner && (yield* ports.workspaces.approvedSkills(owner.threadId));
     yield* store
       .transaction(
         Effect.gen(function* () {
@@ -299,13 +312,16 @@ export function capacity(
           yield* recordTarget(store, adapter, target, now);
           yield* getTarget(store, target);
           // Revoked or switched off while the provider was creating: nothing more comes from it.
-          const grant = yield* policy.resolve(actor, threadId).pipe(
-            Effect.map((authority) =>
-              createGrant(authority, { adapterId: adapter.adapterId, product }),
-            ),
-            Effect.orElseSucceed(() => undefined),
-          );
+          const grant =
+            owner &&
+            (yield* policy.resolve(owner.actor, owner.threadId).pipe(
+              Effect.map((authority) =>
+                createGrant(authority, { adapterId: adapter.adapterId, product }),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            ));
           if (grant) {
+            const { threadId } = owner;
             const latest = latestEnd((yield* store.budget.get(1))?.value, receipt);
             yield* written(
               yield* store.grants.insert({
@@ -389,8 +405,7 @@ export function capacity(
   });
 
   const provide = Effect.fn("ComputeController.provide")(function* (
-    actor: ComputeActor,
-    threadId: ThreadId,
+    owner: CreateOwner | null,
     route: ComputeRoute,
     provision: ComputeProvision,
   ) {
@@ -403,14 +418,68 @@ export function capacity(
         ),
         Effect.catch((error) => createFailed(provision, error)),
       );
-    return yield* recordCreated(actor, threadId, route.adapter, provision, target);
+    return yield* recordCreated(owner, route.adapter, provision, target);
+  });
+
+  /** Takes the room and the money for a new sandbox, and writes down that its provider is asked. */
+  const reserveCreate = Effect.fn("ComputeController.reserveCreate")(function* (
+    receipt: ComputeReceipt,
+    modes: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+    input: CreateRequest,
+  ) {
+    const { adapterId, product, docker, ttlSeconds, keepStarts, whole } = input;
+    const adapter = yield* getAdapter(store, adapterId, "create");
+    const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
+    const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
+    const budget = (yield* currentBudget(store))?.value ?? null;
+    const elsewhere = adapter.provider === COMPUTE_MACHINE;
+    if (budget && !elsewhere) {
+      const { quota: limit } = budget.policy;
+      const { inUse, sandboxes } = yield* quotaUse(store, receipt.createdAtMs);
+      if (dimensions.some((key) => inUse[key] + resources[key] > limit[key]))
+        return yield* new ComputeFailure({
+          code: "budget_exceeded",
+          reason: "quota",
+          quota: { asked: resources, inUse, limit, sandboxes },
+        });
+    }
+    const quote = elsewhere
+      ? includedQuote({ resources, ttlSeconds }, receipt.createdAtMs)
+      : budgetQuote(budget, { ...input, resources }, receipt.createdAtMs);
+    if (isFailure(quote)) return yield* quote;
+    yield* charge(store, adapterId, quote.reservedMicros);
+    yield* written(
+      yield* store.operations.insert({
+        ...receipt,
+        state: "dispatched",
+        adapterId,
+        product,
+        ...(docker && { docker }),
+        quote,
+      }),
+    );
+    const { operationId } = receipt;
+    const provision: ComputeProvision = {
+      operationId,
+      adapterId,
+      product,
+      resources,
+      ...(docker && { docker }),
+      ttlSeconds,
+      maxCostMicros: quote.reservedMicros,
+      validUntilMs: quote.validUntilMs,
+      policyRevision: quote.policyRevision,
+      ...(keepStarts && { keepStarts }),
+      ...(whole && { whole }),
+    };
+    return { route: route(adapter, modes, operationId), provision } as const;
   });
 
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
   ) {
-    const { threadId, adapterId, product, docker, ttlSeconds, clientRequestId } = input;
+    const { threadId, adapterId, docker, clientRequestId } = input;
     const byItself = clientRequestId.startsWith(START);
     // Asked each time, since what is stored of a linked server can be from before its last update.
     const known = docker && (yield* store.adapters.get(adapterId))?.value;
@@ -451,56 +520,22 @@ export function capacity(
           if (!enrolled?.success.docker) return yield* failure("unsupported_surface", "docker");
         }
         const dockerAsked = docker && (!byItself || (yield* askedForDocker(store, threadId)));
-        const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
-        const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
-        const budget = (yield* currentBudget(store))?.value ?? null;
-        if (budget) {
-          const { quota: limit } = budget.policy;
-          const { inUse, sandboxes } = yield* quotaUse(store, receipt.createdAtMs);
-          if (dimensions.some((key) => inUse[key] + resources[key] > limit[key]))
-            return yield* new ComputeFailure({
-              code: "budget_exceeded",
-              reason: "quota",
-              quota: { asked: resources, inUse, limit, sandboxes },
-            });
-        }
-        const quote = budgetQuote(budget, { ...input, resources }, receipt.createdAtMs);
-        if (isFailure(quote)) return yield* quote;
-        yield* charge(store, adapterId, quote.reservedMicros);
-        yield* written(
-          yield* store.operations.insert({
-            ...receipt,
-            state: "dispatched",
-            adapterId,
-            product,
-            ...(docker && { docker }),
-            ...(dockerAsked && { dockerAsked: true as const }),
-            quote,
-          }),
-        );
-        const { operationId } = receipt;
-        const keepStarts = yield* keptStarts(policy, threadId);
-        const provision: ComputeProvision = {
-          operationId,
-          adapterId,
-          product,
-          resources,
-          ...(docker && { docker }),
-          ttlSeconds,
-          maxCostMicros: quote.reservedMicros,
-          validUntilMs: quote.validUntilMs,
-          policyRevision: quote.policyRevision,
-          ...(keepStarts > 0 && { keepStarts }),
+        const request: CreateRequest = {
+          ...input,
+          keepStarts: yield* keptStarts(policy, threadId),
+          ...(adapter.provider === COMPUTE_MACHINE &&
+            (!byItself || (yield* wantedFor(ports, threadId)).whole) && { whole: true as const }),
         };
-        return { route: route(adapter, authority, operationId), provision } as const;
+        const asked = { ...receipt, ...(dockerAsked && { dockerAsked: true as const }) };
+        return yield* reserveCreate(asked, authority, request);
       }),
     );
     // Once sent it runs to its end, whoever stops waiting for it.
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const sent = yield* dispatch;
-        if (sent.existing) return sent.existing;
-        const fiber = yield* provide(actor, threadId, sent.route, sent.provision).pipe(
+        if ("existing" in sent) return sent.existing;
+        const fiber = yield* provide({ actor, threadId }, sent.route, sent.provision).pipe(
           Effect.forkDetach,
         );
         return yield* restore(Fiber.join(fiber));
@@ -516,10 +551,10 @@ export function capacity(
     id: ComputeOperationId,
   ) {
     const { value: receipt } = yield* required(yield* store.operations.get(id), "idempotency");
-    const { threadId, adapterId, product, docker, quote, namespace, state, target } = receipt;
+    const { threadId, link, adapterId, product, docker, quote, namespace, state, target } = receipt;
     if (target) return yield* getTarget(store, target);
     if (state === "failed") return null;
-    if (state !== "unknown" || !threadId || !adapterId || !product || !quote)
+    if (state !== "unknown" || !(threadId || link) || !adapterId || !product || !quote)
       return yield* failure("outcome_unknown", "provider");
     // One that is being emptied still says what it made.
     const adapter = yield* getAdapter(store, adapterId, "inventory");
@@ -547,10 +582,8 @@ export function capacity(
         () => Effect.succeed(null),
       ),
     );
-    return (
-      found &&
-      (yield* recordCreated({ kind: "thread", threadId }, threadId, adapter, provision, found))
-    );
+    const owner = threadId && { threadId, actor: { kind: "thread", threadId } as const };
+    return found && (yield* recordCreated(owner, adapter, provision, found));
   }, publicResult);
 
   const stopAs = Effect.fnUntraced(function* (
@@ -630,5 +663,16 @@ export function capacity(
     yield* stopAs({ threadId, target, clientRequestId: operationId() }, Effect.succeed(rights));
   });
 
-  return { list, place: allocate, lease: allocate, release, create, recoverCreate, stop, discard };
+  return {
+    list,
+    place: allocate,
+    lease: allocate,
+    release,
+    create,
+    reserveCreate,
+    provide,
+    recoverCreate,
+    stop,
+    discard,
+  };
 }

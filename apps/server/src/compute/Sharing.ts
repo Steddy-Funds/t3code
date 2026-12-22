@@ -1,12 +1,12 @@
-import type {
-  ComputeAdapterId,
-  ComputeProvider,
-  ComputeResources,
-  ComputeSample,
-  ComputeSandboxTarget,
-  ComputeTargetRef,
-  ProjectId,
-  ThreadId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapterId,
+  type ComputeResources,
+  type ComputeSample,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -49,17 +49,22 @@ const MOST_FAILED = 2;
 /** How many threads can work there. A sandbox reports a little less memory than it was made with. */
 const roomFor = (
   { cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskBytes">,
-  provider?: ComputeProvider,
-) =>
-  Math.min(
+  runner?: Pick<ComputeSandboxTarget, "provider" | "via">,
+) => {
+  const provider = runner?.via?.provider ?? runner?.provider;
+  // Which of its providers a linked machine will take isn't known before.
+  const own = provider === "boat" || provider === COMPUTE_MACHINE ? BOATS_OWN_MEMORY : 0;
+  return Math.min(
     cpuMillicores / LEAST.cpuMillicores,
-    (Math.ceil(memoryBytes / GIB) * GIB - (provider === "boat" ? BOATS_OWN_MEMORY : 0)) /
-      LEAST.memoryBytes,
+    (Math.ceil(memoryBytes / GIB) * GIB - own) / LEAST.memoryBytes,
   );
+};
 
 /** What keeps one more thread out: a resource that is short, or else those that work there. */
 const shortage = (
-  target: Pick<ComputeSandboxTarget, "provider" | "recentlyFree"> & { sample: ComputeSample },
+  target: Pick<ComputeSandboxTarget, "provider" | "via" | "recentlyFree"> & {
+    sample: ComputeSample;
+  },
   threads: number,
   copyBytes: number,
 ) => {
@@ -68,7 +73,7 @@ const shortage = (
   const { total } = target.sample;
   const short = dimensions.find((key) => free[key] < needs[key]);
   if (short) return { short, free: free[short], total: total[short], needs: needs[short] };
-  return threads + 1 > roomFor(total, target.provider) ? { short: null } : null;
+  return threads + 1 > roomFor(total, target) ? { short: null } : null;
 };
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
@@ -241,9 +246,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       const threads = yield* load(target);
       if (shortage(target, threads, copyBytes)) continue;
       const rank =
-        home && sameTarget(home, target)
-          ? -1
-          : roomFor(target.sample.total, target.provider) - threads;
+        home && sameTarget(home, target) ? -1 : roomFor(target.sample.total, target) - threads;
       if (!best || rank < best.rank) best = { target: ref(target), rank };
     }
     return best?.target ?? null;
@@ -291,7 +294,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           const next = yield* nextSandbox(ports, threadId, { picked: only });
           const room =
             next && "plan" in next
-              ? roomFor(next.plan.resources, next.adapter.provider)
+              ? roomFor(next.plan.resources, next.adapter)
               : roomFor(wanted.size);
           opening.set(threadId, {
             project,

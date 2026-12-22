@@ -25,6 +25,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -535,7 +536,12 @@ it.live("deploys for the user's own thread while it has full access, and for no 
     assert.deepEqual(yield* cards, []);
     assert.lengthOf(yield* live, rights);
     assert.equal(yield* refusal("elsewhere"), "not_found link");
-    for (const to of [`${home}/.ssh/keys`, "~/.config/autostart", "~/Library/LaunchAgents"])
+    for (const to of [
+      `${home}/.ssh/keys`,
+      "~/.config/autostart",
+      "~/Library/LaunchAgent\u017f",
+      `${home}/bin`,
+    ])
       assert.equal(yield* refusal("workshop", to), "invalid_request roots");
 
     // The user turns full access off while the files are on their way.
@@ -553,8 +559,17 @@ it.live("deploys for the user's own thread while it has full access, and for no 
     assert.match(yield* refusal(), /^denied /);
     assert.equal(yield* read(), "the last");
     assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
-    sending.unpacked = Effect.void;
     yield* mode("full-access", "again");
+    // The user stops the turn there.
+    const unpacked = yield* Deferred.make<void>();
+    sending.unpacked = Effect.andThen(Deferred.succeed(unpacked, undefined), Effect.never);
+    const stopped = yield* Effect.forkChild(deploy());
+    yield* Deferred.await(unpacked);
+    assert.lengthOf(NodeFS.readdirSync(NodePath.dirname(folder)), 2);
+    yield* Fiber.interrupt(stopped);
+    assert.equal(yield* read(), "the last");
+    assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+    sending.unpacked = Effect.void;
     yield* Effect.promise(() => NodeFSP.rm(folder, { recursive: true }));
     sending.first = mode("auto", "again");
     assert.match(yield* refusal(), /^denied /);

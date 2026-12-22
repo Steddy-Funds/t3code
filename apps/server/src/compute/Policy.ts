@@ -142,11 +142,15 @@ export const validGrantRoot = (root: string) =>
         ),
     );
 
+/** For comparing names: a disk can take another case, or a letter like the long s, for the same. */
+export const foldedPath = (path: string) => path.normalize("NFKC").toLowerCase();
 /** A machine runs or reads some folders by itself, so files that land there act without a yes. */
 export const validDeployFolder = (folder: string) =>
   validGrantRoot(folder) &&
-  !folder.split("/").some((part) => sensitiveName(part)) &&
-  !/\/Library\/LaunchAgents(?:\/|$)/i.test(folder);
+  !foldedPath(folder)
+    .split("/")
+    .some((part) => sensitiveName(part)) &&
+  !/\/library\/launchagents(?:\/|$)/.test(foldedPath(folder));
 /** Only the machine knows where that is. */
 export const inHome = (folder: string) => folder.startsWith("~/");
 

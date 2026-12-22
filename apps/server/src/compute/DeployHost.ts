@@ -12,14 +12,14 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
-import type * as NodeFS from "node:fs";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Tar from "tar";
 
 import { digest, failure, fingerprint, isFailure } from "./Core.ts";
-import { inHome, validDeployFolder } from "./Policy.ts";
+import { foldedPath, inHome, validDeployFolder } from "./Policy.ts";
 import { inside } from "./worker/Files.ts";
 import { isMissing, openBlobs, sizeLimit } from "./workspace/Blobs.ts";
 
@@ -213,7 +213,7 @@ async function replaceable(folder: string, deliveries: readonly Delivery[]) {
   return known ?? null;
 }
 
-/** Refuses a path that leads through a link, so that the folder is where its name says. */
+/** Refuses a path that leads through a link, or where this server can't write. */
 async function checkParent(folder: string) {
   let existing = NodePath.dirname(folder);
   for (;;) {
@@ -222,7 +222,7 @@ async function checkParent(folder: string) {
       throw error;
     });
     if (real !== null && real !== existing) throw failure("invalid_request", "roots");
-    if (real !== null) return;
+    if (real !== null) return NodeFSP.access(existing, NodeFS.constants.W_OK);
     existing = NodePath.dirname(existing);
   }
 }
@@ -309,7 +309,13 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
   /** Refuses a folder that can't be filled. It changes nothing, so it can come before the copy. */
   const check = async (folder: string, deliveries: readonly Delivery[]) => {
     await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
-    if (inside(await NodeFSP.realpath(stateDir), folder)) throw failure("invalid_request", "roots");
+    // Often on the PATH, where a file runs as soon as someone types its name.
+    const bin = NodePath.join(await NodeFSP.realpath(home).catch(() => home), "bin");
+    if (
+      inside(await NodeFSP.realpath(stateDir), folder) ||
+      inside(foldedPath(bin), foldedPath(folder))
+    )
+      throw failure("invalid_request", "roots");
     await checkParent(folder);
     return replaceable(folder, deliveries);
   };
@@ -398,7 +404,12 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
     for (const name of await NodeFSP.readdir(claims).catch(() => []))
       try {
         const claim = readClaim(await NodeFSP.readFile(NodePath.join(claims, name), "utf8"));
-        if (claim.staging) await writeClaim(await recover(claim));
+        // With neither there, their drive may not be mounted yet. The next delivery looks again.
+        for (const path of [claim.staging, claim.aside])
+          if (path && (await found(path))) {
+            await writeClaim(await recover(claim));
+            break;
+          }
       } catch {
         // The next delivery to that folder tries again, and can say what is wrong.
       }

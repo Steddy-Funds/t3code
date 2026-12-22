@@ -703,7 +703,7 @@ it.live("deploys in Auto to the one folder and with the one command an administr
     for (const id of ["app one", "app two"]) {
       const deployed = yield* deploy(id);
       pids.push(Number(NodeFS.readFileSync(NodePath.join(home, "apps", "pid"), "utf8")));
-      assert.equal(deployed.job?.state, "exited");
+      assert.equal(deployed.job?.state, "succeeded");
       assert.isUndefined(deployed.kept);
     }
     yield* revoke(app.grantId);

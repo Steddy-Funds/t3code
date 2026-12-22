@@ -69,7 +69,7 @@ export function machineRequestCopy(
               command: deploy.command,
               after: resolve(
                 msg(
-                  "The agent can change what it does through the files it puts there, and reads its output. What it starts keeps running until you stop it.",
+                  "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
                 ),
               ),
             },

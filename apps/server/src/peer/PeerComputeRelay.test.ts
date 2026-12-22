@@ -153,7 +153,7 @@ it.effect(
           roots: ["/work"],
         };
         const command = { kind: "pack", path: "/work" };
-        const request = { version: 1, operationId: operationId(), target, context, command };
+        const request = { version: 1, operationId: rest.operationId, target, context, command };
         for (const [runtimeMode, refusal] of [
           ["auto", "unsupported_surface"],
           ["approval-required", "denied"],

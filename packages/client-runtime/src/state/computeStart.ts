@@ -1,16 +1,17 @@
-import type {
-  ComputeBindingStatus,
-  ComputeInventory,
-  ComputeLeftOut,
-  ComputeResources,
-  ComputeSandboxes,
-  ComputeSandboxStart,
-  ComputeStartPlace,
-  ComputeStartProblem,
-  ComputeThreadStart,
-  RuntimeMode,
-  WorktreeSetupSnapshot,
-  WorktreeSetupStageId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeBindingStatus,
+  type ComputeInventory,
+  type ComputeLeftOut,
+  type ComputeResources,
+  type ComputeSandboxes,
+  type ComputeSandboxStart,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
+  type ComputeThreadStart,
+  type RuntimeMode,
+  type WorktreeSetupSnapshot,
+  type WorktreeSetupStageId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -22,6 +23,7 @@ import {
   computeProviderName,
   computeSandboxItems,
   type ComputeSandboxItem,
+  computeUsedByLabel,
   formatMicros,
 } from "./compute.ts";
 
@@ -235,6 +237,12 @@ export function sandboxStartCopy(
   const provider = providerName(sandbox, resolve);
   if (problem === undefined || problem.reason === "other")
     return copy(resolve(msg("The sandbox wasn’t created")), { line: error });
+  // A linked machine's providers and limits are there, where nobody gets from here.
+  const isLent = sandbox.provider === COMPUTE_MACHINE;
+  const host = isLent ? provider : machine;
+  const limits = isLent
+    ? { fix: null, line: computeAdministratorLabel(host, resolve) }
+    : { fix: "limits" as const };
   switch (problem.reason) {
     case "no_room": {
       const { quota } = problem;
@@ -243,38 +251,36 @@ export function sandboxStartCopy(
         quota.inUse.cpuMillicores + quota.asked.cpuMillicores <= quota.limit.cpuMillicores &&
         quota.inUse.memoryBytes + quota.asked.memoryBytes <= quota.limit.memoryBytes;
       return copy(resolve(msg("No room for another sandbox")), {
-        fix: "limits",
-        line:
-          quota === undefined
-            ? null
-            : diskOnly
+        ...limits,
+        ...(quota && {
+          line: diskOnly
               ? resolve(
-                  msg`${{ machine }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
+                  msg`${{ machine: host }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
                 )
               : resolve(
-                  msg`${{ machine }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
+                  msg`${{ machine: host }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
                 ),
+        }),
       });
     }
     case "spending_cap": {
       const { spend, limitsEndAtMs } = problem;
       return copy(resolve(msg("Spending limit reached")), {
-        fix: "limits",
-        line:
-          spend === undefined || limitsEndAtMs === undefined
-            ? null
-            : resolve(
-                msg`${{ used: formatMicros(spend.usedMicros) }} of ${{ limit: formatMicros(spend.limitMicros) }} is spent or reserved until ${{ day: lastDay(limitsEndAtMs) }}.`,
-              ),
+        ...limits,
+        ...(spend &&
+          limitsEndAtMs !== undefined && {
+            line: resolve(
+              msg`${{ used: formatMicros(spend.usedMicros) }} of ${{ limit: formatMicros(spend.limitMicros) }} is spent or reserved until ${{ day: lastDay(limitsEndAtMs) }}.`,
+            ),
+          }),
       });
     }
     case "limits_ended":
       return copy(resolve(msg("Spending limits ended")), {
-        fix: "limits",
-        line:
-          problem.limitsEndAtMs === undefined
-            ? null
-            : resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
+        ...limits,
+        ...(problem.limitsEndAtMs !== undefined && {
+          line: resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
+        }),
       });
     case "emptying":
       return copy(resolve(msg`${{ provider }} is being emptied`), {
@@ -282,6 +288,10 @@ export function sandboxStartCopy(
         line: resolve(msg("It takes no new sandboxes.")),
       });
     case "signed_out":
+      if (isLent)
+        return copy(resolve(msg`A provider on ${{ machine: host }} is signed out`), {
+          line: resolve(msg("Sign in to it there, in Settings → Compute.")),
+        });
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
@@ -289,20 +299,32 @@ export function sandboxStartCopy(
     case "no_starts":
       return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
     case "not_running":
-      return copy(resolve(msg`${{ provider }} isn’t running`), {
-        line: resolve(msg`Start it on ${{ machine }}.`),
-      });
+      return copy(
+        isLent
+          ? resolve(msg`A provider on ${{ machine: host }} isn’t running`)
+          : resolve(msg`${{ provider }} isn’t running`),
+        { line: resolve(msg`Start it on ${{ machine: host }}.`) },
+      );
     case "no_answer":
       return copy(resolve(msg`${{ provider }} didn’t answer`));
     case "needs_setting":
-      return copy(resolve(msg`${{ provider }} needs a setting`), {
-        line: resolve(msg`Run this on ${{ machine }}:`),
-        command: problem.command ?? null,
-      });
+      return copy(
+        isLent
+          ? resolve(msg`A provider on ${{ machine: host }} needs a setting`)
+          : resolve(msg`${{ provider }} needs a setting`),
+        {
+          line: resolve(msg`Run this on ${{ machine: host }}:`),
+          command: problem.command ?? null,
+        },
+      );
     case "not_allowed":
       return copy(resolve(msg`${{ provider }} doesn’t lend to ${{ machine }} yet`), {
         fix: "settings",
         line: resolve(msg`Allow ${{ machine }} there, in Settings → Compute.`),
+      });
+    case "not_lent":
+      return copy(resolve(msg`${{ provider }} lends nothing right now`), {
+        line: resolve(msg("None there has Create without asking on.")),
       });
     case "copy":
       return copy(
@@ -456,10 +478,11 @@ export const computeRoomTakers = (
 
 /** "Working", or how long nothing has run there. */
 export function computeActivityLabel(
-  { idleSinceMs }: Pick<ComputeSandboxItem, "idleSinceMs">,
+  { idleSinceMs, usedBy }: Pick<ComputeSandboxItem, "idleSinceMs" | "usedBy">,
   nowMs: number,
   resolve: M,
 ): string {
+  if (usedBy !== undefined) return computeUsedByLabel(usedBy, resolve);
   if (idleSinceMs === undefined) return resolve(msg({ context: "sandbox activity" })`Working`);
   const minutes = Math.floor((nowMs - idleSinceMs) / 60_000);
   if (minutes < 1) return resolve(msg({ context: "sandbox activity" })`Idle`);

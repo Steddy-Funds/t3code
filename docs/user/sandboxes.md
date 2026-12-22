@@ -42,11 +42,15 @@ A machine can use the providers of one it is [linked](./remote-access.md) to, so
 1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
 2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. Only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it before you finish adding: until then **Add** is refused and changes nothing.
 
-If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
+If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving, and their threads go on in a new sandbox from their last save. Linking the machine again ends the old link too: save first, and allow the new link under **Used by** afterwards. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
+
+An administrator of the other machine can stop any sandbox there, under **Machines**. Only the machine whose thread works in it can save that work, so if some isn't saved, T3 Code says whose it is and offers **Stop without saving**.
+
+Providers of a linked machine that you turned on in an earlier version follow the same rules now: the other machine has to allow them under **Used by**, and what they spend counts under its limit. Sandboxes that already run there go on.
 
 **From a limit on each machine to one limit.** What a machine spent under its own limit moves along and counts under the other's. To never allow more than you do now, go one machine at a time:
 
-1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
+1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. Providers you removed are listed too while what they spent still counts. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
 2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
 3. Then switch the next machine.
 

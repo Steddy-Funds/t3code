@@ -14,7 +14,8 @@ import {
   RunId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { useGT } from "gt-react";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
@@ -71,6 +72,26 @@ const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
       get(computeEnvironment.bind.permissionAtom(environmentId)),
   ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
 );
+
+/**
+ * How many sandboxes a machine's threads have at a linked one, which end with that link. None where
+ * this client may not know.
+ */
+export const readSandboxesAt = (environmentId: EnvironmentId, linked: EnvironmentId) =>
+  appAtomRegistry.get(sandboxes.supportedAtom(environmentId))
+    ? Effect.runPromise(
+        AtomRegistry.getResult(appAtomRegistry, computeEnvironment.providers(environmentId)).pipe(
+          Effect.map(({ providers }) =>
+            providers.reduce(
+              (sum, entry) => (entry.environmentId === linked ? sum + entry.running : sum),
+              0,
+            ),
+          ),
+          Effect.timeout("3 seconds"),
+          Effect.orElseSucceed(() => 0),
+        ),
+      )
+    : Promise.resolve(0);
 
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(canUseSandboxAtom(environmentId));

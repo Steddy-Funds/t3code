@@ -281,7 +281,9 @@ function ProviderEditor({
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
   const lending = entry.provider === COMPUTE_MACHINE;
-  const replaceable = lending && entry.enabled ? computeReplaceable(compute, environmentId) : [];
+  const hostName = useSandboxHostName(environmentId);
+  const replaceable =
+    lending && entry.enabled ? computeReplaceable(compute, environmentId, entry, m) : [];
   return (
     <>
       <SettingsRow
@@ -326,13 +328,21 @@ function ProviderEditor({
       {lending ? (
         <Lent entry={entry} />
       ) : (
-        <SettingsRow title={gt`Sizes`}>
-          <ComputeSizesField
-            sizes={computeSizeChoices(offered, setup.sizes)}
-            disabled={pending}
-            onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
-          />
-        </SettingsRow>
+        <>
+          {entry.state === "not_allowed" ? (
+            <SettingsRow
+              title={computeProviderTrouble(entry, m)}
+              status={<ComputeNotAllowed machine={hostName(entry.environmentId)} />}
+            />
+          ) : null}
+          <SettingsRow title={gt`Sizes`}>
+            <ComputeSizesField
+              sizes={computeSizeChoices(offered, setup.sizes)}
+              disabled={pending}
+              onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
+            />
+          </SettingsRow>
+        </>
       )}
       <SettingsRow
         title={gt`Create without asking`}
@@ -353,7 +363,7 @@ function ProviderEditor({
       {replaceable.length > 0 ? (
         <SettingsRow
           title={gt`Replaces`}
-          description={gt`Turns off ${{ providers: replaceable.map((one) => computeProviderTitle(one, m)).join(", ") }} here. What was spent moves along and counts under the limit of ${{ machine: title }}.`}
+          description={gt`Turns off ${{ providers: replaceable.map((one) => one.title).join(", ") }} here. What was spent moves along and counts under the limit of ${{ machine: title }}.`}
           control={
             <Button
               size="sm"
@@ -477,7 +487,7 @@ function RemoveDialog({
           <Button
             variant="destructive"
             disabled={pending}
-            onClick={() => void remove(unsaved?.map(({ threadId }) => threadId))}
+            onClick={() => void remove(unsaved?.threads.map(({ threadId }) => threadId))}
           >
             {pending
               ? running

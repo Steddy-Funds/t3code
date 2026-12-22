@@ -4,6 +4,7 @@ import {
   computeErrorMessage,
   computeTargetProvider,
   computeUnsavedOf,
+  type ComputeUnsavedWork,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
@@ -19,7 +20,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
@@ -70,7 +71,7 @@ function Details({
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const [unsaved, setUnsaved] = useState<ComputeUnsavedWork | null>(null);
   const titleOf = (threadId: ThreadId) =>
     titles.get(threadId) ?? gt`Thread ${{ id: threadId.slice(-8) }}`;
   const threads = threadIds.map((threadId) => ({ threadId, title: titleOf(threadId) }));
@@ -93,8 +94,8 @@ function Details({
   };
   const stops = mayStop && state !== "ended";
   const losses = unsaved && [
-    fleetUnsavedNote(unsaved.length, m),
-    ...unsaved.map(
+    fleetUnsavedNote(unsaved, m),
+    ...unsaved.threads.map(
       (thread) => `${titleOf(thread.threadId)}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
     ),
   ];
@@ -169,7 +170,7 @@ function Details({
                   confirmText: gt`Stop without saving`,
                   destructive: true,
                   onConfirm: () =>
-                    void send({ withoutSaving: unsaved.map((thread) => thread.threadId) }),
+                    void send({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) }),
                 })
               }
             />

@@ -4219,13 +4219,13 @@ it.effect.each(["sandbox", "raw"] as const)(
 );
 
 /** A linked machine, and what it lacks: the one that lends its providers over `link`. */
-const lending = Effect.fn("compute.lending")(function* () {
+const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
   const hub = yield* bySetting();
   yield* hub.service.setBudget(admin, {
     ...nextBudget,
     policy: {
       ...nextBudget.policy,
-      capMicros: 10,
+      capMicros,
       endsAtMs: now + 5 * 3_600_000,
       maxTtlSeconds: 4 * 3600,
       quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
@@ -4597,7 +4597,8 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
     const before = { ...docker, targetId: ComputeTargetId.make("before") };
     hub.state.targets = [before];
     yield* store.adapters.insert({ ...adapter("sbx"), linkId: link });
-    yield* store.budget.insert({ ...budget, policy: nextBudget.policy });
+    const { value: there } = (yield* hub.store.budget.get(1))!;
+    yield* store.budget.insert({ policy: there.policy, reservedMicros: 0, committedMicros: 0 });
     const service = makeController(ports);
     const spoke = makeController(portsWith(service));
     assert.equal((yield* startWith(spoke).pipe(Effect.flip)).start.problem?.reason, "not_allowed");
@@ -4638,7 +4639,7 @@ it.effect.each(["ended", "made again"] as const)(
   "lets go of a machine's sandboxes and its provider once the link is %s",
   (what) =>
     Effect.gen(function* () {
-      const { hub, ports, portsWith, store, link, names, reach, save } = yield* lending();
+      const { hub, ports, portsWith, store, link, names, reach, save } = yield* lending(20);
       const service = makeController(ports);
       const spokePorts = portsWith(service);
       const spoke = makeController(spokePorts);

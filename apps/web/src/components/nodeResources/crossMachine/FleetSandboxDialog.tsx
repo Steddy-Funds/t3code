@@ -3,6 +3,7 @@ import {
   computeTargetProvider,
   computeShortName,
   computeUnsavedOf,
+  type ComputeUnsavedWork,
 } from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
@@ -12,7 +13,7 @@ import {
   fleetSandboxUse,
 } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -63,7 +64,7 @@ function Sandbox({
   const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const [unsaved, setUnsaved] = useState<ComputeUnsavedWork | null>(null);
   const stops = mayStop && state !== "ended";
   const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setUnsaved(null);
@@ -121,7 +122,7 @@ function Sandbox({
             variant="destructive-outline"
             size="sm"
             onClick={() =>
-              void request({ withoutSaving: unsaved.map((thread) => thread.threadId) })
+              void request({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) })
             }
           >
             <T>Stop without saving</T>

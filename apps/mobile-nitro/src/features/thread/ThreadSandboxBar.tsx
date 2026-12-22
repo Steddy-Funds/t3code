@@ -1,22 +1,31 @@
 import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
+  COMPUTE_APPROVAL_NOTE,
+  COMPUTE_NOT_SAVED,
+  computeActions,
+  computeApprovalFiles,
+  computeCanSaveToo,
   computeConnectionNote,
   computeEndReason,
   computeErrorMessage,
   computeFailureCopy,
+  computeLeftOutLabel,
+  computeLeftOutNames,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
   computeWithheldLabel,
+  NAMED_TO_APPROVE,
   NO_SANDBOX_SKILLS,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -25,6 +34,7 @@ import {
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeCaptureExceptions,
   ComputeMoveTo,
   EnvironmentId,
   ScopedThreadRef,
@@ -42,6 +52,7 @@ import { environmentThreadShells } from "../../state/threads.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
+import { confirmAlert } from "../../ui/uikit.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -100,7 +111,8 @@ function BoundSandbox({
   const name = status.targetName;
   const connection = status.connection;
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
-  const attention = computeNeedsAttention(binding, status) || left?.soon === true;
+  const unsaved = connection === "ready" && status.saveProblem !== undefined;
+  const attention = computeNeedsAttention(binding, status) || unsaved || left?.soon === true;
   return (
     <View layout={{ gap: 4, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
       <Pressable
@@ -119,7 +131,7 @@ function BoundSandbox({
           iosRenderer="label"
           layout={{ flex: 1, minWidth: 0 }}
         >
-          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${left?.soon ? left.label : computeStateLabel(binding, connection, m)}`}
+          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${unsaved ? m(COMPUTE_NOT_SAVED) : left?.soon ? left.label : computeStateLabel(binding, connection, m)}`}
         </Text>
         <Icon name={expanded ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
       </Pressable>
@@ -189,13 +201,22 @@ function SandboxMove({
   if (note === null) return null;
   const { move } = status;
   const moving = computeMoving(status);
+  const withoutFiles = computeMoveWithout(status);
   const change = async (to: ComputeMoveTo | null) => {
     setPending(true);
     setError(null);
     const result = await runAtomCommand(
       appAtomRegistry,
       computeEnvironment.move,
-      { environmentId, input: { threadId, bindingRevision: binding.revision, to } },
+      {
+        environmentId,
+        input: {
+          threadId,
+          bindingRevision: binding.revision,
+          to,
+          ...(to && withoutFiles ? { withoutFiles } : {}),
+        },
+      },
       { reportFailure: false },
     );
     setPending(false);
@@ -207,18 +228,20 @@ function SandboxMove({
       <View layout={{ gap: 2, paddingLeft: 20 }}>
         <Detail color={theme.foreground}>{note.title}</Detail>
         <Detail color={theme.muted}>{note.detail}</Detail>
-        {move?.unsaved === "approval" ? (
-          <Detail color={theme.muted}>
-            {m(msg("Change this in T3 Code on the web or desktop."))}
-          </Detail>
-        ) : null}
         {error ? <Detail color={theme.danger}>{error}</Detail> : null}
       </View>
+      {move?.unsaved === "approval" ? (
+        <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+      ) : null}
       {move && allowed && binding.state === "bound" ? (
         <View layout={{ flexDirection: "row", flexWrap: "wrap" }}>
           {moving ? null : (
             <Button
-              label={m(msg("Try again"))}
+              label={
+                move.unsaved === "approval" && withoutFiles
+                  ? m(msg("Move anyway"))
+                  : m(msg("Try again"))
+              }
               tone="text"
               compact
               disabled={pending}
@@ -238,6 +261,85 @@ function SandboxMove({
   );
 }
 
+/** Saves what the last save left out, once a person has said yes to the files it asks for. */
+function SaveToo({
+  threadRef: { environmentId, threadId },
+  status: { connection, leftOut, saveProblem },
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.capture.permissionAtom(environmentId));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (
+    !allowed ||
+    saveProblem ||
+    leftOut === undefined ||
+    !computeCanSaveToo(leftOut) ||
+    !computeActions(binding, connection).has("capture")
+  )
+    return null;
+  const save = async (approved?: ComputeCaptureExceptions) => {
+    setPending(true);
+    setError(null);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      computeEnvironment.capture,
+      {
+        environmentId,
+        input: {
+          threadId,
+          bindingRevision: binding.revision,
+          ...(approved ? { exceptions: approved } : {}),
+        },
+      },
+      { reportFailure: false },
+    );
+    setPending(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result))
+        setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+      return;
+    }
+    if (result.value.kind !== "approval") return;
+    const { exceptions } = result.value;
+    const confirmed = await confirmAlert({
+      title: m(msg("Include these files in the snapshot?")),
+      message: [
+        computeLeftOutNames(computeApprovalFiles(exceptions, leftOut), m, NAMED_TO_APPROVE),
+        m(COMPUTE_APPROVAL_NOTE),
+      ].join("\n\n"),
+      confirmTitle: m(msg("Include and take snapshot")),
+    });
+    if (confirmed) await save(exceptions);
+  };
+  return (
+    <View>
+      <Button
+        label={m(
+          msg({
+            context: "button that opens a confirmation, about files that were not saved",
+          })`Save too…`,
+        )}
+        tone="text"
+        compact
+        disabled={pending}
+        onPress={() => void save()}
+      />
+      {error ? (
+        <View layout={{ paddingLeft: 20 }}>
+          <Detail color={theme.danger}>{error}</Detail>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
@@ -251,7 +353,15 @@ function SandboxDetails({
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { targetName: name, connection, ended, savedAtMs, sharedWith = [] } = status;
+  const {
+    targetName: name,
+    connection,
+    ended,
+    leftOut,
+    saveProblem,
+    savedAtMs,
+    sharedWith = [],
+  } = status;
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
   const [other] = sharedWith;
   const sharer = useOptionalAtomValue(
@@ -280,10 +390,22 @@ function SandboxDetails({
         </Detail>
       ))}
       {timeLeft ? <Detail color={theme.muted}>{timeLeft}</Detail> : null}
-      {connection === "ready" && savedAtMs !== undefined ? (
+      {connection === "ready" && saveProblem ? (
+        <Detail color={theme.warningForeground}>
+          {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}
+        </Detail>
+      ) : connection === "ready" && savedAtMs !== undefined ? (
         <Detail color={theme.muted}>
           {m(msg`Files saved ${{ time: savedAtLabel(savedAtMs) }}`)}
         </Detail>
+      ) : null}
+      {connection === "ready" && leftOut ? (
+        <View layout={{ marginLeft: -20 }}>
+          <View layout={{ paddingLeft: 20 }}>
+            <Detail color={theme.warningForeground}>{computeLeftOutLabel(leftOut, m)}</Detail>
+          </View>
+          <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+        </View>
       ) : null}
       {other ? (
         <Detail color={theme.muted}>

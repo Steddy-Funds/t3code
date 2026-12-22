@@ -138,9 +138,11 @@ function Attempt({
               "\n",
             )}
           </Text>
-          {row.warning ? (
-            <Text className="font-sans text-sm text-warning-foreground">{row.warning}</Text>
-          ) : null}
+          {row.warnings?.map((warning) => (
+            <Text key={warning} className="font-sans text-sm text-warning-foreground">
+              {warning}
+            </Text>
+          ))}
         </View>
       ))}
     </View>

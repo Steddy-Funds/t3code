@@ -105,6 +105,12 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
   expect(detail({ changedSinceSave: true })).toContain("no snapshot");
+  const files = ["a", "b", "c", "d", "e", "f"].map(
+    (path) => ({ root: 0, path, reason: "size", sizeBytes: 48 * 1024 ** 2 }) as const,
+  );
+  expect(detail({ ...lost, leftOut: { count: 106, files } })).toBe(
+    "Its files are saved up to Dec 22, 3:10 AM. Lost: a (48 MB), b (48 MB), c (48 MB), d (48 MB), e (48 MB) and 101 more",
+  );
   expect(detail({ savedAtMs: 1, continues: true })).toBe("Your next message starts a new one.");
   expect(detail({ ...lost, continues: true })).toBe(
     "Your next message starts a new one with the files of Dec 22, 3:10 AM.",

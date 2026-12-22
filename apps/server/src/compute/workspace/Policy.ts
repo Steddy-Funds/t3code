@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share synchronous path rules.
+import type { ComputeLeftOut } from "@t3tools/contracts";
 import * as NodePath from "node:path";
 
 import { reviewable, sensitiveName } from "../worker/Files.ts";
@@ -6,7 +7,11 @@ import { reviewable, sensitiveName } from "../worker/Files.ts";
 /** `withheld` never leaves its host. `exception` leaves only when a user approves that exact content. */
 export type PathPolicy = "policy" | "exception" | "withheld";
 
-const largeFile = 32 * 1024 * 1024;
+export type LeftReason = ComputeLeftOut["files"][number]["reason"];
+/** Why a file is an `exception`. */
+export type ExceptionReason = Exclude<LeftReason, "link" | "repository">;
+
+export const largeFile = 32 * 1024 * 1024;
 
 export const validPath = (path: string) =>
   path !== "" &&
@@ -22,13 +27,13 @@ export function namePolicy(path: string): PathPolicy {
   return sensitive.every((part) => reviewable.test(part)) ? "exception" : "withheld";
 }
 
-export function contentPolicy(
+export function exceptionReason(
   path: string,
   file: { readonly sizeBytes: number; readonly hardLinked?: boolean; readonly tracked?: boolean },
-): PathPolicy {
-  const policy = namePolicy(path);
-  if (policy !== "policy") return policy;
-  return file.hardLinked || (file.sizeBytes > largeFile && !file.tracked) ? "exception" : "policy";
+): ExceptionReason | null {
+  if (namePolicy(path) === "exception") return "name";
+  if (file.hardLinked) return "hard_link";
+  return file.sizeBytes > largeFile && !file.tracked ? "size" : null;
 }
 
 /**

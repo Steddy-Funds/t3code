@@ -1,6 +1,7 @@
 import type {
   ComputeBindingStatus,
   ComputeInventory,
+  ComputeLeftOut,
   ComputeResources,
   ComputeSandboxes,
   ComputeSandboxStart,
@@ -16,6 +17,7 @@ import { type M, msg, part, plural } from "gt-i18n";
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
   computeGiB,
+  computeLeftOutNames,
   computeProviderName,
   computeSandboxItems,
   type ComputeSandboxItem,
@@ -339,7 +341,8 @@ export function computeMoveNote(
     connection = "ready",
     move,
     continued,
-  }: Pick<ComputeBindingStatus, "binding" | "connection" | "move" | "continued">,
+    leftOut,
+  }: Pick<ComputeBindingStatus, "binding" | "connection" | "move" | "continued" | "leftOut">,
   machine: string,
   resolve: M,
 ): ComputeMoveNote | null {
@@ -349,16 +352,18 @@ export function computeMoveNote(
       ? {
           kind: "moved",
           title: resolve(msg("Moved to another sandbox")),
-          detail: resolve(
-            msg("Its files came along. Commands and terminals in the old one ended."),
-          ),
+          detail: continued.leftOut
+            ? resolve(
+                msg`Its files came along, except ${{ files: computeLeftOutNames(continued.leftOut, resolve) }}. Commands and terminals in the old one ended.`,
+              )
+            : resolve(msg("Its files came along. Commands and terminals in the old one ended.")),
         }
       : null;
   if (move.problem !== undefined)
     return {
       kind: "failed",
       title: resolve(msg("The thread wasn’t moved")),
-      detail: moveProblem(move.problem, move.unsaved, machine, resolve),
+      detail: moveProblem(move.problem, move.unsaved, leftOut, machine, resolve),
     };
   const moving = (detail: string): ComputeMoveNote => ({
     kind: "moving",
@@ -378,13 +383,16 @@ export function computeMoveNote(
 function moveProblem(
   problem: ComputeStartProblem,
   unsaved: "approval" | "refs" | undefined,
+  leftOut: ComputeLeftOut | undefined,
   machine: string,
   resolve: M,
 ): string {
   switch (problem.reason) {
     case "copy":
       return unsaved === "approval"
-        ? resolve(msg("Some files need your approval first. Take a snapshot to see them."))
+        ? leftOut
+          ? resolve(msg`It would leave behind ${{ files: computeLeftOutNames(leftOut, resolve) }}.`)
+          : resolve(msg("Everything is saved now. You can try again."))
         : unsaved === "refs"
           ? resolve(msg("Its other branches and stashes don’t all fit in a snapshot."))
           : resolve(msg("Its files couldn’t be copied."));
@@ -402,6 +410,13 @@ function moveProblem(
     }
   }
 }
+
+/** What a person who tries a failed move again gives up: the files it just named, if it did. */
+export const computeMoveWithout = ({
+  move,
+  leftOut,
+}: Pick<ComputeBindingStatus, "move" | "leftOut">) =>
+  move?.unsaved === "approval" ? leftOut : move?.withoutFiles;
 
 export const computeAdministratorLabel = (machine: string, resolve: M) =>
   resolve(msg`An administrator of ${{ machine }} can change this.`);

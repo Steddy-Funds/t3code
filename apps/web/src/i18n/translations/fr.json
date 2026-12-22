@@ -25539,7 +25539,6 @@
   "ea9701a295dd2604": "Passer à un autre bac à sable…",
   "8274649e8f0500ce": "Arrêter le bac à sable",
   "c0bf8d98471d1971": "Aucun fil ne pourra plus l’utiliser ensuite. Il ne peut pas être relancé d’ici.",
-  "1087755eb545a70d": "Les instantanés ne peuvent pas enregistrer ces fichiers d’eux-mêmes. Votre réponse vaut pour ces fichiers précis, dans leur état actuel.",
   "f11dbb811dcbab9d": "Inclure et prendre un instantané",
   "78d041e7faab4f71": "Le nouveau bac à sable part du dernier instantané. Les commandes et terminaux en cours s’arrêtent.",
   "1193d16f4eb0caf2": "Déplacer",
@@ -25977,7 +25976,6 @@
   "bc96be4ed92771e4": "Les fichiers sont enregistrés dès qu’aucun tour n’est en cours.",
   "56069298ddf2c497": "Création du nouveau bac à sable.",
   "53ad9a085c8e76d1": "Copie des fichiers.",
-  "e90200d38df2e8ae": "Certains fichiers nécessitent d’abord votre approbation. Prenez un instantané pour les voir.",
   "2dd31b0924611fc5": "Ses autres branches et stashs ne tiennent pas tous dans un instantané.",
   "d94913d1e4836ce3": "Ses fichiers n’ont pas pu être copiés.",
   "5786ad7efb5cfbb9": "Un bac à sable n’a pas répondu.",
@@ -25986,7 +25984,6 @@
   "163a524159ca36fa": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
   "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
   "334c7e4f8021db21": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
-  "af52d5611c054c96": "Prendre un instantané…",
   "09f8b9ac3c89668c": "Le fournisseur est en cours de vidage et n’accepte pas de nouveaux bacs à sable.",
   "41b8518bb202867b": "En cours de vidage",
   "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
@@ -25995,24 +25992,6 @@
   "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus.",
   "b2ad7ce8c6cf5aab": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée.",
   "31510330c09c50fd": "L’arrêt met fin à ce que ces fils y exécutent. Leurs fichiers sont d’abord enregistrés, ce qui peut prendre 10 minutes pour un grand projet. Si quelque chose ne peut pas être enregistré, le bac à sable n’est pas arrêté et vous décidez.",
-  "c1f1149823360813": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Pas arrêté : le travail de ",
-          ["count"],
-          " fil n’a pas pu être enregistré. Un arrêt sans enregistrer fait perdre :"
-        ],
-        "other": [
-          "Pas arrêté : le travail de ",
-          ["count"],
-          " fils n’a pas pu être enregistré. Un arrêt sans enregistrer fait perdre :"
-        ]
-      }
-    ]
-  ],
   "940d60ca8f6eb023": "tout ce qu’il y a fait",
   "ab2a77238dcb6be9": ["tout depuis : ", ["time"]],
   "65fc0d85916969fc": "Arrêter sans enregistrer",
@@ -26102,5 +26081,52 @@
   "48ef92be50724f15": "Masquer",
   "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
   "9fa2c77d640bbcc3": "Relancer dans un nouveau bac à sable…",
-  "cf90ee426e291357": "Ouvrir Machines"
+  "cf90ee426e291357": "Ouvrir Machines",
+  "be85f674c63b8fd6": ["Perdu : ", ["files"]],
+  "aeb62cf21902c7d7": ["Ses fichiers sont enregistrés jusqu’au ", ["time"], "."],
+  "8302ebb1e6910d34": [["path"], " (lien physique)"],
+  "5b19c7fd4d763759": [["path"], " (contient peut-être des identifiants)"],
+  "7188d9b0cf44d096": [["path"], " (lien hors du projet)"],
+  "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
+  "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
+  "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
+  "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
+  "58f04cd10c2f65f4": "Non enregistré",
+  "fa7a39a18dfb8a18": "Rien n’est encore enregistré.",
+  "8c84183b3927b26d": ["Dernier enregistrement : ", ["time"], ". Rien n’a été enregistré depuis."],
+  "5409c95781701899": "Git a des conflits non résolus.",
+  "f59da688682937ad": "Le projet contient un sous-module.",
+  "6ccebdb1e3937eaf": "Plus de 2 Go ont changé.",
+  "3a553710af340ba5": "L’enregistrement échoue à chaque fois.",
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Pas arrêté : une partie du travail de ",
+          ["count"],
+          " fil n’a pas pu être enregistrée. Un arrêt sans enregistrer fait perdre :"
+        ],
+        "other": [
+          "Pas arrêté : une partie du travail de ",
+          ["count"],
+          " fils n’a pas pu être enregistrée. Un arrêt sans enregistrer fait perdre :"
+        ]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], " et tout depuis : ", ["time"]],
+  "db0e30eb994b7a20": [
+    "Ses fichiers ont suivi, sauf ",
+    ["files"],
+    ". Les commandes et terminaux de l’ancien se sont arrêtés."
+  ],
+  "d442b19b5b1051d0": ["Resterait sur place : ", ["files"], "."],
+  "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
+  "04fde8b7f44bbdb9": "Perdu",
+  "a64356a7bd1f1a4d": "Non enregistrés, ceux-ci ne suivent donc pas non plus :",
+  "9ebdff3b117e9934": "Absents de l’instantané, ceux-ci sont donc aussi perdus :",
+  "48d0946c736b25b0": "Enregistrer aussi…",
+  "75d13466f5e7b20b": "Déplacer quand même"
 }

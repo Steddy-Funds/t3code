@@ -196,7 +196,11 @@ export const registrations = Effect.gen(function* () {
                   return stoppedRefusal(status, error.code === "outcome_unknown");
                 }
               }
-              return refusal(name, error);
+              if (error.code !== "denied") return refusal(name, error);
+              const mode = yield* service
+                .authority(actor, { threadId })
+                .pipe(Effect.orElseSucceed(() => undefined));
+              return refusal(name, error, mode);
             });
             return invoke(service, actor, payload, {
               next: queue(threadId),

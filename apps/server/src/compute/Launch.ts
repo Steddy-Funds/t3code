@@ -1,5 +1,6 @@
-import type { ComputeSessionContext, ThreadId } from "@t3tools/contracts";
+import type { ComputeLeftOut, ComputeSessionContext, ThreadId } from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -110,11 +111,70 @@ export function computeInstructions(context: ComputeSessionContext) {
 
 /** What changed under the agent since its last turn, said once. */
 export const newsText = (context: ComputeSessionContext) =>
-  [continuedText(context), endedJobsText(context)].filter(Boolean).join("\n\n");
+  [continuedText(context), leftOutText(context), saveProblemText(context), endedJobsText(context)]
+    .filter(Boolean)
+    .join("\n\n");
+
+const leftReasons = {
+  size: "a new file over 32 MB",
+  hard_link: "it has a second name on the disk, a hard link",
+  name: "its name suggests logins",
+  link: "a symbolic link that leads out of the project or to a file T3 keeps back",
+  repository: "a Git repository of its own",
+};
+
+function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
+  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes }) => {
+    const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
+    return `- ${roots[root] ?? "."}/${path}${size}: ${leftReasons[reason]}`;
+  });
+  return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
+    "\n",
+  );
+}
+
+/** Said once for each file. */
+function leftOutText({ leftOut, binding }: ComputeSessionContext) {
+  if (!leftOut) return "";
+  const has = (...reasons: ReadonlyArray<keyof typeof leftReasons>) =>
+    leftOut.files.some(({ reason }) => reasons.includes(reason));
+  return [
+    `T3 saves this sandbox after each turn, and these are not in the save. They are lost when the sandbox ends:\n${leftList(leftOut, binding.roots)}`,
+    has("size", "hard_link", "name")
+      ? "Commit a file that belongs to the project: `git add` alone is not enough, but what is committed is always saved. Let Git ignore one that can be made again. Tell the user about any other one, because they can have it saved too."
+      : "",
+    has("link", "repository")
+      ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+const saveProblems = {
+  merge:
+    "because a merge, rebase, cherry-pick or stash is unfinished: Git still lists conflicts. If it is yours, resolve and commit it, or abort it, first. If you leave it as it is, tell the user that this work isn't saved until it ends.",
+  submodule:
+    "because the project now has a submodule. Take it out again, or tell the user that this work can't be saved.",
+  size: "because more than 2 GB has changed. Let Git ignore what can be made again, or delete it.",
+};
+
+/** Said once for each cause. */
+function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
+  if (!saveProblem || saveProblem.reason === "other") return "";
+  const since =
+    savedAtMs === undefined
+      ? "Nothing in this sandbox is saved"
+      : `Nothing in this sandbox since ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))} is saved`;
+  return `${since}, ${saveProblems[saveProblem.reason]} All of it is lost when the sandbox ends.`;
+}
 
 function continuedText({ continued, binding, sandboxName, hostName }: ComputeSessionContext) {
   if (!continued) return "";
-  const { savedAtMs, withheldCount, refsLeft } = continued;
+  const { savedAtMs, withheldCount, refsLeft, leftOut } = continued;
+  const left = leftOut
+    ? `These could not be saved and stayed behind:\n${leftList(leftOut, binding.roots)}\n`
+    : "";
   const withheld = withheldCount
     ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out for a name that suggests credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
     : "";
@@ -123,6 +183,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
       `T3 moved this thread to another sandbox: ${sandboxName ?? "a new one"} (${binding.provider}${hostName ? `, on ${hostName}` : ""}). Its files, commits, local branches and stashes came along, uncommitted changes included. They are now in ${binding.roots.join(", ")}, wherever they were before.`,
       "Every command and service of the old one has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
       withheld,
+      left,
       "Install and start again what you still need.",
     ]
       .filter(Boolean)
@@ -138,6 +199,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
       ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
       : "",
     withheld,
+    left,
     "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
   ]
     .filter(Boolean)

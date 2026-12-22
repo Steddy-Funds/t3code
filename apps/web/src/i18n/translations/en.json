@@ -25104,7 +25104,6 @@
   "ea9701a295dd2604": "Move to another sandbox…",
   "8274649e8f0500ce": "Stop sandbox",
   "c0bf8d98471d1971": "No thread can use it afterwards. It cannot be started again from here.",
-  "1087755eb545a70d": "They are outside what snapshots may save on their own. Your answer covers these exact files as they are now.",
   "f11dbb811dcbab9d": "Include and take snapshot",
   "78d041e7faab4f71": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "1193d16f4eb0caf2": "Move",
@@ -25507,7 +25506,6 @@
   "bc96be4ed92771e4": "It saves the files once no turn is running.",
   "56069298ddf2c497": "Creating the new sandbox.",
   "53ad9a085c8e76d1": "Copying the files.",
-  "e90200d38df2e8ae": "Some files need your approval first. Take a snapshot to see them.",
   "2dd31b0924611fc5": "Its other branches and stashes don’t all fit in a snapshot.",
   "d94913d1e4836ce3": "Its files couldn’t be copied.",
   "5786ad7efb5cfbb9": "A sandbox didn’t answer.",
@@ -25516,7 +25514,6 @@
   "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "af52d5611c054c96": "Take snapshot…",
   "09f8b9ac3c89668c": "The provider is being emptied and takes no new sandboxes.",
   "41b8518bb202867b": "Emptying",
   "1d943aa083cb9b14": "The provider is being emptied",
@@ -25525,24 +25522,6 @@
   "bb4d0c3327ec1af6": "New threads start on the machine while you empty the provider above.",
   "b2ad7ce8c6cf5aab": "Not stopped: some of the work in that sandbox couldn’t be saved.",
   "31510330c09c50fd": "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
-  "c1f1149823360813": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Not stopped: the work of ",
-          ["count"],
-          " thread couldn’t be saved. Stopping without saving loses:"
-        ],
-        "other": [
-          "Not stopped: the work of ",
-          ["count"],
-          " threads couldn’t be saved. Stopping without saving loses:"
-        ]
-      }
-    ]
-  ],
   "940d60ca8f6eb023": "everything it did there",
   "ab2a77238dcb6be9": ["everything since ", ["time"]],
   "65fc0d85916969fc": "Stop without saving",
@@ -25632,5 +25611,52 @@
   "48ef92be50724f15": "Hide",
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "9fa2c77d640bbcc3": "Run again in a new sandbox…",
-  "cf90ee426e291357": "Open Machines"
+  "cf90ee426e291357": "Open Machines",
+  "be85f674c63b8fd6": ["Lost: ", ["files"]],
+  "aeb62cf21902c7d7": ["Its files are saved up to ", ["time"], "."],
+  "8302ebb1e6910d34": [["path"], " (hard link)"],
+  "5b19c7fd4d763759": [["path"], " (may hold credentials)"],
+  "7188d9b0cf44d096": [["path"], " (link out of the project)"],
+  "2ae0552a98ff6f63": [["path"], " (Git repository)"],
+  "e529ba0c9beace3e": [["named"], " and ", ["rest"], " more"],
+  "8399de6a2107ddae": ["Not saved: ", ["files"]],
+  "28f8d4235d16305e": "A large file is also saved when it changes later. Any other file is saved only as it is now.",
+  "58f04cd10c2f65f4": "Not saved",
+  "fa7a39a18dfb8a18": "Nothing is saved yet.",
+  "8c84183b3927b26d": ["Nothing has been saved since ", ["time"], "."],
+  "5409c95781701899": "Git has unresolved conflicts.",
+  "f59da688682937ad": "The project has a submodule.",
+  "6ccebdb1e3937eaf": "More than 2 GB has changed.",
+  "3a553710af340ba5": "Saving keeps failing.",
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Not stopped: some work of ",
+          ["count"],
+          " thread couldn’t be saved. Stopping without saving loses:"
+        ],
+        "other": [
+          "Not stopped: some work of ",
+          ["count"],
+          " threads couldn’t be saved. Stopping without saving loses:"
+        ]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], ", and everything since ", ["time"]],
+  "db0e30eb994b7a20": [
+    "Its files came along, except ",
+    ["files"],
+    ". Commands and terminals in the old one ended."
+  ],
+  "d442b19b5b1051d0": ["It would leave behind ", ["files"], "."],
+  "03026405cab70e81": "Everything is saved now. You can try again.",
+  "04fde8b7f44bbdb9": "Lost",
+  "a64356a7bd1f1a4d": "Not saved, so these don’t come along either:",
+  "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
+  "48d0946c736b25b0": "Save too…",
+  "75d13466f5e7b20b": "Move anyway"
 }

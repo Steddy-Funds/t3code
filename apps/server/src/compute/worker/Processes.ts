@@ -69,6 +69,8 @@ export function signalProcess(pid: number, signal: NodeJS.Signals) {
 export interface JobAccount {
   readonly uid: number;
   readonly gid: number;
+  /** Docker's, where jobs may use it. Whoever is in it can become root. */
+  readonly docker?: number;
   readonly home: string;
   /** Where its jobs look for programs. Root never does: a job may be able to write there. */
   readonly path: string;
@@ -128,12 +130,12 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
   };
 }
 
-/** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
-export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command => [
+/** Starts a command as the job account, for good: no groups but Docker's, and no way to gain privileges. */
+export const asAccount = ({ uid, gid, docker }: JobAccount, command: Command): Command => [
   "setpriv",
   `--reuid=${uid}`,
   `--regid=${gid}`,
-  "--clear-groups",
+  docker === undefined ? "--clear-groups" : `--groups=${docker}`,
   "--no-new-privs",
   "--",
   ...command,

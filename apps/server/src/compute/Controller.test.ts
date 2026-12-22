@@ -879,6 +879,33 @@ it.effect("starts a thread in a sandbox by the setting alone, and runs its comma
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps a sandbox with Docker to the thread it was made for", () =>
+  Effect.gen(function* () {
+    const { service, start, state } = yield* bySetting();
+    yield* start;
+    const { binding } = yield* service.binding(owner, { threadId });
+    const guestId = ThreadId.make("guest");
+    const guest: ComputeActor = { kind: "thread", threadId: guestId };
+    const total = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
+    const sample = { sampledAtMs: now + 1, receivedAtMs: now, total, available: total };
+    state.targets = state.targets.map((row) => ({ ...row, sample }));
+    assert.lengthOf(yield* service.list(guest, { threadId: guestId }), 1);
+    state.targets = state.targets.map((row) => ({ ...row, docker: true as const }));
+    yield* service.list(owner, { threadId });
+    assert.deepEqual(yield* service.list(guest, { threadId: guestId }), []);
+    const refused = yield* service
+      .bind(guest, {
+        threadId: guestId,
+        clientRequestId: "join",
+        expectedRevision: 0,
+        target: binding?.target ?? assert.fail("the first thread has its sandbox"),
+        source: bind.source,
+      })
+      .pipe(Effect.flip);
+    assert.equal(refused.code, "denied");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["free", "hourly"] as const)(
   "lets another thread use a %s sandbox the setting made while it has room",
   (price) =>

@@ -298,6 +298,7 @@ export function bindings(
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
+      ...(sandbox?.docker && { docker: true }),
       ...(host && { hostName: host.name }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(inherited &&

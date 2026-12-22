@@ -394,7 +394,7 @@ export function capacity(
     actor: ComputeActor,
     input: ComputeCreateInput,
   ) {
-    const { threadId, adapterId, product, ttlSeconds } = input;
+    const { threadId, adapterId, product, docker, ttlSeconds } = input;
     const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
@@ -426,6 +426,7 @@ export function capacity(
             state: "dispatched",
             adapterId,
             product,
+            ...(docker && { docker }),
             quote,
           }),
         );
@@ -435,6 +436,7 @@ export function capacity(
           adapterId,
           product,
           resources,
+          ...(docker && { docker }),
           ttlSeconds,
           maxCostMicros: quote.reservedMicros,
           validUntilMs: quote.validUntilMs,
@@ -464,7 +466,7 @@ export function capacity(
     id: ComputeOperationId,
   ) {
     const { value: receipt } = yield* required(yield* store.operations.get(id), "idempotency");
-    const { threadId, adapterId, product, quote, namespace, state, target } = receipt;
+    const { threadId, adapterId, product, docker, quote, namespace, state, target } = receipt;
     if (target) return yield* getTarget(store, target);
     if (state === "failed") return null;
     if (state !== "unknown" || !threadId || !adapterId || !product || !quote)
@@ -476,6 +478,7 @@ export function capacity(
       adapterId,
       product,
       resources: quote.resources,
+      ...(docker && { docker }),
       ttlSeconds: quote.ttlSeconds,
       maxCostMicros: quote.reservedMicros,
       validUntilMs: quote.validUntilMs,

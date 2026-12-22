@@ -70,6 +70,7 @@ export const ComputeReceipt = Schema.Struct({
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   product: Schema.optionalKey(TrimmedNonEmptyString),
+  docker: Schema.optionalKey(Schema.Literal(true)),
   target: Schema.optionalKey(ComputeTargetRef),
   holdId: Schema.optionalKey(ComputeHoldId),
   jobId: Schema.optionalKey(ComputeJobId),

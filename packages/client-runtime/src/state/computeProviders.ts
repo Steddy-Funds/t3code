@@ -108,7 +108,7 @@ export const computeChosenSizes = (
 /** Said wherever Docker Sandboxes is turned on, since `computeNewProvider` asks for it. */
 export const computeClosesBrowser = (machine: string, resolve: M) =>
   resolve(
-    msg`Sandboxes on ${{ machine }} can then no longer open pages in its browser, also those you make yourself.`,
+    msg`Sandboxes on ${{ machine }} can then no longer open pages in its browser, including those you make yourself.`,
   );
 
 /** A new provider, as the server takes it. The first one brings the limits for everything. */

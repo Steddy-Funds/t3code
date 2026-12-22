@@ -242,18 +242,12 @@ function startText(
   const { commit, follows, behind = 0, ahead = 0 } = starts;
   const apart = [behind && `${behind} behind`, ahead && `${ahead} ahead of`].filter(Boolean);
   const away = apart.join(" and ") || "level with";
-  const newest =
-    baseRef === follows
-      ? ""
-      : ownWorktree
-        ? ` If the work needs what is newer in ${follows}, fetch and merge it here, then call again.`
-        : ` If the work needs what is newer in ${follows}, call again with baseRef \`${follows}\`.`;
   return [
     ownWorktree
       ? "Commits made in the sandbox come back on a new branch, so a pull request that is open from this worktree's branch does not get them."
       : "",
     follows
-      ? `The sandbox starts from ${commit}, which is ${away} ${follows} as this machine last fetched it. Nothing can be fetched in the sandbox.${behind ? newest : ""}`
+      ? `The sandbox starts from ${commit}, which is ${away} ${follows} as this machine last fetched it. Nothing can be fetched in the sandbox.`
       : `The sandbox starts from ${commit}. Nothing can be fetched there.`,
     ahead && !ownWorktree && baseRef === undefined
       ? "The commits it is ahead can be the user's own."
@@ -267,6 +261,20 @@ function startText(
       ? `The project's folder has ${commitsLeft === 1 ? "1 commit" : `${commitsLeft} commits`} that ${baseRef} lacks. They stay there and can be the user's own.`
       : "",
   ].filter(Boolean);
+}
+
+/** Said last: after "end this turn now" nobody reads back to an exception. */
+function newerText(
+  { starts: { follows, behind }, ownWorktree }: Extract<SandboxMove, { starts: unknown }>,
+  baseRef: string | undefined,
+) {
+  if (!behind || baseRef === follows) return [];
+  const again = ownWorktree
+    ? "fetch and merge it here, then call again"
+    : `call again with baseRef \`${follows}\``;
+  return [
+    `But first: if the work needs what is newer in ${follows}, or you can't tell, ${again} before you end this turn.`,
+  ];
 }
 
 /** What the agent hears once its thread's first sandbox is on the way. */
@@ -284,7 +292,12 @@ export function firstSandboxAnswer(
     ...(stays.length && {
       staysHere: { uncommitted: stays.length, files: stays.slice(0, NAMED_FILES) },
     }),
-    next: [...(replaces ? [REPLACED] : []), ...startText(move, baseRef), asked.next].join(" "),
+    next: [
+      ...(replaces ? [REPLACED] : []),
+      ...startText(move, baseRef),
+      asked.next,
+      ...newerText(move, baseRef),
+    ].join(" "),
   };
 }
 
@@ -355,7 +368,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no smaller one that fits, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),

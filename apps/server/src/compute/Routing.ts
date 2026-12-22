@@ -338,13 +338,16 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
   yield* settleEnded(store);
 }, publicResult);
 
+/** How long work waits for a sandbox that T3 is connecting to. */
+export const CONNECTION_WAIT_MS = 30_000;
+
 /** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */
 export const awaitConnection = Effect.fn("ComputeController.awaitConnection")(function* (
   ports: ControllerPorts,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
   target: ComputeTargetRef,
 ) {
-  const until = (yield* Clock.currentTimeMillis) + 30_000;
+  const until = (yield* Clock.currentTimeMillis) + CONNECTION_WAIT_MS;
   while (true) {
     const now = yield* Clock.currentTimeMillis;
     const row = yield* ports.store.targets.get(target.targetId);

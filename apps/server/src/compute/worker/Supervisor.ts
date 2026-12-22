@@ -389,7 +389,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         try: async () => {
           const held = await limited(plain, resources);
           if (!account) return held;
-          job.group = await makeJobGroup(job.marker, resources.memoryBytes);
+          job.group = await makeJobGroup(account.name, job.marker, resources.memoryBytes);
           return job.group.enter(held);
         },
         catch: () => failure("unavailable", "quota"),

@@ -6,6 +6,7 @@ import {
   computeMoving,
   computeProviderName,
   computeReservesAnother,
+  computeStartPriceLabel,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
@@ -382,6 +383,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
             ...(next.hourlyMicros > 0
               ? [computeCostLabel({ kind: "metered", hourlyMicros: next.hourlyMicros }, m)]
               : []),
+            ...(next.startMicros ? [computeStartPriceLabel(next.startMicros, m)] : []),
           ].join(" · ")}
         </Line>
       ) : null}

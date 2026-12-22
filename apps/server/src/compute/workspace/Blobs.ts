@@ -38,9 +38,21 @@ export interface Blobs {
     bytes: Uint8Array,
     final: boolean,
   ) => Promise<void>;
-  /** Removes everything else, or only what is older than `beforeMs`. */
+  /** Removes everything else, or only what is older than `beforeMs`. What `besidePack` names stays with its pack. */
   readonly retain: (ids: ReadonlySet<ComputeDigest>, beforeMs?: number) => Promise<void>;
 }
+
+/** Made from a pack once, since a large one takes many seconds: the ids of what it holds, and its index. */
+export const besidePack = (pack: string) => ({ ids: `${pack}.ids`, index: `${pack}.idx` });
+
+/** Neither name may be written to afterwards. */
+export const linkFile = (from: string, to: string) =>
+  NodeFSP.link(from, to).catch(async (error: unknown) => {
+    if (isMissing(error)) throw error;
+    // Not every file system has links.
+    await NodeFSP.copyFile(from, `${to}.part`);
+    await NodeFSP.rename(`${to}.part`, to);
+  });
 
 export const isMissing = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -183,7 +195,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     },
     retain: async (ids, beforeMs = Infinity) => {
       for (const name of await NodeFSP.readdir(directory)) {
-        if (ids.has(name)) continue;
+        if (ids.has(name.replace(/\.id[sx]$/, ""))) continue;
         const file = NodePath.join(directory, name);
         const stats = await NodeFSP.stat(file).catch(() => null);
         if (stats && stats.mtimeMs < beforeMs) await NodeFSP.rm(file, { force: true });

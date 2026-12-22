@@ -1,22 +1,32 @@
-import type {
-  ComputeAdapter,
-  ComputeEligibility,
-  ComputeFailure,
-  ComputeListInput,
-  ComputeProvider,
-  ComputeResources,
-  ComputeTargetRef,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapter,
+  type ComputeCreateGrant,
+  type ComputeEligibility,
+  type ComputeFailure,
+  type ComputeListInput,
+  type ComputeProvider,
+  type ComputeResources,
+  type ComputeTargetRef,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox, startProblem } from "./Allowance.ts";
+import { nextSandbox, productSize, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { isUnasked, pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import {
+  isUnasked,
+  pickedProvider,
+  publicResult,
+  readBinding,
+  ref,
+  sameTarget,
+  type Store,
+} from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
-import { inventoryView } from "./Placement.ts";
+import { dimensions, fits, inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import type { sharing, Shortage } from "./Sharing.ts";
 import { AMOUNT, cannotStart, UNIT } from "./Start.ts";
@@ -72,10 +82,36 @@ export interface ComputeAdvice {
         readonly ttlSeconds: number;
         readonly hourlyUsd: number;
         readonly maxCostMicros: number;
+        /** The start itself costs money, besides `maxCostMicros`. */
+        readonly startUsd?: number;
+        readonly maxStartMicros?: number;
+        readonly note?: string;
         /** Its project has Docker in the sandboxes T3 makes. */
         readonly docker?: true;
       };
 }
+
+/** Those of `rights` that can make a sandbox with this much. */
+const holding = Effect.fn("ComputeAdvice.holding")(function* (
+  store: Store,
+  rights: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+  needed: ComputeResources,
+) {
+  const quota = (yield* store.budget.get(1))?.value.policy.quota;
+  const able = yield* Effect.forEach(rights, (right) =>
+    Effect.map(store.adapters.get(right.adapterId), (adapter) => ({
+      ...right,
+      products: right.products.filter((product) => {
+        // Its own server knows its limits.
+        if (adapter?.value.provider === COMPUTE_MACHINE) return true;
+        if (quota && !fits(needed, quota)) return false;
+        const size = adapter && productSize(adapter.value.provider, product);
+        return !size || fits(needed, { ...needed, ...size });
+      }),
+    })),
+  );
+  return able.filter(({ products }) => products.length);
+});
 
 /** What T3 would choose for a thread, best first, and what a new sandbox would cost it. */
 export function advice(
@@ -140,14 +176,22 @@ export function advice(
         ? [grant.scope]
         : [],
     );
+    const running = { sandboxes, ...(full.length && { full }) };
+    const needed = input.resources;
+    const able = needed ? yield* holding(store, rights, needed) : rights;
+    if (needed && rights.length && !able.length) {
+      const [cpus, memory, disk] = dimensions.map((key) => AMOUNT[key](needed[key]));
+      const problem = `No sandbox you may create has ${cpus} CPUs, ${memory} GB of memory and ${disk} GB of disk.`;
+      return { ...running, new: { problem } };
+    }
     // Only those T3 starts by itself are joined.
     const next = yield* nextSandbox(ports, threadId, {
-      rights,
+      rights: able,
       alone: true,
+      needed,
       against: (adapter) =>
         startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
     });
-    const running = { sandboxes, ...(full.length && { full }) };
     if (!next) return running;
     if ("problem" in next)
       return { ...running, new: { problem: cannotStart(next.problem).message } };
@@ -164,6 +208,11 @@ export function advice(
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
         ...(docker && { docker: true as const }),
+        ...(next.startMicros !== undefined && {
+          startUsd: usd(next.startMicros),
+          maxStartMicros: next.startMicros,
+          note: "The provider's plan has no included start left, so starting this one costs `startUsd` beyond its hours. The user allows that, and `maxStartMicros` in create_compute accepts it. Where a sandbox above has room, use it instead.",
+        }),
       },
     };
   }, publicResult);

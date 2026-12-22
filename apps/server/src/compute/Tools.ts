@@ -39,7 +39,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
 import { childrenProblem, noWayBackProblem, noWayBackText, oneWayProblem } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
-import { NOT_A_SANDBOX } from "./Refusals.ts";
+import { NOT_A_SANDBOX, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -203,7 +203,7 @@ export const computeTools = [
     ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
-        status: service.binding(actor, input),
+        status: Effect.map(service.binding(actor, input), statusForAgent),
         authorized: service.authorized(actor, input),
         savedValues: service.savedValues(actor, input),
         machines: service.machines(actor, input),
@@ -211,7 +211,7 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
+    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox runs in that one while it has room, so choose none for it. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
   ),

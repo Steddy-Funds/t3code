@@ -998,6 +998,8 @@ const WorktreeLaunchStrategy = Schema.Struct({
   /** The branch its pull request goes to, where `baseRef` names a commit. */
   mergesInto: Schema.optional(GitRefName),
   sandboxAdapterId,
+  /** Only for a sandbox: it joins none that runs. */
+  newSandbox: Schema.optional(Schema.Literal(true)),
 });
 
 const ExistingWorkspaceLaunchStrategies = [

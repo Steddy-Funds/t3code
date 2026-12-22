@@ -1,7 +1,8 @@
 import { failure } from "../Core.ts";
 import { exportBase } from "./Base.ts";
 import type { Blobs } from "./Blobs.ts";
-import { gitLine, gitRecords, type GitOptions } from "./Git.ts";
+import { gitLine, gitRecords, keptIds, objectSizes, type GitOptions } from "./Git.ts";
+import type { WorkspaceBase } from "./Manifest.ts";
 import { headEntries, withheldPaths } from "./Tree.ts";
 
 const commitOf = async (options: GitOptions, name: string) => {
@@ -12,8 +13,25 @@ const commitOf = async (options: GitOptions, name: string) => {
   return commit || null;
 };
 
-/** Reads Git objects only. The checkout, its index and its config stay out of it. */
-export async function importRevision(cwd: string, revision: string, blobs: Blobs, name?: string) {
+/** Whether the repository in `cwd` has all that is in the pack. A pack without a list has no answer. */
+export async function hasPacked(cwd: string, pack: string) {
+  const ids = await keptIds(pack);
+  if (!ids) return false;
+  const here = await objectSizes([], { cwd, input: [...ids].join("\n") });
+  return [...ids].every((id) => here.has(id));
+}
+
+/**
+ * Reads Git objects only. The checkout, its index and its config stay out of it. Beside `earlier`,
+ * which the sandbox has, only what that lacks is packed.
+ */
+export async function importRevision(
+  cwd: string,
+  revision: string,
+  blobs: Blobs,
+  name?: string,
+  earlier: WorkspaceBase["pack"] = null,
+) {
   const options: GitOptions = { cwd };
   const commit = await commitOf(options, revision);
   if (!commit) throw failure("not_found", "workspace");
@@ -25,7 +43,7 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
     (commit === (await commitOf(options, "HEAD"))
       ? await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], { ...options, allow: [1] })
       : null);
-  const base = await exportBase(options, commit, branch, blobs);
+  const base = await exportBase(options, commit, branch, blobs, { earlier });
   return { base, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
 }
 

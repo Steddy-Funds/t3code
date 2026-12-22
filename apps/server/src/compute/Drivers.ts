@@ -78,6 +78,8 @@ const Managed = Schema.Struct({
   cost: ComputeReuseCost,
   /** The boot T3 first reached it in. Another one means that it stopped in between. */
   bootId: Schema.optionalKey(Schema.String),
+  /** What its create was marked with. */
+  mark: Schema.optionalKey(Schema.String),
 });
 type Managed = typeof Managed.Type;
 
@@ -719,6 +721,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       ...(docker && { docker }),
       expiresAtMs,
       cost,
+      ...(row.claim && { mark: row.claim }),
     };
     managed.set(targetId, sandbox);
     if (row.claim) claims.delete(row.claim);
@@ -790,7 +793,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       return found.flat();
     }),
 
-    create: Effect.fn("ComputeDrivers.create")(function* (route, input) {
+    create: Effect.fn("ComputeDrivers.create")(function* (route, input, pay) {
       const { adapterId } = route.adapter;
       yield* stored;
       const provider = yield* supported(route, "create");
@@ -807,19 +810,23 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       let sent = false;
       creating.add(mark);
       const row = yield* provider
-        .create(input, ttlSeconds, (name) =>
-          Effect.gen(function* () {
-            // An earlier create with this mark may still be under way at the provider.
-            if (claims.has(name)) return yield* failure("request_conflict", "idempotency");
-            const claim: Claim = { adapterId, name, expiresAtMs };
-            claims.set(name, claim);
-            yield* save.pipe(
-              Effect.tapError(() => Effect.sync(() => claims.delete(name))),
-              Effect.mapError(() => noStorage),
-            );
-            yield* expireClaim(claim);
-            sent = true;
-          }),
+        .create(
+          input,
+          ttlSeconds,
+          (name) =>
+            Effect.gen(function* () {
+              // An earlier create with this mark may still be under way at the provider.
+              if (claims.has(name)) return yield* failure("request_conflict", "idempotency");
+              const claim: Claim = { adapterId, name, expiresAtMs };
+              claims.set(name, claim);
+              yield* save.pipe(
+                Effect.tapError(() => Effect.sync(() => claims.delete(name))),
+                Effect.mapError(() => noStorage),
+              );
+              yield* expireClaim(claim);
+              sent = true;
+            }),
+          pay,
         )
         .pipe(
           // Alone, `unavailable` reads as a lost answer and would keep the money reserved.
@@ -892,7 +899,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
             : Effect.void;
         }),
       );
-      return found ?? (yield* none);
+      if (found) return found;
+      const sent = [...managed.values()].some((sandbox) => sandbox.mark === mark);
+      return yield* sent ? none : failure("not_found", "storage");
     }),
 
     stop: Effect.fn("ComputeDrivers.stop")(function* (route, target) {

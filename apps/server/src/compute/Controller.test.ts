@@ -99,7 +99,7 @@ import { extension, type Refusals } from "./Extension.ts";
 import { emptying } from "./Emptying.ts";
 import { newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
-import { SHARED_SIZE } from "./Limits.ts";
+import { SHARED_SIZES } from "./Limits.ts";
 import { rawTarget } from "./Policy.ts";
 import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -288,6 +288,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     own: false,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
+    /** While a start that costs money waits for its turn. */
+    whileWaiting: Effect.void,
     createdName: "created",
     withoutDocker: false,
     createdSample: sample,
@@ -367,10 +369,17 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unlisted) return yield* failure("unavailable", "provider");
         return state.targets.filter((t) => t.adapterId === route.adapter.adapterId);
       }),
-    create: ({ adapter: { provider } }, input) =>
+    create: ({ adapter: { provider, adapterId } }, input, pay) =>
       Effect.gen(function* (): Effect.fn.Return<ComputeSandboxTarget, ComputeFailure> {
         calls.push("create");
         yield* state.whileCreating;
+        const micros = added.prices.get(added.accounts.get(adapterId) ?? "machine");
+        if (micros !== undefined && pay) {
+          yield* pay({ extraStart: { micros } }, false);
+          yield* state.whileWaiting;
+          yield* pay({ extraStart: { micros } }, true);
+          calls.push(`paid for ${input.product}`);
+        }
         if (state.unknown || state.silent === provider)
           return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
@@ -1009,6 +1018,48 @@ it.effect("tells a thread what the user lets it create while nothing is made wit
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("suggests a new sandbox that has what was asked for, and says when none does", () =>
+  Effect.gen(function* () {
+    const { service, store } = yield* fixture([]);
+    const { value: grant } = (yield* store.grants.get(ComputeGrantId.make("new")))!;
+    const { adapterId } = boat;
+    const products = ["small", "default"];
+    const policy = {
+      ...budget.policy,
+      endsAtMs: now + 3_600_000,
+      maxTtlSeconds: 600,
+      quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB },
+      rates: [
+        ...budget.policy.rates,
+        ...products.map((product, index) => ({ adapterId, product, hourlyMicros: index + 1 })),
+      ],
+    };
+    yield* service.setBudget(admin, { ...budget, policy });
+    const suggested = (cpus: number, gib: number, disk: number) =>
+      service
+        .advise(owner, {
+          threadId,
+          resources: { cpuMillicores: cpus * 1000, memoryBytes: gib * GIB, diskBytes: disk * GIB },
+        })
+        .pipe(Effect.map((advised) => advised.new));
+    assert.deepInclude(yield* suggested(1, 6, 20), {
+      provider: "sbx",
+      resources: { cpuMillicores: 2000, memoryBytes: 6 * GIB, diskBytes: 20 * GIB },
+    });
+    yield* revokeCreate(store);
+    yield* store.grants.insert({
+      ...grant,
+      grantId: ComputeGrantId.make("new at Boat"),
+      scope: { kind: "create", adapterId, products },
+    });
+    assert.deepInclude(yield* suggested(2, 4, 10), { product: "small" });
+    assert.deepInclude(yield* suggested(4, 8, 10), { product: "default" });
+    assert.deepEqual(yield* suggested(8, 16, 10), {
+      problem: "No sandbox you may create has 8 CPUs, 16 GB of memory and 10 GB of disk.",
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("requires a grant and priced budget, rounds up, and replays one explicit creation", () =>
   Effect.gen(function* () {
     const { service, calls, state, store } = yield* fixture([]);
@@ -1168,7 +1219,7 @@ it.effect("starts a thread with the Docker and the size of its project, or says 
     const next = yield* store.targets.get(ComputeTargetId.make("next"));
     assert.equal(next?.value.status, "running");
     assert.isUndefined(next?.value.docker);
-    assert.deepInclude(yield* made, SHARED_SIZE);
+    assert.deepInclude(yield* made, SHARED_SIZES[0]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1642,12 +1693,15 @@ it.effect.each(["sbx", "boat"] as const)(
         yield* start(task);
         before = thread;
       }
-      assert.equal(calls.filter((call) => call === "create").length, 2);
+      // Docker's has 8 CPU and 16 GB. For Boat only the half of that has a price.
+      assert.equal(calls.filter((call) => call === "create").length, provider === "sbx" ? 1 : 2);
     }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
-  ["whole", {}, "default"],
+  ["whole", {}, "large"],
+  ["no price for the large one", {}, "default"],
+  ["most of what is left to spend", { capMicros: 319 }, "default"],
   ["the cap", { capMicros: 40 }, "small"],
   [
     "the CPUs",
@@ -1663,6 +1717,11 @@ it.effect.each([
     "three projects",
     { quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB } },
     "default",
+  ],
+  [
+    "one more of the least",
+    { quota: { cpuMillicores: 10_000, memoryBytes: 20 * GIB, diskBytes: 100 * GIB } },
+    "large",
   ],
 ] as const)(
   "makes a sandbox for several threads, or a smaller one where the limits need it: %s",
@@ -1680,9 +1739,11 @@ it.effect.each([
           ...limits,
           revision: 3,
           rates: [
+            { adapterId, product: "xlarge", hourlyMicros: 41 },
+            { adapterId, product: "large", hourlyMicros: 40 },
             { adapterId, product: "default", hourlyMicros: 20 },
             { adapterId, product: "small", hourlyMicros: 10 },
-          ],
+          ].filter(({ product: one }) => one !== "large" || why !== "no price for the large one"),
           createWithoutAsking: [adapterId],
         },
       });
@@ -1707,12 +1768,12 @@ it.effect.each([
       );
       assert.deepEqual(yield* products, why === "two projects" ? ["small", "small"] : [product]);
       if (product === "small") return;
-      const names = yield* Effect.forEach(["second", "third", "fourth"], (id) =>
-        start(ThreadId.make(id)),
-      );
-      // Boat itself takes the room of the fourth.
-      assert.deepEqual(names, ["box 1", "box 1", "box 2"]);
-      if (why === "whole") return;
+      // Boat itself takes the room of one more.
+      const beside = product === "large" ? 6 : 2;
+      for (let i = 0; i < beside; i++)
+        assert.equal(yield* start(ThreadId.make(`beside ${i}`)), "box 1");
+      assert.equal(yield* start(ThreadId.make("another")), "box 2");
+      if (why !== "three projects") return;
       assert.equal(yield* start(ThreadId.make("fifth")), "box 3");
       assert.deepEqual(yield* products, ["default", "small", "small"]);
     }).pipe(Effect.provide(layer)),
@@ -1771,6 +1832,22 @@ it.effect("starts a task in its parent's sandbox, also when another one is fulle
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["free", "paid by the hour"] as const)(
+  "starts a task in a sandbox its parent made itself, where no other thread is sent: %s",
+  (cost) =>
+    Effect.gen(function* () {
+      const { service, start, state, store } = yield* roomy;
+      if (cost !== "free") state.hourlyMicros = 2;
+      const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
+      const made = yield* service.create(owner, input);
+      yield* service.bind(owner, { ...bind, target: ref(made) });
+      yield* store.delegations.insert(childOf(threadId, otherId));
+      assert.equal(yield* start(otherId), "box 1");
+      assert.equal(yield* start(thirdId), "box 2");
+      assert.equal(yield* start(fourthId), "box 2");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   "other project",
   "full",
@@ -1787,6 +1864,7 @@ it.effect.each([
   (why) =>
     Effect.gen(function* () {
       const { service, start, state, store } = yield* roomy;
+      if (why === "too small") state.project = { docker: false, size: "medium" };
       yield* start(threadId);
       if (why === "no Docker") state.project = { docker: true, size: "standard" };
       if (why === "too small") state.project = { docker: false, size: "large" };
@@ -1840,6 +1918,59 @@ it.effect.each([
       }
       yield* service.list(owner, { threadId });
       assert.equal(yield* start(thirdId), "box 2");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["comes back", "stays away", "had no room"] as const)(
+  "has a thread that starts right after a restart wait for a shared sandbox: one that %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { start, state, store, ports, calls } = yield* roomy;
+      yield* start(threadId);
+      if (how === "had no room") {
+        state.inTurn = true;
+        yield* start(thirdId);
+      }
+      const running = state.targets;
+      yield* TestClock.adjust("1 second");
+      const connecting = { channelReady: false, connection: "connecting", sample: null } as const;
+      state.targets = running.map((row) => ({ ...row, ...connecting, lastPingAtMs: null }));
+      yield* store.transaction(recoverPreparations(store));
+      const before = yield* Clock.currentTimeMillis;
+      let createdAt = before;
+      const { whileCreating } = state;
+      state.whileCreating = Effect.gen(function* () {
+        yield* whileCreating;
+        createdAt = yield* Clock.currentTimeMillis;
+        const read = { sampledAtMs: createdAt, receivedAtMs: createdAt };
+        state.createdSample = { ...state.createdSample, ...read };
+      });
+      calls.length = 0;
+      const next = yield* Effect.forkChild(
+        makeController(ports).startSandbox({
+          threadId: fourthId,
+          source: { commit: "a".repeat(40) },
+          onProgress: () => Effect.void,
+        }),
+      );
+      if (how === "comes back") {
+        // It looks again every second.
+        yield* eventually(Effect.sync(() => calls.includes("inventory")));
+        yield* TestClock.adjust("5 seconds");
+        assert.isUndefined(next.pollUnsafe());
+        const at = yield* Clock.currentTimeMillis;
+        state.targets = running.map(
+          answeringAt(at, { ...state.createdSample, sampledAtMs: at, receivedAtMs: at }),
+        );
+      }
+      if (how !== "had no room")
+        yield* eventually(Effect.sync(() => next.pollUnsafe() !== undefined));
+      const { targetName } = yield* Fiber.join(next);
+      const made = calls.filter((call) => call === "create").length;
+      assert.deepEqual([targetName, made], how === "comes back" ? ["box 1", 0] : ["box 2", 1]);
+      const waited = (createdAt - before) / 1000;
+      if (how === "stays away") assert.isTrue(waited >= 30 && waited < 60, `${waited} seconds`);
+      if (how === "had no room") assert.equal(waited, 0);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -4340,8 +4471,290 @@ it.effect("counts a reservation of its own until its work is over", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+const paidStarts = Effect.fn("compute.paidStarts")(function* () {
+  const made = yield* fixture([]);
+  const { service, store, state, added, grant } = made;
+  yield* store.grants.insert(
+    grant("boat", { kind: "create", adapterId: boat.adapterId, products: ["small"] }),
+  );
+  yield* service.setBudget(admin, {
+    ...hourly,
+    policy: {
+      ...hourly.policy,
+      capMicros: 1_000_000,
+      quota: { cpuMillicores: 100_000, memoryBytes: 1000 * GIB, diskBytes: 1000 * GIB },
+    },
+  });
+  added.used.set("machine", now + 60_000);
+  added.prices.set("machine", 30_000);
+  state.hourlyMicros = 60;
+  const save = (change: Partial<ComputeSaveProviderInput>) =>
+    Effect.gen(function* () {
+      const { revision } = (yield* store.adapters.get(boat.adapterId))!.value;
+      const { providers } = yield* service.saveProvider(admin, {
+        clientRequestId: `save ${revision}`,
+        adapterId: boat.adapterId,
+        expectedRevision: revision,
+        provider: "boat",
+        name: "Boat",
+        enabled: true,
+        sizes: [{ product: "small" }],
+        createWithoutAsking: false,
+        capMicros: 100_000,
+        ...change,
+      });
+      return providers.find((one) => one.adapterId === boat.adapterId);
+    });
+  let count = 0;
+  const createFor = (maxStartMicros?: number) =>
+    Effect.suspend(() => {
+      state.createdName = `made ${++count}`;
+      return service.create(owner, {
+        ...create,
+        clientRequestId: `create ${count}`,
+        adapterId: boat.adapterId,
+        ttlSeconds: 3600,
+        maxCostMicros: 60,
+        ...(maxStartMicros && { maxStartMicros }),
+      });
+    });
+  /** What counts at the provider, and what its extra starts cost this month. */
+  const spent = Effect.gen(function* () {
+    const budget = (yield* store.budget.get(1))!.value;
+    const own = budget.providers?.find((one) => one.adapterId === boat.adapterId);
+    assert.equal(budget.reservedMicros + budget.committedMicros, own?.usedMicros);
+    return [own?.usedMicros, (yield* save({}))?.setup?.extraStarts?.usedMicros];
+  });
+  return { ...made, save, createFor, spent };
+});
+
+it.effect("pays for a start beyond the plan only inside each of its limits", () =>
+  Effect.gen(function* () {
+    const { save, createFor, spent, added } = yield* paidStarts();
+    const refused = (maxStartMicros = 30_000) =>
+      Effect.map(Effect.flip(createFor(maxStartMicros)), ({ code, reason, extraStart }) => {
+        assert.deepEqual([code, reason], ["busy", "rate"]);
+        return extraStart;
+      });
+    const off = yield* save({});
+    assert.deepInclude(off, { state: "no_starts" });
+    assert.isNull(off?.setup?.extraStarts?.limits);
+    assert.isUndefined(yield* refused());
+    const extraStarts = { maxMicros: 50_000, capMicros: 70_000 };
+    assert.deepInclude(yield* save({ extraStarts }), { state: "ready" });
+    // Whoever asked has not seen that price.
+    assert.deepEqual((yield* Effect.flip(createFor())).extraStart, { micros: 30_000 });
+    assert.deepEqual(yield* refused(29_999), { micros: 30_000 });
+    assert.deepEqual(yield* spent, [0, 0]);
+
+    yield* createFor(30_000);
+    assert.deepEqual(yield* spent, [30_060, 30_000]);
+    added.prices.set("machine", 50_001);
+    assert.deepEqual(yield* refused(100_000), {
+      micros: 50_001,
+      limit: { kind: "price", usedMicros: 0, limitMicros: 50_000 },
+    });
+    added.prices.set("machine", 30_000);
+    yield* createFor(30_000);
+    assert.deepEqual(yield* refused(), {
+      micros: 30_000,
+      limit: { kind: "month", usedMicros: 60_000, limitMicros: 70_000 },
+    });
+    // An app that doesn't know the choice leaves it as it is.
+    yield* save({ capMicros: 80_000 });
+    yield* save({ extraStarts: { ...extraStarts, capMicros: 1_000_000 }, capMicros: 80_000 });
+    assert.deepEqual(yield* refused(), {
+      micros: 30_000,
+      // The hours of the one that is asked for count already.
+      limit: { kind: "spending", usedMicros: 60_180, limitMicros: 80_000 },
+    });
+    assert.deepEqual(yield* spent, [60_120, 60_000]);
+    yield* TestClock.setTime(Date.UTC(1970, 1, 1));
+    assert.equal((yield* spent)[1], 0);
+    assert.isNull((yield* save({ extraStarts: null }))?.setup?.extraStarts?.limits);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets only one of two starts at once have the last of a month's money", () =>
+  Effect.gen(function* () {
+    const { save, createFor, spent } = yield* paidStarts();
+    yield* save({ extraStarts: { maxMicros: 50_000, capMicros: 50_000 } });
+    const both = yield* Effect.forEach([1, 2], () => Effect.result(createFor(30_000)), {
+      concurrency: 2,
+    });
+    const failures = both.flatMap((one) => (Result.isFailure(one) ? [one.failure] : []));
+    assert.deepEqual(
+      failures.map(({ extraStart }) => extraStart?.limit?.kind),
+      ["month"],
+    );
+    assert.deepEqual(yield* spent, [30_060, 30_000]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("counts a paid start unless it was refused or never asked for", () =>
+  Effect.gen(function* () {
+    const { save, createFor, spent, state, store, ports } = yield* paidStarts();
+    yield* save({ extraStarts: { maxMicros: 50_000, capMicros: 500_000 } });
+    state.providerRefuses = failure("unavailable", "quota");
+    yield* Effect.flip(createFor(30_000));
+    assert.deepEqual(yield* spent, [0, 0]);
+    state.providerRefuses = null;
+    state.unknown = true;
+    assert.equal((yield* Effect.flip(createFor(30_000))).code, "outcome_unknown");
+    assert.deepEqual(yield* spent, [30_060, 30_000]);
+    yield* recoverCreates(ports);
+    assert.deepEqual(yield* spent, [30_060, 30_000]);
+    // Not listed yet, it can still turn up, and then Boat keeps the price of its start.
+    state.unknown = false;
+    yield* recoverCreates(ports);
+    assert.deepEqual(yield* spent, [30_000, 30_000]);
+    state.unknown = true;
+    yield* Effect.flip(createFor(30_000));
+    assert.deepEqual(yield* spent, [60_060, 60_000]);
+    state.recovers = failure("not_found", "storage");
+    yield* recoverCreates(ports);
+    assert.deepEqual(yield* spent, [30_000, 30_000]);
+    Object.assign(state, { unknown: false, recovers: null });
+
+    // One that was made keeps its price, however short it ran.
+    const created = yield* createFor(30_000);
+    yield* TestClock.setTime(now + 60_000);
+    state.targets = [{ ...created, status: "stopped" }];
+    yield* reconcile(ports);
+    assert.deepEqual(yield* spent, [60_001, 60_000]);
+    assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("uses every included start before one that costs money, and says what that costs", () =>
+  Effect.gen(function* () {
+    const { service, start, store, state, added } = yield* byBoth();
+    added.accounts.set(boat.adapterId, "work");
+    added.used.set("work", now + 60_000);
+    added.prices.set("work", 30_000);
+    const { value, version } = (yield* store.budget.get(1))!;
+    yield* store.budget.replace(
+      {
+        ...value,
+        policy: { ...value.policy, capMicros: 1_000_000 },
+        providers: [
+          {
+            adapterId: boat.adapterId,
+            usedMicros: 0,
+            extraStarts: { maxMicros: 50_000, capMicros: 100_000 },
+          },
+          { adapterId: docker.adapterId, usedMicros: 0 },
+        ],
+      },
+      version,
+    );
+    const next = Effect.map(service.advise(owner, { threadId }), (advice) => advice.new);
+    assert.deepInclude(yield* next, { provider: "sbx" });
+    assert.equal((yield* start).provider, "sbx");
+    added.used.set("machine", now + 60_000);
+    assert.deepInclude(yield* next, { provider: "boat", startUsd: 0.03, maxStartMicros: 30_000 });
+    Object.assign(state, { silent: "sbx", createdName: "paid" });
+    const reserved = Effect.map(store.budget.get(1), (row) => row!.value.reservedMicros);
+    const third = service.startSandbox({
+      threadId: thirdId,
+      source: { commit: "a".repeat(40) },
+      onProgress: () => Effect.void,
+    });
+    // Cancelled while it waits for its turn, it pays nothing and makes nothing.
+    const waiting = yield* Deferred.make<void>();
+    const turn = yield* Deferred.make<void>();
+    state.whileWaiting = Effect.andThen(Deferred.succeed(waiting, undefined), Deferred.await(turn));
+    const fiber = yield* Effect.forkChild(third);
+    yield* Deferred.await(waiting);
+    yield* Fiber.interrupt(fiber);
+    yield* Deferred.succeed(turn, undefined);
+    state.whileWaiting = Effect.void;
+    const made = Effect.sync(() => state.targets.filter(({ name }) => name === "paid").length);
+    assert.equal((yield* third).provider, "boat");
+    assert.equal(yield* made, 1);
+    assert.isAtLeast(yield* reserved, 30_000);
+    assert.isBelow(yield* reserved, 60_000);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("takes any size without a paid start first, and pays once for what was asked for", () =>
+  Effect.gen(function* () {
+    const { service, store, state, added, calls } = yield* byBoth();
+    added.accounts.set(boat.adapterId, "work");
+    added.used.set("work", now + 60_000);
+    added.prices.set("work", 30_000);
+    const setQuota = Effect.fnUntraced(function* (cpus: number) {
+      const { value, version } = (yield* store.budget.get(1))!;
+      const quota = {
+        cpuMillicores: cpus * 1000,
+        memoryBytes: cpus * 2 * GIB,
+        diskBytes: 100 * GIB,
+      };
+      const rate = { adapterId: boat.adapterId, hourlyMicros: 1 };
+      const rates = [
+        { ...rate, adapterId: docker.adapterId, product: "small" },
+        { ...rate, product: "small" },
+        { ...rate, product: "default", hourlyMicros: 2 },
+      ];
+      const next = {
+        ...value,
+        policy: { ...value.policy, capMicros: 1_000_000, quota, rates },
+        providers: [
+          {
+            usedMicros: 0,
+            ...value.providers?.find((one) => one.adapterId === boat.adapterId),
+            adapterId: boat.adapterId,
+            extraStarts: { maxMicros: 50_000, capMicros: 100_000 },
+          },
+          { adapterId: docker.adapterId, usedMicros: 0 },
+        ],
+      };
+      yield* store.budget.replace(next, version);
+    });
+    const start = (id: ThreadId) =>
+      service.startSandbox({
+        threadId: id,
+        source: { commit: "a".repeat(40) },
+        onProgress: () => Effect.void,
+      });
+    const sizes = Effect.map(store.operations.provisions(now), (rows) =>
+      rows.map(({ value }) => (value.quote?.resources.cpuMillicores ?? 0) / 1000),
+    );
+    const asks = () => calls.splice(0).filter((call) => /create|paid/.test(call));
+    // The full size leaves no room for another, so both providers come down to the smaller one.
+    yield* setQuota(5);
+    assert.equal((yield* start(threadId)).provider, "sbx");
+    assert.deepEqual(yield* sizes, [2]);
+    assert.deepEqual(asks(), ["create", "create"]);
+
+    // One without an answer keeps its place.
+    yield* setQuota(7);
+    Object.assign(state, { silent: "sbx", createdName: "paid" });
+    const third = yield* start(thirdId);
+    assert.equal(third.provider, "boat");
+    // Once without paying at each, then once more where it can be paid for.
+    assert.deepEqual(asks(), ["create", "create", "create", "paid for small"]);
+    assert.equal((yield* store.operations.paidStarts(boat.adapterId, 0)).length, 1);
+
+    yield* setQuota(40);
+    const asked = { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 10 * GIB };
+    const next = Effect.map(
+      service.advise(owner, { threadId, resources: asked }),
+      (advice) => advice.new,
+    );
+    assert.deepInclude(yield* next, { provider: "sbx", resources: asked });
+    added.used.set("machine", now + 60_000);
+    assert.deepInclude(yield* next, {
+      provider: "boat",
+      product: "default",
+      maxStartMicros: 30_000,
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   "paid",
+  "with a start that cost money",
   "allowed a day",
   "over the cap",
   "refused",
@@ -4382,13 +4795,23 @@ it.effect.each([
     yield* start(threadId);
     const { binding, revision: bindingRevision } = yield* service.binding(owner, { threadId });
     const { target } = binding!;
+    const beyond = how === "with a start that cost money" ? 100 : 0;
+    if (beyond) {
+      const [made] = yield* store.operations.ofTarget(target.targetId);
+      const { quote } = made!.value;
+      const reservedMicros = quote!.reservedMicros + beyond;
+      const paid = { ...quote!, reservedMicros, start: { micros: beyond, atMs: now } };
+      yield* store.operations.replace({ ...made!.value, quote: paid }, made!.version);
+      const row = (yield* store.budget.get(1))!;
+      yield* store.budget.replace({ ...row.value, reservedMicros }, row.version);
+    }
     const at = Effect.fnUntraced(function* (hours: number) {
       const time = Math.round(now + hours * hour);
       if (how !== "unreachable") yield* answersAt(store, time, target.targetId);
       yield* TestClock.setTime(time);
       const { value } = (yield* store.targets.get(target.targetId))!;
       const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
-      return [(value.expiresAtMs! - now) / hour, reservedMicros, committedMicros];
+      return [(value.expiresAtMs! - now) / hour, reservedMicros - beyond, committedMicros];
     });
     const work = Effect.fnUntraced(function* (clientRequestId: string, endsAfter = longest) {
       const time = yield* Clock.currentTimeMillis;
@@ -4433,7 +4856,7 @@ it.effect.each([
     // A restart forgets how long nobody has used it.
     if (how === "quiet") yield* looking;
     const { cannotExtend } = yield* told;
-    const paid = how === "paid" || how === "allowed a day";
+    const paid = how === "paid" || how === "allowed a day" || beyond > 0;
     const unused = how === "quiet" || how === "settled" || how === "unreachable";
     if (unused || paid) assert.isUndefined(cannotExtend);
     else assert.equal(cannotExtend?.reason, how === "over the cap" ? "spending_cap" : "other");

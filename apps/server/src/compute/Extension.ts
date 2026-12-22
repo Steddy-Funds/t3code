@@ -78,7 +78,8 @@ const lendersProblem = ({ code, reason }: ComputeFailure): ComputeStartProblem["
 
 const quoteUntil = (quote: ComputeQuote, createdAtMs: number, validUntilMs: number) => {
   const ttlSeconds = Math.ceil((validUntilMs - createdAtMs) / 1000);
-  const reservedMicros = costMicros(quote.hourlyMicros, ttlSeconds);
+  // A start that cost money was paid once, and more time doesn't change that.
+  const reservedMicros = costMicros(quote.hourlyMicros, ttlSeconds) + (quote.start?.micros ?? 0);
   return { ...quote, ttlSeconds, reservedMicros, validUntilMs };
 };
 
@@ -171,7 +172,7 @@ export function lengthening(ports: ControllerPorts) {
     askedMs = Infinity,
   ) {
     const paid = yield* store.transaction(pay(target, receipt, askedMs));
-    if (!paid || !("route" in paid)) return paid;
+    if (!paid?.route) return paid;
     const { untilMs, before, route } = paid;
     const endsAtMs = yield* transport(ports, target.environmentId)
       .extend(route, ref(target), untilMs)

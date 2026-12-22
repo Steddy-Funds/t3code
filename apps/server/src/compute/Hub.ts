@@ -42,8 +42,7 @@ import {
   written,
 } from "./Core.ts";
 import { lengthening } from "./Extension.ts";
-import { SHARED_SIZE } from "./Limits.ts";
-import { dimensions } from "./Placement.ts";
+import { SHARED_SIZES } from "./Limits.ts";
 import { recent, stateOf } from "./Providers.ts";
 import { getAdapter, refresh, route, takesNew, type ControllerPorts } from "./Routing.ts";
 
@@ -198,12 +197,14 @@ export function hub(
     only?: Pick<ComputeProvision, "adapterId" | "product">,
   ) {
     const { link, namespace } = from;
-    // T3's own choice on that machine, so it can be smaller here as it can there.
-    const isShared = dimensions.every((key) => resources[key] === SHARED_SIZE[key]);
-    const wanted = { size: isShared ? SHARED_SIZE : resources, whole: whole === true };
+    // Unless someone chose the size, it can be smaller here as it can there.
+    const smaller = SHARED_SIZES.filter((one) => one.cpuMillicores < resources.cpuMillicores);
+    const wanted = whole
+      ? { sizes: [resources], least: resources }
+      : { sizes: [resources, ...smaller], least: null };
     const found = yield* readChoices(
       ports,
-      wanted.size,
+      wanted,
       only && [{ kind: "create", adapterId: only.adapterId, products: [only.product] }],
     );
     const lends = found?.budget.policy.createWithoutAsking;
@@ -354,7 +355,8 @@ export function hub(
     const key = fingerprint(ref(target));
     const { value } = yield* owned(from, target);
     if (!running.includes(value.status)) return yield* failure("not_found", "provider");
-    const receipt = yield* required(yield* creatorOf(target), "provider");
+    const receipt = yield* creatorOf(target);
+    if (!receipt) return yield* failure("not_found", "provider");
     const under = extending.get(key);
     if (under) return yield* Fiber.join(under);
     // Once paid for it is asked for to the end, whether or not the machine still waits.

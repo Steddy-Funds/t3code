@@ -7759,6 +7759,37 @@
     ["time"],
     " keine Starts mehr übrig"
   ],
+  "c7aa915f5c673e91": [
+    "Bis zu ",
+    ["price"],
+    " für den Start, wenn der Tarif keine Starts mehr hat"
+  ],
+  "4235d1a56df17965": ["Der nächste Start kostet ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Der nächste Start kostet ",
+    ["price"],
+    ", und für einen sind höchstens ",
+    ["most"],
+    " erlaubt."
+  ],
+  "b8c340b7acbc0377": [
+    "Der nächste Start kostet ",
+    ["price"],
+    ". In diesem Monat sind ",
+    ["used"],
+    " von ",
+    ["most"],
+    " für zusätzliche Starts ausgegeben."
+  ],
+  "abdc042d0769bc77": [
+    "Der nächste Start kostet ",
+    ["price"],
+    ". ",
+    ["used"],
+    " von ",
+    ["most"],
+    " sind ausgegeben oder reserviert."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -16135,6 +16166,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["der nächste Start kostet ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",

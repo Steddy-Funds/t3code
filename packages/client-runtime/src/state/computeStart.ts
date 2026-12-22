@@ -26,11 +26,13 @@ import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
+  computeExtraStartLabel,
   computeGiB,
   computeLeftOutNames,
   computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
+  computeStartPriceLabel,
   computeTimeLabel,
   type ComputeSandboxItem,
   computeUsedByLabel,
@@ -116,7 +118,11 @@ export function computeMostCost(
 
 /** How large a new sandbox is and the most it costs, as far as either is known. */
 export const computeChoiceFacts = (choice: ComputeStartChoice, resolve: M) =>
-  [choice.size && productSizeLabel(choice, resolve), computeMostCost(choice, resolve)]
+  [
+    choice.size && productSizeLabel(choice, resolve),
+    computeMostCost(choice, resolve),
+    choice.maxStartMicros && computeStartPriceLabel(choice.maxStartMicros, resolve),
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -444,7 +450,12 @@ export function sandboxStartCopy(
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
     case "no_starts": {
-      const { startsAgainAtMs, startsKept } = problem;
+      const { startsAgainAtMs, startsKept, extraStart } = problem;
+      if (extraStart)
+        return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve), {
+          fix: extraStart.limit?.kind === "spending" ? "limits" : "settings",
+          line: computeExtraStartLabel(extraStart, resolve),
+        });
       if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
       return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
         line:
@@ -691,6 +702,8 @@ export interface NewSandbox {
   readonly key: string;
   readonly adapter: ComputeAdapter;
   readonly hourlyMicros: number;
+  /** The most its start may cost, once the plan has none left. */
+  readonly startMicros?: number;
   /** Absent where only the server knows. */
   readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
 }
@@ -716,7 +729,17 @@ export const newSandboxes = (
       const { hourlyMicros, fixed } = taken;
       const asked = isTask && size === "standard" ? undefined : SANDBOX_SIZES[size];
       const gets = sizes && (fixed ?? asked);
-      return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
+      const startMicros = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts
+        ?.maxMicros;
+      return [
+        {
+          key: `new:${adapterId}`,
+          adapter,
+          hourlyMicros,
+          ...(startMicros && { startMicros }),
+          ...(gets && { size: gets }),
+        },
+      ];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
 

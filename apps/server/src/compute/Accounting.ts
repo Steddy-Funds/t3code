@@ -97,9 +97,13 @@ const monthDue = ({ monthlyFromMs, countsFromMs = 0 }: Monthly, now: number) => 
   return startsAtMs > Math.max(monthlyFromMs, countsFromMs) ? startsAtMs : null;
 };
 
-/** What a request costs from when it was sent until then. */
-const costBy = ({ quote, createdAtMs }: ComputeReceipt, atMs: number) =>
-  quote ? costMicros(quote.hourlyMicros, Math.ceil(Math.max(0, atMs - createdAtMs) / 1000)) : 0;
+/** What a request costs from when it was sent until then. The price of its start is due at once. */
+const costBy = ({ quote, createdAtMs }: ComputeReceipt, atMs: number) => {
+  if (!quote) return 0;
+  const { hourlyMicros, start } = quote;
+  const time = costMicros(hourlyMicros, Math.ceil(Math.max(0, atMs - createdAtMs) / 1000));
+  return start && atMs > start.atMs ? time + start.micros : time;
+};
 
 /** The same, at most what was reserved. */
 const costUntil = (receipt: ComputeReceipt, atMs: number) =>

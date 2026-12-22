@@ -2,6 +2,7 @@ import {
   COMPUTE_MACHINE,
   type ComputeAdapterId,
   type ComputeBudget,
+  type ComputeExtraStartLimits,
   type ComputeLentProviders,
   type ComputeProvider,
   type ComputeProviderCheck,
@@ -42,6 +43,12 @@ export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSa
   maxTtlSeconds: 7 * 24 * 3600,
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
+
+/** What starts past a provider's plan may cost when they are turned on. */
+export const COMPUTE_FIRST_EXTRA_STARTS: ComputeExtraStartLimits = {
+  maxMicros: 50_000,
+  capMicros: 10 * COMPUTE_MICROS,
+};
 
 /** The limits for everything, which end for good or start again every month. */
 type Limits = Pick<ComputeBudget, "policy" | "monthlyFromMs">;
@@ -127,8 +134,8 @@ export const computeSizeChoices = (
     };
   });
 
-/** The size T3 makes for several threads. */
-const SHARED = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
+/** The largest T3 makes for several threads. */
+const SHARED = { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3 };
 
 /** A new provider starts with its smallest size, and with each up to the one several threads share. */
 export const computeFirstSizes = (
@@ -278,6 +285,7 @@ export function computeProviderChange(
       | "monthlyFromMs"
       | "replaces"
       | "newLink"
+      | "extraStarts"
     >
   > & {
     readonly capMicros?: number | null;
@@ -394,7 +402,13 @@ export const computeOverdueLabel = (
 
 /** What is left of an account's plan, or null where it has none. */
 export function computePlanLeft(
-  { startsLeft, hoursLeft, hoursRunOutAtMs, hoursRenewAtMs }: ComputeProviderCheck,
+  {
+    startsLeft,
+    extraStartMicros,
+    hoursLeft,
+    hoursRunOutAtMs,
+    hoursRenewAtMs,
+  }: ComputeProviderCheck,
   formatDay: (atMs: number) => string,
   resolve: M,
 ): string | null {
@@ -405,6 +419,9 @@ export function computePlanLeft(
       : resolve(
           msg`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
         ),
+    extraStartMicros === undefined
+      ? null
+      : resolve(msg`the next start costs ${{ price: formatMicros(extraStartMicros) }}`),
     hours === null
       ? null
       : resolve(

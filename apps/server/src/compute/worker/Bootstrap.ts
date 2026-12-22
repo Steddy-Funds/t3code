@@ -91,7 +91,7 @@ for group in ${WORKER_GROUP} ${JOB_GROUPS}; do
   [ -d $group ] || continue
   echo 1 > $group/cgroup.kill
   while grep -q 'populated 1' $group/cgroup.events; do sleep 0.1; done
-  for job in $group/*/; do [ ! -d $job ] || rmdir $job; done
+  for job in $group/*/*/ $group/*/; do [ ! -d $job ] || rmdir $job; done
   rmdir $group
 done
 mkdir -p ${WORKER_GROUP}

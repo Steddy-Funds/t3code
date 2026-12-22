@@ -5,12 +5,14 @@ import {
   type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeDigest,
+  type ComputeExtraStart,
   type ComputeFailure,
   ComputeGrantId,
   type ComputeQuotaUse,
   type ComputeResources,
   ComputeSandboxStart,
   type ComputeSandboxTarget,
+  type ComputeStartChoice,
   type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStart,
@@ -34,11 +36,13 @@ import {
   linkRights,
   longest,
   mayStart,
+  mostForStart,
   otherChoices,
   pickedProblem,
+  priceOf,
   productSize,
   readChoices,
-  sizeFor,
+  sizesFor,
   wantedFor,
 } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
@@ -66,7 +70,7 @@ import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, relinked, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
-import type { sharing } from "./Sharing.ts";
+import { sizeOf, type sharing } from "./Sharing.ts";
 import { bringMachineWork } from "./Switch.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
@@ -114,6 +118,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   host_version: "The machine that would run the sandbox needs a newer T3 Code.",
+  machine_version: "The linked machine that lends the sandbox needs a newer T3 Code.",
   needs_setting: "The sandbox provider needs a setting.",
   not_allowed: "That machine doesn't let this one use its sandbox providers.",
   not_lent: "That machine has no sandbox provider that may be used without asking.",
@@ -124,12 +129,36 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   other: "The sandbox wasn't created.",
 };
 
+const usd = (micros: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 6,
+  }).format(micros / 1_000_000);
+
+const extraStartText = ({ micros, limit }: ComputeExtraStart) => {
+  const costs = `The sandbox provider's plan has no included start left, and the next one costs ${usd(micros)}`;
+  if (!limit) return `${costs}, which this request doesn't accept.`;
+  const [most, used] = [usd(limit.limitMicros), usd(limit.usedMicros)];
+  switch (limit.kind) {
+    case "price":
+      return `${costs}. The user allows at most ${most} for one start.`;
+    case "month":
+      return `${costs}. The user allows ${most} a month for such starts, and ${used} of that is used.`;
+    case "spending":
+      return `${costs}. That would pass the user's spending limit: ${used} of ${most} is spent or reserved.`;
+  }
+};
+
 export const noStartsText = ({
   startsAgainAtMs,
   startsKept,
-}: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">) => {
+  extraStart,
+}: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept" | "extraStart">) => {
   const time =
     startsAgainAtMs === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
+  if (extraStart)
+    return `${extraStartText(extraStart)}${time ? ` By ${time} the plan has included ones again.` : ""}`;
   if (startsKept)
     return `The sandbox provider's plan keeps its last starts of the day for threads a person starts, and no other is left. ${time ? `By ${time} there are more.` : "The provider doesn't say when there are more."}`;
   return time ? `The sandbox provider's plan has no starts left until ${time}.` : TEXT.no_starts;
@@ -264,7 +293,7 @@ const createProblem = (
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
-  const { code, reason, quota, startsAgainAtMs, startsKept } = error;
+  const { code, reason, quota, startsAgainAtMs, startsKept, extraStart } = error;
   if (quota) return { reason: "no_room", quota };
   if (provider === COMPUTE_MACHINE && code === "budget_exceeded")
     return { reason: reason === "cap" ? "spending_cap" : "limits_ended" };
@@ -285,6 +314,7 @@ const createProblem = (
       reason: "no_starts",
       ...(startsAgainAtMs !== undefined && { startsAgainAtMs }),
       ...(startsKept && { startsKept }),
+      ...(extraStart && { extraStart }),
     };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
@@ -317,8 +347,8 @@ export function starts(
     project: ProjectSandbox = { size: "standard", docker: false },
     ownOnly = false,
   ) {
-    const size = sizeFor(project);
-    const found = yield* readChoices(ports, size, undefined, ownOnly);
+    const wanted = sizesFor(project);
+    const found = yield* readChoices(ports, wanted, undefined, ownOnly);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -329,11 +359,22 @@ export function starts(
         : found.choices.length
           ? null
           : { reason: "emptying" };
-    const choices = found.choices.flatMap(({ adapter, rate }) => {
-      const plan = longest(found.budget, rate, now);
-      const resources = productSize(adapter.provider, rate.product) ?? size;
-      return plan.ttlSeconds > 0 ? [choiceOf({ adapter, plan: { ...plan, resources } })] : [];
-    });
+    const choices: ComputeStartChoice[] = [];
+    for (const choice of found.choices) {
+      const { adapter, steps } = choice;
+      const maxStartMicros = mostForStart(found.budget, adapter.adapterId);
+      const allowed = yield* allowance(store, wanted, found.budget, choice);
+      if ("plan" in allowed) {
+        choices.push(choiceOf({ adapter, plan: allowed.plan, maxStartMicros }));
+        continue;
+      }
+      // What is in the way now can be gone when the thread starts.
+      const last = steps.at(-1);
+      const plan = last && longest(found.budget, last.rate, now);
+      if (!plan || plan.ttlSeconds <= 0) continue;
+      const resources = productSize(adapter.provider, last.rate.product) ?? last.size;
+      choices.push(choiceOf({ adapter, plan: { ...plan, resources }, maxStartMicros }));
+    }
     const place: ComputeThreadStart = {
       default: startInSandbox === false ? "machine" : "sandbox",
       ...(problem && { problem }),
@@ -380,7 +421,7 @@ export function starts(
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        (!quote || usable(made.value, quote.resources)) &&
+        (!quote || usable(made.value, sizeOf(made.value, quote.resources))) &&
         !(yield* isTaken(store, threadId, made.value, roots))
       )
         target = made.value;
@@ -416,7 +457,7 @@ export function starts(
   const wants = Effect.fn("ComputeStart.wants")(function* (threadId: ThreadId) {
     const wanted = yield* wantedFor(ports, threadId);
     const rights = yield* linkRights(ports, threadId);
-    return { ...wanted, found: yield* readChoices(ports, wanted.size, rights) };
+    return { ...wanted, found: yield* readChoices(ports, wanted, rights) };
   }, publicResult);
 
   const make = Effect.fn("ComputeStart.make")(function* (
@@ -444,11 +485,14 @@ export function starts(
     }
     let firstRefusal: ComputeStartFailure | null = null;
     const full: { readonly quota: ComputeQuotaUse; readonly adapter: ComputeAdapter }[] = [];
-    const tryAll = Effect.gen(function* () {
+    /** Those without an included start whose next one may be paid for. */
+    const payable = new Set<ComputeAdapterId>();
+    const tryAll = Effect.fnUntraced(function* (paying: boolean) {
       for (const choice of choices) {
         if (stopped()) return null;
         const { adapter } = choice;
         const { provider, name: adapterName, adapterId } = adapter;
+        if (paying && !payable.has(adapterId)) continue;
         const here = { ...start, provider, adapterName };
         yield* onProgress("create", here);
         const no = (problem: ComputeStartProblem) => cannotStart(problem, here);
@@ -466,6 +510,7 @@ export function starts(
           continue;
         }
         const { rate, plan } = allowed;
+        const maxStartMicros = paying ? mostForStart(found.budget, adapterId) : undefined;
         const earlier = yield* startReceipts(threadId).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
@@ -478,6 +523,10 @@ export function starts(
             duration: "5 seconds",
             orElse: () => Effect.fail(failure("unavailable", "link")),
           }),
+          Effect.filterOrFail(
+            () => !stopped(),
+            () => failure("busy", "provider"),
+          ),
           Effect.andThen(
             create(actorOf(threadId), {
               threadId,
@@ -486,6 +535,7 @@ export function starts(
               product: rate.product,
               ...(wanted.docker && { docker: true }),
               ...plan,
+              ...(maxStartMicros !== undefined && { maxStartMicros }),
             }),
           ),
           logged(threadId, "create"),
@@ -495,13 +545,15 @@ export function starts(
         // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
         // No room is made for the full size where a smaller one does as well.
         const { quota } = made.failure;
-        if (quota && (wanted.whole || !choice.smaller || rate === choice.smaller))
+        const { cpuMillicores } = plan.resources;
+        if (quota && !choice.steps.some(({ size }) => size.cpuMillicores < cpuMillicores))
           full.push({ quota, adapter });
+        if (priceOf(made.failure) !== undefined) payable.add(adapterId);
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
       return null;
     });
-    const made = yield* tryAll;
+    const made = yield* tryAll(false);
     if (made) return made;
     // No thread loses its sandbox for a start that is known to be refused.
     const possible = yield* Effect.findFirst(full, ({ adapter }) =>
@@ -513,8 +565,13 @@ export function starts(
       (yield* makeRoom(threadId, possible.value.quota, possible.value.adapter))
     ) {
       firstRefusal = null;
-      const again = yield* tryAll;
+      const again = yield* tryAll(false);
       if (again) return again;
+    }
+    if (payable.size > 0 && !stopped()) {
+      firstRefusal = null;
+      const paid = yield* tryAll(true);
+      if (paid) return paid;
     }
     return yield* firstRefusal ?? cannotStart({ reason: "other" }, start);
   });
@@ -532,11 +589,17 @@ export function starts(
     return yield* restore(Fiber.join(making)).pipe(
       Effect.onInterrupt(() => {
         stopped = true;
-        return end(
-          threadId,
-          Fiber.join(making).pipe(
-            Effect.flatMap(({ target }) => discard(threadId, target)),
-            Effect.ignore,
+        // First, so that one still waiting for its turn doesn't pay for its start.
+        return giveUp(threadId).pipe(
+          Effect.ignore,
+          Effect.andThen(
+            end(
+              threadId,
+              Fiber.join(making).pipe(
+                Effect.flatMap(({ target }) => discard(threadId, target)),
+                Effect.ignore,
+              ),
+            ),
           ),
         );
       }),
@@ -553,14 +616,14 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { size, docker, whole } = yield* wants(threadId);
+      const { least, docker } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
         ((made.docker === true) === docker &&
-          (!whole ||
-            (has.cpuMillicores >= size.cpuMillicores && has.memoryBytes >= size.memoryBytes)));
+          (!least ||
+            (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
       return yield* latest(
         threadId,
         (made, has) => (usable?.(made) ?? true) && asWanted(made, has),

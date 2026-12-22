@@ -7,7 +7,7 @@ import {
   machineRequestFailureMessage,
   type MachineRequestItem,
 } from "@t3tools/client-runtime/machine-request";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { savedAtLabel } from "@t3tools/client-runtime/state/compute";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -20,10 +20,8 @@ import { View, type ColorValue } from "react-native";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { computeEnvironment, savedAtLabel } from "../../state/compute";
-import { useThreadShell } from "../../state/entities";
+import { computeEnvironment, useThreadAgentName } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 const TITLE = msg("Machine access");
@@ -68,20 +66,13 @@ function PendingMachineRequest({
     useAtomValue(environmentIdentitiesAtom).find(
       (candidate) => candidate.environmentId === environmentId,
     )?.label ?? gt`This machine`;
-  const shell = useThreadShell({ environmentId, threadId });
-  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
-    ({ instanceId }) => instanceId === shell?.modelSelection.instanceId,
-  );
+  const agent = useThreadAgentName({ environmentId, threadId });
   const mayAnswer = useAtomValue(computeEnvironment.answerMachine.permissionAtom(environmentId));
   const mayAllow = useAtomValue(computeEnvironment.grant.permissionAtom(environmentId));
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [busy, setBusy] = useState<"allow" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(
-    request,
-    provider ? resolveProviderInstanceDisplayName(provider) : gt`This agent`,
-    m,
-  );
+  const { title, reach } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setBusy(choice);
     setError(null);

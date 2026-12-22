@@ -26,7 +26,6 @@ import { vi } from "vite-plus/test";
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
-import { scopedThreadKey } from "../environment/scoped.ts";
 import { threadInSandbox } from "../worktreeSetup.ts";
 import {
   awaitBound,
@@ -38,7 +37,7 @@ import {
   computeStateLabel,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
-  createOpenThreadSandboxedAtom,
+  createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
@@ -221,11 +220,12 @@ it.effect("knows a started thread's sandbox from its first moment, and that it r
     const run = { id: RunId.make("run"), place: "sandbox", startedAt: null } as const;
     type Run = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
     const runs = Atom.make<ReadonlyArray<Run>>([{ ...run, status: "preparing" }]);
-    const sandboxed = createOpenThreadSandboxedAtom({
-      supported: () => Atom.make(true),
-      binding: () => status,
+    const sandboxed = createThreadSandboxAtoms({
+      compute,
+      config: () => Atom.make({ environment: { capabilities: { computeV1: true } } }),
       runs: () => runs,
-    })(scopedThreadKey({ environmentId, threadId }));
+      registry,
+    }).openSandboxedAtom({ environmentId, threadId });
     registry.mount(sandboxed);
     const read = AtomRegistry.getResult(registry, status, { suspendOnWaiting: true });
     expect(registry.get(sandboxed)).toBe(true);

@@ -433,6 +433,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
+      runRequest: () =>
+        Effect.succeed({
+          text: "Build it",
+          attachments: 0,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+        }),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -3434,6 +3440,7 @@ it.effect(
       const denied = [
         Effect.flip(service.run(other, run)),
         Effect.flip(service.run(reader, run)),
+        Effect.flip(service.runRequest(other, run)),
         Effect.flip(service.runs(other, { threadId })),
         Effect.flip(service.runFile(other, file)),
         Effect.flip(service.runFile(reader, file)),
@@ -3461,6 +3468,7 @@ it.effect(
         createdAtMs: now,
       });
       assert.lengthOf((yield* service.run(other, run)).attempts, 1);
+      assert.equal((yield* service.runRequest(other, run)).text, "Build it");
       assert.lengthOf(yield* service.runs(other, { threadId: otherId }), 1);
       assert.lengthOf(yield* service.runs(other, { threadId: otherId, beforeMs: now }), 0);
     }).pipe(Effect.provide(layer)),

@@ -66,6 +66,7 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeRunRequest,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -206,6 +207,8 @@ export class ComputeService extends Context.Service<
     readonly run: Call<ComputeRunInput, ComputeRun>;
     /** The newest first, with those of the threads that do a task for this one. */
     readonly runs: Call<ComputeRunsInput, ReadonlyArray<ComputeRunRecord>>;
+    /** What a run was asked, and with which model. */
+    readonly runRequest: Call<ComputeRunInput, ComputeRunRequest>;
     /** Fails with `not_found` once its files are no longer kept. */
     readonly runSource: (input: ComputeRunInput) => Effect.Effect<ComputeRunSource, ComputeFailure>;
     /** A run's log or instructions, on this machine. */

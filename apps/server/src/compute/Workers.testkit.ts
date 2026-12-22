@@ -8,6 +8,7 @@ import {
   ComputeAdapterId,
   ComputeGrantId,
   ComputeProviderInstanceId,
+  ProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
   ThreadId,
@@ -206,6 +207,12 @@ export const makeWorkers = Effect.gen(function* () {
             }),
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
+      runRequest: () =>
+        Effect.succeed({
+          text: "Build it",
+          attachments: 0,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+        }),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },

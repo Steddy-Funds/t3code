@@ -4,6 +4,7 @@ import {
   GitRefName,
   linkOriginIsFenced,
   MessageId,
+  type ComputeRunInput,
   type ModelSelection,
   ThreadId,
   OrchestratorMcpFailure,
@@ -51,6 +52,7 @@ import {
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
@@ -320,13 +322,87 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
 );
 
+const FROM_RUN_NOTE =
+  "(This thread starts from an earlier run. Its files, with uncommitted changes, and its skills are as they were then. Permissions, the user's own instructions, the agent's version, installed packages and the web are as they are now.)";
+
+/** What an earlier run was asked, for a thread that may read it. */
+const runRequest = Effect.fn("mcp.runRequest")(function* (
+  threadId: ThreadId | undefined,
+  run: ComputeRunInput,
+) {
+  if (threadId === undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "thread_credential_required",
+      message: "Only a thread of this environment can start from a run.",
+    });
+  const compute = yield* ComputeService;
+  return yield* compute.runRequest({ kind: "thread", threadId }, run).pipe(
+    Effect.mapError(({ code }) =>
+      code === "denied"
+        ? new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "This thread may not read that run. list_compute_runs shows those it may. No thread was created.",
+          })
+        : code === "not_found"
+          ? new OrchestratorMcpFailure({
+              code: "run_not_found",
+              message: "That is not a run in a sandbox, or it is gone. No thread was created.",
+            })
+          : unavailable(),
+    ),
+  );
+});
+
 const launchesThread = McpToolAccess.startsThreads(
   (input: Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>) => input,
-  (input, { runtimeMode, interactionMode, linkOrigin }) =>
+  (asked, { runtimeMode, interactionMode, linkOrigin }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const context = yield* readCaller();
       const { caller } = context;
+      // A retry with the same key replays the first launch: the ids derive
+      // from the caller and the key, and the launch service replays a
+      // command it already accepted.
+      const commandId =
+        asked.clientRequestId === undefined
+          ? yield* newCommandId()
+          : yield* launchCommandId(scope.requestNamespace, asked.clientRequestId);
+      const threadId = ThreadId.make(commandId);
+      const messageId = MessageId.make(commandId);
+      // A retry of an accepted launch replays it: it keeps the model it started
+      // with and skips the checks only a new launch needs, which the project
+      // may no longer pass, such as a base branch deleted since.
+      const launched =
+        asked.clientRequestId === undefined
+          ? null
+          : yield* context.threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable));
+      const launchedModel =
+        launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
+      const replaying = launchedModel !== undefined;
+      const fromRun =
+        asked.workspaceStrategy?.type === "root" ? asked.workspaceStrategy.fromRun : undefined;
+      const earlier =
+        fromRun === undefined
+          ? undefined
+          : yield* runRequest(caller?.id, fromRun).pipe(
+              Effect.catch((error) => (replaying ? Effect.undefined : Effect.fail(error))),
+            );
+      const repeats = earlier !== undefined && !asked.message?.trim();
+      const task = repeats ? earlier.text : asked.message;
+      if (fromRun !== undefined && !replaying && !task?.trim())
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "That run's message was only files, which do not come along. Pass `message`. No thread was created.",
+        });
+      const input = {
+        ...asked,
+        ...(earlier && {
+          message: task?.includes(FROM_RUN_NOTE) ? task : `${task}\n\n${FROM_RUN_NOTE}`,
+          modelSelection: asked.modelSelection ?? earlier.modelSelection,
+        }),
+      };
       if (input.reviewPullRequest !== undefined && !scope.capabilities.has("pull-requests")) {
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
@@ -348,15 +424,6 @@ const launchesThread = McpToolAccess.startsThreads(
                   }),
               ),
             );
-      // A retry with the same key replays the first launch: the ids derive
-      // from the caller and the key, and the launch service replays a
-      // command it already accepted.
-      const commandId =
-        input.clientRequestId === undefined
-          ? yield* newCommandId()
-          : yield* launchCommandId(scope.requestNamespace, input.clientRequestId);
-      const threadId = ThreadId.make(commandId);
-      const messageId = MessageId.make(commandId);
       const attachments = input.attachments ?? [];
       if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
         return yield* new OrchestratorMcpFailure({
@@ -402,16 +469,6 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             )).projectId
           : yield* resolveProjectId(context, input.projectId);
-      // A retry of an accepted launch replays it: it keeps the model it started
-      // with and skips the checks only a new launch needs, which the project
-      // may no longer pass, such as a base branch deleted since.
-      const launched =
-        input.clientRequestId === undefined
-          ? null
-          : yield* context.threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable));
-      const launchedModel =
-        launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
-      const replaying = launchedModel !== undefined;
       if (launched !== null && replaying && launched.projectId !== projectId)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -647,10 +704,29 @@ const launchesThread = McpToolAccess.startsThreads(
             workspaceStrategy: strategy ?? { type: "root" },
             // The project's folder, when named, is a folder of this machine.
             place:
-              input.place ?? (input.workspaceStrategy?.type === "root" ? "machine" : undefined),
+              input.place ??
+              (fromRun ? "sandbox" : input.workspaceStrategy?.type === "root" ? "machine" : undefined),
             initialMessage,
             ...(linkOrigin === undefined ? {} : { linkOrigin }),
           });
+      if (!replaying && fromRun !== undefined)
+        yield* launches
+          .checkRun({
+            projectId,
+            workspaceStrategy: { type: "root", fromRun },
+            place: started.place,
+          })
+          .pipe(
+            Effect.mapError(
+              ({ message, reason }) =>
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: `${message} No thread was created.${
+                    reason === "project" ? " Pass the projectId of that run's thread." : ""
+                  }`,
+                }),
+            ),
+          );
       // Reject unresolved base refs and blocked branch names before accepting a launch; worktree provisioning happens later.
       // A sandbox makes no branch here that could be taken already.
       if (!replaying && strategy?.type === "worktree")
@@ -744,10 +820,16 @@ const launchesThread = McpToolAccess.startsThreads(
         status: run?.status ?? null,
         ...started,
         ...(replaying && run?.place && { place: run.place }),
+        ...(repeats && earlier.attachments > 0 && { attachmentsLeft: earlier.attachments }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
+  // An older one would ignore the run and start from today's commit.
+  ({ workspaceStrategy }) =>
+    workspaceStrategy?.type === "root" && workspaceStrategy.fromRun
+      ? "A thread can start from a run only in the environment that has the run. Omit environmentId. No thread was created."
+      : undefined,
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {

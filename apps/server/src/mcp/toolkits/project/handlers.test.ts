@@ -22,10 +22,14 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import type { ComputeService } from "../../../compute/ComputeService.ts";
+import { layerStub } from "../../../compute/ComputeService.testkit.ts";
+import { failure } from "../../../compute/Core.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { SandboxRunError } from "../../../orchestration-v2/SandboxThreadStart.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -57,6 +61,9 @@ const clientLaunchHarness = (input: {
   readonly hostedAppUrl?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
+  /** A server with sandboxes, whose runs these are. */
+  readonly runs?: Pick<ComputeService["Service"], "runRequest"> &
+    Pick<ThreadLaunch.ThreadLaunchService["Service"], "checkRun">;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
@@ -158,6 +165,11 @@ const clientLaunchHarness = (input: {
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
+        ...(input.runs && {
+          checkRun: input.runs.checkRun,
+          placeOf: ({ place = "machine" }) => Effect.succeed({ place }),
+          threadStart: () => Effect.succeed({ default: "machine" }),
+        }),
         launch: (launch) => {
           input.launched.push(launch);
           if (input.refusedByCeiling) {
@@ -246,6 +258,7 @@ const clientLaunchHarness = (input: {
     layerWrappedProjects,
     layerWrappedManagedFolders,
     layerWrappedImport,
+    input.runs === undefined ? Layer.empty : layerStub({ runRequest: input.runs.runRequest }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "client:session-1",
@@ -543,6 +556,98 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    }),
+  ),
+);
+
+it.effect("a thread starts another from a run it may read, with that run's message and model", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const caller = ThreadId.make("thread:retro");
+      const earlier = ThreadId.make("thread:parser");
+      const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-then" };
+      const run = (runId: string) => ({ threadId: earlier, runId: RunId.make(runId) });
+      let kept = true;
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: {
+          ...liveThreadShell(caller, {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            activeRunId: RunId.make("run:retro"),
+          }),
+          projectId: ProjectId.make("project:client-target"),
+        },
+        runs: {
+          runRequest: (actor, { runId }) => {
+            expect(actor).toEqual({ kind: "thread", threadId: caller });
+            if (runId === "run:foreign") return Effect.fail(failure("denied", "permission"));
+            return Effect.succeed({
+              text: runId === "run:files" ? "" : "Fix the parser",
+              attachments: 2,
+              modelSelection: model,
+            });
+          },
+          checkRun: () =>
+            kept ? Effect.void : Effect.fail(new SandboxRunError({ reason: "removed" })),
+        },
+      });
+      const launch = (
+        fromRun: ReturnType<typeof run>,
+        input: {
+          readonly message?: string;
+          readonly modelSelection?: ModelSelection;
+          readonly place?: "machine";
+          readonly environmentId?: EnvironmentId;
+        } = {},
+      ) =>
+        Effect.map(
+          call("t3_thread_launch", {
+            projectId,
+            title: "Parser again",
+            workspaceStrategy: { type: "root", fromRun },
+            ...input,
+          }),
+          (results) => results.at(-1)?.result,
+        );
+
+      expect(yield* launch(run("run:1"))).toMatchObject({
+        place: "sandbox",
+        attachmentsLeft: 2,
+        modelSelection: model,
+      });
+      expect(launched[0]).toMatchObject({
+        place: "sandbox",
+        modelSelection: model,
+        workspaceStrategy: { type: "root", fromRun: run("run:1") },
+      });
+      const repeated = launched[0]?.initialMessage?.text ?? "";
+      expect(repeated).toMatch(/^Fix the parser\n\n\(This thread starts from an earlier run\..+\)$/);
+
+      const changed = yield* launch(run("run:1"), { message: "Fix the lexer", modelSelection });
+      expect(changed).not.toHaveProperty("attachmentsLeft");
+      expect(launched[1]).toMatchObject({ modelSelection });
+      expect(launched[1]?.initialMessage?.text).toBe(
+        repeated.replace("Fix the parser", "Fix the lexer"),
+      );
+
+      const refused = [
+        yield* launch(run("run:foreign")),
+        yield* launch(run("run:files")),
+        // An older server would start from today's commit without a word.
+        yield* launch(run("run:1"), { environmentId: EnvironmentId.make("elsewhere") }),
+      ];
+      kept = false;
+      refused.push(yield* launch(run("run:1")));
+      expect(refused).toMatchObject([
+        { code: "capability_denied" },
+        { code: "invalid_request", message: expect.stringContaining("only files") },
+        { code: "invalid_request", message: expect.stringContaining("Omit environmentId") },
+        { code: "invalid_request", message: expect.stringContaining("no longer kept") },
+      ]);
+      expect(launched).toHaveLength(2);
     }),
   ),
 );

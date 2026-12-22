@@ -132,6 +132,16 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
       const rows = yield* store.runs.family(threadId, beforeMs, RUNS_AT_A_TIME);
       return rows.map(({ value }) => value);
     }, publicResult),
+    /** What the run was asked, for an agent that reads it or starts from it. */
+    runRequest: Effect.fn("ComputeService.runRequest")(function* (
+      actor: ComputeActor,
+      run: ComputeRunInput,
+    ) {
+      yield* mayRead(actor, run.threadId);
+      if (!(yield* store.runs.attempts(run.threadId, run.runId)).length)
+        return yield* failure("not_found");
+      return yield* policy.runRequest(run);
+    }, publicResult),
     /** What a new sandbox needs to start the way this run last did. */
     runSource: Effect.fn("ComputeService.runSource")(function* ({
       threadId,

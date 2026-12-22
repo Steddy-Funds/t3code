@@ -46,6 +46,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -142,6 +143,12 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
+    fromRun: Schema.optional(
+      Schema.Struct({ threadId: ThreadId, runId: RunId }).annotate({
+        description:
+          "Try a sandbox run again (`list_compute_runs`): a new sandbox with the files and skills it started with. Omit `message` and `modelSelection` to use that run's. What its message asks for, such as a merge or an email, is done again: then pass a changed one. Permissions, the user's instructions and tool versions are today's.",
+      }),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
@@ -223,9 +230,13 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
     ...OrchestratorMcpStartedPlace,
+    attachmentsLeft: Schema.optional(NonNegativeInt).annotate({
+      description: "Files of the run's message that did not come along.",
+    }),
   }),
   dependencies: [
     ...shared.dependencies,
+    ComputeService,
     ThreadLaunchService.ThreadLaunchService,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,

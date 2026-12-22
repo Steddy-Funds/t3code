@@ -21,6 +21,7 @@ import type {
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
+  ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxTarget,
   ComputeSkillSource,
@@ -34,6 +35,7 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  ModelSelection,
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
@@ -82,6 +84,14 @@ export interface ComputeAuthority {
   readonly own?: boolean;
 }
 
+/** What a run was asked to do. */
+export interface ComputeRunRequest {
+  readonly text: string;
+  /** How many files came with the message. */
+  readonly attachments: number;
+  readonly modelSelection: ModelSelection;
+}
+
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */
   readonly thisMachine: Effect.Effect<string>;
@@ -89,6 +99,8 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** From the thread's own records, so it is gone with the thread. */
+  readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,

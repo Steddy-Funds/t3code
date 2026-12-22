@@ -3681,8 +3681,9 @@ it.effect.each([
           Stream.runHead,
         );
       yield* awaitStart(failed.id);
+      const [retried, next] = (yield* threads.getThreadProjection(threadId)).runs;
+      assert.equal(retried?.heldForPerson === true, agent);
       if (agent) {
-        const [, next] = (yield* threads.getThreadProjection(threadId)).runs;
         yield* awaitStart(next!.id);
         const after = yield* threads.getThreadProjection(threadId);
         const failures = after.turnItems.filter(

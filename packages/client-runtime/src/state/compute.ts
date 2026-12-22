@@ -600,14 +600,9 @@ export function computeSharedLabel(others: number, title: string | undefined, re
 
 /** Where a port in the sandbox leads. */
 export const computePortLabel = (
-  { localPort, machine, host, port }: ComputeOpenPort,
+  { localPort, machine, port }: ComputeOpenPort,
   resolve: M,
-): string =>
-  resolve(
-    host === undefined
-      ? msg`localhost:${{ localPort }} leads to port ${{ port }} on ${{ machine }}`
-      : msg`localhost:${{ localPort }} leads to ${{ host }}:${{ port }} through ${{ machine }}`,
-  );
+): string => resolve(msg`localhost:${{ localPort }} leads to port ${{ port }} on ${{ machine }}`);
 export const COMPUTE_PORTS_NOTE = msg(
   "Programs that trust that machine without a login trust this thread too.",
 );

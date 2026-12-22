@@ -1,10 +1,10 @@
 // Carries one TCP connection as a byte stream, on a machine and in a sandbox.
 import * as NodeNet from "node:net";
-import * as NodeOS from "node:os";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import type { ComputeFailure, ComputeWorkerCommand } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { failure } from "../Core.ts";
@@ -18,6 +18,17 @@ const OPENED = 1;
 export const answered = (opened: boolean): Bytes =>
   Stream.succeed(Uint8Array.of(opened ? OPENED : 0));
 export const isOpened = (chunk: Uint8Array) => chunk[0] === OPENED;
+
+const WAITING = 2;
+/** What a call sends until it has something to open. A relay ends one that stays silent. */
+export const waiting: Bytes = Stream.fromEffectSchedule(
+  Effect.succeed(Uint8Array.of(WAITING)),
+  Schedule.spaced("1 minute"),
+);
+export const afterWaiting = (chunk: Uint8Array) => {
+  const start = chunk.findIndex((byte) => byte !== WAITING);
+  return chunk.subarray(start === -1 ? chunk.length : start);
+};
 
 const send = (socket: NodeNet.Socket, bytes: Uint8Array) =>
   Effect.callback<void, ComputeFailure>((resume) => {
@@ -59,9 +70,9 @@ export const carry = Effect.fn("ComputeSockets.carry")(function* (
   );
 });
 
-const dial = (host: string, port: number) =>
+const dial = (port: number) =>
   Effect.callback<NodeNet.Socket, ComputeFailure>((resume) => {
-    const socket = NodeNet.connect({ host, port, allowHalfOpen: true, noDelay: true });
+    const socket = NodeNet.connect({ host: "localhost", port, allowHalfOpen: true, noDelay: true });
     // Stays for the whole connection: an error nobody listens to ends the process.
     socket.on("error", () => resume(Effect.fail(failure("unavailable", "job"))));
     socket.once("connect", () => resume(Effect.succeed(socket)));
@@ -73,27 +84,12 @@ const dial = (host: string, port: number) =>
     }),
   );
 
-const isLocal = (address = "") =>
-  address.startsWith("127.") ||
-  Object.values(NodeOS.networkInterfaces()).some((found) =>
-    found?.some((own) => own.address === address),
-  );
-
-/** Connects from this machine, to anything but this T3 itself. */
+/** Connects to a port of this machine, but not to this T3 itself. */
 export const connectFrom =
   (ownPort: number) =>
-  (
-    { host = "localhost", port }: Extract<ComputeWorkerCommand, { kind: "connect" }>,
-    outgoing: Bytes,
-  ): Bytes =>
-    Stream.unwrap(
-      carry(
-        Effect.flatMap(dial(host, port), (socket) => {
-          const address = socket.remoteAddress?.replace(/^::ffff:/i, "");
-          if (port !== ownPort || !isLocal(address)) return Effect.succeed(socket);
-          socket.destroy();
-          return Effect.fail(failure("denied", "policy"));
-        }),
-        outgoing,
-      ).pipe(Effect.orElseSucceed(() => answered(false))),
-    );
+  ({ port }: Extract<ComputeWorkerCommand, { kind: "connect" }>, outgoing: Bytes): Bytes =>
+    port === ownPort
+      ? answered(false)
+      : Stream.unwrap(
+          carry(dial(port), outgoing).pipe(Effect.orElseSucceed(() => answered(false))),
+        );

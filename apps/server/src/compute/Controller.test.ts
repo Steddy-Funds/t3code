@@ -456,6 +456,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       inTurn: () => Effect.sync(() => state.inTurn),
       projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
       isSideChat: (id) => Effect.sync(() => state.sideChat === id),
+      lastWritten: () => Effect.succeed(null),
       thisMachine: Effect.succeed("Workshop"),
       machines: () =>
         Effect.succeed({ mayAsk: false, machines: [], projectId: ProjectId.make("project") }),

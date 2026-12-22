@@ -7,6 +7,8 @@ import type {
   ComputeTargetRef,
   ComputeWorkerCommand,
   ComputeWorkerRequest,
+  EnvironmentId,
+  MessageId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -38,11 +40,14 @@ const DAY = 24 * 60 * 60_000;
 /** Calls that wait in the sandbox for the next connection, so that some at once don't queue. */
 const WAITING = 4;
 const MOST_CONNECTIONS = 64;
+/** Of one thread. Each keeps some calls open and is checked again every few seconds. */
+const MOST_PORTS = 8;
 const recheck = Schedule.spaced("5 seconds");
 
 /** Keeps the number in the sandbox for this account, also once closed, until the thread leaves. */
 interface Held {
   view: ComputeOpenPort;
+  environmentId: EnvironmentId;
   readonly bindingRevision: number;
   readonly holding: Fiber.Fiber<void>;
   /** Absent once the port is closed. */
@@ -58,6 +63,10 @@ export function machinePorts(ports: ControllerPorts) {
   /** By the thread and the port in its sandbox. They end with this server. */
   const held = new Map<string, Held>();
   const opening = new Set<string>();
+  /** The places a person closed, with the last message they had written by then. */
+  const closedByPerson = new Map<string, MessageId | null>();
+  const placeOf = (threadId: ThreadId, environmentId: EnvironmentId, port: number) =>
+    `${port} ${environmentId} ${threadId}`;
   const keyOf = ({ threadId, localPort }: ComputeClosePortInput) => `${localPort} ${threadId}`;
 
   const rightTo = (
@@ -73,15 +82,18 @@ export function machinePorts(ports: ControllerPorts) {
     binding: ComputeBinding,
     machine: string,
   ) {
+    const sandbox = (yield* store.targets.get(binding.target.targetId))?.value;
     for (const { value } of yield* store.bindings.forTarget(binding.target.targetId)) {
       const { threadId, binding: other } = value;
       if (
         !other ||
         threadId === binding.threadId ||
-        !sameTarget(other.target, binding.target) ||
-        homeOf(other) !== homeOf(binding)
+        !sameTarget(other.target, binding.target)
       )
         continue;
+      // Any of them can be root there, or left a container that is.
+      if (sandbox?.docker || sandbox?.unshared) return yield* failure("busy", "workspace");
+      if (homeOf(other) !== homeOf(binding)) continue;
       const works =
         (yield* policy.inTurn(threadId)) || (yield* store.jobs.forThread(threadId)).length > 0;
       if (works)
@@ -99,7 +111,8 @@ export function machinePorts(ports: ControllerPorts) {
     actor: ComputeActor,
     input: ComputeOpenPortInput,
   ) {
-    const { threadId, bindingRevision, machine, host, port } = input;
+    const { threadId, bindingRevision, port } = input;
+    let machine: string = input.machine;
     const localPort = input.localPort ?? port;
     if (localPort < 1024) return yield* failure("invalid_request", "job");
     const key = keyOf({ threadId, localPort });
@@ -107,7 +120,7 @@ export function machinePorts(ports: ControllerPorts) {
     const check = Effect.fn("ComputeController.checkPort")(function* () {
       const authority = yield* policy.resolve(actor, threadId);
       const binding = yield* checkBound(ports, authority, bindingRevision);
-      const right = yield* rightTo(actor, input, binding);
+      const right = yield* rightTo(actor, { threadId, machine }, binding);
       yield* checkSharers(binding, machine);
       return { authority, binding, right };
     }, publicResult);
@@ -132,7 +145,7 @@ export function machinePorts(ports: ControllerPorts) {
     });
     const onMachine = (checked: Checked, outgoing: Stream.Stream<Uint8Array>) =>
       checked.right.channel.tunnel(
-        request(checked, checked.right.target, { kind: "connect", port, ...(host && { host }) }),
+        request(checked, checked.right.target, { kind: "connect", port }),
         outgoing,
       );
     const inSandbox = (
@@ -149,16 +162,21 @@ export function machinePorts(ports: ControllerPorts) {
       );
 
     /** Ends when the thread leaves its sandbox, and the port with it. */
-    const hold = Effect.fn("ComputeController.holdPort")(function* (view: ComputeOpenPort) {
+    const hold = Effect.fn("ComputeController.holdPort")(function* (
+      view: ComputeOpenPort,
+      environmentId: EnvironmentId,
+    ) {
       const listening = yield* Deferred.make<boolean, ComputeFailure>();
       const listen = inSandbox({ kind: "listen", port: localPort }, Stream.empty).pipe(
-        Stream.runForEach((chunk) => Deferred.succeed(listening, isOpened(chunk))),
+        Stream.map(isOpened),
+        Stream.tap((isOpen) => Deferred.succeed(listening, isOpen)),
+        Stream.runLast,
         Effect.onExit((exit) =>
           Exit.isSuccess(exit)
             ? Deferred.succeed(listening, false)
             : Deferred.failCause(listening, exit.cause),
         ),
-        Effect.ignore,
+        Effect.orElseSucceed(() => Option.none<boolean>()),
       );
       const left = Effect.gen(function* () {
         yield* openThread(store, threadId);
@@ -166,7 +184,8 @@ export function machinePorts(ports: ControllerPorts) {
         if (!binding || (yield* isGone(store, binding))) return yield* failure("stale_binding");
       }).pipe(Effect.repeat(recheck));
       const holding: Fiber.Fiber<void> = yield* listen.pipe(
-        Effect.repeat(recheck),
+        // Another program can take the number while the sandbox is out of reach.
+        Effect.repeat({ schedule: recheck, until: (last) => Option.contains(last, false) }),
         Effect.raceFirst(left),
         Effect.ignore,
         Effect.ensuring(
@@ -185,7 +204,7 @@ export function machinePorts(ports: ControllerPorts) {
         ),
       );
       if (!open) return yield* failure("busy", "job");
-      const entry: Held = { view, bindingRevision, holding };
+      const entry: Held = { view, environmentId, bindingRevision, holding };
       held.set(key, entry);
       return entry;
     });
@@ -235,20 +254,26 @@ export function machinePorts(ports: ControllerPorts) {
 
     const open = Effect.gen(function* () {
       const checked = yield* check();
-      const view: ComputeOpenPort = {
-        localPort,
-        machine: checked.right.target.name,
-        ...(host && { host }),
-        port,
-      };
+      const { environmentId, name } = checked.right.target;
+      // From here on the machine itself: another one can get its name.
+      machine = environmentId;
+      const view: ComputeOpenPort = { localPort, machine: name, port };
       const before = held.get(key);
       const kept = before?.bindingRevision === bindingRevision ? before : undefined;
       if (kept?.carrying) {
-        const { machine: name, host: at, port: to } = kept.view;
-        if (name !== view.machine || at !== host || to !== port)
+        if (kept.environmentId !== environmentId || kept.view.port !== port)
           return yield* failure("busy", "job");
         return kept.view;
       }
+      const place = placeOf(threadId, environmentId, port);
+      const written = closedByPerson.get(place);
+      if (written !== undefined && written === (yield* policy.lastWritten(threadId)))
+        return yield* failure("denied", "permission");
+      closedByPerson.delete(place);
+      const mine = [...new Set([...held.keys(), ...opening])].filter((other) =>
+        other.endsWith(` ${threadId}`),
+      );
+      if (mine.length > MOST_PORTS) return yield* failure("busy", "quota");
       // From before the thread moved to another sandbox.
       if (before && !kept) yield* Fiber.interrupt(before.holding);
       const answer = yield* onMachine(checked, Stream.empty).pipe(
@@ -260,8 +285,9 @@ export function machinePorts(ports: ControllerPorts) {
       );
       if (Option.isNone(answer)) return yield* failure("unavailable", "link");
       if (!Option.exists(answer.value, isOpened)) return yield* failure("unavailable", "job");
-      const entry = kept ?? (yield* hold(view));
+      const entry = kept ?? (yield* hold(view, environmentId));
       entry.view = view;
+      entry.environmentId = environmentId;
       const carrying = yield* carry.pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -282,9 +308,17 @@ export function machinePorts(ports: ControllerPorts) {
     actor: ComputeActor,
     input: ComputeClosePortInput,
   ) {
-    yield* policy.resolve(actor, input.threadId);
-    const carrying = held.get(keyOf(input))?.carrying;
-    if (carrying) yield* Fiber.interrupt(carrying);
+    const { threadId } = input;
+    yield* policy.resolve(actor, threadId);
+    const open = held.get(keyOf(input));
+    const carrying = open?.carrying;
+    if (!carrying) return;
+    if (actor.kind === "client")
+      closedByPerson.set(
+        placeOf(threadId, open.environmentId, open.view.port),
+        yield* policy.lastWritten(threadId),
+      );
+    yield* Fiber.interrupt(carrying);
   }, publicResult);
 
   /** The thread's open ports, for its status. */

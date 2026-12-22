@@ -209,6 +209,7 @@ export const makeWorkers = Effect.gen(function* () {
       inTurn: () => Effect.succeed(false),
       projectOf: () => Effect.succeed(null),
       isSideChat: () => Effect.succeed(false),
+      lastWritten: () => Effect.succeed(null),
       thisMachine: Effect.succeed("Workshop"),
       machines: () =>
         Effect.succeed({ mayAsk: false, machines: [], projectId: ProjectId.make("project") }),

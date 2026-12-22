@@ -20,16 +20,17 @@ import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, sameTarget } from "../Core.ts";
 import {
   correlation,
-  dataFrames,
   decodeData,
   decodeFrames,
   encodeFrame,
+  makePortLane,
+  sendData,
   WINDOW,
   type Bytes,
   type FrameSink,
 } from "./Frames.ts";
 
-type Reply = Exclude<ComputeWorkerFrame, { kind: "ready" | "request" }>;
+type Reply = Exclude<ComputeWorkerFrame, { kind: "ready" | "request" | "received" }>;
 
 export interface WorkerPipe {
   readonly incoming: Stream.Stream<Uint8Array, unknown>;
@@ -62,6 +63,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
   const operations = new Map<string, Queue.Queue<Reply, ComputeFailure>>();
   const ready = yield* Deferred.make<void, ComputeFailure>();
   const closed = yield* Deferred.make<void>();
+  const lane = yield* makePortLane(send);
   let open = false;
 
   const route = Effect.fnUntraced(function* (frame: ComputeWorkerFrame) {
@@ -73,6 +75,8 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
       return;
     }
     if (!open || frame.kind === "request") return yield* failure("unavailable", "protocol");
+    if (frame.kind === "received") return yield* lane.received(frame);
+    if (frame.kind === "data" && frame.awaited) yield* lane.answer(frame);
     // A reply can still be in flight after its caller was interrupted.
     const replies = operations.get(frame.operationId);
     if (!replies) return;
@@ -193,7 +197,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
   const tunnel = (message: ComputeWorkerRequest, outgoing: Bytes): Bytes => {
     let expected = 0;
     return replies(message, (_call, credit) =>
-      sendData(send, message, outgoing, credit).pipe(Effect.ignore, Effect.forkScoped),
+      sendData({ send, lane }, message, outgoing, credit).pipe(Effect.ignore, Effect.forkScoped),
     ).pipe(
       Stream.mapEffect((frame) =>
         frame.kind === "data" && frame.sequence === expected++
@@ -213,27 +217,4 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
     channel: { request, events, tunnel },
     closed: Deferred.await(closed),
   } satisfies ConnectedWorker;
-});
-
-/** Sends a byte stream as numbered frames, then `end`. Used by both ends of a tunnel. */
-export const sendData = Effect.fn("ComputeWorker.sendData")(function* (
-  send: FrameSink,
-  message: ComputeWorkerRequest,
-  bytes: Bytes,
-  credit: Semaphore.Semaphore,
-) {
-  let sequence = 0;
-  yield* bytes.pipe(
-    Stream.flatMap((chunk) => Stream.fromIterable(dataFrames(chunk))),
-    Stream.runForEach((base64) =>
-      credit
-        .take(1)
-        .pipe(
-          Effect.andThen(
-            send({ kind: "data", ...correlation(message), sequence: sequence++, base64 }),
-          ),
-        ),
-    ),
-  );
-  yield* send({ kind: "end", ...correlation(message) });
 });

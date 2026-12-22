@@ -6,13 +6,14 @@ import * as NodeNet from "node:net";
 import type { ComputeFailure } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { failure } from "../Core.ts";
 import type { Bytes } from "./Frames.ts";
-import { answered, carry } from "./Sockets.ts";
+import { answered, carry, waiting as stillWaiting } from "./Sockets.ts";
 
 const HOSTS = ["127.0.0.1", "::1"];
 const MOST_WAITING = 64;
@@ -37,7 +38,10 @@ const addresses = (address: string) =>
     : [LOOPBACK, `0000000000000000FFFF0000${LOOPBACK}`];
 
 /** Who opened the other end of a connection on `localhost`. A closed one belongs to nobody. */
-async function ownerOf({ localAddress = "", localPort = 0, remotePort = 0 }: NodeNet.Socket) {
+async function ownerOf(socket: NodeNet.Socket) {
+  const { remoteAddress, remotePort = 0, localAddress = "", localPort = 0 } = socket;
+  // Another address of the sandbox can have the same port number as somebody else's connection.
+  if (remoteAddress !== localAddress) return null;
   const tables = await Promise.all(
     ["/proc/net/tcp", "/proc/net/tcp6"].map((path) =>
       NodeFSP.readFile(path, "utf8").catch(() => ""),
@@ -133,9 +137,15 @@ export function makeListeners() {
 
   const accept = (port: number, uid: number, outgoing: Bytes): Bytes => {
     const listener = listeners.get(port);
-    return listener?.uid === uid
-      ? Stream.unwrap(carry(next(listener), outgoing))
-      : Stream.fail(failure("not_found", "job"));
+    if (listener?.uid !== uid) return Stream.fail(failure("not_found", "job"));
+    return Stream.unwrap(
+      Effect.map(Effect.forkScoped(carry(next(listener), outgoing)), (connection) =>
+        stillWaiting.pipe(
+          Stream.interruptWhen(Fiber.await(connection)),
+          Stream.concat(Stream.unwrap(Fiber.join(connection))),
+        ),
+      ),
+    );
   };
 
   return { listen, accept };

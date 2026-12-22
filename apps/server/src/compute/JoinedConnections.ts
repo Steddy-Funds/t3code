@@ -8,7 +8,7 @@ import * as Stream from "effect/Stream";
 
 import { failure } from "./Core.ts";
 import type { Bytes } from "./worker/Frames.ts";
-import { isOpened } from "./worker/Sockets.ts";
+import { afterWaiting, isOpened } from "./worker/Sockets.ts";
 
 /** One end: sends the bytes it is given there and has those that come back, after its first byte. */
 type End = (outgoing: Stream.Stream<Uint8Array>) => Bytes;
@@ -36,10 +36,12 @@ export const joinConnections = Effect.fn("ComputeController.joinConnections")(fu
       Stream.runForEach((chunk) =>
         Effect.gen(function* () {
           if (open) return yield* Queue.offer(output, chunk);
-          if (!isOpened(chunk)) return yield* failure("unavailable", "job");
+          const first = afterWaiting(chunk);
+          if (!first.length) return;
+          if (!isOpened(first)) return yield* failure("unavailable", "job");
           open = true;
           yield* onOpen;
-          if (chunk.length > 1) yield* Queue.offer(output, chunk.subarray(1));
+          if (first.length > 1) yield* Queue.offer(output, first.subarray(1));
         }),
       ),
       // Only a whole connection ends the other side. One that was cut off resets it.

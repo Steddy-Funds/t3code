@@ -649,7 +649,7 @@ const exchange = (port: number, sent: Buffer) =>
 
 it.live("carries a machine's port into the sandbox while the thread may use the machine", () =>
   Effect.gen(function* () {
-    const { cards, enterSandbox, service, threads } = yield* setup;
+    const { cards, enterSandbox, service, store, threads } = yield* setup;
     const bindingRevision = yield* enterSandbox;
     const { port } = yield* echo;
     const localPort = (yield* Effect.scoped(echo)).port;
@@ -668,6 +668,18 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
         Effect.map(({ code, reason }) => `${code} ${reason}`),
       );
     const ports = service.binding(agent, { threadId }).pipe(Effect.map((status) => status.ports));
+    const write = (createdBy: "user" | "agent") =>
+      threads.dispatch({
+        type: "message.dispatch",
+        createdBy,
+        creationSource: createdBy === "user" ? "web" : "mcp",
+        commandId: CommandId.make(`write ${createdBy}`),
+        threadId,
+        messageId: MessageId.make(`written by ${createdBy}`),
+        text: "Go on",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
     const opened = { localPort, machine: "Workshop", port };
     const sent = Buffer.alloc(700_000, "0123456789");
 
@@ -682,18 +694,50 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
       [true, true],
     );
     assert.deepEqual(yield* cards, []);
-    assert.equal(yield* refusal({ host: "127.0.0.1" }), "busy job");
     assert.equal(yield* refusal({ localPort: port }), "busy job");
     assert.equal(yield* refusal({ port: 1 }), "busy job");
     assert.equal(yield* refusal({ port: 1, localPort: 40_001 }), "unavailable job");
     assert.equal(yield* refusal({ machine: "elsewhere", localPort: 40_001 }), "not_found link");
 
-    // T3 itself stays closed, whatever name it is called by.
-    const toItself = connectFrom(port)({ kind: "connect", host: "localhost", port }, Stream.empty);
+    // T3 itself stays closed.
+    const toItself = connectFrom(port)({ kind: "connect", port }, Stream.empty);
     assert.deepEqual(yield* Stream.runCollect(toItself), [Uint8Array.of(0)]);
 
     yield* service.closePort(agent, { threadId, localPort });
     assert.isUndefined(yield* ports);
+    assert.deepEqual(yield* open(), opened);
+
+    // One that a person closed waits for their next message, also under another number.
+    yield* service.closePort(member, { threadId, localPort });
+    assert.equal(yield* refusal(), "denied permission");
+    assert.equal(yield* refusal({ localPort: 40_001 }), "denied permission");
+    yield* write("agent");
+    assert.equal(yield* refusal(), "denied permission");
+    yield* write("user");
+    assert.deepEqual(yield* open(), opened);
+
+    const more = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ localPort: 40_100 + n }));
+    for (const one of more) assert.deepEqual(yield* open(one), { ...opened, ...one });
+    assert.equal(yield* refusal({ localPort: 40_108 }), "busy quota");
+    for (const one of more) yield* service.closePort(agent, { threadId, ...one });
+
+    // Threads can't be told apart there, and another one is in it.
+    const { binding } = yield* service.binding(agent, { threadId });
+    const sandbox = binding && (yield* store.targets.get(binding.target.targetId));
+    if (!sandbox) return assert.fail();
+    const other = ThreadId.make("thread:other");
+    yield* store.bindings.insert({
+      threadId: other,
+      revision: 1,
+      binding: { ...binding, threadId: other, revision: 1, roots: ["/home/t3-other/project"] },
+    });
+    assert.deepEqual(yield* open(more[0]), { ...opened, ...more[0] });
+    yield* store.targets.replace({ ...sandbox.value, docker: true }, sandbox.version);
+    assert.isNull(yield* exchange(localPort, sent));
+    assert.equal(yield* refusal({ localPort: 40_102 }), "busy workspace");
+    const row = yield* store.targets.get(sandbox.value.targetId);
+    if (row) yield* store.targets.replace(sandbox.value, row.version);
+    yield* service.closePort(agent, { threadId, localPort });
     assert.deepEqual(yield* open(), opened);
 
     yield* threads.dispatch({

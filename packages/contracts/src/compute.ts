@@ -330,6 +330,8 @@ export const ComputeSandboxTarget = Schema.Struct({
    * only children of the thread it was made for may join. It stays so until the sandbox ends.
    */
   unshared: Schema.optionalKey(Schema.Literal(true)),
+  /** Its jobs may use Docker, which gives them root there. It is never shared with other threads. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",
@@ -622,18 +624,10 @@ export const ComputeMove = Schema.Struct({
 });
 export type ComputeMove = typeof ComputeMove.Type;
 
-/** A name or address, without a scheme or port. */
-export const ComputeHost = Schema.String.check(
-  Schema.isMaxLength(253),
-  Schema.isPattern(/^[A-Za-z0-9_:][A-Za-z0-9_.:-]*$/),
-);
-
 /** A port of a machine that the thread's sandbox reaches at `localhost:<localPort>`. */
 export const ComputeOpenPort = Schema.Struct({
   localPort: PortSchema,
   machine: TrimmedNonEmptyString,
-  /** What the machine connects to, when that isn't the machine itself. */
-  host: Schema.optionalKey(ComputeHost),
   port: PortSchema,
 });
 export type ComputeOpenPort = typeof ComputeOpenPort.Type;

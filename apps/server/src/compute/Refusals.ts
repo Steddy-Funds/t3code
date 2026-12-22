@@ -264,13 +264,25 @@ function explainPort({ code, reason }: Refused) {
       return forUser(
         "Another thread works in the same folder here, so it would reach the port too, and it may not use that machine.",
       );
+    case "denied permission":
+      return forAgent(
+        "The user closed this port. It stays closed until they write to this thread again. Go on without it, and tell them if you still need it.",
+      );
+    case "busy workspace":
+      return forAgent(
+        "Threads can't be kept apart in this sandbox, because of Docker, and another one works here too. The port opens once this thread is the only one.",
+      );
+    case "busy quota":
+      return forAgent(
+        "This thread has used 8 numbers on `localhost`, the most it can have. Close a port it no longer needs with compute_close_port, and pass that `localPort` here.",
+      );
     case "busy job":
       return forAgent(
         "Something in the sandbox already has that number, or it is open to another place. Pass another `localPort`, or close it first with compute_close_port.",
       );
     case "unavailable job":
       return forAgent(
-        "Nothing answers at that host and port from the machine, or it is T3 Code itself, which stays closed. Check the number, and whether the program runs.",
+        "Nothing answers at that port of the machine, or it is T3 Code itself, which stays closed. Check the number, and whether the program runs.",
       );
     case "invalid_request job":
       return forAgent("Numbers below 1024 can't be used in the sandbox. Pass another `localPort`.");

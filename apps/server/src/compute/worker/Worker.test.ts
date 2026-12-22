@@ -492,7 +492,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     Effect.gen(function* () {
       const uid = process.getuid!();
       const { listen, accept } = makeListeners();
-      const connect = Effect.fnUntraced(function* (owner: number) {
+      const openFor = Effect.fnUntraced(function* (owner: number) {
         const port = yield* freePort;
         const listening = yield* Deferred.make<void>();
         yield* listen(port, owner).pipe(
@@ -500,21 +500,73 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           Effect.forkScoped,
         );
         yield* Deferred.await(listening);
-        const taken = yield* accept(port, owner, Stream.empty).pipe(
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.forkScoped,
+        // A waiting call says so at once, or a relay ends it.
+        yield* accept(port, owner, Stream.never).pipe(Stream.runHead);
+        const hello = Stream.concat(Stream.make(Uint8Array.of(7)), Stream.never);
+        for (const _ of [1, 2])
+          yield* accept(port, owner, hello).pipe(Stream.runDrain, Effect.forkScoped);
+        return port;
+      });
+      const connect = Effect.fnUntraced(function* (port: number, from?: NodeNet.TcpNetConnectOpts) {
+        const socket = yield* Effect.acquireRelease(
+          Effect.sync(() => NodeNet.connect({ ...from, host: "127.0.0.1", port })),
+          (opened) => Effect.sync(() => opened.destroy()),
         );
         const outcome = yield* Effect.callback<string>((resume) => {
-          const socket = NodeNet.connect({ host: "127.0.0.1", port });
           socket.on("error", () => resume(Effect.succeed("reset")));
-          socket.on("end", () => resume(Effect.succeed("carried")));
-          socket.resume();
+          socket.on("data", () => resume(Effect.succeed("carried")));
         });
-        return { outcome, taken: taken.pollUnsafe() !== undefined };
+        return { outcome, localPort: socket.localPort };
       });
-      assert.deepEqual(yield* connect(uid), { outcome: "carried", taken: true });
-      assert.deepEqual(yield* connect(uid + 1), { outcome: "reset", taken: false });
+      const port = yield* openFor(uid);
+      const { outcome, localPort } = yield* connect(port);
+      assert.equal(outcome, "carried");
+      // The same port number on another address of this machine, while that connection is open.
+      const beside = { port, localAddress: "127.0.0.2", localPort };
+      assert.equal((yield* connect(port, beside)).outcome, "reset");
+      assert.equal((yield* connect(yield* openFor(uid + 1))).outcome, "reset");
+    }),
+  );
+
+  it.effect("lets a command wait for only a little of what all ports send", () =>
+    Effect.gen(function* () {
+      const replies = yield* Queue.unbounded<Uint8Array>();
+      const sent = yield* Queue.unbounded<ComputeWorkerFrame>();
+      const reply = (frame: ComputeWorkerFrame) =>
+        encodeFrame(frame).pipe(Effect.flatMap((bytes) => Queue.offer(replies, bytes)));
+      yield* reply({ kind: "ready", version: 1, target });
+      const { channel } = yield* connectWorker({
+        incoming: Stream.fromQueue(replies),
+        send: (frame) => Queue.offer(sent, frame).pipe(Effect.asVoid),
+        target,
+      });
+      const { message } = client(channel, "/");
+      const nextData = Effect.gen(function* () {
+        while (true) {
+          const frame = yield* Queue.take(sent);
+          if (frame.kind === "data") return frame;
+        }
+      });
+      for (const port of [1, 2, 3, 4])
+        yield* channel
+          .tunnel(message({ kind: "accept", port }), Stream.make(new Uint8Array(200_000)))
+          .pipe(Stream.runDrain, Effect.forkScoped);
+      const first = yield* nextData;
+      const ahead = [first, yield* nextData, yield* nextData];
+      yield* channel
+        .request(message({ kind: "dispatch", operation: { kind: "list", path: "/" } }))
+        .pipe(Effect.forkScoped);
+      const next = yield* Queue.takeAll(sent);
+      assert.deepEqual(
+        next.flatMap((frame) => (frame.kind === "request" ? [frame.command.kind] : [frame.kind])),
+        ["dispatch"],
+      );
+      assert.isAtMost(ahead.map(({ base64 }) => base64.length).reduce((sum, n) => sum + n), 70_000);
+      // One that arrived makes room for one more, though nothing has read it.
+      const { version, operationId, sequence } = first;
+      yield* reply({ kind: "received", version, target, operationId, sequence });
+      assert.equal((yield* nextData).kind, "data");
+      assert.equal(yield* Queue.size(sent), 0);
     }),
   );
 

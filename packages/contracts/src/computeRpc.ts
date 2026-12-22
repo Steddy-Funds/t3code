@@ -29,7 +29,6 @@ import {
   ComputeSandboxGrant,
   ComputeHold,
   ComputeHoldId,
-  ComputeHost,
   ComputeInventory,
   ComputeLeftOut,
   ComputeMachineRequest,
@@ -191,8 +190,6 @@ export const ComputeOpenPortInput = Schema.Struct({
   bindingRevision: PositiveInt,
   /** Its name or environment ID. */
   machine: TrimmedNonEmptyString,
-  /** Another host that this machine connects to. Without it, the machine's own `localhost`. */
-  host: Schema.optionalKey(ComputeHost),
   port: PortSchema,
   /** The port on the sandbox's `localhost`. Without it, the same number. */
   localPort: Schema.optionalKey(PortSchema.check(Schema.isGreaterThanOrEqualTo(1024))),

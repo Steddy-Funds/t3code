@@ -388,7 +388,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const [found] = yield* drivers.inventory(route);
         assert.deepInclude(found, { status: "running", managed: false, expiresAtMs: null });
         assert(found);
-        const refused = { code: "unavailable", reason: "storage" } as const;
+        const refused = { code: "unsupported_surface", reason: "storage" } as const;
         const input = yield* provision("sbx");
         assert.deepEqual(yield* failed(drivers.create(route, input)), refused);
         assert.deepEqual(yield* failed(drivers.stop(route, found)), refused);

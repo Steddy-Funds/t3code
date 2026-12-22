@@ -305,6 +305,8 @@ export function computeFailureCopy(
   { code, reason }: Pick<ComputeFailure, "code" | "reason">,
   resolve: M,
 ): string {
+  if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
+    return resolve(msg("The server couldn’t read its sandbox records."));
   switch (code) {
     case "denied":
       switch (reason) {
@@ -356,9 +358,7 @@ export function computeFailureCopy(
           return resolve(msg("No running sandbox has room."));
       }
     case "unavailable":
-      return reason === "storage"
-        ? resolve(msg("The server couldn’t read its sandbox records."))
-        : resolve(msg("The sandbox can’t be reached."));
+      return resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       return reason === "unsupported_harness" ||
         reason === "native_tools" ||

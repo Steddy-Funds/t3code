@@ -151,9 +151,14 @@ export const updateReceipt = Effect.fn("ComputeController.updateReceipt")(functi
   return next;
 });
 
-/** The worker answered no and did nothing. A lost answer reads as unavailable, so that is no proof. */
+/**
+ * The other side answered no and did nothing. A lost answer reads as unavailable, and a used request
+ * id says that an earlier copy arrived, so neither is proof.
+ */
 export const refused = ({ code, reason }: ComputeFailure) =>
-  code !== "outcome_unknown" && (code !== "unavailable" || reason === "job" || reason === "quota");
+  code !== "outcome_unknown" &&
+  reason !== "idempotency" &&
+  (code !== "unavailable" || reason === "job" || reason === "quota");
 
 export const unknownOutcome = (store: Store, id: ComputeOperationId) => {
   const error = new ComputeFailure({ code: "outcome_unknown", operationId: id });

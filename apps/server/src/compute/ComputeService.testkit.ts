@@ -90,6 +90,9 @@ const untouched: ComputeService["Service"] = {
   runs: unexpected,
   runSource: unexpected,
   runFile: unexpected,
+  setTailnet: unexpected,
+  tailnetClient: unexpected,
+  setTailnetClient: unexpected,
 };
 
 /** A compute service with only the given methods, for tests of what calls it. */

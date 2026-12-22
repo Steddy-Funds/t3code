@@ -44,10 +44,13 @@ import type {
   ComputeSandboxTarget,
   ComputeSessionContext,
   ComputeSetBudgetInput,
+  ComputeSetTailnetClientInput,
+  ComputeSetTailnetInput,
   ComputeSnapshotInput,
   ComputeSnapshotPage,
   ComputeStopInput,
   ComputeStopSandboxInput,
+  ComputeTailnetClient,
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeThreadStart,
@@ -213,5 +216,15 @@ export class ComputeService extends Context.Service<
       ComputeRunFileInput,
       { readonly path: string; readonly fileName: string }
     >;
+    /**
+     * Saves how much of the tailnet the thread's sandboxes may have, and puts the one it is in at
+     * that level. Fails if that one can't be taken off, which is then tried again by itself.
+     */
+    readonly setTailnet: Call<ComputeSetTailnetInput, ComputeBindingStatus>;
+    readonly tailnetClient: (
+      actor: ComputeActor,
+    ) => Effect.Effect<ComputeTailnetClient, ComputeFailure>;
+    /** Saves the client only once it has made a key for each level. */
+    readonly setTailnetClient: Call<ComputeSetTailnetClientInput, ComputeTailnetClient>;
   }
 >()("t3/compute/ComputeService") {}

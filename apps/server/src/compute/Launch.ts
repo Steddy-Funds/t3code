@@ -66,6 +66,21 @@ const startChangesText = {
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 
+function tailnetText({ tailnet }: ComputeSessionContext) {
+  if (!tailnet) return "";
+  const { choice, current } = tailnet;
+  if (current?.state !== "joined")
+    return choice === "off"
+      ? ""
+      : "This sandbox should be on the user's tailnet, but isn't now, so their own devices can't open its pages by name. T3 shows the user why.";
+  return [
+    `This sandbox is on the user's tailnet as \`${current.name}\`. A server you start on localhost opens on their own devices at http://${current.name}:<port>: give them that address when they want to see it.`,
+    current.level === "full"
+      ? "From here you also reach the machines on their tailnet, by name or address. A login there is still the user's to give."
+      : "Nothing else on their tailnet can be reached from here.",
+  ].join(" ");
+}
+
 export function computeInstructions(context: ComputeSessionContext) {
   const {
     startChanges,
@@ -100,6 +115,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
       : "",
+    tailnetText(context),
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
     instructions,

@@ -193,6 +193,7 @@ export const makeWorkers = Effect.gen(function* () {
     drivers: transport,
     peers: { ...transport, raw: denied },
     machine: denied,
+    tailnet: { saved: Effect.succeed(false), save: denied, makeKey: denied },
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>

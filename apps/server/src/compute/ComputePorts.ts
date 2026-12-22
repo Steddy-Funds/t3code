@@ -23,9 +23,11 @@ import type {
   ComputeRoots,
   ComputeRunRecord,
   ComputeSandboxTarget,
+  ComputeSetTailnetClientInput,
   ComputeSkillSource,
   ComputeSnapshotManifest,
   ComputeTailnetJoin,
+  ComputeTailnetLevel,
   ComputeTargetRef,
   ComputeWorkerRequest,
   ComputeWorkerResult,
@@ -122,6 +124,14 @@ export interface ComputeWorkerChannel {
 export type ComputeJoin = Omit<ComputeTailnetJoin, "key"> & {
   readonly key: Redacted.Redacted<ComputeTailnetJoin["key"]>;
 };
+
+/** Where join keys come from. Fails with `not_found` until a person saved the client for it. */
+export interface ComputeTailnetPort {
+  readonly saved: Result<boolean>;
+  readonly save: (client: ComputeSetTailnetClientInput["client"]) => Result<void>;
+  /** For one machine at this level, within five minutes. */
+  readonly makeKey: (level: ComputeTailnetLevel) => Result<ComputeJoin["key"]>;
+}
 
 export interface ComputeTransport {
   readonly enrolled: (

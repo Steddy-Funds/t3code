@@ -51,6 +51,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -266,6 +267,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
+    whileJoining: Effect.void as Effect.Effect<void, ComputeFailure>,
+    whileLeaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whilePreparing: Effect.void as Effect.Effect<void>,
     copying: null as ((access: ComputeWorkspaceAccess) => Effect.Effect<void>) | null,
     /** What the worker says when a folder is to be deleted, or is only checked for that. */
@@ -361,8 +364,16 @@ const fixture = Effect.fn("compute.fixture")(function* (
           return yield* failure("denied", "permission");
         if (state.providerRefuses) return yield* state.providerRefuses;
       }),
-    join: () => Effect.die("unexpected join"),
-    leave: () => Effect.die("unexpected leave"),
+    join: (_, { target, level, name, key }) =>
+      Effect.gen(function* () {
+        calls.push(`join ${target.targetId} ${name} ${level} ${Redacted.value(key)}`);
+        yield* state.whileJoining;
+      }),
+    leave: (_, { targetId }) =>
+      Effect.gen(function* () {
+        calls.push(`leave ${targetId}`);
+        yield* state.whileLeaving;
+      }),
     channel: () =>
       Effect.gen(function* () {
         calls.push("channel");
@@ -416,6 +427,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
         : Effect.succeed(worker);
     },
     verifyClient: () => Effect.void,
+    tailnet: {
+      saved: Effect.succeed(true),
+      save: () => Effect.void,
+      makeKey: (level) => Effect.succeed(Redacted.make(`a ${level} key`)),
+    },
     policy: {
       resolve: (actor, id) =>
         Effect.gen(function* () {

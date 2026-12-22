@@ -17,6 +17,7 @@ import type {
   ComputePeerPort,
   ComputePolicyPort,
   ComputeRoute,
+  ComputeTailnetPort,
   ComputeTransport,
   ComputeWorkspacePort,
 } from "./ComputePorts.ts";
@@ -41,6 +42,7 @@ export interface ControllerPorts {
   readonly machine: ComputePeerPort["raw"];
   readonly drivers: ComputeTransport;
   readonly workspaces: ComputeWorkspacePort;
+  readonly tailnet: ComputeTailnetPort;
   readonly verifyClient: (
     actor: Extract<ComputeActor, { kind: "client" }>,
   ) => Effect.Effect<void, ComputeFailure>;

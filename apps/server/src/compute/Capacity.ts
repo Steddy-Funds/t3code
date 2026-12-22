@@ -66,6 +66,7 @@ import {
   type ControllerPorts,
 } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
+import { keepUnshared, tailnetChoice } from "./Tailnet.ts";
 
 /** What a thread may do in a sandbox it created. */
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
@@ -288,6 +289,7 @@ export function capacity(
             return yield* failure("request_conflict", "generation");
           yield* recordTarget(store, adapter, target, now);
           yield* getTarget(store, target);
+          if ((yield* tailnetChoice(store, threadId)) !== "off") yield* keepUnshared(store, target);
           yield* charge(store, maxCostMicros, "commit");
           // Revoked or switched off while the provider was creating: nothing more comes from it.
           const grant = yield* policy.resolve(actor, threadId).pipe(

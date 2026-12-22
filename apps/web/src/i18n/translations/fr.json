@@ -25323,8 +25323,8 @@
   "aa6264e104264833": "Sans coût supplémentaire",
   "6d4ba75fa556904d": [["price"], " par heure"],
   "563850c207aad291": "Coût inconnu",
-  "40b2764462ccfde8": "Le forfait du fournisseur n’a plus de démarrages pour l’instant",
-  "6e943b057aa27f4a": ["Le forfait de ", ["provider"], " n’a plus de démarrages pour l’instant"],
+  "6b8b195eb78e5a12": "Le forfait du fournisseur ne permet aucun démarrage pour l’instant",
+  "6e08f19e9577bcc0": ["Le forfait de ", ["provider"], " ne permet aucun démarrage pour l’instant"],
   "6d4b9f13541464a6": ["Le forfait du fournisseur n’a plus de démarrages jusqu’à ", ["time"]],
   "2bb698ac0cc15e41": [
     "Le forfait de ",
@@ -25874,6 +25874,17 @@
   "fa579b66cc044a65": ["Elles ont expiré le ", ["day"], "."],
   "54cb42617a374258": [["provider"], " est déconnecté"],
   "ccf58550e32a948e": ["Connectez-vous à ", ["provider"], " sur ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Les derniers démarrages du jour de ",
+    ["provider"],
+    " sont gardés pour vos propres fils"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " n’indique pas quand il y en aura d’autres."],
+  "9871e7e2c4466030": [
+    "Les tâches, même planifiées, pourront redémarrer à ",
+    ["time"],
+    " au plus tard."
+  ],
   "025a19ff3bac49c1": [["provider"], " n’est pas en cours d’exécution"],
   "7c9f325323cb5878": ["Démarrez-le sur ", ["machine"], "."],
   "c279957cf44f0ac5": "Le nouveau bac à sable n’a pas répondu",
@@ -26371,6 +26382,8 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["épuisées vers le ", ["day"], " au rythme du dernier jour"],
+  "86d4ed6b56d243be": ["suffisant jusqu’aux nouvelles du ", ["day"]],
   "b28af8797e3e77da": ["Prix de ", ["size"], " par heure en dollars"],
   "ed52ac5bed34be83": "chaque mois",
   "75c7cc46f3532676": "Durée de la limite",

@@ -7599,8 +7599,8 @@
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
-  "40b2764462ccfde8": "The provider’s plan has no starts left for now",
-  "6e943b057aa27f4a": [["provider"], "’s plan has no starts left for now"],
+  "6b8b195eb78e5a12": "The provider’s plan allows no start right now",
+  "6e08f19e9577bcc0": [["provider"], "’s plan allows no start right now"],
   "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
@@ -15370,6 +15370,9 @@
   "fa579b66cc044a65": ["They ended on ", ["day"], "."],
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
+  "ace73a1bb8e254aa": [["provider"], " doesn’t say when there are more."],
+  "9871e7e2c4466030": ["Tasks and schedules can start again by ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
   "7c9f325323cb5878": ["Start it on ", ["machine"], "."],
   "c279957cf44f0ac5": "The new sandbox didn’t answer",
@@ -15746,6 +15749,28 @@
   "94bc15c79340d20d": "No size turned on",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start left today"],
+        "other": [["startsLeft"], " starts left today"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour left"],
+        "other": [["hours"], " hours left"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["used up around ", ["day"], " at the last day’s pace"],
+  "86d4ed6b56d243be": ["enough until new ones come on ", ["day"]],
   "8b5b465a07d7cc99": [
     [
       "overdue",

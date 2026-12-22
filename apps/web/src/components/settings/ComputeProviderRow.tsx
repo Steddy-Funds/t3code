@@ -12,6 +12,7 @@ import {
   computeNewTotal,
   computeOfferedSizes,
   computeOverdueLabel,
+  computePlanLeft,
   computeProviderChange,
   computeProviderCost,
   computeProviderFailureCopy,
@@ -137,6 +138,7 @@ export function ComputeProviderRow({
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
   const problem = trouble ?? computeOverdueLabel(entry, m);
+  const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
   const facts = (
     <>
       <ComputeProviderIcon
@@ -229,6 +231,16 @@ export function ComputeProviderRow({
           </>
         ) : null}
       </div>
+      {planLeft ? (
+        <p
+          className={cn(
+            "-mt-1.5 pe-4 pb-2.5 text-xs text-muted-foreground",
+            sortable ? "ps-17 sm:ps-18" : "ps-9 sm:ps-10",
+          )}
+        >
+          {planLeft}
+        </p>
+      ) : null}
       {error ? (
         <div className="px-4 pb-2">
           <ComputeError>{error}</ComputeError>

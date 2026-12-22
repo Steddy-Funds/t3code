@@ -65,6 +65,10 @@ export const testProviders = (environmentId: EnvironmentId) => {
   const room = new Map<string, number>();
   /** Accounts whose plan has no more starts, and until when. */
   const used = new Map<string, number>();
+  /** Providers with only the starts left that are kept for people's own threads. */
+  const kept = new Set<string>();
+  /** Providers that can't say whether they have a start, and why. */
+  const silent = new Map<string, ComputeFailure>();
   const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
   const kinds = [
     { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
@@ -96,6 +100,14 @@ export const testProviders = (environmentId: EnvironmentId) => {
     test: (_, account) => checkOf(named(account)),
     closeBrowser: () => Effect.undefined,
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
+    noStarts: (id, keepStarts) =>
+      Effect.gen(function* () {
+        const why = silent.get(id);
+        if (why) return yield* why;
+        const startsAgainAtMs = used.get(accounts.get(id) ?? "machine");
+        if (startsAgainAtMs !== undefined) return { startsAgainAtMs };
+        return keepStarts && kept.has(id) ? { startsKept: true } : null;
+      }),
     use: (id, _, account) =>
       Effect.sync(() => {
         accounts.set(newAdapterId(id, environmentId), named(account));
@@ -105,7 +117,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room, used };
+  return { providers, accounts, room, used, kept, silent };
 };
 
 const pipe = Effect.gen(function* () {
@@ -269,6 +281,7 @@ export const makeWorkers = Effect.gen(function* () {
         }),
       projectOf: () => Effect.succeed(null),
       isSideChat: () => Effect.succeed(false),
+      isPersons: () => Effect.succeed(true),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, maySwitch: false, machines: [] }),
       childrenAtWork: () => Effect.succeed([]),

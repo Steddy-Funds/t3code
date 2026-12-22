@@ -242,6 +242,8 @@ export const ComputeProvision = Schema.Struct({
   operationId: ComputeOperationId,
   validUntilMs: PositiveInt,
   policyRevision: PositiveInt,
+  /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
+  keepStarts: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeProvision = typeof ComputeProvision.Type;
 

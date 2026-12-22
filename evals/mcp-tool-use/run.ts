@@ -661,8 +661,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
  * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits.
+ * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval. Others
+ * there are `{"$noRoom": <quota>}` and `{"$startsKept": <time>}`, for a task without a sandbox.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -695,6 +695,11 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   const quota = decodeComputeQuota(mock.summary.$noRoom);
   if (Option.isSome(quota)) {
     const start = cannotStart({ reason: "no_room", quota: quota.value });
+    return { mock: { ...mock, summary: withShared(start).message } };
+  }
+  if (typeof mock.summary.$startsKept === "number") {
+    const startsAgainAtMs = mock.summary.$startsKept;
+    const start = cannotStart({ reason: "no_starts", startsAgainAtMs, startsKept: true });
     return { mock: { ...mock, summary: withShared(start).message } };
   }
   if (!Array.isArray(mock.summary.$parentUnsaved)) return { mock };

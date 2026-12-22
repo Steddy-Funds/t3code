@@ -121,7 +121,7 @@ const layerRoutes = (receiver: Receiver) =>
       }
       // A create can take minutes. Blank lines before the reply carry the headers at once and
       // keep the connection open through proxies.
-      const reply = receive(receiver, caller.sessionId, message).pipe(
+      const reply = receive(receiver, caller.sessionId, message, caller.label).pipe(
         Effect.match({
           onSuccess: (result): ComputePeerResponse => ({ kind: "result", result }),
           onFailure: (failure) => ({ kind: "failure", failure }),

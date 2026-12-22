@@ -49,7 +49,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const administered = administration(ports, deliverCancel, saved.capture);
   const controller = ComputeService.of({
     ...administered,
-    ...providers(ports, administered.stopSandbox),
+    ...providers(ports, administered.stopSandbox, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,

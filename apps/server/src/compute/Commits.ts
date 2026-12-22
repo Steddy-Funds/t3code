@@ -39,7 +39,8 @@ export function commitsOut(
     const person = actor.kind === "client";
     if (!person && branch && !branch.startsWith("t3/"))
       return yield* failure("denied", "permission");
-    // An agent must hear that its newest commits are out of reach. A person sees how old these are.
+    // An agent at work must hear that its newest commits are out of reach.
+    const orSaved = person || input.orSaved === true;
     const saved = Effect.fnUntraced(function* (digest: ComputeDigest | null) {
       const { value } = yield* required(
         digest ? yield* store.snapshots.get(digest) : null,
@@ -48,7 +49,7 @@ export function commitsOut(
       return yield* workspaces.commits(value, input);
     });
     const { status } = yield* readBinding(store, threadId, bindingRevision);
-    if (person && status.binding && (yield* isGone(store, status.binding)))
+    if (orSaved && status.binding && (yield* isGone(store, status.binding)))
       return yield* saved(status.binding.snapshotDigest);
     const binding = yield* checkBound(ports, authority, bindingRevision);
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
@@ -56,7 +57,7 @@ export function commitsOut(
       .withPermit(workspaces.commits(access, input))
       .pipe(
         Effect.catchIf(
-          (error) => person && error.code === "unavailable" && error.reason !== "storage",
+          (error) => orSaved && error.code === "unavailable" && error.reason !== "storage",
           () => saved(binding.snapshotDigest),
         ),
       );
@@ -106,7 +107,7 @@ export function commitsOut(
 
   const bringCommits = Effect.fn("ComputeService.bringCommits")(function* (
     actor: ComputeActor,
-    { threadId, bindingRevision, expectedHead, branch, name, push }: ComputeBringRequest,
+    { threadId, bindingRevision, expectedHead, orSaved, branch, name, push }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
     const { status } = yield* readBinding(store, threadId, bindingRevision);
@@ -123,6 +124,7 @@ export function commitsOut(
       apply: true,
       ...(typed === undefined ? {} : { branch: typed }),
       ...(expectedHead === undefined ? {} : { expectedHead }),
+      ...(orSaved === undefined ? {} : { orSaved }),
     });
     if (!found.applied) return found;
     const note = (before: string | undefined) =>

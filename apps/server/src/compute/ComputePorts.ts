@@ -159,10 +159,13 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly apply: boolean;
   /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
   readonly expectedHead?: string;
+  /** What was saved last will do when the sandbox is out of reach. For a person it always does. */
+  readonly orSaved?: boolean;
 }
 
 export interface ComputeBringRequest
   extends
+    Pick<ComputeCommitsRequest, "orSaved">,
     Omit<ComputeBringCommitsInput, "clientRequestId" | "expectedHead" | "branch">,
     Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
   /** What an agent calls its work. It names the thread's branch unless that has one. */

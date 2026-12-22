@@ -3495,7 +3495,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
     // What a scheduled task's run says.
     assert.include(
       latestRootProviderFailure(failed ?? null, projection.turnItems)?.message,
-      "Docker Sandboxes",
+      "didn't answer",
     );
     assert.deepEqual(item?.type === "error" && item.failure.sandbox, {
       adapterName: "Docker Sandboxes",
@@ -3590,7 +3590,7 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
       { reuseExistingThread: true },
       { place: "sandbox", linkOrigin: { sessionId: "link", label: "Peer", access: "full-access" } },
       { place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } },
-    ] as never[])
+    ] as ReadonlyArray<object>)
       assert.deepEqual(yield* placeOf({ ...thread, ...change }), { place: "machine" });
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],

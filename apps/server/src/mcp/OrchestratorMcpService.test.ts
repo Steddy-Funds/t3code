@@ -3012,12 +3012,28 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.provideMerge(ServerSettings.layerTest()),
       );
       let problem: ComputeStartProblem | undefined;
+      let ownSandbox: ThreadId | undefined;
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
         Layer.provide(
           layerStub({
-            bound: () => Effect.succeed(false),
+            bound: (threadId) => Effect.sync(() => threadId === ownSandbox),
             authority: () => Effect.succeed({ grants: [{ scope: { kind: "create" } }] } as never),
+            binding: (_, { threadId }) =>
+              Effect.sync(
+                () =>
+                  ({
+                    threadId,
+                    revision: 3,
+                    binding: threadId === ownSandbox ? { workspaceId: "its-own" } : null,
+                  }) as never,
+              ),
+            bringCommits: (actor, input) =>
+              Effect.sync(() => {
+                assert.deepEqual(actor, { kind: "thread", threadId: ownSandbox! });
+                assert.include(input, { bindingRevision: 3, push: false, orSaved: true });
+                return { branch: "t3/look", applied: true, uncommitted: 2, problems: [] } as never;
+              }),
           }),
         ),
         Layer.provide(
@@ -3102,7 +3118,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           input: { readonly isolation?: "shared" | "worktree"; readonly place?: ComputeStartPlace },
         ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
         const prompt = "Start work.";
-        const fromParentCommit = { type: "worktree", baseRef: "a".repeat(40) };
+        const fromParentCommit = { type: "worktree" as const, baseRef: "a".repeat(40) };
 
         const byDefault = yield* create(scope, { prompt });
         assert.equal(byDefault.place, "sandbox");
@@ -3125,6 +3141,14 @@ describe("OrchestratorMcpService provider resolution", () => {
         const childRun = (yield* lastRun(separate.childThreadId!))!;
         assert.include(childRun, { status: "preparing", place: "sandbox" });
         assert.include(childRun.workspacePreparation, fromParentCommit);
+        ownSandbox = separate.childThreadId!;
+        const left = Effect.fnUntraced(function* ({ taskId }: { readonly taskId: NodeId }) {
+          yield* service.cancelTask(scope, { taskId });
+          return (yield* service.taskStatus(scope, taskId)).work;
+        });
+        assert.isUndefined((yield* service.taskStatus(scope, separate.taskId)).work);
+        assert.deepEqual(yield* left(separate), { branch: "t3/look", uncommitted: 2 });
+        assert.isUndefined(yield* left(shared));
         const checkout = yield* delegate(scope, { isolation: "worktree", place: "machine" });
         assert.equal(checkout.place, "machine");
         assert.isUndefined((yield* lastRun(checkout.childThreadId!))?.place);
@@ -3135,10 +3159,10 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.equal(inside.place, "sandbox");
         assert.equal((yield* lastRun(inside.threadId))?.workspacePreparation?.type, "root");
         for (const refused of [
-          create(sandboxed, { prompt, place: "machine" }),
-          delegate(sandboxed, { place: "machine" }),
+          yield* Effect.flip(create(sandboxed, { prompt, place: "machine" })),
+          yield* Effect.flip(delegate(sandboxed, { place: "machine" })),
         ])
-          assert.include((yield* Effect.flip(refused)).message, "request_machine_access");
+          assert.include(refused.message, "request_machine_access");
         assert.equal((yield* create(allowed, { prompt, place: "machine" })).place, "machine");
 
         // It may write to work in a sandbox and answer who wrote to it, and to no other thread.

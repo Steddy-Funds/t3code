@@ -126,6 +126,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
+import { problemText } from "../compute/workspace/Commits.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -2146,6 +2147,37 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Brings the commits of an ended child that had its own sandbox to a branch here. */
+  const childWork = Effect.fn("OrchestratorMcpService.childWork")(
+    function* (
+      parentThreadId: ThreadId,
+      threadId: ThreadId,
+    ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult["work"], ComputeFailure> {
+      if (!(yield* compute.bound(threadId))) return undefined;
+      const status = (id: ThreadId) =>
+        compute.binding({ kind: "thread", threadId: id }, { threadId: id });
+      const child = yield* status(threadId);
+      const parent = yield* status(parentThreadId);
+      if (!child.binding || child.binding.workspaceId === parent.binding?.workspaceId)
+        return undefined;
+      const found = yield* compute.bringCommits(
+        { kind: "thread", threadId },
+        { threadId, bindingRevision: child.revision, push: false, orSaved: true },
+      );
+      const [problem] = found.problems;
+      return {
+        ...(found.applied && { branch: found.branch }),
+        ...(found.uncommitted > 0 && { uncommitted: found.uncommitted }),
+        ...(problem && { problem: problemText(problem, found) }),
+      };
+    },
+    Effect.catch((error) =>
+      Effect.succeed({
+        problem: `Its sandbox could not be read: ${error.message}. Call task_status again to retry.`,
+      }),
+    ),
+  );
+
   const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
@@ -2303,6 +2335,10 @@ const make = Effect.gen(function* () {
         instanceId: task.providerInstanceId,
         model: task.model,
       };
+    const work =
+      acknowledgeTerminal && isTerminalTaskStatus(status)
+        ? yield* childWork(scope.thread.threadId, task.childThreadId)
+        : undefined;
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
@@ -2342,6 +2378,7 @@ const make = Effect.gen(function* () {
           ? null
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
+      ...(work && { work }),
     } satisfies OrchestratorMcpDelegateTaskResult;
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"

@@ -4698,18 +4698,20 @@ it.effect.each(["right", "link"] as const)(
 
           // The machine it came from neither sees nor stops it, and its silence ends nothing.
           const there = portsWith(service).peers;
-          const route = {
-            adapter: adapter("sbx"),
-            operationId: operationId(),
-            namespace: "a",
-            runtimeMode: "full-access" as const,
-            interactionMode: "default" as const,
-          };
-          assert.deepEqual(yield* there.inventory(route), []);
-          assert.equal(
-            (yield* there.stop(route, binding.target).pipe(Effect.flip)).code,
-            "not_found",
-          );
+          for (const provider of ["sbx", COMPUTE_MACHINE]) {
+            const route = {
+              adapter: { ...adapter("sbx"), provider },
+              operationId: operationId(),
+              namespace: "a",
+              runtimeMode: "full-access" as const,
+              interactionMode: "default" as const,
+            };
+            assert.deepEqual(yield* there.inventory(route), []);
+            assert.equal(
+              (yield* there.stop(route, binding.target).pipe(Effect.flip)).code,
+              "not_found",
+            );
+          }
           yield* pass(20);
           assert.notInclude(hub.calls, "stop");
 

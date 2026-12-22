@@ -26,7 +26,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { quotaUse, settleEnded } from "./Accounting.ts";
+import { quotaUse } from "./Accounting.ts";
 import { administrator, unsavedWork, withPolicy } from "./Administration.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -115,10 +115,6 @@ export function providers(
     ).length;
     return { targets, linked, count: targets.length + linked.length + unanswered };
   });
-  const isUnsettled = (adapterId: ComputeAdapterId) =>
-    Effect.map(store.operations.unsettled(), (rows) =>
-      rows.some(({ value }) => value.adapterId === adapterId),
-    );
 
   /** Asks the provider what runs, and names what linked machines made there that is gone. */
   const lookAt = Effect.fn("ComputeProviders.lookAt")(function* (
@@ -131,7 +127,6 @@ export function providers(
     const lent = yield* store.operations.lent(adapter.adapterId, now);
     const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
     if (!(yield* refreshAdapter(ports, adapter, { namespace, ...modes }))) return gone;
-    yield* settleEnded(store);
     for (const { value } of lent) {
       const id = value.createdTarget?.targetId;
       if (id && !(yield* store.targets.get(id))) gone.add(id);
@@ -370,8 +365,7 @@ export function providers(
         const gone = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
           const running = yield* runningAt(existing.value.adapterId, gone);
-          if (running.count > 0 || (yield* isUnsettled(existing.value.adapterId)))
-            return yield* isRunning(running);
+          if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
       }
@@ -555,10 +549,6 @@ export function providers(
       if (more.length) return yield* ask(more);
       if (failures[0]) return yield* failures[0];
     });
-    // Nobody asks it again after this. What it doesn't show as stopped then counts in full.
-    const lastLook = Effect.gen(function* () {
-      if (yield* isUnsettled(adapterId)) yield* lookAt(value, namespace);
-    }).pipe(Effect.ignore);
     // Nothing new may start while the others stop. If one doesn't, all is as it was before.
     yield* Effect.acquireUseRelease(
       store.transaction(
@@ -568,7 +558,7 @@ export function providers(
           return row;
         }),
       ),
-      () => stopAll.pipe(Effect.andThen(lastLook), Effect.andThen(remove)),
+      () => Effect.andThen(stopAll, remove),
       (before, exit) =>
         Exit.isFailure(exit)
           ? store.adapters.replace(before.value, before.version + 1).pipe(Effect.ignore)

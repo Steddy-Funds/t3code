@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { charge, finishAllocation, releaseAllocation, settleEnded } from "./Accounting.ts";
+import { charge, finishAllocation, releaseAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -151,7 +151,6 @@ export const closeEnded = Effect.fn("ComputeController.closeEnded")(function* (s
     const current = (yield* store.targets.get(target.targetId))?.value;
     if (current && hasEnded(current, target, now)) yield* close(closeTarget(store, target));
   }
-  yield* settleEnded(store);
 });
 
 export const recordRefusal = Effect.fn("ComputeController.recordRefusal")(function* (

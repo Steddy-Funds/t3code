@@ -112,6 +112,7 @@ import {
 } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
 import { failure } from "../../compute/Core.ts";
+import { threadInSandbox } from "../../compute/Launch.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
 import { readUserInstructions } from "../../compute/workspace/Instructions.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
@@ -2468,10 +2469,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
-  const inSandbox = (threadId: ThreadId) =>
-    mcpSessions
-      .read(threadId)
-      .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -2491,15 +2488,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
   const shownMcpStartupFailures = new Map<string, Map<string, string>>();
+  const computeRuntime = Effect.map(
+    adapterOptions.resolveRuntime ?? Effect.undefined,
+    (runtime) => ({
+      source: runtime?.environment ?? adapterOptions.environment,
+      settings: runtime?.config ?? adapterOptions.settings,
+    }),
+  );
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     computeV1: true,
     computeSignIn: Effect.gen(function* () {
-      const runtime = yield* adapterOptions.resolveRuntime ?? Effect.undefined;
-      const source = runtime?.environment ?? adapterOptions.environment;
-      const settings = runtime?.config ?? adapterOptions.settings;
+      const { source, settings } = yield* computeRuntime;
       const route = yield* codexRoute(fileSystem, source, settings);
       return yield* canSignIn(fileSystem, "codex", source, settings.homePath, route);
     }).pipe(
@@ -2507,14 +2509,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
       Effect.orElseSucceed(() => false),
     ),
     computeInstructions: Effect.gen(function* () {
-      const runtime = yield* adapterOptions.resolveRuntime ?? Effect.undefined;
-      const source = runtime?.environment ?? adapterOptions.environment;
-      const { homePath } = runtime?.config ?? adapterOptions.settings;
-      return yield* readUserInstructions(
-        fileSystem,
-        "codex",
-        harnessHome("codex", source, homePath),
-      );
+      const { source, settings } = yield* computeRuntime;
+      const home = harnessHome("codex", source, settings.homePath);
+      return yield* readUserInstructions(fileSystem, "codex", home);
     }).pipe(
       Effect.scoped,
       Effect.catchTags({ ProviderSetupError: () => failure("unavailable", "startup_reads") }),
@@ -3227,7 +3224,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const failures = mcpStartupFailures.get(nativeThreadId);
             if (failures === undefined) return;
             // This turn moved the thread away from the servers that failed.
-            if (yield* inSandbox(context.projectionThreadId)) return;
+            if (yield* threadInSandbox(mcpSessions, context.projectionThreadId)) return;
             mcpStartupFailures.delete(nativeThreadId);
             const shown = shownMcpStartupFailures.get(nativeThreadId) ?? new Map<string, string>();
             shownMcpStartupFailures.set(nativeThreadId, shown);

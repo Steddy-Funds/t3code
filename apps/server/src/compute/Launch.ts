@@ -1,4 +1,5 @@
 import type { ComputeSessionContext, ThreadId } from "@t3tools/contracts";
+import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { ComputeStore } from "./ComputeStore.ts";
@@ -32,6 +33,15 @@ export const verifyLaunch = Effect.fn("Compute.verifyLaunch")(function* (
   )
     return yield* failure("stale_binding", "workspace");
 });
+
+/** Whether the thread works in a sandbox now. Its open session may still be from before the move. */
+export const threadInSandbox = (
+  sessions: McpProviderSessions.McpProviderSessions["Service"],
+  threadId: ThreadId,
+) =>
+  sessions
+    .read(threadId)
+    .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
 
 export function computeInstructions(context: ComputeSessionContext) {
   const {

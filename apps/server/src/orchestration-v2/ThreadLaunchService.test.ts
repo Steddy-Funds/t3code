@@ -1,10 +1,13 @@
 import { assert, expect, it, vi } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
+  AuthSessionId,
   CommandId,
   type ComputeDigest,
+  EnvironmentId,
   EventId,
   MessageId,
+  type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -956,6 +959,7 @@ const layerStarts = (
   startSandbox: ComputeService["Service"]["startSandbox"],
   parentFiles: ComputeService["Service"]["parentFiles"] = () => Effect.succeed(null),
   runSource: ComputeService["Service"]["runSource"] = () => Effect.die("unexpected run"),
+  more: Partial<ComputeService["Service"]> = {},
 ) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
@@ -966,6 +970,7 @@ const layerStarts = (
     runSource,
     startSandbox,
     dropSandbox,
+    ...more,
   });
   return { dropSandbox, layer };
 };
@@ -1042,6 +1047,74 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
     ]);
     assert.isNull(started.thread.worktreePath);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("asks for the machine chosen for a start only once its sandbox is ready", () => {
+  const chosenBy = {
+    kind: "client",
+    sessionId: AuthSessionId.make("person"),
+    scopes: [],
+  } as const;
+  const request = {
+    environmentId: EnvironmentId.make("workshop"),
+    machineName: "Workshop",
+    reason: "Chosen when this thread was started.",
+    access: "read",
+    folders: ["/work"],
+    durationMs: 60_000,
+    atStart: true,
+  } as const;
+  let made = false;
+  const asked: Array<{ readonly made: boolean; readonly actor: unknown }> = [];
+  const compute = layerStarts(
+    () =>
+      Effect.suspend(() => {
+        if (made) return Effect.succeed({ adapterName: "Docker Sandboxes" });
+        made = true;
+        return Effect.fail(cannotStart({ reason: "no_answer" }));
+      }),
+    undefined,
+    undefined,
+    {
+      grant: (actor) =>
+        Effect.suspend(() => {
+          asked.push({ made, actor });
+          return Effect.fail(failure("denied", "link"));
+        }),
+    },
+  );
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  const launch = (id: string) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: `command:launch:machine:${id}`,
+          thread: `thread:launch:machine:${id}`,
+          message: "First message",
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+        place: "sandbox",
+        machineAccess: { request, chosenBy },
+      });
+      return threadId;
+    });
+  const cards = (projection: OrchestrationV2ThreadProjection) =>
+    projection.turnItems.flatMap((item) =>
+      item.type === "machine_request" ? [item.machineStatus] : [],
+    );
+  return Effect.gen(function* () {
+    const failed = yield* awaitRunStatus(yield* launch("fails"), "failed");
+    assert.deepEqual([asked, cards(failed)], [[], []]);
+    // It starts without a machine that can't be given any more, and the card stays to answer.
+    const started = yield* awaitRunStatus(yield* launch("starts"), "starting");
+    assert.deepEqual(asked, [{ made: true, actor: chosenBy }]);
+    assert.deepEqual(cards(started), ["pending"]);
   }).pipe(Effect.provide(harness.layer));
 });
 

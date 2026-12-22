@@ -208,6 +208,8 @@ export const makeWorkers = Effect.gen(function* () {
       inTurn: () => Effect.succeed(false),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      rawTargets: Effect.succeed([]),
+      rawProblem: () => null,
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),

@@ -141,6 +141,8 @@ export interface ThreadLaunchInput {
    * `workspaceStrategy` names the commit to copy.
    */
   readonly place?: ComputeStartPlace | undefined;
+  /** Only a person's own launch names one: agents, schedules and links never do. */
+  readonly machineAccess?: SandboxThreadStart.ChosenMachine | undefined;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -169,6 +171,7 @@ type PreparationInput = Pick<
   | "linkOrigin"
   | "projectCheckStartedAt"
   | "place"
+  | "machineAccess"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
@@ -352,6 +355,11 @@ export class ThreadLaunchService extends Context.Service<
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
     readonly threadStart: SandboxStart["threadStart"];
+    readonly startMachines: SandboxStart["startMachines"];
+    /** The machine a person chose, or an error before a thread is made. Null: it needs no access. */
+    readonly chooseMachine: (
+      input: Parameters<SandboxStart["chooseMachine"]>[0] & { readonly commandId: CommandId },
+    ) => ReturnType<SandboxStart["chooseMachine"]>;
     readonly placeOf: SandboxStart["placeOf"];
     readonly checkRun: SandboxStart["checkRun"];
   }
@@ -1309,13 +1317,8 @@ const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "agent", "running");
       yield* Effect.gen(function* () {
         if (runId !== null) {
-          yield* threads
-            .dispatch({
-              type: "prepared-run.release",
-              commandId: CommandId.make(`${input.commandId}:release`),
-              threadId,
-              runId,
-            })
+          yield* sandboxStart
+            .release(input, threadId, runId)
             .pipe(Effect.mapError(mapError(input, "release-run", threadId)));
         }
         workspaceReleased = true;
@@ -1680,10 +1683,13 @@ const make = Effect.gen(function* () {
             )
           : input.workspaceStrategy;
       const { place: decided } = yield* sandboxStart.placeOf(input);
-      const place = decided === "sandbox" && { place: decided };
+      const start = {
+        ...(decided === "sandbox" && { place: decided }),
+        ...(input.machineAccess && { machineAccess: input.machineAccess.request }),
+      };
       // A sandbox has a branch of its own, and none is made here.
       const initialBranch =
-        place && workspaceStrategy.type === "worktree"
+        decided === "sandbox" && workspaceStrategy.type === "worktree"
           ? null
           : yield* Effect.interruptible(launchBranch(workspaceStrategy, project.workspaceRoot));
       const initialWorktreePath =
@@ -1749,7 +1755,7 @@ const make = Effect.gen(function* () {
               creationSource: input.creationSource,
               ...(initialMessage === undefined
                 ? {}
-                : { initialMessage: { ...initialMessage, workspaceStrategy, ...place } }),
+                : { initialMessage: { ...initialMessage, workspaceStrategy, ...start } }),
             });
       const claimed = yield* claimDispatch.pipe(
         Effect.mapError(
@@ -1787,7 +1793,7 @@ const make = Effect.gen(function* () {
               commandId: messageCommandId,
               threadId,
               modelSelection: input.modelSelection,
-              dispatchMode: { type: "defer_start", workspaceStrategy, ...place },
+              dispatchMode: { type: "defer_start", workspaceStrategy, ...start },
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -2164,6 +2170,17 @@ const make = Effect.gen(function* () {
     retryPreparation,
     prepareRun,
     threadStart: sandboxStart.threadStart,
+    startMachines: sandboxStart.startMachines,
+    chooseMachine: ({ commandId, ...input }) =>
+      receipts.getByCommandId(commandId).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+        Effect.flatMap((receipt) =>
+          // An accepted launch keeps what it asked for, and its retry must replay whatever changed.
+          Option.isSome(receipt) && receipt.value.status === "accepted"
+            ? Effect.succeed(null)
+            : sandboxStart.chooseMachine(input),
+        ),
+      ),
     placeOf: sandboxStart.placeOf,
     checkRun: sandboxStart.checkRun,
   });

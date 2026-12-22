@@ -121,6 +121,7 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { launchBinding, returnedText } from "../compute/Launch.ts";
+import { startMachineText } from "../compute/MachineAccess.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -2289,6 +2290,9 @@ export const layer: Layer.Layer<
       });
       const turnContext = [
         yield* leftSandboxNote,
+        run.machineAccess
+          ? yield* startMachineText(projectionStore, compute, threadId, run.id)
+          : "",
         earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })

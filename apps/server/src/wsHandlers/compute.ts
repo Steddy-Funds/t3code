@@ -47,5 +47,6 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
+    [WS_METHODS.computeStartMachines]: (input) => threadLaunch.startMachines(input),
   });
 });

@@ -419,6 +419,8 @@ const layerStartupDependencies = (options: {
         placeOf: () => Effect.succeed({ place: "machine" }),
         checkRun: () => Effect.void,
         threadStart: () => Effect.succeed(null),
+        startMachines: () => Effect.die("unexpected"),
+        chooseMachine: () => Effect.die("unexpected"),
       }),
     ),
     Layer.succeed(

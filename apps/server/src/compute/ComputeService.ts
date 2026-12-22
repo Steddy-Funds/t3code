@@ -30,6 +30,9 @@ import type {
   ComputeListInput,
   ComputeMachine,
   ComputeMachineRequest,
+  ComputeStartAccess,
+  ComputeStartMachines,
+  ComputeStartMachinesInput,
   ComputeOffloadInput,
   ComputePlaceInput,
   ComputeReleaseInput,
@@ -71,6 +74,10 @@ import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
+export interface StartMachinesInput extends Omit<ComputeStartMachinesInput, "projectId"> {
+  readonly projectFolder: string | undefined;
+}
+
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
 export class ComputeService extends Context.Service<
@@ -92,6 +99,15 @@ export class ComputeService extends Context.Service<
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
     readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
+    /** What a person can choose from for a new thread. */
+    readonly startMachines: (
+      input: StartMachinesInput,
+    ) => Effect.Effect<ComputeStartMachines, ComputeFailure>;
+    /** That choice as a card would ask for it. Records nothing and gives nothing. */
+    readonly startRequest: (
+      input: Omit<StartMachinesInput, "projectFolder"> & { readonly chosen: ComputeStartAccess },
+    ) => Effect.Effect<ComputeMachineRequest, ComputeFailure>;
+    readonly isThisMachine: (environmentId: EnvironmentId) => boolean;
     readonly session: Call<
       ComputeThreadInput & {
         /** The user's own instructions for every project, from `readUserInstructions`. */

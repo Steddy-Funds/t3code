@@ -435,6 +435,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
       inTurn: () => Effect.sync(() => state.inTurn),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      rawTargets: Effect.succeed([]),
+      rawProblem: () => null,
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),

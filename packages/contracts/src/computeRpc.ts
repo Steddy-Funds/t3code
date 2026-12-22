@@ -32,6 +32,7 @@ import {
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
+  ComputePath,
   ComputeProvider,
   ComputeProviderInstanceId,
   ComputeRawScope,
@@ -203,6 +204,29 @@ export const ComputeThreadStart = Schema.Struct({
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 
+export const ComputeStartMachinesInput = Schema.Struct({
+  projectId: ProjectId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+export type ComputeStartMachinesInput = typeof ComputeStartMachinesInput.Type;
+
+/** The machines a new thread can be given at its start. */
+export const ComputeStartMachines = Schema.Struct({
+  machines: Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      name: TrimmedNonEmptyString,
+      /** Where work on it would begin. Only known for this server's own machine. */
+      folder: Schema.optionalKey(ComputePath),
+    }),
+  ),
+  longestMs: PositiveInt,
+  /** Why a thread in these modes can't have any. */
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeStartMachines = typeof ComputeStartMachines.Type;
+
 export const ComputeCaptureInput = Schema.Struct({
   ...BoundRequest,
   exceptions: Schema.optionalKey(ComputeCaptureExceptions),
@@ -284,6 +308,7 @@ export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
   computeThreadStart: "compute.threadStart",
+  computeStartMachines: "compute.startMachines",
   computeList: "compute.list",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
@@ -319,6 +344,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeThreadStart, {
     payload: ComputeThreadStartInput,
     success: Schema.NullOr(ComputeThreadStart),
+    error,
+  }),
+  Rpc.make(M.computeStartMachines, {
+    payload: ComputeStartMachinesInput,
+    success: ComputeStartMachines,
     error,
   }),
   Rpc.make(M.computeList, {

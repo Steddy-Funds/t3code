@@ -488,8 +488,38 @@ export const ComputeMachineRequest = Schema.Struct({
   /** The only folders `read` opens. `run` starts in them and can leave them. */
   folders: ComputeRoots,
   durationMs: PositiveInt,
+  /**
+   * With `run`: reads and changes files in `folders`, without commands. An app that doesn't know
+   * this shows more than the thread gets, never less.
+   */
+  filesOnly: Schema.optionalKey(Schema.Literal(true)),
+  /** A person chose it for the thread's start. `reason` is then only for apps that don't know this. */
+  atStart: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineLevel = Schema.Literals(["read", "write", "run"]);
+export type ComputeMachineLevel = typeof ComputeMachineLevel.Type;
+export const computeMachineLevel = ({
+  access,
+  filesOnly,
+}: Pick<ComputeMachineRequest, "access" | "filesOnly">): ComputeMachineLevel =>
+  access === "run" && filesOnly ? "write" : access;
+
+export const COMPUTE_LEVEL_OPERATIONS = {
+  read: ["read"],
+  write: ["read", "write"],
+  run: ["read", "write", "exec"],
+} as const satisfies Record<ComputeMachineLevel, readonly ComputeRawPermission[]>;
+
+/** What a person lets a new thread do on a machine, counted from the start of its first turn. */
+export const ComputeStartAccess = Schema.Struct({
+  environmentId: EnvironmentId,
+  level: ComputeMachineLevel,
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeStartAccess = typeof ComputeStartAccess.Type;
 
 export const ComputeMachineRequestStatus = Schema.Literals([
   "pending",

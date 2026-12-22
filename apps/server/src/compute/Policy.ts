@@ -196,31 +196,42 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("unavailable", "storage")),
       );
 
+  const rawProblem: ComputePolicyPort["rawProblem"] = ({ runtimeMode, interactionMode }) =>
+    runtimeMode !== "full-access" || (maxRuntime && maxRuntime !== "full-access")
+      ? { reason: "access_mode" }
+      : interactionMode === "default"
+        ? null
+        : { reason: "interaction_mode" };
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
     return (
       ownPrimary(thread) &&
-      thread.runtimeMode === "full-access" &&
-      thread.interactionMode === "default" &&
-      (!maxRuntime || maxRuntime === "full-access") &&
+      rawProblem(thread) === null &&
       !(yield* store.delegations.get(thread.id))
     );
   }, publicResult);
 
-  const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
-    const thread = yield* readThread(threads, authority.threadId);
+  const rawTargets = Effect.gen(function* () {
     const linked =
       links.disabled === undefined
         ? yield* links.names.pipe(Effect.mapError(() => failure("unavailable", "link")))
         : [];
-    const found: ComputeMachine[] = [];
+    const targets: ComputeRawTarget[] = [];
     for (const environmentId of [
       yield* own.getEnvironmentId,
       ...linked.map((link) => link.environmentId),
     ]) {
       const target = yield* currentRaw(own, links, environmentId);
-      if (!target) continue;
+      if (target) targets.push(target);
+    }
+    return targets;
+  });
+
+  const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
+    const thread = yield* readThread(threads, authority.threadId);
+    const found = (yield* rawTargets).map((target): ComputeMachine => {
       const access = authority.grants
         .flatMap(({ scope, expiresAtMs }) =>
           scope.kind === "raw" && sameTarget(scope.target, target)
@@ -232,13 +243,13 @@ const make = Effect.gen(function* () {
             Number(right.operations.includes("exec")) - Number(left.operations.includes("exec")) ||
             right.expiresAtMs - left.expiresAtMs,
         )[0];
-      const { targetId, generation, name } = target;
-      found.push({
+      const { environmentId, targetId, generation, name } = target;
+      return {
         environmentId,
         name,
         access: access ? { target: { targetId, generation }, ...access } : null,
-      });
-    }
+      };
+    });
     return { mayAsk: yield* mayHoldRaw(thread), machines: found };
   });
 
@@ -279,6 +290,8 @@ const make = Effect.gen(function* () {
     grantScope,
     inTurn,
     machines,
+    rawTargets,
+    rawProblem,
   });
 });
 

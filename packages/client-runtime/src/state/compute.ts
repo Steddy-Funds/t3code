@@ -1,7 +1,7 @@
 import {
   type ComputeBinding,
   type ComputeBindingStatus,
-  type ComputeBudgetPolicy,
+  type ComputeBudget,
   type ComputeCaptureExceptions,
   type ComputeEligibleTarget,
   ComputeFailure,
@@ -351,7 +351,7 @@ const LEASE_DELAY_SECONDS = 20;
 /** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
 export function computeLeaseSeconds(
   { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
-  policy: ComputeBudgetPolicy | undefined,
+  budget: Pick<ComputeBudget, "policy" | "monthlyFromMs"> | undefined,
   nowMs: number,
 ): { readonly max: number; readonly untilStop: number | null } {
   const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
@@ -359,8 +359,12 @@ export function computeLeaseSeconds(
   const limits =
     cost.kind === "included"
       ? [cost.maxTtlSeconds]
-      : policy
-        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+      : budget
+        ? [
+            budget.policy.maxTtlSeconds,
+            // What runs on after a month counts in the next one.
+            ...(budget.monthlyFromMs === undefined ? [until(budget.policy.endsAtMs)] : []),
+          ]
         : [];
   return {
     max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),

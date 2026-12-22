@@ -344,11 +344,21 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** As for everything, with its own month. Absent: it starts again when everything does. */
+        monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+        countsFromMs: Schema.optionalKey(NonNegativeInt),
       }),
     ),
   ),
   /** Absent: `order`. */
   strategy: Schema.optionalKey(ComputeStrategy),
+  /**
+   * The spending starts again every month on this day and time, in UTC. The policy's start and end
+   * are then those of the current month, and the server moves them on. Absent: it ends for good.
+   */
+  monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+  /** Written by the server when a month starts: what ran before then counted in an earlier one. */
+  countsFromMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -864,6 +874,9 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+      renewsAtMs: Schema.optionalKey(PositiveInt),
     }),
   ),
 });

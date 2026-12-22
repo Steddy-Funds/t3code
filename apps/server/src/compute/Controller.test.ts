@@ -58,6 +58,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { follow } from "../orchestration-v2/SandboxTurnStop.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
+import { monthAt } from "./Accounting.ts";
 import { effectiveAuthority } from "./Authority.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
@@ -1615,10 +1616,9 @@ it.effect("uses providers in the user's order, each within its own spending limi
         capMicros: 2000,
         total: { expectedRevision, capMicros: 3000, endsAtMs: after.policy.endsAtMs + 1 },
       });
-    assert.equal(
-      (yield* raise(after.policy.revision - 1).pipe(Effect.flip)).code,
-      "request_conflict",
-    );
+    assert.deepInclude(yield* raise(after.policy.revision - 1).pipe(Effect.flip), {
+      code: "request_conflict",
+    });
     assert.deepEqual((yield* store.budget.get(1))!.value, after);
     yield* raise(after.policy.revision);
     const raised = (yield* store.budget.get(1))!.value;
@@ -2158,6 +2158,163 @@ it.effect("leaves a sandbox alone that was counted in full before", () =>
     state.targets = [{ ...created, status: "stopped" }];
     yield* reconcile(ports);
     assert.deepEqual((yield* store.budget.get(1))?.value, counted);
+  }).pipe(Effect.provide(layer)),
+);
+
+const inMonths = (months: number) =>
+  DateTime.toEpochMillis(DateTime.add(DateTime.makeUnsafe(now), { months }));
+/** One such sandbox fits at a time, and the spending starts again every month from now. */
+const monthly = { ...hourly, monthlyFromMs: now };
+const spending = (store: ComputeStore.ComputeStore["Service"]) =>
+  Effect.map(store.budget.get(1), (row) => [
+    row?.value.reservedMicros,
+    row?.value.committedMicros,
+    row?.value.providers?.find((one) => one.adapterId === docker.adapterId)?.usedMicros,
+  ]);
+
+it("finds the month of a moment, also from a day that not every month has", () => {
+  const at = (iso: string) => DateTime.toEpochMillis(DateTime.makeUnsafe(iso));
+  const from = at("2027-01-31T05:00:00Z");
+  for (const [moment, start, end] of [
+    ["2027-01-31T05:00:00Z", "2027-01-31T05:00:00Z", "2027-02-28T05:00:00Z"],
+    ["2027-02-28T04:59:59Z", "2027-01-31T05:00:00Z", "2027-02-28T05:00:00Z"],
+    ["2027-02-28T05:00:00Z", "2027-02-28T05:00:00Z", "2027-03-31T05:00:00Z"],
+    ["2028-03-01T00:00:00Z", "2028-02-29T05:00:00Z", "2028-03-31T05:00:00Z"],
+  ] as const)
+    assert.deepEqual(monthAt(from, at(moment)), { startsAtMs: at(start), endsAtMs: at(end) });
+});
+
+it.effect.each(["seen", "off", "off for months"] as const)(
+  "counts a sandbox that runs into the next month in each for its time there: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, monthly);
+      state.hourlyMicros = 36_000;
+      const turn = inMonths(1);
+      yield* TestClock.setTime(turn - 600_000);
+      const created = yield* service.create(owner, anHour);
+      assert.deepEqual(yield* spending(store), [36_000, 0, 36_000]);
+      if (how === "seen") {
+        yield* TestClock.setTime(turn);
+        const { budget: seen } = yield* service.inventory(admin);
+        assert.deepInclude(seen?.policy, { startsAtMs: turn, endsAtMs: inMonths(2), revision: 1 });
+        assert.deepEqual(yield* spending(store), [30_000, 0, 30_000]);
+        const second = { ...anHour, clientRequestId: "second" };
+        assert.equal((yield* service.create(owner, second).pipe(Effect.flip)).reason, "cap");
+      }
+      const back = how === "off for months" ? inMonths(3) : turn + 300_000;
+      yield* TestClock.setTime(back);
+      state.targets = [{ ...created, status: "stopped" }];
+      yield* reconcile(ports);
+      const here = how === "off for months" ? 0 : 3000;
+      assert.deepEqual(yield* spending(store), [0, here, here]);
+      assert.equal(
+        (yield* store.budget.get(1))?.value.policy.startsAtMs,
+        how === "off for months" ? inMonths(3) : turn,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("never passes the cap when two sandboxes start as a month begins", () =>
+  Effect.gen(function* () {
+    const { ports, service, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, monthly);
+    state.hourlyMicros = 36_000;
+    const spent = yield* service.create(owner, anHour);
+    yield* TestClock.setTime(now + 3_600_000);
+    state.targets = [{ ...spent, status: "stopped" }];
+    yield* reconcile(ports);
+    const turn = inMonths(1);
+    const start = (id: string) =>
+      service.create(owner, { ...anHour, clientRequestId: id }).pipe(Effect.result);
+    yield* TestClock.setTime(turn - 1);
+    assert.isTrue(Result.isFailure(yield* start("early")));
+    assert.deepEqual(yield* spending(store), [0, 36_000, 36_000]);
+
+    yield* TestClock.setTime(turn);
+    state.createdName = "next";
+    const both = yield* Effect.all([start("one"), start("two")], { concurrency: "unbounded" });
+    const refused = both.flatMap((one) => (Result.isFailure(one) ? [one.failure.reason] : []));
+    assert.deepEqual(refused, ["cap"]);
+    assert.deepEqual(yield* spending(store), [36_000, 0, 36_000]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts a provider's own month without touching what everything has spent", () =>
+  Effect.gen(function* () {
+    const { ports, service, state, store } = yield* fixture([]);
+    const policy = { ...hourly.policy, capMicros: 100_000, endsAtMs: inMonths(5) };
+    yield* service.setBudget(admin, { ...hourly, policy });
+    const row = (yield* store.budget.get(1))!;
+    const own = { adapterId: docker.adapterId, usedMicros: 0, capMicros: 40_000 };
+    yield* store.budget.replace(
+      { ...row.value, providers: [{ ...own, monthlyFromMs: now }] },
+      row.version,
+    );
+    state.hourlyMicros = 36_000;
+    const turn = inMonths(1);
+    yield* TestClock.setTime(turn - 600_000);
+    const created = yield* service.create(owner, anHour);
+    const second = { ...anHour, clientRequestId: "second" };
+    assert.equal((yield* service.create(owner, second).pipe(Effect.flip)).reason, "cap");
+    yield* TestClock.setTime(turn + 300_000);
+    state.targets = [{ ...created, status: "stopped" }];
+    yield* reconcile(ports);
+    assert.deepEqual(yield* spending(store), [0, 9000, 3000]);
+    state.createdName = "second";
+    yield* service.create(owner, second);
+    assert.deepEqual(yield* spending(store), [36_000, 9000, 39_000]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("gives nothing back when a cap is set to every month, moved or ended", () =>
+  Effect.gen(function* () {
+    const { ports, service, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, hourly);
+    state.hourlyMicros = 36_000;
+    const created = yield* service.create(owner, anHour);
+    yield* TestClock.setTime(now + 3_600_000);
+    state.targets = [{ ...created, status: "stopped" }];
+    yield* reconcile(ports);
+    let revision = 1;
+    const set = (monthlyFromMs?: number | null) =>
+      service.setBudget(admin, {
+        clientRequestId: `set ${revision} ${monthlyFromMs}`,
+        expectedRevision: revision,
+        policy: { ...hourly.policy, revision: revision + 1 },
+        ...(monthlyFromMs !== undefined && { monthlyFromMs }),
+      });
+    const spent = [0, 36_000, 36_000];
+    const saved = yield* set(now);
+    assert.deepInclude(saved, { monthlyFromMs: now });
+    assert.deepInclude(saved.policy, { startsAtMs: now, endsAtMs: inMonths(1) });
+    assert.deepEqual(yield* spending(store), spent);
+    revision++;
+    // Someone who doesn't know the choice leaves it as it is.
+    assert.equal((yield* set()).policy.endsAtMs, inMonths(1));
+    revision++;
+    const day = 86_400_000;
+    yield* TestClock.setTime(now + 2 * day);
+    yield* set(now + 2 * day);
+    assert.deepEqual(yield* spending(store), spent);
+    revision++;
+    yield* TestClock.setTime(inMonths(1) + day);
+    yield* reconcile(ports);
+    yield* service.inventory(admin);
+    assert.deepEqual(yield* spending(store), spent);
+    for (const wrong of [now, inMonths(1) + 2 * day])
+      assert.equal((yield* set(wrong).pipe(Effect.flip)).reason, "policy");
+    const ended = yield* service.setBudget(admin, {
+      clientRequestId: "ended",
+      expectedRevision: revision,
+      policy: { ...hourly.policy, revision: revision + 1, endsAtMs: inMonths(4) },
+      monthlyFromMs: null,
+    });
+    assert.notProperty(ended, "monthlyFromMs");
+    yield* TestClock.setTime(inMonths(3));
+    yield* service.inventory(admin);
+    assert.deepEqual(yield* spending(store), spent);
   }).pipe(Effect.provide(layer)),
 );
 

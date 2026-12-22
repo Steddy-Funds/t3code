@@ -10,7 +10,7 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { quotaUse } from "./Accounting.ts";
+import { currentBudget, monthAt, quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import { taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
@@ -36,7 +36,7 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   { store, providers }: Pick<ControllerPorts, "store" | "providers">,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
-  const budget = (yield* store.budget.get(1))?.value;
+  const budget = (yield* currentBudget(store))?.value;
   const choices = [];
   let emptying = false;
   const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
@@ -77,6 +77,15 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   return { budget, choices };
 });
 
+/** When a provider's own limit starts again, if it has a month of its own. */
+export const renewalOf = ({
+  monthlyFromMs,
+  countsFromMs = 0,
+}: NonNullable<ComputeBudget["providers"]>[number]) =>
+  monthlyFromMs === undefined
+    ? null
+    : monthAt(monthlyFromMs, Math.max(monthlyFromMs, countsFromMs)).endsAtMs;
+
 /** What is in the way of a sandbox that costs this much, if a spending limit is. */
 export const capProblem = (
   { policy, reservedMicros, committedMicros, providers }: ComputeBudget,
@@ -84,14 +93,13 @@ export const capProblem = (
   costMicros: number,
 ): ComputeStartProblem | null => {
   const own = providers?.find((one) => one.adapterId === adapterId);
-  const spends = [
-    { usedMicros: reservedMicros + committedMicros, limitMicros: policy.capMicros },
-    ...(own?.capMicros === undefined
-      ? []
-      : [{ usedMicros: own.usedMicros, limitMicros: own.capMicros }]),
-  ];
-  const spend = spends.find((one) => one.usedMicros + costMicros > one.limitMicros);
-  return spend ? { reason: "spending_cap", spend, limitsEndAtMs: policy.endsAtMs } : null;
+  const over = (usedMicros: number, limitMicros: number, limitsEndAtMs: number) =>
+    usedMicros + costMicros > limitMicros
+      ? { reason: "spending_cap" as const, spend: { usedMicros, limitMicros }, limitsEndAtMs }
+      : null;
+  const total = over(reservedMicros + committedMicros, policy.capMicros, policy.endsAtMs);
+  if (total || own?.capMicros === undefined) return total;
+  return over(own.usedMicros, own.capMicros, renewalOf(own) ?? policy.endsAtMs);
 };
 
 /** What T3 would make for the thread now, or which limit is in the way. */
@@ -108,7 +116,10 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   const ttlSeconds = Math.min(
     MAX_TTL_SECONDS,
     limits.maxTtlSeconds,
-    Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
+    // What runs on after a month counts in the next one.
+    budget.monthlyFromMs === undefined
+      ? Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS
+      : MAX_TTL_SECONDS,
   );
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
   const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);

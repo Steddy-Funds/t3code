@@ -256,9 +256,12 @@ export function firstSandboxAnswer(
     ...(stays.length && {
       staysHere: { uncommitted: stays.length, files: stays.slice(0, NAMED_FILES) },
     }),
-    next: [...(replaces ? [REPLACED] : []), ...startText(move, baseRef), asked.next, ...newerText(move, baseRef)].join(
-      " ",
-    ),
+    next: [
+      ...(replaces ? [REPLACED] : []),
+      ...startText(move, baseRef),
+      asked.next,
+      ...newerText(move, baseRef),
+    ].join(" "),
   };
 }
 

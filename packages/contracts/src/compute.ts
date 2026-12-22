@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -774,6 +775,32 @@ export const ComputeInventory = Schema.Struct({
   inUse: ComputeResources,
 });
 export type ComputeInventory = typeof ComputeInventory.Type;
+
+/** A sandbox for whoever operates threads: nothing of prices, limits or reservations. */
+export const ComputeSandboxRow = Schema.Struct({
+  ...Struct.pick(ComputeInventoryItem.fields, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+  target: Schema.Struct(
+    Struct.pick(ComputeSandboxTarget.fields, [
+      "targetId",
+      "generation",
+      "environmentId",
+      "provider",
+      "name",
+      "status",
+      "lastPingAtMs",
+      "sample",
+    ]),
+  ),
+  /** Its provider takes nothing new, and it is stopped once it is quiet. */
+  emptying: Schema.Boolean,
+});
+export type ComputeSandboxRow = typeof ComputeSandboxRow.Type;
+
+export const ComputeSandboxes = Schema.Struct({
+  observedAtMs: NonNegativeInt,
+  items: Schema.Array(ComputeSandboxRow),
+});
+export type ComputeSandboxes = typeof ComputeSandboxes.Type;
 
 export const ComputeEligibleTarget = Schema.Struct({
   ...ComputeSandboxTarget.fields,

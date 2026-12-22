@@ -12,6 +12,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 
 import { useSandboxHostName } from "../../state/compute";
+import { useThreadShell } from "../../state/entities";
 import { machineIndicator } from "../../state/machineResources";
 import { useThreadsBurnRate } from "../../state/tokenBurnRates";
 import { SymbolView } from "../ui/AppSymbol";
@@ -72,6 +73,8 @@ function Card({
   const threads = useAtomValue(machineThreadsAtom(environmentId)).filter(
     (thread) => thread.state !== "paused" && threadIds.includes(thread.id),
   ).length;
+  const [threadId] = threadIds;
+  const thread = useThreadShell(threadId ? { environmentId, threadId } : null);
   const held = fleetSandboxHeld(sandbox, upcomingTime, m);
   const usedBytes = totals && totals.memoryTotalBytes - totals.memoryAvailableBytes;
   return (
@@ -103,7 +106,9 @@ function Card({
       }
       detail={
         <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-          {[fleetSandboxUse(sandbox, m), ...(held === null ? [] : [held])].join(" · ")}
+          {[fleetSandboxUse(sandbox, m, thread?.title), ...(held === null ? [] : [held])].join(
+            " · ",
+          )}
         </Text>
       }
       burnRate={useThreadsBurnRate(environmentId, threadIds)}

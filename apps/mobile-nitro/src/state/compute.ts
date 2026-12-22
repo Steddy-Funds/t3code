@@ -33,6 +33,7 @@ const sandboxes = createThreadSandboxAtoms({
   registry: appAtomRegistry,
 });
 
+export const allSandboxesAtom = sandboxes.allAtom;
 export const computeAdminAtom = sandboxes.adminAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;

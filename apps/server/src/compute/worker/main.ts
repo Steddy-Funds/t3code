@@ -36,12 +36,12 @@ const send = (frame: ComputeWorkerFrame) =>
   );
 
 /** Finds the job account and proves the separation works. Without it, nothing may run here. */
-async function jobAccount(name: string): Promise<JobAccount> {
+async function jobAccount(name: string, path: string): Promise<JobAccount> {
   const row = (await NodeFSP.readFile("/etc/passwd", "utf8"))
     .split("\n")
     .map((line) => line.split(":"))
     .find(([user]) => user === name);
-  const account = { uid: Number(row?.[2]), gid: Number(row?.[3]), home: row?.[5] ?? "" };
+  const account = { uid: Number(row?.[2]), gid: Number(row?.[3]), home: row?.[5] ?? "", path };
   if (process.getuid?.() !== 0 || !(account.uid > 0) || !(account.gid > 0) || !account.home)
     throw failure("denied", "permission");
   for (const kind of ["hardlinks", "symlinks"])
@@ -55,7 +55,7 @@ async function jobAccount(name: string): Promise<JobAccount> {
 }
 
 const main = Effect.gen(function* () {
-  const [mode, targetId, generation] = process.argv.slice(2);
+  const [mode, targetId, generation, jobPath = ""] = process.argv.slice(2);
   const target = yield* readTarget({ targetId, generation: Number(generation) });
   const serve = (supervisor: Effect.Success<ReturnType<typeof makeSupervisor>>) =>
     serveWorker({
@@ -72,7 +72,7 @@ const main = Effect.gen(function* () {
 
   const name = "t3-job";
   const account = yield* Effect.tryPromise({
-    try: () => jobAccount(name),
+    try: () => jobAccount(name, jobPath),
     catch: () => failure("denied", "permission"),
   });
   const inherited = process.env;

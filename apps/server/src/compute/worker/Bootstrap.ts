@@ -4,9 +4,11 @@ import type { ComputeTargetRef } from "@t3tools/contracts";
 // Node 26 builds need libatomic, which the sbx image lacks.
 const NODE = "24.24.0";
 const ROOT = "/opt/t3-compute";
+const NODE_BIN = `${ROOT}/node/bin`;
 
 /** Reports this boot, then waits: a script the host hasn't released must change nothing. */
 export const BOOT_GUARD = `set -eu
+image_path=$PATH
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 echo "t3-boot $(cat /proc/sys/kernel/random/boot_id) $(cut -d' ' -f1 /proc/uptime)" >&2
 read -r go
@@ -32,7 +34,10 @@ curl -fsSL --retry 2 --max-time 300 -o ${ROOT}/node.tar.gz \\
 echo "$sum  ${ROOT}/node.tar.gz" | sha256sum -c --status
 tar -xzf ${ROOT}/node.tar.gz --no-same-owner --strip-components=1 -C ${ROOT}/node
 rm ${ROOT}/node.tar.gz
+# A login shell may start from its own PATH.
+echo 'case ":$PATH:" in *:${NODE_BIN}:*) ;; *) PATH="$PATH:${NODE_BIN}" ;; esac' \\
+  > /etc/profile.d/t3-compute.sh
 `;
 
 export const launch = ({ targetId, generation }: ComputeTargetRef) =>
-  `exec ${ROOT}/node/bin/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation}`;
+  `exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}"`;

@@ -359,7 +359,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         : operation.kind === "terminal"
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
-    let plain = options.account ? asAccount(options.account, wanted) : wanted;
+    let plain = options.account
+      ? asAccount(options.account, ["env", `PATH=${options.account.path}`, ...wanted])
+      : wanted;
     // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
     if (options.account && operation.kind === "terminal")
       plain = [

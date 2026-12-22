@@ -61,16 +61,20 @@ function Sandbox({
   const time = useUpcomingTime();
   const { target, environmentId, threadIds, state } = sandbox;
   const hostName = useSandboxHostName(environmentId)(target.environmentId);
-  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
+  const stopAt = sandbox.stopAt ?? sandbox;
+  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(stopAt.environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const [unsaved, setUnsaved] = useState<ComputeUnsavedWork | null>(null);
   const stops = mayStop && state !== "ended";
   const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setUnsaved(null);
-    const { targetId, generation } = target;
+    const { targetId, generation } = stopAt.target;
     const result = await send(
-      stop({ environmentId, input: { target: { targetId, generation }, ...choice } }),
+      stop({
+        environmentId: stopAt.environmentId,
+        input: { target: { targetId, generation }, ...choice },
+      }),
       onClose,
     );
     if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
@@ -117,7 +121,7 @@ function Sandbox({
       </div>
       {stops && unsaved ? (
         <div className="flex flex-col items-start gap-2">
-          <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
+          <UnsavedThreads environmentId={stopAt.environmentId} unsaved={unsaved} />
           <Button
             variant="destructive-outline"
             size="sm"

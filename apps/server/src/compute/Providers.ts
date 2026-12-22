@@ -39,6 +39,7 @@ import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
 import {
   failure,
   fingerprint,
+  isOtherLink,
   lentAdapterId,
   newAdapterId,
   newReceipt,
@@ -56,6 +57,7 @@ import {
   isUnlinked,
   refreshAdapter,
   relinked,
+  takeLink,
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
@@ -127,7 +129,7 @@ export function providers(
     asked?: { readonly gone: ReadonlySet<ComputeTargetId>; readonly overdueGone: boolean },
   ) {
     // Nothing of them can be reached any more, and what counts on the other machine is stopped there.
-    if (yield* unlinked(adapter)) return { targets: [], linked: [], count: 0 };
+    if (yield* unlinked(adapter)) return { targets: [], linked: [], overdue: 0, count: 0 };
     const { adapterId } = adapter;
     const now = yield* Clock.currentTimeMillis;
     let overdue = 0;
@@ -227,7 +229,10 @@ export function providers(
         ? "ready"
         : "no_starts";
     const state = (yield* unlinked(adapter))
-      ? "not_linked"
+      ? yield* ports.peers.linkId(adapter.environmentId).pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.map((now) => (now === null ? "not_linked" : "new_link")),
+        )
       : answer?.allowed === false
         ? "not_allowed"
         : isMachine && !answer
@@ -260,6 +265,7 @@ export function providers(
           createWithoutAsking: budget?.policy.createWithoutAsking?.includes(adapterId) ?? false,
           ...(own?.capMicros !== undefined && { capMicros: own.capMicros }),
           usedMicros: own?.usedMicros ?? 0,
+          ...(own?.movedAway && { movedAway: true as const }),
           ...(own?.monthlyFromMs !== undefined && {
             monthlyFromMs: own.monthlyFromMs,
             ...(renewsAtMs !== null && { renewsAtMs }),
@@ -301,15 +307,26 @@ export function providers(
     );
   });
 
-  /** A cap of nothing says that a linked machine counts it already. */
   const removedSpending = Effect.fn("ComputeProviders.removedSpending")(function* (
     budget: ComputeBudget | null,
   ) {
     return (yield* store.adapters.all()).flatMap(({ value }) => {
-      const { adapterId, provider, name, removed } = value;
+      const { adapterId, provider, name, removed, environmentId: machine } = value;
       const spent = budget?.providers?.find((one) => one.adapterId === adapterId);
-      return removed && isOwn(value) && spent && spent.usedMicros > 0 && spent.capMicros !== 0
-        ? [{ adapterId, provider, name, usedMicros: spent.usedMicros }]
+      return removed &&
+        provider !== COMPUTE_MACHINE &&
+        spent &&
+        spent.usedMicros > 0 &&
+        !spent.movedAway
+        ? [
+            {
+              adapterId,
+              provider,
+              name,
+              usedMicros: spent.usedMicros,
+              ...(!isOwn(value) && { environmentId: machine }),
+            },
+          ]
         : [];
     });
   });
@@ -420,14 +437,18 @@ export function providers(
     receipt: ComputeReceipt,
   ) {
     const { environmentId: machine, name, enabled, replaces = [] } = input;
+    const { peers } = ports;
     if (!machine || machine === environmentId || input.account || input.sizes.length)
       return yield* failure("invalid_request", "provider");
     const adapterId = lentAdapterId(machine);
     if (input.adapterId && input.adapterId !== adapterId)
       return yield* failure("not_found", "provider");
+    const before = input.adapterId && (yield* store.adapters.get(input.adapterId))?.value.linkId;
     // One that doesn't answer can still be turned off.
+    const answer = enabled || !input.adapterId ? yield* peers.enrolled(machine, adapterId) : null;
+    // A link that a person has yet to confirm isn't taken by the way.
     const enrolled =
-      enabled || !input.adapterId ? yield* ports.peers.enrolled(machine, adapterId) : null;
+      answer?.linkId && before && isOtherLink(answer.linkId, before, peers.renews) ? null : answer;
     if (replaces.length && !(enrolled && enabled))
       return yield* failure("invalid_request", "provider");
     yield* administrator(ports, actor);
@@ -442,9 +463,11 @@ export function providers(
         const entry = known.find((one) => one.adapterId === id);
         // One of the machine itself, as an earlier version added them, or one that only has spent.
         const mayReplace =
-          adapter?.environmentId === machine
-            ? adapter.provider !== COMPUTE_MACHINE && !adapter.removed
-            : adapter && isOwn(adapter) && (!adapter.removed || entry);
+          adapter &&
+          (adapter.environmentId === machine
+            ? adapter.provider !== COMPUTE_MACHINE
+            : isOwn(adapter)) &&
+          (!adapter.removed || entry);
         if (!mayReplace || !budget) return Effect.fail(failure("not_found", "provider"));
         // It names the period too, since the same provider spends anew in the next one.
         const from = entry?.countsFromMs ?? budget.policy.startsAtMs;
@@ -514,7 +537,7 @@ export function providers(
         // Nothing more is spent there, in a later month neither, until a person gives it a limit.
         providers: providerBudgets(value, yield* added).map((one) =>
           now.some((old) => old.adapterId === one.adapterId)
-            ? { ...Struct.omit(one, ["monthlyFromMs"]), capMicros: 0 }
+            ? { ...Struct.omit(one, ["monthlyFromMs"]), capMicros: 0, movedAway: true as const }
             : one,
         ),
       });
@@ -525,7 +548,7 @@ export function providers(
     let counted = yield* spending;
     while (true) {
       if (enrolled && counted.length)
-        yield* ports.peers.lent(
+        yield* peers.lent(
           enrolled,
           counted.map((one) => one.moved),
         );
@@ -542,6 +565,13 @@ export function providers(
   ) {
     const { account: given, provider, name, enabled, capMicros, limits, total } = input;
     const namespace = yield* administrator(ports, actor);
+    if (input.newLink) {
+      if (!input.adapterId) return yield* failure("invalid_request", "provider");
+      const { value } = yield* required(yield* store.adapters.get(input.adapterId), "provider");
+      if (value.removed || isOwn(value)) return yield* failure("not_found", "provider");
+      if (yield* unlinked(value)) yield* takeLink(ports, value);
+      return yield* read(true);
+    }
     // The key stays out of the record of the request, its digest too.
     const request = { ...input, account: given && { by: given.by } };
     const receipt = yield* newReceipt(namespace, "saveProvider", request);
@@ -688,9 +718,14 @@ export function providers(
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
-            const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+            const { capMicros: _cap, monthlyFromMs: _month, movedAway, ...counted } = one;
             if (capMicros === undefined) return counted;
-            return { ...counted, capMicros, ...(monthlyFromMs !== undefined && { monthlyFromMs }) };
+            return {
+              ...counted,
+              capMicros,
+              ...(capMicros === 0 && movedAway && { movedAway }),
+              ...(monthlyFromMs !== undefined && { monthlyFromMs }),
+            };
           }),
         });
         yield* written(
@@ -766,10 +801,8 @@ export function providers(
             },
             // What it spent stays part of the total, so its entry stays too.
             providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
-              const { capMicros, monthlyFromMs: _month, ...counted } = one;
-              if (one.adapterId !== adapterId) return one;
-              // Or it would be offered to a linked machine that counts it already.
-              return capMicros === 0 ? { ...counted, capMicros } : counted;
+              const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+              return one.adapterId === adapterId ? counted : one;
             }),
           });
         }

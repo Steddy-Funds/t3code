@@ -410,6 +410,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     peers: {
       ...transport,
       linkId: () => Effect.succeed("link"),
+      renews: () => false,
       raw: () => Effect.die("no machine is linked"),
       lent: () => Effect.die("no machine is linked"),
     },
@@ -4485,7 +4486,11 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
   });
   const link = "link";
   const names = new Map([[link, "Laptop"]]);
-  const reach: { down: boolean; link: string | null } = { down: false, link };
+  const reach: { down: boolean; link: string | null; renews: boolean } = {
+    down: false,
+    link,
+    renews: true,
+  };
   const stores = yield* Layer.build(
     Layer.fresh(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory))),
   );
@@ -4511,6 +4516,7 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
       );
     const peers: ControllerPorts["peers"] = {
       linkId: () => Effect.sync(() => reach.link),
+      renews: (_, before) => reach.renews && before !== reach.link,
       enrolled: (id, adapterId) =>
         over(
           (there, linkId) =>
@@ -4518,7 +4524,7 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
           adapterId === lentAdapterId(id) ? {} : { provider: "sbx" },
         ),
       inventory: (route, saved) =>
-        reach.link === null
+        reach.link === null || (route.adapter.linkId !== reach.link && !reach.renews)
           ? Effect.succeed([])
           : over((there) => there.inventory(route, saved), route.adapter),
       create: (route, asked) => over((there) => there.create(route, asked), route.adapter),
@@ -4782,6 +4788,7 @@ it.effect("moves a machine's own spending to the one that lends, all at once or 
       adapterId,
       usedMicros: 4,
       capMicros: 0,
+      movedAway: true,
     });
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
@@ -4850,7 +4857,20 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
   Effect.gen(function* () {
     const { hub, ports, portsWith, store, link, spent } = yield* lending();
     const before = { ...docker, targetId: ComputeTargetId.make("before") };
-    hub.state.targets = [before];
+    const ours = { ...docker, targetId: ComputeTargetId.make("ours") };
+    hub.state.targets = [before, ours];
+    yield* hub.store.operations.insert({
+      ...(yield* newReceipt(fingerprint("ours"), "create", { clientRequestId: "a", threadId })),
+      state: "succeeded",
+      target: ref(ours),
+    });
+    yield* hub.store.operations.insert({
+      ...(yield* newReceipt(fingerprint("theirs"), "create", { clientRequestId: "b" })),
+      state: "succeeded",
+      peerSession: fingerprint("session"),
+      createdTarget: before,
+      lentTo: { machine: "Laptop", adapterId: before.adapterId, validUntilMs: now },
+    });
     yield* store.adapters.insert({ ...adapter("sbx"), linkId: link });
     const { value: there } = (yield* hub.store.budget.get(1))!;
     yield* store.budget.insert({ policy: there.policy, reservedMicros: 0, committedMicros: 0 });
@@ -4887,11 +4907,38 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
     );
     const refused = yield* lender.older("other").stop(route, made).pipe(Effect.flip);
     assert.equal(refused.code, "not_found");
+    const notTheirs = yield* lender.older(link).stop(route, ours).pipe(Effect.flip);
+    assert.equal(notTheirs.code, "not_found");
+    const usedBy = (yield* service.inventory(admin)).items.map((one) => [
+      one.target.targetId,
+      one.usedBy,
+    ]);
+    assert.sameDeepMembers(usedBy, [
+      [before.targetId, "Laptop"],
+      [ours.targetId, undefined],
+      [made.targetId, "Laptop"],
+    ]);
     assert.notInclude(hub.calls, "stop");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect.each(["ended", "made again"] as const)(
+it.effect("keeps what runs at a provider of an earlier version when its machine is linked again", () =>
+  Effect.gen(function* () {
+    const { hub, ports, portsWith, store, link, names, reach } = yield* lending();
+    hub.state.targets = [docker];
+    yield* store.adapters.insert({ ...adapter("sbx"), linkId: link });
+    const spokePorts = portsWith(makeController(ports));
+    yield* reconcile(spokePorts);
+    names.delete(link);
+    reach.link = "link again";
+    yield* reconcile(spokePorts);
+    assert.equal((yield* store.adapters.all())[0]?.value.linkId, "link again");
+    const { generation, status } = (yield* store.targets.get(docker.targetId))!.value;
+    assert.deepEqual([generation, status], [docker.generation, "running"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect.each(["ended", "made again", "made again after it had ended"] as const)(
   "lets go of a machine's sandboxes and its provider once the link is %s",
   (what) =>
     Effect.gen(function* () {
@@ -4906,12 +4953,25 @@ it.effect.each(["ended", "made again"] as const)(
 
       names.delete(link);
       reach.link = what === "ended" ? null : "link again";
+      reach.renews = what === "made again";
       if (reach.link) names.set(reach.link, "Laptop");
       yield* reconcile(spokePorts);
       assert.equal((yield* spoke.binding(owner, { threadId })).connection, "stopped");
       const { value: row } = (yield* store.adapters.all())[0]!;
-      if (what === "made again") {
-        assert.equal(row.linkId, "link again");
+      if (what !== "ended") {
+        if (what !== "made again") {
+          const { adapterId, revision: expectedRevision } = row;
+          const change = { ...save, adapterId, expectedRevision, name: "Shed" };
+          const renamed = yield* spoke.saveProvider(admin, { ...change, clientRequestId: "name" });
+          assert.deepInclude(renamed.providers[0], { name: "Shed", state: "new_link" });
+          const [taken] = (yield* spoke.saveProvider(admin, {
+            ...change,
+            clientRequestId: "take",
+            newLink: true,
+          })).providers;
+          assert.equal(taken?.state, "not_allowed");
+        }
+        assert.equal((yield* store.adapters.all())[0]?.value.linkId, "link again");
         const second = { clientRequestId: "again", link: "link again", allowed: true };
         yield* service.allowLink(admin, second);
         hub.state.createdName = "second";

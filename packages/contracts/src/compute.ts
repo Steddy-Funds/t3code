@@ -374,6 +374,8 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** A linked machine counts that already, and this one's limit is 0 until a person sets it. */
+        movedAway: Schema.optionalKey(Schema.Literal(true)),
         /** As for everything, with its own month. Absent: it starts again when everything does. */
         monthlyFromMs: Schema.optionalKey(NonNegativeInt),
         countsFromMs: Schema.optionalKey(NonNegativeInt),
@@ -896,6 +898,8 @@ export const ComputeProviderState = Schema.Literals([
   "not_allowed",
   /** The link to its machine has ended. */
   "not_linked",
+  /** Its machine was linked again after that, which an administrator has to confirm. */
+  "new_link",
   "no_answer",
   // An app that doesn't know a later state still shows the provider.
 ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("no_answer" as const)));
@@ -954,6 +958,8 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** A linked machine counts what was spent. */
+      movedAway: Schema.optionalKey(Schema.Literal(true)),
       /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
       monthlyFromMs: Schema.optionalKey(NonNegativeInt),
       renewsAtMs: Schema.optionalKey(PositiveInt),
@@ -995,6 +1001,8 @@ export const ComputeProviders = Schema.Struct({
             provider: ComputeProvider,
             name: Id,
             usedMicros: PositiveInt,
+            /** The linked machine it was on. Only that one can count it. */
+            environmentId: Schema.optionalKey(EnvironmentId),
           }),
         ),
       ),

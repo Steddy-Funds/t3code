@@ -209,13 +209,16 @@ export function ComputeProviderRow({
         {setup ? (
           <>
             {open || trouble === null ? null : entry.state === "signed_out" ||
-              entry.state === "needs_setting" ? (
+              entry.state === "needs_setting" ||
+              entry.state === "new_link" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                 {entry.state === "needs_setting"
                   ? gt`Show command`
-                  : setup.account?.by === "key"
-                    ? gt`Replace key`
-                    : gt`Sign in`}
+                  : entry.state === "new_link"
+                    ? gt`Confirm…`
+                    : setup.account?.by === "key"
+                      ? gt`Replace key`
+                      : gt`Sign in`}
               </Button>
             ) : (
               <CheckAgain {...props} />
@@ -293,6 +296,22 @@ function ProviderEditor({
         <SettingsRow
           title={overdue}
           description={gt`T3 Code keeps asking ${{ provider: title }} to stop. Until it has, this can cost more than your limit.`}
+        />
+      ) : null}
+      {entry.state === "new_link" ? (
+        <SettingsRow
+          title={gt`Is this still the same machine?`}
+          description={gt`${{ machine: hostName(entry.environmentId) }} was linked again after its earlier link had ended. Once you confirm, new sandboxes are made there again, with a copy of the project.`}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => save({ newLink: true })}
+            >
+              {gt`Use the new link`}
+            </Button>
+          }
         />
       ) : null}
       <SettingsRow

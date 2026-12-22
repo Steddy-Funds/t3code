@@ -137,6 +137,8 @@ export interface ComputeTransport {
 export interface ComputePeerPort extends ComputeTransport {
   /** The id of the link to a machine now, which linking again changes. Null once it has ended. */
   readonly linkId: (environmentId: EnvironmentId) => Result<string | null>;
+  /** Whether a link was made in place of that earlier one while it still counted. */
+  readonly renews: (linkId: string, before: string) => boolean;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,

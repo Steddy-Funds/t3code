@@ -326,6 +326,9 @@ export function LinkEnvironmentDialog({
   ];
   // Null until the user picks; with no other machines known, only an address is left.
   const [choice, setChoice] = useState<string | null>(prefill?.choice ?? null);
+  const links = useEnvironmentQuery(
+    open ? peerLinkEnvironment.list({ environmentId, input: {} }) : null,
+  );
   const [address, setAddress] = useState(prefill?.address ?? "");
   // Kept with the target it was pasted for, so it never goes to another machine or address.
   const [pasted, setPasted] = useState({ key: "", code: "" });
@@ -482,7 +485,15 @@ export function LinkEnvironmentDialog({
     if (inFlight.current || !ready || url === undefined) return;
     inFlight.current = true;
     setBusy(true);
-    const peerId = targetId ?? prefilledExpected?.environmentId ?? prefilledThrough?.environmentId;
+    const origin = URL.parse(url)?.origin;
+    const linkedThere = links.data?.links.find(
+      ({ urls }) => origin !== undefined && urls.includes(origin),
+    );
+    const peerId =
+      targetId ??
+      prefilledExpected?.environmentId ??
+      prefilledThrough?.environmentId ??
+      linkedThere?.environmentId;
     const ending = peerId === undefined ? 0 : await readSandboxesAt(environmentId, peerId);
     const confirmed =
       ending === 0 ||

@@ -192,7 +192,7 @@ export const computeReplaceable = (
     const isOwn = environmentId === own;
     if (!isOwn && (environmentId !== machine.environmentId || provider === COMPUTE_MACHINE))
       return [];
-    if (setup === undefined || setup.capMicros === 0) return [];
+    if (setup === undefined || setup.movedAway) return [];
     if (
       setup.usedMicros === 0 &&
       !(enabled && setup.sizes.some(({ hourlyMicros }) => hourlyMicros > 0))
@@ -206,10 +206,15 @@ export const computeReplaceable = (
       },
     ];
   }),
-  ...(page?.removed ?? []).map((one) => ({
-    adapterId: one.adapterId,
-    title: resolve(msg`${{ provider: computeProviderTitle(one, resolve) }} (removed)`),
-  })),
+  ...(page?.removed ?? []).flatMap((one) => {
+    if (one.environmentId !== undefined && one.environmentId !== machine.environmentId) return [];
+    const kind = computeProviderTitle(one, resolve);
+    const provider =
+      one.environmentId === undefined
+        ? kind
+        : resolve(msg`${{ provider: kind }} on ${{ machine: machine.name }}`);
+    return [{ adapterId: one.adapterId, title: resolve(msg`${{ provider }} (removed)`) }];
+  }),
 ];
 
 /** A linked machine as a provider. Its sizes, prices and limits are its own. */
@@ -251,6 +256,7 @@ export function computeProviderChange(
       | "createWithoutAsking"
       | "monthlyFromMs"
       | "replaces"
+      | "newLink"
     >
   > & {
     readonly capMicros?: number | null;
@@ -396,6 +402,8 @@ export function computeProviderTrouble(
       return resolve(msg("Not allowed there yet"));
     case "not_linked":
       return resolve(msg("Not linked any more"));
+    case "new_link":
+      return resolve(msg("Linked again, not confirmed yet"));
   }
 }
 

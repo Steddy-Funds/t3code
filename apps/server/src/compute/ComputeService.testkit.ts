@@ -19,3 +19,6 @@ export const layerUnbound = Layer.merge(
   }),
   layerEmptyStore,
 );
+
+/** A compute service with only the given methods, for tests of what calls it. */
+export const layerStub = Layer.mock(ComputeService);

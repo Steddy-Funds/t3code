@@ -9,8 +9,10 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type { ComputeSessionContext } from "@t3tools/contracts";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import { failure } from "../../compute/Core.ts";
+import { HarnessRefused } from "../../compute/HarnessProfile.ts";
 import { computeInstructions } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 
@@ -24,36 +26,51 @@ const dynamicSupport = Schema.decodeUnknownEffect(
   ),
 );
 
+// The first Codex with `isolatedDynamicTools`. Only words the refusal: the schema decides.
+const FIRST_ISOLATED = "0.179.0";
+
+export function unsupported(version: string, managed: boolean) {
+  if (compareSemverVersions(version, FIRST_ISOLATED) >= 0)
+    return `This thread’s Codex is ${version}, and T3 Code could not confirm that it can keep its tools inside a sandbox. Choose Claude, or try another Codex version.`;
+  const update = managed
+    ? "T3 Code’s own Codex download is not that new yet. In Settings, choose “Use existing CLI” for this provider with a newer Codex installed on this server."
+    : "Update Codex on this server in Settings or with `codex update`, then send the message again.";
+  return `This thread’s Codex is ${version}. A sandbox thread needs Codex ${FIRST_ISOLATED} or later. ${update}`;
+}
+
 // Older app-servers silently ignore unknown request fields. Verify both schemas before startup
 // and require a positive acknowledgement before giving this session any conversation content.
-export const preflight = Effect.fn("ComputeCodex.preflight")(
-  function* (
-    fs: FileSystem.FileSystem,
-    spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
-    binary: string,
-    cwd: string,
-    env: NodeJS.ProcessEnv,
-  ) {
+export const preflight = Effect.fn("ComputeCodex.preflight")(function* (
+  { fileSystem: fs, cwd }: { readonly fileSystem: FileSystem.FileSystem; readonly cwd: string },
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  binary: string,
+  managed: boolean,
+  env: NodeJS.ProcessEnv,
+) {
+  const invocation = { cwd, env, extendEnv: false, forceKillAfter: "2 seconds" as const };
+  const version = yield* spawner.string(ChildProcess.make(binary, ["--version"], invocation)).pipe(
+    Effect.timeout("30 seconds"),
+    Effect.map((text) => /\d+\.\d+\.\d+/.exec(text)?.[0]),
+    Effect.orElseSucceed(() => undefined),
+  );
+  if (!version)
+    return yield* new HarnessRefused({
+      detail: "Codex did not report its version on this server, so the sandbox thread can’t start.",
+    });
+  yield* Effect.gen(function* () {
     const out = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-schema-" });
-    const invocation = { cwd, env, extendEnv: false, forceKillAfter: "2 seconds" as const };
-    const version = yield* spawner.string(ChildProcess.make(binary, ["--version"], invocation));
-    if (!/\d+\.\d+\.\d+/.test(version))
-      return yield* failure("unsupported_surface", "unsupported_harness");
-    const exit = yield* spawner.exitCode(
-      ChildProcess.make(
-        binary,
-        ["app-server", "generate-json-schema", "--experimental", "--out", out],
-        invocation,
-      ),
-    );
-    if (exit !== 0) return yield* failure("unsupported_surface", "native_tools");
+    const args = ["app-server", "generate-json-schema", "--experimental", "--out", out];
+    if ((yield* spawner.exitCode(ChildProcess.make(binary, args, invocation))) !== 0)
+      return yield* failure("unsupported_surface", "native_tools");
     for (const file of ["ThreadStartParams", "ThreadStartResponse"]) {
       yield* dynamicSupport(yield* fs.readFileString(`${out}/v2/${file}.json`));
     }
-  },
-  Effect.timeout("30 seconds"),
-  Effect.mapError(() => failure("unsupported_surface", "native_tools")),
-);
+  }).pipe(
+    Effect.timeout("30 seconds"),
+    Effect.tapError((cause) => Effect.logWarning("This Codex can't isolate its tools", { cause })),
+    Effect.mapError(() => new HarnessRefused({ detail: unsupported(version, managed) })),
+  );
+});
 
 const refused: CodexSchema.DynamicToolCallResponse = {
   success: false,
@@ -70,7 +87,8 @@ export const connect = Effect.fn("ComputeCodex.connect")(
         McpClient.Transport,
         McpClient.http({
           url: new URL(config.endpoint),
-          protocol: McpProtocol.v2025_11_25,
+          // One of the versions `mcpProtocols` serves; the client refuses any other answer.
+          protocol: McpProtocol.v2025_06_18,
           headers: { authorization: config.authorizationHeader },
         }),
       ),
@@ -122,7 +140,18 @@ export const connect = Effect.fn("ComputeCodex.connect")(
       refused,
     };
   },
-  Effect.mapError(() => failure("unsupported_surface", "channel")),
+  // Only the message: the error itself can hold the request with its token.
+  Effect.catch(({ message }) =>
+    Effect.logWarning("Codex could not get the sandbox tools from T3 Code", {
+      reason: message,
+    }).pipe(
+      Effect.andThen(
+        new HarnessRefused({
+          detail: "T3 Code’s sandbox tools did not answer Codex. Send the message again.",
+        }),
+      ),
+    ),
+  ),
 );
 
 type Bridge = Effect.Success<ReturnType<typeof connect>>;

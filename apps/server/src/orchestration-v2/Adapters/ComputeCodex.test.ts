@@ -1,3 +1,6 @@
+import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ComputeTargetId,
@@ -8,8 +11,18 @@ import {
   type ComputeSessionContext,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
+
+import { layerEmptyStore, layerStub } from "../../compute/ComputeService.testkit.ts";
+import { ComputeStore } from "../../compute/ComputeStore.ts";
 import { harnessEnvironment } from "../../compute/HarnessProfile.ts";
 import { verifyLaunch } from "../../compute/Launch.ts";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as McpToolAccessTestkit from "../../mcp/McpToolAccess.testkit.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
 import * as ComputeCodex from "./ComputeCodex.ts";
 
@@ -148,3 +161,82 @@ it.effect("uses guest instructions and no host cwd even in a full access turn", 
     assert.isUndefined(env.T3CODE_CODEX_LAUNCH_ARGS);
   }),
 );
+
+it.effect("gets the sandbox tools from T3's own MCP server and reads a file through them", () =>
+  Effect.gen(function* () {
+    const { binding } = context;
+    const store = yield* ComputeStore;
+    yield* store.bindings.insert({ threadId, revision: binding.revision, binding });
+    const sessions = yield* McpSessionRegistry.__testing.make().pipe(
+      Effect.provideService(ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(binding.environmentId),
+        getDescriptor: Effect.die("unused"),
+      }),
+    );
+    const reads: unknown[] = [];
+    const server = McpHttpServer.layerMcpTransport(
+      Layer.merge(McpHttpServer.layerToolSearch, McpHttpServer.layerComputeTools),
+    ).pipe(
+      Layer.provide(Layer.succeed(ComputeStore, store)),
+      Layer.provide(
+        layerStub({
+          dispatch: (actor, { operation }) =>
+            Effect.sync(() => {
+              reads.push({ actor, operation });
+              return {
+                kind: "content" as const,
+                encoding: "utf8" as const,
+                content: "guest marker",
+                digest: "a".repeat(64),
+                truncated: false,
+              };
+            }),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      Layer.provide(Layer.succeed(McpSessionRegistry.McpSessionRegistry, sessions)),
+    );
+    yield* HttpRouter.serve(server, { disableListenLog: true, disableLogger: true }).pipe(
+      Layer.build,
+    );
+    const { config } = yield* sessions.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      computeRevision: binding.revision,
+    });
+    const bridge = yield* ComputeCodex.connect(config);
+    const names = bridge.tools.map(({ name }) => name);
+    assert.include(names, "compute_exec");
+    assert.notInclude(names, "tool_search");
+    const call = { threadId: "native", turnId: "turn", callId: "call", tool: "compute_read" };
+    const args = { bindingRevision: binding.revision, clientRequestId: "read", path: "marker" };
+    const reply = yield* bridge.call({ ...call, arguments: args });
+    assert.isTrue(reply.success);
+    assert.include(JSON.stringify(reply.contentItems), "guest marker");
+    assert.deepEqual(reads, [
+      { actor: { kind: "thread", threadId }, operation: { kind: "read", path: "marker" } },
+    ]);
+    yield* sessions.revokeThread(threadId);
+    const refusal = yield* ComputeCodex.connect(config).pipe(Effect.flip);
+    assert.include(refusal.message, "did not answer Codex");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeHttpServer.layerTest,
+        NodeServices.layer,
+        NodeCrypto.layer,
+        layerEmptyStore,
+      ),
+    ),
+  ),
+);
+
+it("tells which Codex a sandbox thread needs and how to get it", () => {
+  const own = ComputeCodex.unsupported("0.177.4", false);
+  for (const part of ["is 0.177.4", "needs Codex 0.179.0 or later", "codex update"])
+    assert.include(own, part);
+  assert.notInclude(ComputeCodex.unsupported("0.166.0", true), "codex update");
+  assert.notInclude(ComputeCodex.unsupported("0.200.0", false), "or later");
+});

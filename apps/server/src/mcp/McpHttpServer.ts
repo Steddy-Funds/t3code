@@ -1970,7 +1970,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-const layerComputeTools = Layer.effectDiscard(
+export const layerComputeTools = Layer.effectDiscard(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     for (const registration of yield* ComputeTools.registrations)

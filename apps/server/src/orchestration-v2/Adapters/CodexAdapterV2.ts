@@ -2285,21 +2285,12 @@ export const layerAppServerClientFactory: Layer.Layer<
               cause: "An isolated Codex profile is required.",
             });
           yield* ComputeCodex.preflight(
-            input.isolation.fileSystem,
+            input.isolation,
             spawner,
             binaryPath,
-            input.isolation.cwd,
+            input.settings.setupMode === "managed",
             environment,
-          ).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderAdapter.ProviderAdapterOpenSessionError({
-                  driver: CODEX_PROVIDER,
-                  providerSessionId: input.providerSessionId,
-                  cause,
-                }),
-            ),
-          );
+          ).pipe(Effect.mapError((cause) => harnessOpenError(CODEX_PROVIDER, input, cause)));
         }
         const args = yield* resolveCodexAppServerArgs({
           binaryPath,
@@ -11107,13 +11098,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
       },
       (effect, input) =>
         effect.pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProviderAdapter.ProviderAdapterOpenSessionError({
-                driver: CODEX_PROVIDER,
-                providerSessionId: input.providerSessionId,
-                cause,
-              }),
+          // Wrapping a second time would hide the reason and sign-in flag the thread shows.
+          Effect.mapError((cause) =>
+            cause._tag === "ProviderAdapterOpenSessionError"
+              ? cause
+              : new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: CODEX_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
           ),
         ),
     ),

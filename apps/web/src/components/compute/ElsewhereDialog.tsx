@@ -160,13 +160,13 @@ function ElsewhereDialog({
             <p className="text-muted-foreground text-xs wrap-anywhere">
               {chosen.folder === null ? (
                 <T>
-                  It gets a copy of this thread’s files as they are now, except very large ones
-                  and those that may hold credentials. Files it changes stay in the sandbox.
+                  It gets a copy of this thread’s files as they are now, except very large ones and
+                  those that may hold credentials. Files it changes stay in the sandbox.
                 </T>
               ) : (
                 <T>
-                  It runs in <Var>{chosen.folder}</Var> on that machine. This thread’s files
-                  aren’t copied, and files it changes stay there.
+                  It runs in <Var>{chosen.folder}</Var> on that machine. This thread’s files aren’t
+                  copied, and files it changes stay there.
                 </T>
               )}
             </p>

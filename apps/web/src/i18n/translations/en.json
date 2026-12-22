@@ -17370,14 +17370,14 @@
   "96382545abd89b63": ["No new sandbox: ", ["reason"]],
   "5492558270d15341": "The thread stays where it is. The output appears in the conversation.",
   "ba75438633e38439": "Run",
-  "f58dae262d40caee": "It gets a copy of this thread's files as they are now, except very large ones and those that may hold credentials. Files it changes stay in the sandbox.",
-  "9796ed04d98530ee": [
+  "5bb82bd22fa568cc": "It gets a copy of this thread’s files as they are now, except very large ones and those that may hold credentials. Files it changes stay in the sandbox.",
+  "447933a5a9c2e1c4": [
     "It runs in ",
     {
       "i": 1,
       "v": "v"
     },
-    " on that machine. This thread's files aren't copied, and files it changes stay there."
+    " on that machine. This thread’s files aren’t copied, and files it changes stay there."
   ],
   "170474b8d617a930": "The machine itself, not a sandbox",
   "e68042d4609a7f5f": "This thread has no access to a sandbox or another machine. An administrator can give it access.",

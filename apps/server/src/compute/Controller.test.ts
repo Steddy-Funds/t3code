@@ -498,7 +498,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
     },
     workspaces: {
-      ownWorktree: () => Effect.succeed(undefined),
+      ownWorktree: () => Effect.undefined,
       approvedSkills: () => Effect.sync(() => state.skills),
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),

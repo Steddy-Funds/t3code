@@ -146,12 +146,12 @@ export const make = Effect.fnUntraced(function* ({
             reason === "submodule"
               ? cannotStart({ reason: "submodules" }).message
               : reason === "merge"
-              ? UNMERGED
-              : reason === "quota"
-                ? TOO_MUCH
-                : code === "busy"
-                  ? BUSY
-                  : UNREAD,
+                ? UNMERGED
+                : reason === "quota"
+                  ? TOO_MUCH
+                  : code === "busy"
+                    ? BUSY
+                    : UNREAD,
         }),
       ),
     );
@@ -163,7 +163,8 @@ export const make = Effect.fnUntraced(function* ({
     /** Why no sandbox can have the project of this thread. */
     projectProblem: Effect.fn("SandboxMove.projectProblem")(function* (threadId: ThreadId) {
       const place = yield* placeOf(threadId);
-      const problem = place && (yield* projectProblem(place.thread.projectId, place.thread.worktreePath));
+      const problem =
+        place && (yield* projectProblem(place.thread.projectId, place.thread.worktreePath));
       return problem ? cannotStart(problem).message : null;
     }),
   };

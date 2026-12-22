@@ -1014,7 +1014,8 @@ it.effect(
   () => {
     let switching: ComputeSwitch | undefined;
     let queued: ReadonlyArray<string> = [];
-    let running: ReadonlyArray<{ readonly kind: "shell" | "subagent"; readonly label: string }> = [];
+    let running: ReadonlyArray<{ readonly kind: "shell" | "subagent"; readonly label: string }> =
+      [];
     const commit = "c".repeat(40);
     const status = () => ({
       threadId: child,
@@ -1070,7 +1071,10 @@ it.effect(
       assert.deepEqual(queued, ["second"]);
 
       running = [{ kind: "shell", label: "vp run dev" }];
-      assert.match(JSON.stringify(yield* move("third", fits)), /end when the thread moves: `vp run dev`/);
+      assert.match(
+        JSON.stringify(yield* move("third", fits)),
+        /end when the thread moves: `vp run dev`/,
+      );
       running = [...running, { kind: "subagent", label: "Read the logs" }];
       // The last call counts, also where it is refused.
       const held = yield* move("fourth", fits);
@@ -1141,7 +1145,7 @@ it.effect("takes a switch back when nothing could go on there", () => {
     const answer = yield* back.invoke(
       yield* ComputeService,
       { kind: "thread", threadId: owner },
-      { clientRequestId: "back", continuationPrompt: "Go on" },
+      { continuationPrompt: "Go on" },
       {
         next: () => Effect.succeed(false),
         ask: () => Effect.void,
@@ -1159,7 +1163,9 @@ it.effect("takes a switch back when nothing could go on there", () => {
       layerStub({
         childrenAtWork: () => Effect.succeed([]),
         returned: () => Effect.succeed({ machine: "Workshop" }),
-        binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 1, binding: null }),
+        startProblem: () => Effect.succeed(null),
+        binding: (_, { threadId }) =>
+          Effect.succeed({ threadId, revision: 1, binding: null, onMachine: { atMs: 1 } as never }),
         switchTo: (_, { threadId, clientRequestId, to }) =>
           Effect.sync(() => {
             asked.push(to);

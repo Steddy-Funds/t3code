@@ -1648,7 +1648,7 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
     const dir = yield* scratch;
     yield* Effect.gen(function* () {
       const main = NodePath.join(dir, "main");
-      const project = NodePath.join(dir, "project");
+      const project = NodePath.join((yield* ServerConfig.ServerConfig).worktreesDir, "app", "work");
       repository(main);
       git(main, "switch", "-q", "-c", "main");
       git(main, "worktree", "add", "-q", project, "feature/work");

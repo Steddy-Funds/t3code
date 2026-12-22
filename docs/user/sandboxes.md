@@ -107,7 +107,7 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-With **Create without asking** on, tell the agent of a thread in **Full access** or **Auto** to do its work in a sandbox. Forks, and threads a linked machine started, can't move themselves. T3 Code creates one within your spending limits, and the agent goes on there by itself once its turn ends. Until then you can cancel. In **Full access**, an agent can also choose this by itself when much work is left that doesn't need your machine.
+With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. T3 Code creates one within your spending limits, and the agent goes on there by itself once its turn ends. Until then you can cancel. In **Full access**, an agent can also choose this by itself when much work is left that doesn't need your machine.
 
 - **The sandbox starts from the commit the thread's folder is on.** Nothing can be fetched there, so the agent hears how far that commit is behind the branch it follows, and can start from a newer one, such as `origin/main`. You can name the branch in your message.
 - **Uncommitted changes come along from the thread's worktree,** and stay there too. In the project's folder they can be yours, so they stay there and the agent hears which ones. If T3 Code didn't make the worktree for this thread alone, the agent also hears that changes there can be someone else's. Files over 32 MB, files named as if they hold credentials, and files Git ignores stay on your machine either way.

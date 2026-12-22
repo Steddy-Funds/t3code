@@ -2267,7 +2267,9 @@ export const layer: Layer.Layer<
         ));
       const restartCancelledWork = pendingRestartCancelledBackgroundWork({
         runs: lostToMove
-          ? projection.runs.map((run) => (run.id === lostToMove.runId ? { ...run, ...lostToMove } : run))
+          ? projection.runs.map((run) =>
+              run.id === lostToMove.runId ? { ...run, ...lostToMove } : run,
+            )
           : projection.runs,
         providerTurns: projection.providerTurns,
         compactionMessageIds,

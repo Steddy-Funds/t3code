@@ -207,12 +207,7 @@ const NOT_ITS_OWN =
 /** The last call of a turn is the one that counts, also where it is refused. */
 const lastCounts = Effect.fn("ComputeTools.lastCounts")(function* <
   A extends { readonly next: string } | { readonly problem: string },
->(
-  service: Service,
-  actor: Caller,
-  { withdraw }: Thread,
-  call: Effect.Effect<A, ComputeFailure>,
-) {
+>(service: Service, actor: Caller, { withdraw }: Thread, call: Effect.Effect<A, ComputeFailure>) {
   const { switching } = yield* service.binding(actor, { threadId: actor.threadId });
   if (!switching?.byAgent || switching.problem) return yield* call;
   yield* withdraw;
@@ -397,11 +392,8 @@ const toMachine = Effect.fn("ComputeTools.toMachine")(function* (
           next: HAPPENS_AT_END,
         };
   }
-  const asked = yield* askSwitch(
-    s,
-    a,
-    { threadId, clientRequestId, to: "machine", reason },
-    (id) => next(id, continuationPrompt, `Switch to ${name}`),
+  const asked = yield* askSwitch(s, a, { threadId, clientRequestId, to: "machine", reason }, (id) =>
+    next(id, continuationPrompt, `Switch to ${name}`),
   );
   return {
     ...("problem" in asked ? {} : { machine: name }),

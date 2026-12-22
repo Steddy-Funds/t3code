@@ -1349,11 +1349,12 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
       const harness = makeLocalCommandHarness({
         text: "Go on",
         promptedTurn: true,
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
         computeStore: Layer.succeed(ComputeStore, store),
       });
       const projection = harness.projection();
       const threadId = projection.thread.id;
-      const [run] = projection.runs;
+      const [earlier, run] = projection.runs;
       const { derive } = IdAllocator;
       const shared = derive.providerSession(run!);
       const own = derive.sandboxSession({ ...run!, threadId });
@@ -1369,18 +1370,11 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
             strength: "strong" as const,
           },
           nativeMetadata: { itemIdentityVersion: 2 as const },
-          pendingBackgroundTasks: [{ taskId: "server", description: "vp run dev" }] as never,
+          pendingBackgroundTasks: [
+            { taskId: "server", kind: "command", description: "vp run dev" },
+          ],
         })),
-        runs: [
-          {
-            ...run!,
-            id: RunId.make("earlier"),
-            ordinal: 1,
-            status: "completed",
-            startedAt: run!.requestedAt,
-          },
-          run!,
-        ],
+        runs: [{ ...earlier!, startedAt: earlier!.requestedAt }, run!],
         providerSessions: [{ id: into } as (typeof projection.providerSessions)[number]],
       });
       if (to === "a sandbox") {
@@ -1403,7 +1397,7 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
       const work = [{ label: "vp run dev (id server)", moved: true }];
       expect(ended).toMatchObject(
         to === "a sandbox"
-          ? [{ runId: "earlier", payload: { restartCancelledBackgroundWork: work } }]
+          ? [{ runId: earlier!.id, payload: { restartCancelledBackgroundWork: work } }]
           : [],
       );
       // A sandbox session starts with an empty profile, so it has nothing to resume.

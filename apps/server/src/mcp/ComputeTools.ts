@@ -254,9 +254,7 @@ export const registrations = Effect.fnUntraced(function* ({
                   Effect.catch(({ message }) => Effect.succeed(message)),
                 ),
             });
-            return (
-              isSwitchTool(name) ? switchLock.withLock(threadId, invoked) : invoked
-            ).pipe(
+            return (isSwitchTool(name) ? switchLock.withLock(threadId, invoked) : invoked).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>
                   explain(error).pipe(

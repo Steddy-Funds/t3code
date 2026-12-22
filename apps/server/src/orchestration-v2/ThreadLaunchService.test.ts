@@ -1545,7 +1545,9 @@ it.live.each([
       yield* store.bindings.insert({
         threadId,
         revision: 1,
-        binding: from === "sandbox" ? sandbox : null,
+        ...(from === "sandbox"
+          ? { binding: sandbox }
+          : { binding: null, onMachine: { name: "Laptop", sinceMs: 1 } }),
       });
       const row = store.bindings.get(threadId).pipe(
         Effect.orDie,
@@ -1587,6 +1589,7 @@ it.live.each([
         working: () => Effect.succeed(false),
         maySwitch: () => Effect.succeed(true),
         childrenAtWork: () => Effect.succeed([]),
+        startProblem: () => Effect.succeed(null),
         stranded: () => Effect.succeed(null),
         machines: () =>
           Effect.succeed([
@@ -1686,8 +1689,7 @@ it.live.each([
         const answer = yield* tools
           .find(({ tool }) => tool.name === `switch_to_${to}`)!
           .handle({
-            clientRequestId: "switch",
-            ...(to === "machine" && { reason: "It needs a login" }),
+            ...(to === "machine" && { clientRequestId: "switch", reason: "It needs a login" }),
             continuationPrompt: "Finish it there",
           })
           .pipe(

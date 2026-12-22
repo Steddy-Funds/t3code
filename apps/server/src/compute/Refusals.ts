@@ -111,6 +111,10 @@ function explain(failure: Refused) {
           return forUser(
             "This thread's agent can't run in a sandbox. Only Codex and Claude threads can.",
           );
+        case "protocol":
+          return forUser(
+            "The machine that runs the sandbox needs a newer T3 Code. The user has to update it there.",
+          );
         case "merge":
           return forAgent(
             "Nothing was saved: a merge, rebase, cherry-pick or stash is unfinished, and Git still lists conflicts. It has to be committed or aborted first.",
@@ -170,19 +174,23 @@ function explain(failure: Refused) {
   }
 }
 
-type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
+type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own"> & {
+  /** The call named a machine or a sandbox other than the thread's own. */
+  readonly elsewhere?: boolean;
+};
 
 const MODES: Record<Mode["runtimeMode"], string | null> = {
   "approval-required": "in Supervised mode, where it can only read in a sandbox",
   "auto-accept-edits":
     "in Auto-accept edits mode, where it can read and change files in its sandbox but run nothing",
-  auto: "in Auto mode, where it can read and change files in its sandbox but run nothing",
+  auto: "in Auto mode, where it can do everything in its own sandbox but use nothing outside it",
   "full-access": null,
 };
 
 /** A narrow mode takes most rights away, and new ones from the thread's menu don't bring them back. */
-function narrowed({ runtimeMode, interactionMode, own }: Mode) {
+function narrowed({ runtimeMode, interactionMode, own, elsewhere }: Mode) {
   const plan = interactionMode === "plan";
+  if (!plan && runtimeMode === "auto" && !elsewhere) return null;
   const now = plan ? "in plan mode, where it can only read in a sandbox" : MODES[runtimeMode];
   if (!now) return null;
   const change = plan ? "turn plan mode off" : "switch it to Full access";

@@ -103,6 +103,8 @@ export function computePlaceReason(
       return resolve(msg("Only a repository’s top folder"));
     case "emptying":
       return resolve(msg("The provider is being emptied"));
+    case "host_version":
+      return resolve(msg("The sandbox’s machine needs a newer T3 Code"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))

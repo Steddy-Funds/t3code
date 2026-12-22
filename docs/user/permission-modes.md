@@ -11,6 +11,8 @@ Configure the default for new threads in **Settings → Threads → New threads 
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
 | **Full access**       | Runs commands and edits without approval prompts.                                         |
 
+In a [sandbox](./sandboxes.md#what-a-thread-may-do), the modes decide what the agent can do at all, not what it asks about. **Auto** can do everything in its sandbox and reach no machine.
+
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
 
 ## Remembering T3 Code tool approvals

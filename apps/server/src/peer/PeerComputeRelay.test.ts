@@ -58,10 +58,12 @@ const pair = Effect.gen(function* () {
       }),
     create: () => Effect.die("unexpected provisioning"),
     recover: () => Effect.die("unexpected provisioning"),
-    stop: () =>
-      Effect.sync(() => {
-        calls.push("stop");
-      }).pipe(Effect.andThen(Deferred.await(finished))),
+    stop: (_, { targetId }) =>
+      targetId === "refused"
+        ? Effect.fail(failure("denied", "permission"))
+        : Effect.sync(() => {
+            calls.push("stop");
+          }).pipe(Effect.andThen(Deferred.await(finished))),
     channel: () => Effect.die("unexpected worker access"),
   };
   const peer = yield* servePeer(
@@ -151,10 +153,25 @@ it.effect(
           (yield* relay.stop(stop, { ...target, generation: 2 }).pipe(Effect.flip)).code,
           "request_conflict",
         );
+        const auto = { ...stop, operationId: operationId(), runtimeMode: "auto" as const };
+        yield* relay.stop(auto, target);
+        assert.deepEqual(calls, ["list", "stop", "stop"]);
+        // An older peer refuses Auto as a permission. Only its update helps.
+        const old = { ...target, targetId: ComputeTargetId.make("refused") };
+        for (const [runtimeMode, code] of [
+          ["auto", "unsupported_surface"],
+          ["full-access", "denied"],
+        ] as const)
+          assert.equal(
+            (yield* relay
+              .stop({ ...stop, operationId: operationId(), runtimeMode }, old)
+              .pipe(Effect.flip)).code,
+            code,
+          );
         yield* links.unlink(environmentId);
         yield* linkTo(links, peer, "full-access");
         assert.equal((yield* relay.inventory(route).pipe(Effect.flip)).code, "denied");
-        assert.deepEqual(calls, ["list", "stop"]);
+        assert.deepEqual(calls, ["list", "stop", "stop"]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -429,7 +429,41 @@ it.effect("a parent's ended access or deletion takes nothing from its children",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("lets full-access threads create without a grant only while the budget says so", () =>
+it.effect("in Auto a thread has all of its own sandbox, and no machine or other sandbox", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store } = yield* family;
+    const auto = ThreadId.make("auto");
+    const below = ThreadId.make("below");
+    yield* create(auto, null, true, { runtimeMode: "auto" });
+    const sandbox = {
+      ...grant,
+      grantId: ComputeGrantId.make("sandbox"),
+      threadId: auto,
+      scope: {
+        kind: "sandbox" as const,
+        target: ref(target),
+        roots,
+        operations: ["bind", "exec", "service"] as const,
+      },
+    };
+    yield* store.grants.insert(sandbox);
+    yield* store.grants.insert({ ...grant, grantId: ComputeGrantId.make("raw"), threadId: auto });
+    yield* store.grants.insert({
+      ...sandbox,
+      grantId: ComputeGrantId.make("another"),
+      threadId: owner,
+      issuer: "setting",
+    });
+    const parent = yield* resolve(auto);
+    assert.deepEqual(parent.grants, [sandbox]);
+    // A child that asks for more stays in the same mode.
+    yield* store.delegations.insert(delegation(parent, yield* create(below, auto), 1_000));
+    const { grants, runtimeMode } = yield* resolve(below);
+    assert.deepEqual({ grants, runtimeMode }, { grants: [sandbox], runtimeMode: "auto" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets threads in Auto and above create without a grant only while the budget says so", () =>
   Effect.gen(function* () {
     const { access, create, remove, resolve, store } = yield* family;
     const adapterId = ComputeAdapterId.make("sbx:here");
@@ -462,10 +496,12 @@ it.effect("lets full-access threads create without a grant only while the budget
     const launched = ThreadId.make("launched");
     const helper = ThreadId.make("helper");
     const limited = ThreadId.make("limited");
+    const auto = ThreadId.make("auto");
     const linked = ThreadId.make("linked");
     const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
     yield* create(launched, null, true, byAgent);
     yield* create(limited, null, false);
+    yield* create(auto, null, true, { runtimeMode: "auto" });
     yield* create(linked, null, true, {
       linkOrigin: { sessionId: AuthSessionId.make("link"), label: "Other", access: "full-access" },
     });
@@ -483,6 +519,8 @@ it.effect("lets full-access threads create without a grant only while the budget
     const allowed = { kind: "create" as const, adapterId, products: ["small"] };
     assert.deepEqual(yield* scopes(launched), [allowed]);
     assert.equal(yield* access(launched), "offered");
+    assert.deepEqual(yield* scopes(auto), [allowed]);
+    assert.equal(yield* access(auto), "offered");
     for (const id of [limited, linked]) {
       assert.deepEqual(yield* scopes(id), []);
       assert.isUndefined(yield* access(id));
@@ -681,6 +719,10 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
   assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
   assert.notInclude(refusalText("compute_exec", barred, { ...plan, own: false }), "The user can");
+  // Full access brings a machine back, but no right that Auto has as well.
+  const auto = { ...plan, runtimeMode: "auto", interactionMode: "default" } as const;
+  assert.match(refusalText("compute_exec", barred, { ...auto, elsewhere: true }), /Full access/);
+  assert.notInclude(refusalText("compute_exec", barred, auto), "Full access");
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);

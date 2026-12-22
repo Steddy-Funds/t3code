@@ -187,6 +187,7 @@ export const ComputeStartProblem = Schema.Struct({
     "not_running",
     "no_answer",
     "needs_setting",
+    "host_version",
     "copy",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
@@ -299,7 +300,7 @@ export const ComputeBudgetPolicy = Schema.Struct({
       hourlyMicros: NonNegativeInt,
     }),
   ).check(Schema.isMaxLength(256)),
-  /** Adapters whose priced products full-access threads may create and use without a grant. */
+  /** Adapters whose priced products threads in Auto or Full access may create and use without a grant. */
   createWithoutAsking: Schema.optionalKey(
     Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
   ),

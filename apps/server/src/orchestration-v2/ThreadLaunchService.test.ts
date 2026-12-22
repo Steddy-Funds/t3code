@@ -1620,7 +1620,8 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       initialMessage: {},
     } as const;
     const inFolder = { type: "existing_worktree", worktreePath: "/wt" } as const;
-    assert.deepEqual(yield* placeOf(thread), { place: "sandbox" });
+    for (const runtimeMode of ["full-access", "auto"] as const)
+      assert.deepEqual(yield* placeOf({ ...thread, runtimeMode }), { place: "sandbox" });
     assert.deepEqual(yield* placeOf({ ...thread, reuseExistingThread: true, place: "sandbox" }), {
       place: "sandbox",
     });
@@ -1644,7 +1645,7 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       });
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],
-      [{ runtimeMode: "approval-required" }, "access_mode"],
+      [{ runtimeMode: "auto-accept-edits" }, "access_mode"],
       [{ interactionMode: "plan" }, "interaction_mode"],
     ] as const) {
       const changed = { ...thread, ...change };

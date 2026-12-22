@@ -17,6 +17,7 @@ import {
   failure,
   fingerprint,
   isShared,
+  mayRunInSandbox,
   ownGrants,
   publicResult,
   sameTarget,
@@ -114,6 +115,8 @@ function scopeGrants(
 ): ComputeGrant[] {
   const full = mode === "full-access" && interaction === "default";
   if (full) return [...grants];
+  if (mayRunInSandbox({ runtimeMode: mode, interactionMode: interaction }))
+    return grants.filter((grant) => grant.scope.kind !== "raw" && !isShared(grant));
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
   if (interaction !== "plan" && mode !== "approval-required") {
     allowed.add("write");

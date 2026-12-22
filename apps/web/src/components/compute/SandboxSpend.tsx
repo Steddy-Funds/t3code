@@ -8,11 +8,12 @@ import {
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import type {
-  ComputeAdapterId,
-  ComputeEligibility,
-  ComputeSandboxTarget,
-  ScopedThreadRef,
+import {
+  isRuntimeModeAbove,
+  type ComputeAdapterId,
+  type ComputeEligibility,
+  type ComputeSandboxTarget,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -175,7 +176,7 @@ export function CreateSandboxForm({
   // Other threads get this from the one they came from, if at all, so they are offered a grant.
   const mayCreateUnasked =
     shell !== null &&
-    shell.runtimeMode === "full-access" &&
+    !isRuntimeModeAbove("auto", shell.runtimeMode) &&
     shell.lineage.parentThreadId === null &&
     !shell.forkedFrom &&
     !shell.delegatedFrom &&

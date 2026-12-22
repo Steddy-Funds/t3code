@@ -15546,16 +15546,42 @@
   "cbf8b077b6e37534": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
   "7fe1f1465058661e": "Start new sandbox",
   "abb04a985c76807e": "Close",
+  "5db48bed62463610": "Nothing was changed. A new worktree keeps both.",
+  "5dae4d9080e99a9e": "The sandbox’s work can’t come along",
+  "bfe2c0f13490abe0": "See why",
+  "b18f56295a78caa1": "Return without them",
   "222755476f7e0bc8": ["Pushed ", ["branch"]],
   "62e56510442c59bc": [["branch"], " is on ", ["machine"]],
   "8edf502f870f3691": "Ask for a pull request",
   "6a9b0023221920d3": "Loading commits",
   "5d9574c16431d5ae": "Couldn’t read the commits",
   "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Take ", ["count"], " uncommitted file along"],
+        "other": ["Take ", ["count"], " uncommitted files along"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
+  "179de5ef0b5a3dd1": "These files don’t come along either:",
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
   "dfa4280847af3996": "The sandbox has no new commits.",
   "7f2de02e7965c285": "Branch",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file goes along as a commit"],
+        "other": [["count"], " uncommitted files go along as one commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -15568,7 +15594,9 @@
   ],
   "f6bcf32068b8e7ed": "Ask the agent to commit",
   "fb7b2f994a80ade7": "Git hooks don’t run.",
+  "7764a5efa1b959c0": ["Commit and push to ", ["git"]],
   "8681280df55ea9d4": ["Push to ", ["git"]],
+  "abd97531f23366a6": ["Commit and bring to ", ["machine"]],
   "a58daaf61fb23163": ["Bring to ", ["machine"]],
   "5b2584dcf83dcdf5": "Sign in to Git in Settings on the web or desktop.",
   "f90ab3275e5ea0c5": [
@@ -15581,6 +15609,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Commit…",
   "67ee306fdfd77cee": "New sandbox…",
   "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -15600,6 +15629,61 @@
       {
         "one": ["Push ", ["count"], " commit…"],
         "other": ["Push ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "The thread’s worktree has commits the sandbox doesn’t have",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file in the thread’s worktree is in the way"],
+        "other": [["count"], " files in the thread’s worktree are in the way"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit comes along to the thread’s worktree."],
+        "other": [["count"], " commits come along to the thread’s worktree."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["The thread continues in its worktree on ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit comes along as ", ["branch"], ", in a new worktree."],
+        "other": [["count"], " commits come along as ", ["branch"], ", in a new worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["The thread continues on ", ["branch"], ", in a new worktree."],
+  "96fba5956b3c8f0a": ["The thread continues on ", ["machine"], "."],
+  "ed358f58864443b7": ["The thread continues with its files on ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file stayed in the sandbox"],
+        "other": [["count"], " files stayed in the sandbox"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials"],
+        "other": [["count"], " files with credentials"]
       }
     ]
   ],
@@ -15643,6 +15727,10 @@
   "625af5f859fca461": "Show",
   "9313fea9a6aa4268": "Hide",
   "a85b47a3f605095c": "Commits",
+  "aa6259452b23c975": "The sandbox’s work can’t come along",
+  "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",
+  "d3cdfb87d690de50": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
+  "775f55eefafab661": "These files don’t come along either:",
   "7b5c76d217b7e4da": "To create one, first turn on a provider and save spending limits.",
   "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",

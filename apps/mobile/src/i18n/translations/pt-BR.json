@@ -15797,16 +15797,42 @@
   "cbf8b077b6e37534": "Esta thread tem outro sandbox reservado. Para continuar nele, mova-a na web ou no desktop.",
   "7fe1f1465058661e": "Iniciar novo sandbox",
   "abb04a985c76807e": "Fechar",
+  "5db48bed62463610": "Nada foi alterado. Um novo worktree mantém os dois.",
+  "5dae4d9080e99a9e": "O trabalho do sandbox não pode vir junto",
+  "bfe2c0f13490abe0": "Ver o motivo",
+  "b18f56295a78caa1": "Voltar sem eles",
   "222755476f7e0bc8": ["Push de ", ["branch"], " feito"],
   "62e56510442c59bc": [["branch"], " está em ", ["machine"]],
   "8edf502f870f3691": "Pedir um pull request",
   "6a9b0023221920d3": "Carregando commits",
   "5d9574c16431d5ae": "Não foi possível ler os commits",
   "183f730e10aa2148": ["Dos últimos arquivos salvos (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Levar ", ["count"], " arquivo sem commit"],
+        "other": ["Levar ", ["count"], " arquivos sem commit"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Arquivos ignorados pelo Git, outras branches e stashes não são levados. Eles se perdem quando o sandbox para.",
+  "179de5ef0b5a3dd1": "Estes arquivos também não são levados:",
   "4aac3df10e042338": "Tudo já foi enviado.",
   "0767caf4e3351687": ["Tudo está em ", ["machine"], "."],
   "dfa4280847af3996": "O sandbox não tem commits novos.",
   "7f2de02e7965c285": "Branch",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit vai junto como um commit"],
+        "other": [["count"], " arquivos sem commit vão juntos em um só commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -15819,7 +15845,9 @@
   ],
   "f6bcf32068b8e7ed": "Pedir ao agente para fazer commit",
   "fb7b2f994a80ade7": "Os hooks do Git não são executados.",
+  "7764a5efa1b959c0": ["Fazer commit e push para ", ["git"]],
   "8681280df55ea9d4": ["Fazer push para ", ["git"]],
+  "abd97531f23366a6": ["Fazer commit e trazer para ", ["machine"]],
   "a58daaf61fb23163": ["Trazer para ", ["machine"]],
   "5b2584dcf83dcdf5": "Entre no Git em Configurações, na web ou no desktop.",
   "f90ab3275e5ea0c5": [
@@ -15832,6 +15860,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Fazer commit…",
   "67ee306fdfd77cee": "Novo sandbox…",
   "0b9ef2fedfa06934": ["Fazer push de ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -15851,6 +15880,61 @@
       {
         "one": ["Fazer push de ", ["count"], " commit…"],
         "other": ["Fazer push de ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "O worktree da thread tem commits que o sandbox não tem",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo no worktree da thread está no caminho"],
+        "other": [["count"], " arquivos no worktree da thread estão no caminho"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit vai para o worktree da thread."],
+        "other": [["count"], " commits vão para o worktree da thread."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["A thread continua no worktree dela em ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit vai para ", ["branch"], ", em um novo worktree."],
+        "other": [["count"], " commits vão para ", ["branch"], ", em um novo worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["A thread continua em ", ["branch"], ", em um novo worktree."],
+  "96fba5956b3c8f0a": ["A thread continua em ", ["machine"], "."],
+  "ed358f58864443b7": ["A thread continua com os arquivos dela em ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo ficou no sandbox"],
+        "other": [["count"], " arquivos ficaram no sandbox"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo com credenciais"],
+        "other": [["count"], " arquivos com credenciais"]
       }
     ]
   ],
@@ -15898,6 +15982,10 @@
   "625af5f859fca461": "Mostrar",
   "9313fea9a6aa4268": "Ocultar",
   "a85b47a3f605095c": "Commits",
+  "aa6259452b23c975": "O trabalho do sandbox não pode vir junto",
+  "b51cd3bbc970bded": "Nada foi alterado. Um novo worktree mantém os dois.",
+  "d3cdfb87d690de50": "Arquivos ignorados pelo Git, outras branches e stashes não são levados. Eles se perdem quando o sandbox para.",
+  "775f55eefafab661": "Estes arquivos também não são levados:",
   "7b5c76d217b7e4da": "Para criar um, primeiro ative um provedor e salve os limites de gastos.",
   "163a524159ca36fa": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
   "3f569994b3adf505": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",

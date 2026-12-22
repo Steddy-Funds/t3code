@@ -15814,16 +15814,42 @@
   "cbf8b077b6e37534": "Este hilo tiene reservado otro sandbox. Para continuar allí, muévelo en la web o el escritorio.",
   "7fe1f1465058661e": "Iniciar nuevo sandbox",
   "abb04a985c76807e": "Cerrar",
+  "5db48bed62463610": "No se cambió nada. Un worktree nuevo conserva ambos.",
+  "5dae4d9080e99a9e": "El trabajo del sandbox no se puede traer",
+  "bfe2c0f13490abe0": "Ver por qué",
+  "b18f56295a78caa1": "Volver sin ellos",
   "222755476f7e0bc8": ["Push de ", ["branch"], " hecho"],
   "62e56510442c59bc": [["branch"], " está en ", ["machine"]],
   "8edf502f870f3691": "Pedir un pull request",
   "6a9b0023221920d3": "Cargando commits",
   "5d9574c16431d5ae": "No se pudieron leer los commits",
   "183f730e10aa2148": ["De los últimos archivos guardados (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Llevar ", ["count"], " archivo sin commit"],
+        "other": ["Llevar ", ["count"], " archivos sin commit"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Los archivos que Git ignora, las demás ramas y los stashes no se trasladan. Se pierden cuando el sandbox se detiene.",
+  "179de5ef0b5a3dd1": "Estos archivos tampoco se trasladan:",
   "4aac3df10e042338": "Todo está subido.",
   "0767caf4e3351687": ["Todo está en ", ["machine"], "."],
   "dfa4280847af3996": "El sandbox no tiene commits nuevos.",
   "7f2de02e7965c285": "Rama",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit va como un commit"],
+        "other": [["count"], " archivos sin commit van en un solo commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -15836,7 +15862,9 @@
   ],
   "f6bcf32068b8e7ed": "Pedir al agente que haga commit",
   "fb7b2f994a80ade7": "Los hooks de Git no se ejecutan.",
+  "7764a5efa1b959c0": ["Hacer commit y push a ", ["git"]],
   "8681280df55ea9d4": ["Hacer push a ", ["git"]],
+  "abd97531f23366a6": ["Hacer commit y traer a ", ["machine"]],
   "a58daaf61fb23163": ["Traer a ", ["machine"]],
   "5b2584dcf83dcdf5": "Inicia sesión en Git en Ajustes, en la web o el escritorio.",
   "f90ab3275e5ea0c5": [
@@ -15849,6 +15877,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Hacer commit…",
   "67ee306fdfd77cee": "Nuevo sandbox…",
   "0b9ef2fedfa06934": ["Hacer push de ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -15868,6 +15897,61 @@
       {
         "one": ["Hacer push de ", ["count"], " commit…"],
         "other": ["Hacer push de ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "El worktree del hilo tiene commits que el sandbox no tiene",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo del worktree del hilo lo impide"],
+        "other": [["count"], " archivos del worktree del hilo lo impiden"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit pasa al worktree del hilo."],
+        "other": [["count"], " commits pasan al worktree del hilo."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["El hilo continúa en su worktree en ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit pasa a ", ["branch"], ", en un worktree nuevo."],
+        "other": [["count"], " commits pasan a ", ["branch"], ", en un worktree nuevo."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["El hilo continúa en ", ["branch"], ", en un worktree nuevo."],
+  "96fba5956b3c8f0a": ["El hilo continúa en ", ["machine"], "."],
+  "ed358f58864443b7": ["El hilo continúa con sus archivos en ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo se quedó en el sandbox"],
+        "other": [["count"], " archivos se quedaron en el sandbox"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo con credenciales"],
+        "other": [["count"], " archivos con credenciales"]
       }
     ]
   ],
@@ -15915,6 +15999,10 @@
   "625af5f859fca461": "Mostrar",
   "9313fea9a6aa4268": "Ocultar",
   "a85b47a3f605095c": "Commits",
+  "aa6259452b23c975": "El trabajo del sandbox no se puede traer",
+  "b51cd3bbc970bded": "No se cambió nada. Un worktree nuevo conserva ambos.",
+  "d3cdfb87d690de50": "Los archivos que Git ignora, las demás ramas y los stashes no se trasladan. Se pierden cuando el sandbox se detiene.",
+  "775f55eefafab661": "Estos archivos tampoco se trasladan:",
   "7b5c76d217b7e4da": "Para crear uno, primero activa un proveedor y guarda los límites de gasto.",
   "163a524159ca36fa": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",

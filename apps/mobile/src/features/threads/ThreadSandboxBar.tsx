@@ -464,6 +464,7 @@ function SandboxActions({
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
+  const takesMessage = useAtomValue(computeReturnAtom(environmentId));
   const pullRequest = useThreadPr(useThreadShell(threadRef));
   return (
     <>
@@ -473,9 +474,9 @@ function SandboxActions({
         </Text>
       ) : null}
       <View className="-ml-5 flex-row flex-wrap">
-        {commits !== null ? (
+        {commits !== null || (uncommitted > 0 && takesMessage) ? (
           <Button
-            label={commits}
+            label={commits ?? gt`Commit…`}
             tone="text"
             size="compact"
             disabled={!mayBring}

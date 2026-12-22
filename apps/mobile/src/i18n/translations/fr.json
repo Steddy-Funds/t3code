@@ -15871,16 +15871,42 @@
   "cbf8b077b6e37534": "Un autre bac à sable est réservé pour ce fil. Pour continuer plutôt là-bas, déplacez-le sur le web ou l’ordinateur.",
   "7fe1f1465058661e": "Démarrer un nouveau bac à sable",
   "abb04a985c76807e": "Fermer",
+  "5db48bed62463610": "Rien n’a été modifié. Un nouveau worktree conserve les deux.",
+  "5dae4d9080e99a9e": "Le travail du bac à sable ne peut pas suivre",
+  "bfe2c0f13490abe0": "Voir pourquoi",
+  "b18f56295a78caa1": "Revenir sans eux",
   "222755476f7e0bc8": [["branch"], " poussée"],
   "62e56510442c59bc": [["branch"], " est sur ", ["machine"]],
   "8edf502f870f3691": "Demander une pull request",
   "6a9b0023221920d3": "Chargement des commits",
   "5d9574c16431d5ae": "Impossible de lire les commits",
   "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Emporter ", ["count"], " fichier non commité"],
+        "other": ["Emporter ", ["count"], " fichiers non commités"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Les fichiers ignorés par Git, les autres branches et les stashs ne sont pas transférés. Ils sont perdus quand le bac à sable s’arrête.",
+  "179de5ef0b5a3dd1": "Ces fichiers ne sont pas transférés non plus :",
   "4aac3df10e042338": "Tout est poussé.",
   "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
   "dfa4280847af3996": "Le bac à sable n’a pas de nouveaux commits.",
   "7f2de02e7965c285": "Branche",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité part dans un commit"],
+        "other": [["count"], " fichiers non commités partent dans un seul commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -15893,7 +15919,9 @@
   ],
   "f6bcf32068b8e7ed": "Demander à l’agent de commiter",
   "fb7b2f994a80ade7": "Les hooks Git ne s’exécutent pas.",
+  "7764a5efa1b959c0": ["Commiter et pousser vers ", ["git"]],
   "8681280df55ea9d4": ["Pousser vers ", ["git"]],
+  "abd97531f23366a6": ["Commiter et récupérer sur ", ["machine"]],
   "a58daaf61fb23163": ["Récupérer sur ", ["machine"]],
   "5b2584dcf83dcdf5": "Connectez-vous à Git dans les Paramètres, sur le web ou l’ordinateur.",
   "f90ab3275e5ea0c5": [
@@ -15906,6 +15934,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Commiter…",
   "67ee306fdfd77cee": "Nouveau bac à sable…",
   "0b9ef2fedfa06934": ["Pousser ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -15925,6 +15954,61 @@
       {
         "one": ["Pousser ", ["count"], " commit…"],
         "other": ["Pousser ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "Le worktree du fil a des commits que le bac à sable n’a pas",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier du worktree du fil fait obstacle"],
+        "other": [["count"], " fichiers du worktree du fil font obstacle"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit suit dans le worktree du fil."],
+        "other": [["count"], " commits suivent dans le worktree du fil."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Le fil continue dans son worktree sur ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit suit sur ", ["branch"], ", dans un nouveau worktree."],
+        "other": [["count"], " commits suivent sur ", ["branch"], ", dans un nouveau worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Le fil continue sur ", ["branch"], ", dans un nouveau worktree."],
+  "96fba5956b3c8f0a": ["Le fil continue sur ", ["machine"], "."],
+  "ed358f58864443b7": ["Le fil continue avec ses fichiers sur ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier est resté dans le bac à sable"],
+        "other": [["count"], " fichiers sont restés dans le bac à sable"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier contenant des identifiants"],
+        "other": [["count"], " fichiers contenant des identifiants"]
       }
     ]
   ],
@@ -15972,6 +16056,10 @@
   "625af5f859fca461": "Afficher",
   "9313fea9a6aa4268": "Masquer",
   "a85b47a3f605095c": "Commits",
+  "aa6259452b23c975": "Le travail du bac à sable ne peut pas suivre",
+  "b51cd3bbc970bded": "Rien n’a été modifié. Un nouveau worktree conserve les deux.",
+  "d3cdfb87d690de50": "Les fichiers ignorés par Git, les autres branches et les stashs ne sont pas transférés. Ils sont perdus quand le bac à sable s’arrête.",
+  "775f55eefafab661": "Ces fichiers ne sont pas transférés non plus :",
   "7b5c76d217b7e4da": "Pour en créer un, activez d’abord un fournisseur et enregistrez des limites de dépenses.",
   "163a524159ca36fa": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
   "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",

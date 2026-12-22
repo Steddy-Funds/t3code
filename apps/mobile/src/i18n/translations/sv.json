@@ -15660,16 +15660,42 @@
   "cbf8b077b6e37534": "Den här tråden har en annan sandlåda reserverad. Flytta den på webben eller datorn om du vill fortsätta där i stället.",
   "7fe1f1465058661e": "Starta ny sandlåda",
   "abb04a985c76807e": "Stäng",
+  "5db48bed62463610": "Inget har ändrats. En ny worktree behåller båda.",
+  "5dae4d9080e99a9e": "Arbetet i sandlådan kan inte följa med",
+  "bfe2c0f13490abe0": "Visa varför",
+  "b18f56295a78caa1": "Återvänd utan dem",
   "222755476f7e0bc8": [["branch"], " pushad"],
   "62e56510442c59bc": [["branch"], " finns på ", ["machine"]],
   "8edf502f870f3691": "Be om en pull request",
   "6a9b0023221920d3": "Läser in commits",
   "5d9574c16431d5ae": "Det gick inte att läsa commitsen",
   "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta med ", ["count"], " ocommittad fil"],
+        "other": ["Ta med ", ["count"], " ocommittade filer"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
+  "179de5ef0b5a3dd1": "De här filerna följer inte heller med:",
   "4aac3df10e042338": "Allt är pushat.",
   "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
   "dfa4280847af3996": "Sandlådan har inga nya commits.",
   "7f2de02e7965c285": "Gren",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil följer med som en commit"],
+        "other": [["count"], " ocommittade filer följer med som en enda commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -15682,7 +15708,9 @@
   ],
   "f6bcf32068b8e7ed": "Be agenten committa",
   "fb7b2f994a80ade7": "Git-hookar körs inte.",
+  "7764a5efa1b959c0": ["Committa och pusha till ", ["git"]],
   "8681280df55ea9d4": ["Pusha till ", ["git"]],
+  "abd97531f23366a6": ["Committa och hämta till ", ["machine"]],
   "a58daaf61fb23163": ["Hämta till ", ["machine"]],
   "5b2584dcf83dcdf5": "Logga in på Git i Inställningar på webben eller datorn.",
   "f90ab3275e5ea0c5": [
@@ -15695,6 +15723,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Committa…",
   "67ee306fdfd77cee": "Ny sandlåda…",
   "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -15714,6 +15743,61 @@
       {
         "one": ["Pusha ", ["count"], " commit…"],
         "other": ["Pusha ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "Trådens worktree har commits som sandlådan saknar",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil i trådens worktree är i vägen"],
+        "other": [["count"], " filer i trådens worktree är i vägen"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit följer med till trådens worktree."],
+        "other": [["count"], " commits följer med till trådens worktree."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Tråden fortsätter i sin worktree på ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit följer med som ", ["branch"], ", i en ny worktree."],
+        "other": [["count"], " commits följer med som ", ["branch"], ", i en ny worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Tråden fortsätter på ", ["branch"], ", i en ny worktree."],
+  "96fba5956b3c8f0a": ["Tråden fortsätter på ", ["machine"], "."],
+  "ed358f58864443b7": ["Tråden fortsätter med sina filer på ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil blev kvar i sandlådan"],
+        "other": [["count"], " filer blev kvar i sandlådan"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil med inloggningsuppgifter"],
+        "other": [["count"], " filer med inloggningsuppgifter"]
       }
     ]
   ],
@@ -15761,6 +15845,10 @@
   "625af5f859fca461": "Visa",
   "9313fea9a6aa4268": "Dölj",
   "a85b47a3f605095c": "Commits",
+  "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
+  "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
+  "d3cdfb87d690de50": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
+  "775f55eefafab661": "De här filerna följer inte heller med:",
   "7b5c76d217b7e4da": "För att skapa en behöver du först slå på en leverantör och spara utgiftsgränser.",
   "163a524159ca36fa": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",

@@ -478,6 +478,7 @@ function SandboxActions({
   const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
   // The price and the provider of a new sandbox are an administrator's to see.
   const admin = useAtomValue(computeAdminAtom(environmentId));
+  const takesMessage = useAtomValue(computeReturnAtom(environmentId));
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
@@ -493,11 +494,11 @@ function SandboxActions({
         </Detail>
       ) : null}
       <View layout={{ flexDirection: "row", flexWrap: "wrap", marginLeft: -20 }}>
-        {commits !== null ? (
+        {commits !== null || (uncommitted > 0 && takesMessage) ? (
           <SandboxSheetButton
             threadRef={threadRef}
             step="commits"
-            label={commits}
+            label={commits ?? m(msg("Commit…"))}
             tone="text"
             compact
             disabled={!mayBring}

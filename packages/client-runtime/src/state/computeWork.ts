@@ -1,5 +1,12 @@
-import type { ComputeCommitProblem, ComputeCommits, ComputeWork } from "@t3tools/contracts";
+import type {
+  ComputeCommitProblem,
+  ComputeCommits,
+  ComputeReturnResult,
+  ComputeWork,
+} from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
+
+import { computeLeftOutFile } from "./compute.ts";
 
 export const shortCommit = (id: string) => id.slice(0, 7);
 
@@ -81,6 +88,79 @@ export function computeCommitsState(
       found.commits.length === 0 &&
       found.problems.length === 0 &&
       (found.pushed === true || remote === null || !found.applied),
+  };
+}
+
+export type ComputeReturnRefusal = Exclude<ComputeReturnResult, { readonly kind: "returned" }>;
+type ComputeReturnClash = Extract<ComputeReturnResult, { readonly kind: "clash" }>;
+
+/** Where a return with the sandbox's work stands, after the refusal of the last try. */
+export function computeReturnState(
+  read: ComputeCommits | null,
+  refused: ComputeReturnRefusal | null,
+) {
+  const found = refused?.kind === "problems" ? refused.commits : read;
+  return {
+    found,
+    clash: refused?.kind === "clash" ? refused : null,
+    /** The commits can't leave the sandbox as they are. */
+    stuck: found !== null && found.problems.length > 0,
+  };
+}
+
+export function computeReturnClashTitle({ diverged, count }: ComputeReturnClash, resolve: M) {
+  return diverged
+    ? resolve(msg("The thread’s worktree has commits the sandbox doesn’t have"))
+    : resolve(
+        msg`${plural({ count }, { one: part`${{ count }} file in the thread’s worktree is in the way`, other: part`${{ count }} files in the thread’s worktree are in the way` })}`,
+      );
+}
+
+/** Where the thread goes on, and what it finds there. */
+export function computeReturnNote(
+  { branch, commits, head, base, uncommitted }: ComputeCommits,
+  { changes, inOwnWorktree }: { readonly changes: boolean; readonly inOwnWorktree: boolean },
+  machine: string,
+  resolve: M,
+): string {
+  const count = commits.length;
+  if (inOwnWorktree)
+    return count > 0
+      ? resolve(
+          msg`${plural({ count }, { one: part`${{ count }} commit comes along to the thread’s worktree.`, other: part`${{ count }} commits come along to the thread’s worktree.` })}`,
+        )
+      : resolve(msg`The thread continues in its worktree on ${{ machine }}.`);
+  if (count > 0)
+    return resolve(
+      msg`${plural({ count }, { one: part`${{ count }} commit comes along as ${{ branch }}, in a new worktree.`, other: part`${{ count }} commits come along as ${{ branch }}, in a new worktree.` })}`,
+    );
+  if (head !== base) return resolve(msg`The thread continues on ${{ branch }}, in a new worktree.`);
+  return changes && uncommitted > 0
+    ? resolve(msg`The thread continues on ${{ machine }}.`)
+    : resolve(msg`The thread continues with its files on ${{ machine }}.`);
+}
+
+/** The files that a return left in the sandbox, or null if there are none. */
+export function computeStayedNotice(
+  { leftOut, withheldCount = 0 }: Extract<ComputeReturnResult, { readonly kind: "returned" }>,
+  resolve: M,
+): { readonly title: string; readonly detail: string } | null {
+  const count = (leftOut?.count ?? 0) + withheldCount;
+  if (count === 0) return null;
+  return {
+    title: resolve(
+      msg`${plural({ count }, { one: part`${{ count }} file stayed in the sandbox`, other: part`${{ count }} files stayed in the sandbox` })}`,
+    ),
+    detail: [
+      ...(leftOut?.files ?? []).map((file) => computeLeftOutFile(file, resolve)),
+      ...(withheldCount > 0
+        ? [
+            resolve(
+              msg`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials`, other: part`${{ count: withheldCount }} files with credentials` })}`,
+            ),
+          ]
+        : []),
+    ].join("\n"),
   };
 }
 

@@ -16986,16 +16986,46 @@
   "cbf8b077b6e37534": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
   "7fe1f1465058661e": "Uruchom nową piaskownicę",
   "abb04a985c76807e": "Zamknij",
+  "5db48bed62463610": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
+  "5dae4d9080e99a9e": "Nie można przenieść pracy z piaskownicy",
+  "bfe2c0f13490abe0": "Zobacz dlaczego",
+  "b18f56295a78caa1": "Wróć bez nich",
   "222755476f7e0bc8": ["Wypchnięto ", ["branch"]],
   "62e56510442c59bc": [["branch"], " jest na ", ["machine"]],
   "8edf502f870f3691": "Poproś o pull request",
   "6a9b0023221920d3": "Wczytywanie commitów",
   "5d9574c16431d5ae": "Nie udało się odczytać commitów",
   "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowany plik"],
+        "few": ["Zabierz ", ["count"], " niezacommitowane pliki"],
+        "many": ["Zabierz ", ["count"], " niezacommitowanych plików"],
+        "other": ["Zabierz ", ["count"], " niezacommitowanego pliku"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
+  "179de5ef0b5a3dd1": "Te pliki też nie są przenoszone:",
   "4aac3df10e042338": "Wszystko jest wypchnięte.",
   "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
   "dfa4280847af3996": "W piaskownicy nie ma nowych commitów.",
   "7f2de02e7965c285": "Gałąź",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik trafi do commita"],
+        "few": [["count"], " niezacommitowane pliki trafią do jednego commita"],
+        "many": [["count"], " niezacommitowanych plików trafi do jednego commita"],
+        "other": [["count"], " niezacommitowanego pliku trafi do jednego commita"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -17010,7 +17040,9 @@
   ],
   "f6bcf32068b8e7ed": "Poproś agenta o commit",
   "fb7b2f994a80ade7": "Hooki Gita nie są uruchamiane.",
+  "7764a5efa1b959c0": ["Zacommituj i wypchnij do ", ["git"]],
   "8681280df55ea9d4": ["Wypchnij do ", ["git"]],
+  "abd97531f23366a6": ["Zacommituj i pobierz na ", ["machine"]],
   "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
   "5b2584dcf83dcdf5": "Zaloguj się do Git w Ustawieniach w przeglądarce lub na komputerze.",
   "f90ab3275e5ea0c5": [
@@ -17025,6 +17057,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Zacommituj…",
   "67ee306fdfd77cee": "Nowa piaskownica…",
   "0b9ef2fedfa06934": ["Wypchnij ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -17048,6 +17081,71 @@
         "other": ["Wypchnij ", ["count"], " commita…"],
         "few": ["Wypchnij ", ["count"], " commity…"],
         "many": ["Wypchnij ", ["count"], " commitów…"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "Worktree wątku ma commity, których nie ma w piaskownicy",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik w worktree wątku stoi na przeszkodzie"],
+        "few": [["count"], " pliki w worktree wątku stoją na przeszkodzie"],
+        "many": [["count"], " plików w worktree wątku stoi na przeszkodzie"],
+        "other": [["count"], " pliku w worktree wątku stoi na przeszkodzie"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit trafi do worktree wątku."],
+        "few": [["count"], " commity trafią do worktree wątku."],
+        "many": [["count"], " commitów trafi do worktree wątku."],
+        "other": [["count"], " commita trafi do worktree wątku."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Wątek działa dalej w swoim worktree na ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit trafi na ", ["branch"], " w nowym worktree."],
+        "few": [["count"], " commity trafią na ", ["branch"], " w nowym worktree."],
+        "many": [["count"], " commitów trafi na ", ["branch"], " w nowym worktree."],
+        "other": [["count"], " commita trafi na ", ["branch"], " w nowym worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Wątek działa dalej na ", ["branch"], " w nowym worktree."],
+  "96fba5956b3c8f0a": ["Wątek działa dalej na ", ["machine"], "."],
+  "ed358f58864443b7": ["Wątek działa dalej na swoich plikach na ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik został w piaskownicy"],
+        "few": [["count"], " pliki zostały w piaskownicy"],
+        "many": [["count"], " plików zostało w piaskownicy"],
+        "other": [["count"], " pliku zostało w piaskownicy"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik z danymi logowania"],
+        "few": [["count"], " pliki z danymi logowania"],
+        "many": [["count"], " plików z danymi logowania"],
+        "other": [["count"], " pliku z danymi logowania"]
       }
     ]
   ],
@@ -17097,6 +17195,10 @@
   "625af5f859fca461": "Pokaż",
   "9313fea9a6aa4268": "Ukryj",
   "a85b47a3f605095c": "Commity",
+  "aa6259452b23c975": "Nie można przenieść pracy z piaskownicy",
+  "b51cd3bbc970bded": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
+  "d3cdfb87d690de50": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
+  "775f55eefafab661": "Te pliki też nie są przenoszone:",
   "7b5c76d217b7e4da": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
   "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
   "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",

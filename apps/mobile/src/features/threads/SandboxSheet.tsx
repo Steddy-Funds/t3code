@@ -3,6 +3,7 @@ import {
   computeCostLabel,
   computeErrorMessage,
   computeLeftOutLabel,
+  computeLeftOutNames,
   computeMoving,
   computeProviderName,
   computeReservesAnother,
@@ -16,6 +17,11 @@ import {
   type ComputeCommitsNotice,
   computeCommitsNotice,
   computeCommitsState,
+  computeReturnClashTitle,
+  computeReturnNote,
+  type ComputeReturnRefusal,
+  computeReturnState,
+  computeStayedNotice,
   gitHost,
   pullRequestPrompt,
   shortCommit,
@@ -29,6 +35,7 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeCommits,
+  ComputeSnapshotPage,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -41,8 +48,10 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import { Button, type ButtonProps } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { Sheet } from "../../components/ui/Sheet";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { computeEnvironment, useThreadCompute } from "../../state/compute";
+import { computeEnvironment, computeReturnAtom, useThreadCompute } from "../../state/compute";
+import { useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -136,6 +145,7 @@ export function SandboxSheet({
   const insets = useSafeAreaInsets();
   const machine = useThreadMachineName(threadRef.environmentId);
   const status = useThreadCompute(threadRef);
+  const bringsWork = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const [step, setStep] = useState(initial);
   const request = useSandboxRequest();
   if (!status?.binding) return null;
@@ -165,6 +175,8 @@ export function SandboxSheet({
           <Commits {...props} go={setStep} />
         ) : step === "new" ? (
           <NewSandbox {...props} go={setStep} />
+        ) : bringsWork ? (
+          <ReturnWithWork {...props} go={setStep} />
         ) : (
           <Return {...props} go={setStep} />
         )}
@@ -174,9 +186,12 @@ export function SandboxSheet({
 }
 
 function Footer({
-  request: { error },
+  error,
   children,
-}: Pick<StepProps, "request"> & { readonly children: ReactNode }) {
+}: {
+  readonly error: string | null;
+  readonly children: ReactNode;
+}) {
   return (
     <View className="gap-2.5">
       {error === null ? null : (
@@ -189,6 +204,224 @@ function Footer({
   );
 }
 
+/** Offers to take the sandbox's work along, as the web's dialog does. */
+function ReturnWithWork({
+  threadRef,
+  status: { leftOut },
+  binding,
+  machine,
+  request: { pending, error, send },
+  go,
+  onClose,
+}: StepProps) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const m = useMessages();
+  const ownWorktree = useThreadShell(threadRef)?.worktreePath != null;
+  const allowed = useAtomValue(computeEnvironment.returnToMachine.permissionAtom(environmentId));
+  const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
+  const returnToMachine = useAtomCommand(computeEnvironment.returnToMachine, {
+    reportFailure: false,
+  });
+  const input = { threadId, bindingRevision: binding.revision };
+  const query = useEnvironmentQuery(computeEnvironment.commits({ environmentId, input }));
+  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
+  const [changes, setChanges] = useState(true);
+  const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
+  const { found, clash, stuck } = computeReturnState(query.data, refused);
+
+  const bring = async () => {
+    const result = await send(
+      returnToMachine({
+        environmentId,
+        input: {
+          ...input,
+          changes,
+          ...(clash ? { newWorktree: true } : {}),
+          ...(found?.savedAtMs === undefined ? {} : { fromLastSave: true }),
+        },
+      }),
+    );
+    if (result._tag === "Failure") return;
+    if (result.value.kind !== "returned") return setRefused(result.value);
+    onClose();
+    const stayed = computeStayedNotice(result.value, m);
+    if (stayed) Dialog.alert(stayed.title, stayed.detail);
+  };
+
+  if (stuck || (found === null && query.error !== null))
+    return (
+      <>
+        <Text className="text-sm font-t3-bold text-foreground">
+          <T>The sandbox’s work can’t come along</T>
+        </Text>
+        {found === null ? <Text className="text-sm text-foreground">{query.error}</Text> : null}
+        <Footer error={error}>
+          {found === null ? (
+            <Button
+              label={gt`Try again`}
+              tone="primary"
+              fullWidth
+              disabled={pending}
+              onPress={query.refresh}
+            />
+          ) : (
+            <Button
+              label={gt`See why`}
+              tone="primary"
+              fullWidth
+              disabled={pending}
+              onPress={() => go("commits")}
+            />
+          )}
+          <Button
+            label={gt`Return without them`}
+            fullWidth
+            loading={pending}
+            onPress={() => void send(unbind({ environmentId, input }), onClose)}
+          />
+          <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
+        </Footer>
+      </>
+    );
+  return (
+    <>
+      {found === null ? (
+        <Text accessibilityLiveRegion="polite" className="text-sm text-foreground-muted">
+          {gt`Loading commits`}
+        </Text>
+      ) : (
+        <>
+          {clash ? (
+            <View
+              accessibilityRole="alert"
+              className="gap-1 rounded-xl border border-warning-border bg-warning p-3"
+            >
+              <Text className="text-sm font-t3-bold text-warning-foreground">
+                {computeReturnClashTitle(clash, m)}
+              </Text>
+              {clash.files.length > 0 ? (
+                <Text className="font-mono text-xs text-warning-foreground">
+                  {[
+                    ...clash.files,
+                    ...(clash.count > clash.files.length
+                      ? [gt`and ${{ rest: clash.count - clash.files.length }} more`]
+                      : []),
+                  ].join("\n")}
+                </Text>
+              ) : null}
+              <Text className="text-sm text-warning-foreground">
+                <T>Nothing was changed. A new worktree keeps both.</T>
+              </Text>
+            </View>
+          ) : null}
+          {found.savedAtMs === undefined ? null : (
+            <Text className="text-sm text-foreground-muted">
+              {gt`From the last saved files (${{ time: savedAtLabel(found.savedAtMs) }})`}
+            </Text>
+          )}
+          <Text className="text-sm text-foreground">
+            {computeReturnNote(
+              found,
+              { changes, inOwnWorktree: ownWorktree && clash === null },
+              machine,
+              m,
+            )}
+          </Text>
+          {found.uncommitted > 0 ? (
+            <TakeUncommitted
+              count={found.uncommitted}
+              value={changes}
+              disabled={pending}
+              onChange={(value) => {
+                setChanges(value);
+                setRefused(null);
+              }}
+            />
+          ) : null}
+          <Text className="text-sm text-foreground-muted">
+            <T>
+              Files Git ignores, other branches and stashes don’t come along. They are lost when the
+              sandbox stops.
+            </T>
+          </Text>
+          <Withheld page={page} />
+          {leftOut ? (
+            <Text className="text-sm text-warning-foreground">
+              <T>These files don’t come along either:</T> {computeLeftOutNames(leftOut, m)}
+            </Text>
+          ) : null}
+        </>
+      )}
+      <Footer error={error}>
+        <Button
+          label={gt`Return to ${{ machine }}`}
+          tone="primary"
+          fullWidth
+          loading={pending}
+          disabled={!allowed || found === null}
+          onPress={() => void bring()}
+        />
+        <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
+      </Footer>
+    </>
+  );
+}
+
+function TakeUncommitted({
+  count,
+  value,
+  disabled,
+  onChange,
+}: {
+  readonly count: number;
+  readonly value: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (value: boolean) => void;
+}) {
+  const gt = useGT();
+  const label = gt`${plural({ count }, { one: part`Take ${{ count }} uncommitted file along`, other: part`Take ${{ count }} uncommitted files along` })}`;
+  return (
+    <View className="flex-row items-center justify-between gap-3">
+      <Text className="shrink text-sm text-foreground">{label}</Text>
+      <ThemedSwitch
+        accessibilityLabel={label}
+        disabled={disabled}
+        onValueChange={onChange}
+        value={value}
+      />
+    </View>
+  );
+}
+
+const useSandboxSnapshot = (
+  { environmentId, threadId }: ScopedThreadRef,
+  digest: ComputeBinding["snapshotDigest"],
+) =>
+  useEnvironmentQuery(
+    digest === null
+      ? null
+      : computeEnvironment.snapshot({
+          environmentId,
+          input: { threadId, digest, offset: 0, limit: 1 },
+        }),
+  ).data;
+
+/** Names the files with credentials, which no snapshot takes. */
+function Withheld({ page }: { readonly page: ComputeSnapshotPage | null }) {
+  const m = useMessages();
+  return page && page.snapshot.withheldCount > 0 ? (
+    <Text className="text-sm text-warning-foreground">
+      {computeWithheldLabel(
+        page.snapshot.withheldCount,
+        page.withheld.map(({ path }) => path),
+        m,
+      )}
+    </Text>
+  ) : null;
+}
+
+/** The return on a server without `compute.return`: nothing comes along. */
 function Return({ threadRef, status, binding, machine, request, go, onClose }: StepProps) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
@@ -220,7 +453,7 @@ function Return({ threadRef, status, binding, machine, request, go, onClose }: S
           : gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
       </Text>
       {wayOn ? <Text className="text-sm text-foreground">{wayOn}</Text> : null}
-      <Footer request={request}>
+      <Footer error={request.error}>
         <Button
           label={gt`Return to ${{ machine }}`}
           tone="primary"
@@ -246,15 +479,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
   const m = useMessages();
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const inventory = useEnvironmentQuery(computeEnvironment.inventory(environmentId));
-  const digest = binding.snapshotDigest;
-  const { data: page } = useEnvironmentQuery(
-    digest === null
-      ? null
-      : computeEnvironment.snapshot({
-          environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
-        }),
-  );
+  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const { leftOut, sharedWith = [] } = status;
   const [cheapest] = inventory.data ? newSandboxes(inventory.data) : [];
   if (inventory.data !== null && cheapest === undefined)
@@ -263,7 +488,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
         <Text className="text-sm text-foreground">
           <T>To create one, first turn on a provider and save spending limits.</T>
         </Text>
-        <Footer request={request}>
+        <Footer error={request.error}>
           <Button label={gt`Cancel`} fullWidth onPress={onClose} />
         </Footer>
       </>
@@ -289,15 +514,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
           </T>
         )}
       </Text>
-      {page && page.snapshot.withheldCount > 0 ? (
-        <Text className="text-sm text-warning-foreground">
-          {computeWithheldLabel(
-            page.snapshot.withheldCount,
-            page.withheld.map(({ path }) => path),
-            m,
-          )}
-        </Text>
-      ) : null}
+      <Withheld page={page} />
       {leftOut ? (
         <Text className="text-sm text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
       ) : null}
@@ -323,7 +540,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
           {inventory.error}
         </Text>
       )}
-      <Footer request={request}>
+      <Footer error={request.error}>
         {inventory.data === null && inventory.error !== null ? (
           <Button label={gt`Try again`} tone="primary" fullWidth onPress={inventory.refresh} />
         ) : (
@@ -362,6 +579,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   const gt = useGT();
   const m = useMessages();
   const allowed = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  const takesMessage = useAtomValue(computeReturnAtom(environmentId));
   const bringCommits = useAtomCommand(computeEnvironment.bringCommits, { reportFailure: false });
   const query = useEnvironmentQuery(
     computeEnvironment.commits({
@@ -371,6 +589,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   );
   const [refused, setRefused] = useState<ComputeCommits | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
+  const [typedMessage, setTypedMessage] = useState("");
   const [pushing, setPushing] = useState(false);
   const [done, setDone] = useState<{ readonly branch: string; readonly push: boolean } | null>(
     null,
@@ -379,7 +598,12 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
 
   const found = refused ?? query.data;
   const remote = work?.remote ?? null;
-  const { branch, fixed, blocked, settled } = computeCommitsState(found, typed, work ?? {}, "");
+  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+    found,
+    typed,
+    work ?? {},
+    typedMessage,
+  );
 
   const ask = (prompt: string) => {
     askAgent(threadRef, prompt);
@@ -399,6 +623,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
           branch,
           expectedHead: found.head,
           push,
+          ...(message ? { message } : {}),
         },
       }),
     );
@@ -429,7 +654,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
         <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
           {doneLabel(done.branch, done.push)}
         </Text>
-        <Footer request={request}>
+        <Footer error={request.error}>
           {done.push ? (
             <Button
               label={gt`Ask for a pull request`}
@@ -454,7 +679,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
         {query.error === null ? null : (
           <Text className="text-sm text-foreground-muted">{query.error}</Text>
         )}
-        <Footer request={request}>
+        <Footer error={request.error}>
           {query.error === null ? null : (
             <Button label={gt`Try again`} tone="primary" fullWidth onPress={query.refresh} />
           )}
@@ -514,7 +739,9 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
       {found.uncommitted === 0 ? null : (
         <View className="gap-1">
           <Text className="text-sm text-foreground">
-            {gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
+            {message
+              ? gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`
+              : gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
           </Text>
           <View className="-ml-5">
             <Button
@@ -525,6 +752,16 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
               onPress={() => ask(COMMIT_PROMPT)}
             />
           </View>
+          {!takesMessage || (blocked && branch !== "") ? null : (
+            <TextInput
+              accessibilityLabel={gt`Commit message`}
+              placeholder={gt`Commit message`}
+              className="text-sm"
+              value={typedMessage}
+              editable={!pending}
+              onChangeText={setTypedMessage}
+            />
+          )}
         </View>
       )}
       {settled || remote === null ? null : (
@@ -532,14 +769,20 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
           <T>Git hooks don’t run.</T>
         </Text>
       )}
-      <Footer request={request}>
+      <Footer error={request.error}>
         {settled ? (
           close
         ) : (
           <>
             {remote === null ? null : (
               <Button
-                label={found.pushProblem ? gt`Try again` : gt`Push to ${{ git: gitHost(remote) }}`}
+                label={
+                  found.pushProblem
+                    ? gt`Try again`
+                    : message
+                      ? gt`Commit and push to ${{ git: gitHost(remote) }}`
+                      : gt`Push to ${{ git: gitHost(remote) }}`
+                }
                 tone="primary"
                 fullWidth
                 loading={pending && pushing}
@@ -547,9 +790,11 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
                 onPress={() => void bring(true)}
               />
             )}
-            {found.applied ? null : (
+            {found.applied && message === "" ? null : (
               <Button
-                label={gt`Bring to ${{ machine }}`}
+                label={
+                  message ? gt`Commit and bring to ${{ machine }}` : gt`Bring to ${{ machine }}`
+                }
                 tone={remote === null ? "primary" : "secondary"}
                 fullWidth
                 loading={pending && !pushing}

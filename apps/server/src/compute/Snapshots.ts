@@ -279,9 +279,7 @@ export function snapshots(ports: ControllerPorts) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       const next = saved(status);
       // Before a deadline, newer work counts for more than an older state of these files.
-      const keeps =
-        reclaims ||
-        files(previous, lost) === files(result, []);
+      const keeps = reclaims || files(previous, lost) === files(result, []);
       if (keeps && !isTold(next.untold, savedAtMs)) {
         if (row) yield* store.bindings.replace(next, row.version);
         return { kind: "captured", snapshot: summary(result) };

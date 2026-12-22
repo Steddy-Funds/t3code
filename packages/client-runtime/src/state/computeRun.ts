@@ -174,7 +174,7 @@ export function computeRunReason(attempt: ComputeRunAttempt, resolve: M): string
 }
 
 /** The files it started from are no longer kept, so it can't run again. */
-export const computeRunFilesRemoved = ({ files }: Pick<ComputeRunAttempt, "files">) =>
+const computeRunFilesRemoved = ({ files }: Pick<ComputeRunAttempt, "files">) =>
   files?.kind === "saved" && files.contents === "removed";
 
 /** The sandbox run whose files and skills a new thread starts with, and which files those are. */

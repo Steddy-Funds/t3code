@@ -238,6 +238,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerStores,
       layerEventSink,
       layerCommandReceiptStoreProvided,
+      ComputeStore.layer,
       layerContextHandoffServiceProvided,
       IdAllocator.layer,
       ProjectStore.layer,

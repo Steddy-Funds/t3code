@@ -32,6 +32,7 @@ import {
   OrchestrationV2ThreadProjectionJson,
   ScheduledTaskId,
   type ServerProvider,
+  type RunId,
   ThreadId,
   TextGenerationError,
   VcsProcessExitError,
@@ -3594,9 +3595,12 @@ it.effect.each([
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect(
-  "runs the message of a failed new sandbox here once a person took the thread back",
-  () => {
+it.effect.each([
+  { author: "a person", agent: false },
+  { author: "another agent", agent: true },
+])(
+  "goes on here after a failed new sandbox once a person took the thread back, with a message of $author",
+  ({ agent }) => {
     const made: Array<unknown> = [];
     const { layer: compute, dropSandbox } = layerStarts(
       ({ source }) => {
@@ -3609,6 +3613,7 @@ it.effect(
       adapters: [{ ...adapter, computeV1: true }],
       compute,
       git: sandboxGit,
+      startsTurns: agent,
     });
     return Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -3622,7 +3627,7 @@ it.effect(
         }),
         place: "sandbox",
       });
-      const { runs: launched, turnItems } = yield* awaitRunStatus(threadId, "failed");
+      const { runs: launched, turnItems, messages } = yield* awaitRunStatus(threadId, "failed");
       const [failed] = launched;
       if (!failed) return assert.fail("expected the failed run");
       // It works from another thread's files, so that thread's agent reads why.
@@ -3639,6 +3644,21 @@ it.effect(
         payload: { ...failed, continuesSandbox: true as const },
       };
       yield* events.write({ events: [event] });
+      if (agent)
+        yield* events.write({
+          events: [
+            {
+              ...event,
+              id: EventId.make("event:launch:left:author"),
+              type: "message.updated",
+              payload: {
+                ...messages[0]!,
+                createdBy: "agent",
+                senderThreadId: ThreadId.make("thread:launch:other"),
+              },
+            },
+          ],
+        });
       yield* threads.sendToThread({
         projectId,
         commandId: CommandId.make("command:launch:left:next"),
@@ -3650,8 +3670,32 @@ it.effect(
         createdBy: "user",
         creationSource: "web",
       });
-      const { runs } = yield* awaitRunStatus(threadId, "starting");
-      assert.deepInclude(runs[0], { id: failed.id, status: "starting" });
+      const awaitStart = (runId: RunId) =>
+        threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.id === runId &&
+              event.payload.status === "starting",
+          ),
+          Stream.runHead,
+        );
+      yield* awaitStart(failed.id);
+      if (agent) {
+        const [, next] = (yield* threads.getThreadProjection(threadId)).runs;
+        yield* awaitStart(next!.id);
+        const after = yield* threads.getThreadProjection(threadId);
+        const failures = after.turnItems.filter(
+          (item) => item.type === "error" && item.runId === failed.id && item.status === "failed",
+        );
+        assert.deepEqual(
+          failures.map(({ title }) => title),
+          ["Message not run"],
+        );
+        assert.equal(after.runs[0]?.status, "failed");
+      }
+      const { runs } = yield* threads.getThreadProjection(threadId);
+      if (!agent) assert.equal(runs[0]?.status, "starting");
       assert.isUndefined(runs[0]?.place);
       assert.lengthOf(made, 1);
       expect(dropSandbox).toHaveBeenCalledTimes(1);

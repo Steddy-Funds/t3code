@@ -79,6 +79,21 @@ export interface ComputeStartInput {
   ) => Effect.Effect<void>;
 }
 
+/** The person sees one of the reasons above. Only the log tells what was refused. */
+const logged =
+  (threadId: ThreadId, step: string) =>
+  <A, R>(effect: Effect.Effect<A, ComputeFailure, R>) =>
+    effect.pipe(
+      Effect.tapError(({ code, reason }) =>
+        Effect.logWarning("Could not start a thread in a sandbox", {
+          threadId,
+          step,
+          code,
+          reason,
+        }),
+      ),
+    );
+
 const createProblem = (
   error: ComputeFailure,
   { provider }: ComputeAdapter,
@@ -207,6 +222,7 @@ export function starts(
           quota: { asked: LEAST, inUse, limit: limits.quota, sandboxes },
         });
       const { clientRequestId } = yield* latest(threadId).pipe(
+        logged(threadId, "latest"),
         Effect.mapError(() => no({ reason: "no_answer" })),
       );
       const maxCostMicros = Math.ceil((rate.hourlyMicros * ttlSeconds) / 3600);
@@ -218,7 +234,7 @@ export function starts(
         resources,
         ttlSeconds,
         maxCostMicros,
-      }).pipe(Effect.result);
+      }).pipe(logged(threadId, "create"), Effect.result);
       if (Result.isSuccess(made)) return { target: made.success, start: here };
       const problem = createProblem(made.failure, adapter, found.budget, maxCostMicros);
       if (!refused(made.failure)) return yield* no(problem);
@@ -276,6 +292,7 @@ export function starts(
     const { threadId, source, onProgress } = input;
     const commit: ComputeSandboxStart = source ? { commit: source.commit } : {};
     const { target: running } = yield* latest(threadId).pipe(
+      logged(threadId, "latest"),
       Effect.mapError(() => cannotStart({ reason: "no_answer" }, commit)),
     );
     // Its create runs to its end, so that a stop always finds the sandbox it has to end.
@@ -294,10 +311,12 @@ export function starts(
           Effect.gen(function* () {
             yield* onProgress("create", here);
             yield* connect(threadId, target).pipe(
+              logged(threadId, "connect"),
               Effect.mapError(() => cannotStart({ reason: "no_answer" }, here)),
             );
             yield* onProgress("copy", here);
             const filled = yield* fill(input, target).pipe(
+              logged(threadId, "copy"),
               Effect.mapError(({ reason }) =>
                 cannotStart({ reason: reason === "channel" ? "no_answer" : "copy" }, here),
               ),

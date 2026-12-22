@@ -31,6 +31,8 @@ import {
   type ComputeSnapshotEntry,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
+  type OrchestrationV2AppThread,
+  ProjectId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -46,6 +48,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
+import { effectiveAuthority } from "./Authority.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
@@ -83,6 +86,7 @@ const admin: ComputeActor = {
 const environmentId = EnvironmentId.make("controller");
 const resources = { cpuMillicores: 500, memoryBytes: 1024, diskBytes: 4096 };
 const total = { cpuMillicores: 2000, memoryBytes: 4096, diskBytes: 16384 };
+const GIB = 1024 ** 3;
 const roots = ["/src"];
 const sample = { sampledAtMs: now, receivedAtMs: now, total, available: total };
 const request = { threadId, clientRequestId: "place", ttlSeconds: 60, resources };
@@ -220,6 +224,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     allowCreate: true,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
+    createdName: "created",
     stops: false,
     skills: null as ComputeSkillSource | null,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
@@ -278,14 +283,16 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unknown) return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
         const { validUntilMs, policyRevision } = input;
-        const created = { ...target("created"), expiresAtMs: validUntilMs };
         const { hourlyMicros } = state;
-        return hourlyMicros === null
-          ? created
-          : {
-              ...created,
-              cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
-            };
+        const created: ComputeSandboxTarget = {
+          ...target(state.createdName),
+          expiresAtMs: validUntilMs,
+          ...(hourlyMicros !== null && {
+            cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
+          }),
+        };
+        state.targets = [...state.targets, created];
+        return created;
       }),
     stop: () =>
       Effect.gen(function* () {
@@ -640,6 +647,65 @@ const nextBudget = {
   },
 };
 
+/** A thread the user started, with nothing granted: the setting alone lets it have a sandbox. */
+const bySetting = Effect.fn("compute.bySetting")(function* () {
+  const made = yield* fixture([]);
+  const { ports, store } = made;
+  yield* revokeCreate(store);
+  const at = yield* DateTime.now;
+  const instanceId = ProviderInstanceId.make("codex");
+  const thread: OrchestrationV2AppThread = {
+    id: threadId,
+    projectId: ProjectId.make("project"),
+    title: "Start",
+    createdBy: "user",
+    creationSource: "web",
+    providerInstanceId: instanceId,
+    modelSelection: { instanceId, model: "fixture" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdAt: at,
+    updatedAt: at,
+    archivedAt: null,
+    deletedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    snoozedUntil: null,
+    snoozedAt: null,
+    lastVisitedAt: null,
+  };
+  const threads = { findThread: () => Effect.succeed(thread) };
+  const service = makeController({
+    ...ports,
+    policy: {
+      ...ports.policy,
+      resolve: (actor, id) => effectiveAuthority(store, threads, actor, id),
+    },
+  });
+  yield* service.setBudget(admin, {
+    ...budget,
+    policy: {
+      ...budget.policy,
+      capMicros: 10,
+      endsAtMs: now + 600_000,
+      maxTtlSeconds: 300,
+      quota: { cpuMillicores: 3000, memoryBytes: 6 * GIB, diskBytes: 100 * GIB },
+      createWithoutAsking: [docker.adapterId],
+    },
+  });
+  const start = service.startSandbox({
+    threadId,
+    source: { commit: "a".repeat(40), branch: "main" },
+    onProgress: () => Effect.void,
+  });
+  return { ...made, service, start };
+});
+
 const revokeCreate = Effect.fn(function* (store: ComputeStore.ComputeStore["Service"]) {
   const row = yield* store.grants.get(ComputeGrantId.make("new"));
   assert.isTrue(
@@ -694,6 +760,23 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
     state.targets = [first];
     const bound = yield* service.bind(owner, { ...bind, target: ref(first) });
     assert.equal(bound.binding?.state, "bound");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts a thread in a sandbox by the setting alone, and runs its commands there", () =>
+  Effect.gen(function* () {
+    const { service, start } = yield* bySetting();
+    assert.equal((yield* start).targetName, "created");
+    const { revision: bindingRevision, binding } = yield* service.binding(owner, { threadId });
+    assert.equal(binding?.state, "bound");
+    const cwd = binding?.roots[0] ?? "";
+    const operation = { kind: "exec" as const, cwd, command: "true" };
+    yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "command",
+      operation,
+    });
   }).pipe(Effect.provide(layer)),
 );
 

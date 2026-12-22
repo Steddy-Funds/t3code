@@ -19,7 +19,7 @@ import { makeGuestWorkspace } from "../workspace/GuestWorkspace.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
-import { asAccount, type JobAccount } from "./Processes.ts";
+import { asAccount, type JobAccount, prepareJobGroups } from "./Processes.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const readTarget = Schema.decodeUnknownEffect(ComputeTargetRef);
@@ -50,6 +50,7 @@ async function jobAccount(name: string): Promise<JobAccount> {
   const [file, ...args] = asAccount(account, ["sh", "-c", "id -u; id -G"]);
   const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(file, args);
   if (stdout !== `${account.uid}\n${account.gid}\n`) throw failure("denied", "permission");
+  await prepareJobGroups();
   return account;
 }
 

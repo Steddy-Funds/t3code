@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import type { ComputeSample } from "@t3tools/contracts";
 
@@ -31,17 +32,6 @@ async function linuxProcesses(marker: string, leader: number) {
   return found.filter((pid) => pid !== null);
 }
 
-/** Memory that processes hold together. A page they share counts once, unlike in a sum of RSS. */
-export async function usedMemory(pids: readonly number[]) {
-  const sizes = await Promise.all(
-    pids.map(async (pid) => {
-      const rollup = (await read(`/proc/${pid}/smaps_rollup`)) ?? "";
-      return Number(/^Pss:\s+(\d+)/m.exec(rollup)?.[1] ?? 0) * 1024;
-    }),
-  );
-  return sizes.reduce((sum, size) => sum + size, 0);
-}
-
 async function posixProcesses(leader: number) {
   if (!leader) return [];
   const { stdout } = await exec("ps", ["-axo", "pid=,pgid=,stat="], {
@@ -54,8 +44,9 @@ async function posixProcesses(leader: number) {
 }
 
 /**
- * Every live process a job started. Rejects when the process table can't be read. `leader` is 0
- * until the job has a process: group 0 holds the kernel's threads, never a job's.
+ * The live processes of a job without a control group. Rejects when the process table can't be
+ * read. One that cleared its environment and left the session is missed. `leader` is 0 until the
+ * job has a process: group 0 holds the kernel's threads, never a job's.
  */
 export const jobProcesses = (platform: NodeJS.Platform, marker: string, leader: number) =>
   platform === "linux" ? linuxProcesses(marker, leader) : posixProcesses(leader);
@@ -77,6 +68,58 @@ export interface JobAccount {
 
 type Command = [string, ...string[]];
 
+const CONTROL_GROUPS = "/sys/fs/cgroup";
+const JOB_GROUPS = `${CONTROL_GROUPS}/t3-compute`;
+
+/** A kernel control group. Only root can move a process out of it, whatever the process does. */
+export interface JobGroup {
+  readonly enter: (command: Command) => Command;
+  readonly processes: () => Promise<number[]>;
+  /** Kills every process at once, so none can fork its way out. */
+  readonly kill: () => Promise<void>;
+  readonly ranOutOfMemory: () => Promise<boolean>;
+  readonly remove: () => Promise<void>;
+}
+
+/** Prepares the parent of all job groups. Together, jobs leave a tenth of the memory free. */
+export async function prepareJobGroups() {
+  const spare = NodeOS.freemem() - NodeOS.totalmem() / 10;
+  await NodeFSP.writeFile(`${CONTROL_GROUPS}/cgroup.subtree_control`, "+memory");
+  await NodeFSP.mkdir(JOB_GROUPS);
+  await NodeFSP.writeFile(`${JOB_GROUPS}/cgroup.subtree_control`, "+memory");
+  await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(spare)));
+}
+
+export async function makeJobGroup(name: string, memoryBytes: number): Promise<JobGroup> {
+  const path = NodePath.join(JOB_GROUPS, name);
+  const set = (file: string, value: string) => NodeFSP.writeFile(`${path}/${file}`, value);
+  const remove = () => NodeFSP.rmdir(path);
+  await NodeFSP.mkdir(path);
+  try {
+    await set("memory.max", String(memoryBytes));
+    await set("memory.swap.max", "0");
+    await set("memory.oom.group", "1");
+  } catch (error) {
+    await remove();
+    throw error;
+  }
+  return {
+    enter: (command) => [
+      "sh",
+      "-c",
+      'echo 0 > "$0" && exec "$@"',
+      `${path}/cgroup.procs`,
+      ...command,
+    ],
+    processes: async () =>
+      lines(await NodeFSP.readFile(`${path}/cgroup.procs`, "utf8")).map(Number),
+    kill: () => set("cgroup.kill", "1"),
+    ranOutOfMemory: async () =>
+      /^oom_kill [1-9]/m.test(await NodeFSP.readFile(`${path}/memory.events`, "utf8")),
+    remove,
+  };
+}
+
 /** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
 export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command => [
   "setpriv",
@@ -91,8 +134,8 @@ export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command =
 let nextCpu = 0;
 
 /**
- * Wraps a command so the kernel holds it to its reserved cores and file size. A job that fills
- * memory faster than the supervisor looks is also what the kernel kills first, not the supervisor.
+ * Wraps a command so the kernel holds it to its reserved cores and file size. If the sandbox still
+ * runs out of memory, the kernel kills a job first, not the supervisor.
  */
 export async function limited(
   command: Command,

@@ -25,10 +25,13 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
+import { makeFileHelper } from "./FileHelper.ts";
+import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
 import { connectWorker, frameStream } from "./Host.ts";
@@ -104,10 +107,28 @@ const ACCOUNT = "/home/t3-job";
 // The namespace maps this user to root and its sub-IDs to the accounts below it.
 const NAMESPACE =
   "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
+// Its control groups are below one that systemd lets this user manage.
+const DELEGATED = "--user --scope --quiet --expand-environment=no -p Delegate=yes".split(" ");
+const LEAF = `set -eu
+export GROUP=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+mkdir "$GROUP/self"
+echo 0 > "$GROUP/self/cgroup.procs"
+exec unshare "$@"
+`;
+const inNamespace = (...command: string[]) => [
+  ...DELEGATED,
+  "sh",
+  "-c",
+  LEAF,
+  "sh",
+  ...NAMESPACE,
+  ...command,
+];
 const canBeRoot =
-  NodeChildProcess.spawnSync("unshare", [...NAMESPACE, "setpriv", "--reuid=4321", "true"])
+  NodeChildProcess.spawnSync("systemd-run", inNamespace("setpriv", "--reuid=4321", "true"))
     .status === 0;
 const SANDBOX = `set -eu
+mount --bind "$GROUP" /sys/fs/cgroup
 for at in mnt opt; do mount -t tmpfs t3 /$at; done
 cp -r /etc/. /mnt 2>/dev/null || true
 mount --bind /mnt /etc
@@ -133,8 +154,8 @@ const rootWorker = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
     ChildProcess.make(
-      "unshare",
-      [...NAMESPACE, "sh", "-c", SANDBOX, "sh", TREE, NodePath.dirname(process.execPath)],
+      "systemd-run",
+      inNamespace("sh", "-c", SANDBOX, "sh", TREE, NodePath.dirname(process.execPath)),
       { env: { GH_TOKEN: "host-only", BASH_ENV: "/tmp/none" }, extendEnv: true, stderr: "inherit" },
     ),
   );
@@ -208,6 +229,25 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.match(output?.stdout ?? "", /^one\n\.git\n/);
       assert.equal(output?.stderr, "problem\n");
       assert.notInclude(output?.stdout ?? "", "host-only");
+      // The unreadable name stands for any file that goes away or can't be opened.
+      yield* exec("mkdir -p s/gone; echo find me > s/a; ln s/a s/b; echo find me > 's/c\\d'");
+      const search = yield* channel.request(
+        message({
+          kind: "dispatch",
+          operation: { kind: "search", path: `${root}/s`, query: "find me", regex: false },
+        }),
+      );
+      assert(search.kind === "matches");
+      assert.sameMembers(
+        search.matches.map(({ path }) => path),
+        [`${root}/s/a`, `${root}/s/b`],
+      );
+      assert.isTrue(search.truncated);
+      // A linked machine's own files have no job account to protect them.
+      const raw = yield* files([root], { kind: "read", path: `${root}/s/a`, offset: 0 }).pipe(
+        Effect.flip,
+      );
+      assert.equal(raw.code, "denied");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
     }),
@@ -231,6 +271,15 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       assert(left.status.state === "exited");
       assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/late`, "utf8")), "late\n");
+      // Without its environment and session only the pipe it inherited gives it away.
+      const hidden = yield* exec(
+        "env -i setsid sh -c 'exec >/dev/null 2>&1; sleep 0.7; echo hidden > late' & sleep 0.1",
+      );
+      assert(hidden.status.state === "exited");
+      assert.equal(
+        yield* Effect.promise(() => NodeFSP.readFile(`${root}/late`, "utf8")),
+        "hidden\n",
+      );
       const { jobId } = yield* exec(
         "setsid sh -c 'exec >/dev/null 2>&1; echo $$ > pid; sleep 60' & sleep 0.1; echo done",
         { detached: true },
@@ -249,40 +298,15 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         ),
         /^gone$|\) Z /,
       );
-    }),
-  );
-
-  it.effect("ends a job at its deadline and at its memory limit", () =>
-    Effect.gen(function* () {
-      const { exec, run, root } = yield* worker;
-      const share =
-        "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(2)";
-      const [late, large, shared] = yield* Effect.all(
-        [
-          exec("sleep 60", { ttlMs: 500 }),
-          run(
-            { kind: "exec", command: "head -c 300m /dev/zero | tail | sleep 60", cwd: root },
-            { memoryBytes: 64 * 1024 * 1024 },
-          ),
-          run(
-            { kind: "exec", command: `python3 -c '${share}'; sleep 1`, cwd: root },
-            { memoryBytes: 256 * 1024 * 1024 },
-          ),
-        ],
-        { concurrency: 3 },
-      );
-      assert(late.status.state === "exited" && large.status.state === "exited");
-      assert(shared.status.state === "exited");
-      assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
+      const late = yield* exec("sleep 60", { ttlMs: 500 });
+      assert(late.status.state === "exited");
       assert.equal(late.status.exit.kind, "terminated");
-      assert.equal(large.status.exit.kind, "terminated");
-      assert.include(large.status.output?.stderr, "more memory than it is allowed");
     }),
   );
 
   it.effect("replays output after a sequence and never runs a job twice", () =>
     Effect.gen(function* () {
-      const { channel, message, root, events } = yield* worker;
+      const { channel, message, root, exec, events } = yield* worker;
       const jobId = ComputeJobId.make("replayed");
       const command: ComputeWorkerCommand = {
         kind: "dispatch",
@@ -307,6 +331,29 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         .request(message({ ...command, expiresAtMs: command.expiresAtMs + 1 }))
         .pipe(Effect.flip);
       assert.equal(changed.code, "request_conflict");
+
+      yield* Effect.forEach(Array.from({ length: 140 }), () => exec("true"), { concurrency: 16 });
+      yield* channel.request(message(command));
+      assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/count`, "utf8")), "run\n");
+    }),
+  );
+
+  it.effect("keeps the output of all jobs within one budget, newest finished jobs first", () =>
+    Effect.gen(function* () {
+      const { channel, message, exec } = yield* worker;
+      const finished = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+        exec("head -c 5000000 /dev/zero | tr '\\0' x"),
+      );
+      const kept = yield* Effect.forEach(finished, ({ jobId }) =>
+        channel.request(message({ kind: "inspect", jobId })),
+      );
+      const sizes = kept.map((result) => {
+        assert(result.kind === "job" && result.status.state === "exited");
+        assert.isTrue(result.status.output?.truncated);
+        return result.status.output?.stdout.length;
+      });
+      assert.equal(sizes[0], 0);
+      assert.equal(sizes.at(-1), 256 * 1024);
     }),
   );
 
@@ -425,6 +472,39 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
+  it.effect("replaces a file helper that stopped answering", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(async () =>
+          NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-h-"))),
+        ),
+        (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+      );
+      const main = NodePath.join(import.meta.dirname, "main.ts");
+      const start = `echo $$ > ${root}/pid; exec ${process.execPath} ${main} files target-a 1`;
+      const request = yield* makeFileHelper({
+        target,
+        command: ["sh", "-c", start],
+        environment: { PATH: "/usr/bin:/bin" },
+      });
+      const { message } = client(
+        { request, events: () => Stream.empty, tunnel: () => Stream.empty },
+        root,
+      );
+      const list = message({ kind: "dispatch", operation: { kind: "list", path: root } });
+      const pid = () =>
+        Effect.promise(async () => Number(await NodeFSP.readFile(`${root}/pid`, "utf8")));
+      assert.equal((yield* request(list)).kind, "entries");
+      const first = yield* pid();
+      process.kill(first, "SIGSTOP");
+      const stuck = yield* request(list).pipe(Effect.flip, Effect.forkScoped);
+      yield* TestClock.adjust("15 seconds");
+      assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
+      while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
+      assert.equal((yield* request(list)).kind, "entries");
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
   it.effect.skipIf(!canBeRoot)("as root, keeps jobs out of everything but their own files", () =>
     Effect.gen(function* () {
       const { channel, root, message, run, exec, events } = yield* rootWorker;
@@ -480,7 +560,8 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       assert.equal((yield* exec("true")).status.state, "exited");
 
-      const left = yield* exec("setsid sleep 300 & echo $! > left.pid; exit 0", { detached: true });
+      const hide = "env -i setsid sh -c 'exec 0<&- 1>&- 2>&- 3>&-; echo $$ > left.pid; sleep 300'";
+      const left = yield* exec(`${hide} & sleep 0.3; exit 0`, { detached: true });
       yield* events(left.jobId).pipe(Stream.runDrain, Effect.timeoutOption("1 second"));
       const inspect = message({ kind: "inspect", jobId: left.jobId });
       assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
@@ -488,6 +569,32 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.nestedPropertyVal(yield* channel.request(cancel), "status.state", "exited");
       // Nothing reaps orphans in this namespace, so the killed one stays as a zombie.
       assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
+      assert.match(yield* output("echo 0 > /sys/fs/cgroup/cgroup.procs"), /denied/i);
+
+      const share =
+        "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(1)";
+      const fill = "head -c 300m /dev/zero | tail | sleep 60";
+      const [late, large, shared] = yield* Effect.all(
+        [
+          exec("env -i setsid sleep 60 & wait", { ttlMs: 500 }),
+          run(
+            { kind: "exec", command: `env -i setsid sh -c '${fill}' & wait`, cwd: root },
+            { memoryBytes: 64 * 1024 * 1024 },
+          ),
+          run(
+            { kind: "exec", command: `python3 -c '${share}'; sleep 1`, cwd: root },
+            { memoryBytes: 256 * 1024 * 1024 },
+          ),
+        ],
+        { concurrency: 3 },
+      );
+      assert(late.status.state === "exited" && large.status.state === "exited");
+      assert(shared.status.state === "exited");
+      assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
+      assert.equal(late.status.exit.kind, "terminated");
+      assert.equal(large.status.exit.kind, "terminated");
+      assert.include(large.status.output?.stderr, "more memory than it is allowed");
+      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {
         const fresh = `${ACCOUNT}/fresh/${name}`;

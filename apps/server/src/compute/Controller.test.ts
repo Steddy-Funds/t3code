@@ -252,6 +252,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     savedValues: [] as ComputeSavedValue[],
     foreign: false,
     orphaned: false,
+    narrowed: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     file: null as string | null,
@@ -478,6 +479,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             interactionMode: "default" as const,
             foreign: state.foreign,
             orphaned: state.orphaned,
+            narrowed: state.narrowed,
             policyRevision: state.changing ? ++changes : 1,
             grants: state.revoked ? [] : live,
             own: state.own,
@@ -3880,6 +3882,12 @@ it.effect("gives a saved value to the command that names it, and shows it to no 
       ...refused,
       reason: "origin_gone",
     });
+    [state.foreign, state.orphaned, state.narrowed] = [false, false, true];
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN")), {
+      ...refused,
+      reason: "narrower_task",
+    });
+    assert.deepEqual(yield* service.savedValues(owner, { threadId }), []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

@@ -986,6 +986,104 @@ it.effect("rejects a new link incarnation, unrelated grants and grant expiry", (
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a task in a narrower mode has no saved values, and no sandbox with Docker beside", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store, threads } = yield* family;
+    const wide = ThreadId.make("wide");
+    yield* create(wide, null);
+    yield* store.grants.insert({
+      ...grant,
+      grantId: ComputeGrantId.make("wide"),
+      threadId: wide,
+      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+    });
+    yield* store.bindings.insert({
+      threadId: wide,
+      revision: 1,
+      binding: {
+        threadId: wide,
+        revision: 1,
+        state: "bound",
+        target: ref(target),
+        provider: "sbx",
+        environmentId,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots,
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      },
+    });
+    const auto = { runtimeMode: "auto" } as const;
+    const lineage = {
+      rootThreadId: wide,
+      parentThreadId: wide,
+      relationshipToParent: "fork",
+    } as const;
+    const make = Effect.fnUntraced(function* (
+      name: string,
+      parent: ThreadId | null,
+      origin: Partial<OrchestrationV2AppThread> = {},
+    ) {
+      const id = ThreadId.make(name);
+      yield* create(id, parent, true, origin);
+      return id;
+    });
+    const before = yield* make("before Docker", wide, auto);
+    const seen = Effect.fnUntraced(function* (id: ThreadId) {
+      const { grants, narrowed } = yield* resolve(id);
+      const { state, failure: why } = (yield* store.bindings.get(id))?.value.binding ?? {};
+      return [narrowed, grants.length > 0, state, why?.reason];
+    });
+    assert.deepEqual(yield* seen(before), [true, true, "bound", undefined]);
+    yield* store.targets.insert({
+      ...ref(target),
+      kind: "sandbox",
+      adapterId: ComputeAdapterId.make("sbx:here"),
+      environmentId,
+      provider: "sbx",
+      resourceId: "box",
+      product: "small",
+      docker: true,
+      name: "box",
+      status: "running",
+      channelReady: true,
+      expiresAtMs: null,
+      cost: { kind: "unknown" },
+      sample: null,
+      lastPingAtMs: null,
+    });
+    // Live, so it also holds once a person narrows a task that works there. T3 still saves it.
+    assert.deepEqual(yield* seen(before), [true, false, "bound", undefined]);
+    const byT3 = yield* effectiveAuthority(
+      store,
+      threads,
+      { kind: "t3", threadId: before },
+      before,
+    );
+    assert.isDefined(sandboxScope(byT3, ref(target), "bind"));
+    const task = yield* make("task", wide, auto);
+    assert.deepEqual(yield* seen(task), [true, false, "blocked", "docker"]);
+    assert.deepEqual(yield* seen(yield* make("below", task, auto)), [
+      true,
+      false,
+      "blocked",
+      "workspace",
+    ]);
+    assert.deepEqual(yield* seen(yield* make("as wide", wide)), [false, true, "bound", undefined]);
+    // A person picked the mode of these, so only Docker is closed to them.
+    for (const [name, more] of [
+      ["fork", {}],
+      ["side", { sideChat: true }],
+    ] as const)
+      assert.deepEqual(
+        yield* seen(yield* make(name, wide, { ...auto, lineage: { ...lineage, ...more } })),
+        [false, false, "blocked", "docker"],
+      );
+    assert.isFalse((yield* resolve(yield* make("own", null, auto))).narrowed);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "isolates thread tools on discovery and direct calls including indirect host routes",
   () =>

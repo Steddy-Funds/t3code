@@ -96,6 +96,8 @@ export const ComputeFailureReason = Schema.Literals([
   "saved_value",
   /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
   "origin_gone",
+  /** The task runs in a narrower mode than the thread that started it. */
+  "narrower_task",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

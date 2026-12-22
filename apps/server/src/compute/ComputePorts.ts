@@ -91,6 +91,8 @@ export interface ComputeAuthority {
   readonly foreign?: boolean;
   /** A thread it came from is gone, which makes it `foreign` too. */
   readonly orphaned?: boolean;
+  /** It is a task in a narrower mode than the thread that started it, or below such a task. */
+  readonly narrowed?: boolean;
 }
 
 export interface ProjectSandbox {

@@ -247,15 +247,31 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let grants: ComputeGrant[] = [];
   const worksIn = (yield* store.bindings.get(threadId))?.value.binding?.target;
   let bound: ComputeBinding | null = null;
+  const withDocker = (yield* store.targets.all()).filter(({ value }) => value.docker);
+  const inDocker = ({ scope }: ComputeGrant) =>
+    scope.kind === "sandbox" && withDocker.some(({ value }) => sameTarget(value, scope.target));
+  // With Docker its commands become root there, whatever its mode, and reach the wider thread's work.
+  const mayBeRoot = () => mayRunInSandbox({ runtimeMode, interactionMode });
   const inMode = (all: readonly ComputeGrant[]) =>
     actor.kind === "t3"
       ? [...all]
-      : scopeGrants(all, runtimeMode, interactionMode, threadId, worksIn, bound);
+      : scopeGrants(
+          runtimeMode !== "full-access" && mayBeRoot()
+            ? all.filter((grant) => !isShared(grant) || !inDocker(grant))
+            : all,
+          runtimeMode,
+          interactionMode,
+          threadId,
+          worksIn,
+          bound,
+        );
+  let narrowed = false;
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
   // Whether no guest, workflow or other server is above it either. Then a task can share as well.
   let local = true;
   for (const { thread, edge } of chain.reverse()) {
+    const above = runtimeMode;
     if (edge) {
       const inherited = new Set(edge.inheritedGrantIds);
       grants = grants.filter((g) => inherited.has(g.grantId));
@@ -264,6 +280,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     }
     runtimeMode = narrower(runtimeMode, thread.runtimeMode);
     if (thread.interactionMode === "plan") interactionMode = "plan";
+    if (edge && isRuntimeModeAbove(above, runtimeMode)) {
+      // A person starts forks and side chats, and picks their mode.
+      narrowed ||= !edge.fork && !thread.lineage.sideChat;
+      if (actor.kind !== "t3" && mayBeRoot()) grants = grants.filter((grant) => !inDocker(grant));
+    }
     const binding: ComputeBinding | null =
       (yield* store.bindings.get(thread.id))?.value.binding ?? null;
     bound = binding?.state === "blocked" ? null : binding;
@@ -325,6 +346,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     // Nobody can say any more whom a missing one worked for.
     orphaned: missing,
     foreign: missing || chain.some(({ thread }) => isForeign(thread)),
+    narrowed,
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

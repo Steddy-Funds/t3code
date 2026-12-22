@@ -174,6 +174,11 @@ export class ComputeService extends Context.Service<
     readonly move: Call<ComputeMoveInput, ComputeBindingStatus>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
+    /** Stops the commands a stopped turn waited for. What it left in the background goes on. */
+    readonly turnStopped: (
+      threadId: ThreadId,
+      turn: { readonly startedAtMs: number; readonly endedAtMs: number },
+    ) => Effect.Effect<void, ComputeFailure>;
     /** Where new threads start. Null where no sandbox can be made without asking. */
     readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**

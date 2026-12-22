@@ -162,5 +162,5 @@ function endedJobsText({ endedJobs }: ComputeSessionContext) {
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn, because T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
 }

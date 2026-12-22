@@ -4,7 +4,7 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
   AuthSessionId,
@@ -14,8 +14,11 @@ import {
   ComputeOperationId,
   ComputeTargetId,
   EnvironmentId,
+  EventId,
+  NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -48,6 +51,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { follow } from "../orchestration-v2/SandboxTurnStop.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { effectiveAuthority } from "./Authority.ts";
@@ -3261,4 +3265,92 @@ it.effect(
       assert.lengthOf(yield* service.runs(other, { threadId: otherId }), 1);
       assert.lengthOf(yield* service.runs(other, { threadId: otherId, beforeMs: now }), 0);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["sandbox", "raw"] as const)(
+  "a stopped turn ends the command it waits for on a real %s worker, not what it left running",
+  (kind) =>
+    Effect.gen(function* () {
+      const machine = yield* realWorker;
+      const { store, service, grant } = yield* fixture([docker], machine);
+      const host = rawTarget(environmentId, "link", "Machine");
+      const operations = ["read", "exec"] as const;
+      yield* store.grants.insert(
+        grant("machine", { kind: "raw", target: host, roots: [machine.root], operations }),
+      );
+      const { revision: bindingRevision } = yield* service.bind(owner, bind);
+      const { binding, ...context } = (yield* service.session(owner, { threadId }))!;
+      const attempt = {
+        id: RunAttemptId.make("stopped"),
+        runId: RunId.make("stopped"),
+        attemptOrdinal: 1,
+        rootNodeId: NodeId.make("stopped"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerThreadId: ProviderThreadId.make("stopped"),
+        providerTurnId: null,
+        reason: "initial" as const,
+        startedAt: yield* DateTime.now,
+        completedAt: null,
+      };
+      const start = { ...admission, attempt, binding, context: { ...context, binding } };
+      yield* admitRun(store, start);
+      yield* recordAttempt(store, { ...attempt, status: "running" }, attempt.startedAt);
+      const run = Effect.fnUntraced(function* (name: string, detached: boolean) {
+        const file = NodePath.join(machine.root, name);
+        const command = `echo $$ > ${name}.new; mv ${name}.new ${name}; exec sleep 300`;
+        const call = yield* service
+          .dispatch(owner, {
+            threadId,
+            bindingRevision,
+            clientRequestId: name,
+            ...(kind === "raw" ? { target: ref(host) } : {}),
+            operation: { kind: "exec", command, cwd: machine.root, detached },
+          })
+          .pipe(Effect.forkScoped);
+        yield* Effect.promise(() =>
+          expect.poll(() => NodeFSP.readFile(file, "utf8").catch(() => "")).not.toBe(""),
+        );
+        const pid = (yield* Effect.promise(() => NodeFSP.readFile(file, "utf8"))).trim();
+        const running = Effect.promise(() =>
+          NodeFSP.access(`/proc/${pid}`).then(
+            () => true,
+            () => false,
+          ),
+        );
+        return { call, running };
+      });
+      const waited = yield* run("waited", false);
+      const left = yield* run("left", true);
+      const completedAt = yield* DateTime.now;
+      yield* TestClock.adjust("1 second");
+      const next = yield* run("next", false);
+      // Some harnesses end the tool call when they are interrupted, some let it wait.
+      if (kind === "sandbox") yield* Fiber.interrupt(waited.call);
+      assert.isTrue(yield* waited.running);
+
+      const end = { ...attempt, status: "interrupted" as const, completedAt };
+      yield* recordAttempt(store, end, completedAt);
+      const event = {
+        id: EventId.make("stopped"),
+        type: "run-attempt.updated" as const,
+        threadId,
+        occurredAt: completedAt,
+        payload: end,
+      };
+      yield* follow(Stream.make({ sequence: 1, commandId: null, event }), service);
+      assert.isFalse(yield* waited.running);
+      assert.isTrue(yield* left.running);
+      assert.isTrue(yield* next.running);
+      const [record] = yield* store.runs.attempts(threadId, attempt.runId);
+      const states = yield* Effect.forEach(record?.value.jobs ?? [], (jobId) =>
+        store.jobs.get(jobId).pipe(Effect.map((row) => row?.value.state)),
+      );
+      assert.deepEqual(states.slice(0, 2), ["cancelled", "running"]);
+      const news = newsText((yield* service.session(owner, { threadId }))!);
+      assert.lengthOf(news.match(/^- exec/gm) ?? [], 1);
+      if (kind === "raw") {
+        const result = yield* Fiber.join(waited.call);
+        assert.equal(result.kind === "job" ? result.job.state : null, "cancelled");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

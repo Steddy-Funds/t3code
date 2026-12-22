@@ -361,7 +361,11 @@ export const make = Effect.gen(function* () {
       forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
       forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
       cutOff: (id) =>
-        jobs.select(sql`thread_id = ${id} AND state = 'failed'
+        jobs.select(sql`thread_id = ${id}
+          AND (state = 'failed' OR state = 'cancelled' AND EXISTS (
+            SELECT 1 FROM compute_operations AS sent
+            WHERE sent.operation_id = compute_jobs.operation_id
+              AND json_extract(sent.record_json, '$.endedWithTurn')))
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (

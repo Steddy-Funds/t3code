@@ -94,6 +94,20 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
+/** The thread and every thread above it. */
+export const lineage = Effect.fn("ComputeController.lineage")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const seen = new Set<ThreadId>();
+  let id: ThreadId | undefined = threadId;
+  while (id !== undefined && !seen.has(id)) {
+    seen.add(id);
+    id = (yield* store.delegations.get(id))?.value.parentThreadId;
+  }
+  return seen;
+});
+
 export const openThread = Effect.fn("ComputeController.openThread")(function* (
   store: Store,
   threadId: ThreadId,

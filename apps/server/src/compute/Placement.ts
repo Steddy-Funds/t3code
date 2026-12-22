@@ -37,13 +37,16 @@ function sumHolds(holds: readonly ComputeHold[]) {
   return mapResources((k) => holds.reduce((sum, h) => sum + h.resources[k], 0));
 }
 
-/** What a job without a reservation may use: the sandbox, minus what other threads reserved. */
+/**
+ * What a job without a reservation may use: the sandbox, minus what other threads reserved. An
+ * exclusive reservation that let the job in is its own or its parent's.
+ */
 export function unreserved(
   total: ComputeResources,
   holds: readonly ComputeHold[],
   threadId: ThreadId,
 ) {
-  const others = sumHolds(holds.filter((hold) => hold.threadId !== threadId));
+  const others = sumHolds(holds.filter((h) => h.threadId !== threadId && h.kind !== "exclusive"));
   return mapResources((k) => total[k] - others[k]);
 }
 
@@ -185,6 +188,8 @@ export function budgetQuote(
 
 export interface Placement {
   readonly authority: ComputeAuthority;
+  /** The thread and those above it, whose exclusive reservations it may use. */
+  readonly holders: ReadonlySet<ThreadId>;
   readonly current: ComputeTargetRef | null;
   readonly requested?: ComputeTargetRef;
   readonly resources?: ComputeResourceRequest;
@@ -242,7 +247,7 @@ function candidate(
     item.holds.some(
       (h) =>
         h.kind === "exclusive" &&
-        (exclusive || h.threadId !== authority.threadId || h.state === "draining"),
+        (exclusive || !request.holders.has(h.threadId) || h.state === "draining"),
     ) ||
     (exclusive && [...owners].some((owner) => owner !== authority.threadId))
   )

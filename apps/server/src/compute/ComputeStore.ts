@@ -275,9 +275,9 @@ export const make = Effect.gen(function* () {
       pending: () => operations.select(sql`state IN ('reserved', 'dispatched', 'unknown')`),
       provisions: (now) =>
         operations.select(sql`
-        verb = 'create' AND json_extract(record_json, '$.peerSession') IS NULL
-        AND (state IN ('reserved', 'dispatched', 'unknown')
-        OR (state = 'succeeded' AND json_extract(record_json, '$.quote.validUntilMs') > ${now}))`),
+        verb = 'create' AND state <> 'failed'
+        AND json_extract(record_json, '$.peerSession') IS NULL
+        AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
     },
     holds: {
       ...holds.mutable,

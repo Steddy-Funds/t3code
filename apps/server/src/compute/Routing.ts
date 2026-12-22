@@ -158,7 +158,7 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
     .inventory(route(adapter, authority, operationId()))
     .pipe(
       Effect.timeout("15 seconds"),
-      Effect.orElseSucceed(() => []),
+      Effect.orElseSucceed(() => null),
     );
   const receivedAtMs = yield* Clock.currentTimeMillis;
   yield* store.transaction(
@@ -166,7 +166,7 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
       const current = (yield* store.adapters.get(adapter.adapterId))?.value;
       if (!current?.enabled || current.revision !== adapter.revision) return;
       const found = new Set<string>();
-      for (const target of incoming) {
+      for (const target of incoming ?? []) {
         if (found.has(target.targetId)) return yield* failure("unavailable", "protocol");
         found.add(target.targetId);
         const before = known.find((row) => row.value.targetId === target.targetId);
@@ -175,10 +175,13 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
         if (row?.value.status === "stopping" && target.status === "running") continue;
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
-      // A missing page or failed refresh removes eligibility. It never proves a job stopped.
+      // A missing page or failed refresh removes eligibility. It never proves a job stopped, unless
+      // the sandbox was already on its way out.
       for (const row of known) {
-        if (found.has(row.value.targetId) || !row.value.channelReady) continue;
-        yield* store.targets.replace({ ...row.value, channelReady: false }, row.version);
+        if (found.has(row.value.targetId)) continue;
+        const status = incoming && row.value.status === "stopping" ? "deleted" : row.value.status;
+        if (row.value.channelReady || status !== row.value.status)
+          yield* store.targets.replace({ ...row.value, status, channelReady: false }, row.version);
       }
     }),
   );

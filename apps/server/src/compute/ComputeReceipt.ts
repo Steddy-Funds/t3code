@@ -77,6 +77,8 @@ export const ComputeReceipt = Schema.Struct({
   changedPaths: Schema.optionalKey(Schema.Array(ComputePath).check(Schema.isMaxLength(4096))),
   grantId: Schema.optionalKey(ComputeGrantId),
   binding: Schema.optionalKey(ComputeBindingStatus),
+  /** An agent's own first move. If it fails, its thread is back on this server. */
+  ownMove: Schema.optionalKey(Schema.Boolean),
   snapshotDigest: Schema.optionalKey(ComputeDigest),
   failure: Schema.optionalKey(ComputeFailure),
 });

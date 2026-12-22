@@ -18,8 +18,9 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { finishAllocation, releaseAllocation } from "./Accounting.ts";
+import { charge, finishAllocation, releaseAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
 import {
@@ -108,15 +109,39 @@ export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* 
     if (sameTarget(hold.value.target, target)) yield* releaseAllocation(store, hold);
 });
 
+/** The provider's answer never came, and what it was asked for is over. The money may be spent. */
+const closeCreate = Effect.fn("ComputeController.closeCreate")(function* (
+  store: Store,
+  { operationId }: ComputeReceipt,
+  reservedMicros: number,
+) {
+  yield* charge(store, reservedMicros, "commit");
+  yield* updateReceipt(store, operationId, {
+    state: "failed",
+    failure: failure("outcome_unknown", "expired"),
+  });
+});
+
 /** Closes what is left of sandboxes that stopped, were replaced or are past their deadline. */
 export const closeEnded = Effect.fn("ComputeController.closeEnded")(function* (store: Store) {
   const now = yield* Clock.currentTimeMillis;
   const used = new Map<string, ComputeTargetRef>();
-  const rows = [
-    ...(yield* store.jobs.active()),
-    ...(yield* store.holds.active()),
-    ...(yield* store.operations.pending()),
-  ];
+  const pending = yield* store.operations.pending();
+  const close = (effect: Effect.Effect<void, ComputeFailure | ComputeStoreError>) =>
+    store
+      .transaction(effect)
+      .pipe(
+        Effect.catch((error) => Effect.logWarning("Could not close ended compute work", { error })),
+      );
+  for (const { value } of pending)
+    if (
+      value.verb === "create" &&
+      !value.peerSession &&
+      value.quote &&
+      value.quote.validUntilMs <= now
+    )
+      yield* close(closeCreate(store, value, value.quote.reservedMicros));
+  const rows = [...(yield* store.jobs.active()), ...(yield* store.holds.active()), ...pending];
   for (const { value } of rows)
     if (value.target) used.set(fingerprint(ref(value.target)), ref(value.target));
   for (const target of used.values()) {
@@ -128,13 +153,7 @@ export const closeEnded = Effect.fn("ComputeController.closeEnded")(function* (s
         current.status === "deleted" ||
         (current.expiresAtMs !== null && current.expiresAtMs <= now))
     )
-      yield* store
-        .transaction(closeTarget(store, target))
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not close an ended sandbox", { target, error }),
-          ),
-        );
+      yield* close(closeTarget(store, target));
   }
 });
 

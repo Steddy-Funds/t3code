@@ -12,15 +12,19 @@ import {
   type ComputeReleaseInput,
   type ComputeSandboxPermission,
   type ComputeStopInput,
+  type ComputeTargetRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { charge, observe, reconcileHolds, releaseAllocation, reserve } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
   isFailure,
+  lineage,
   newReceipt,
   openThread,
   publicResult,
@@ -79,6 +83,17 @@ const providerFailed =
           .pipe(Effect.andThen(Effect.fail(error)))
       : unknownOutcome(store, id);
 
+/** Ends a stop that failed or whose answer was lost. The next listing says what became of it. */
+export const notStopping = Effect.fn("ComputeController.notStopping")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+  status: "running" | "unknown",
+) {
+  const row = yield* store.targets.get(target.targetId);
+  if (row?.value.status === "stopping" && sameTarget(row.value, target))
+    yield* written(yield* store.targets.replace({ ...row.value, status }, row.version));
+});
+
 export function capacity(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
@@ -106,6 +121,7 @@ export function capacity(
         const current = (yield* readBinding(store, threadId)).status.binding?.target ?? null;
         return placements(yield* observe(store), {
           authority,
+          holders: yield* lineage(store, threadId),
           current,
           exclusive: false,
           listing: true,
@@ -216,10 +232,15 @@ export function capacity(
         if (isFailure(quote)) return yield* quote;
         if (quote.hourlyMicros === 0 && adapter.provider !== "sbx")
           return yield* failure("budget_exceeded", "rate");
-        const outstanding = yield* store.operations.provisions(receipt.createdAtMs);
+        const outstanding: ComputeReceipt[] = [];
+        for (const { value } of yield* store.operations.provisions(receipt.createdAtMs)) {
+          const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
+          if (!made || !["stopping", "stopped", "deleted"].includes(made.status))
+            outstanding.push(value);
+        }
         for (const key of ["cpuMillicores", "memoryBytes", "diskBytes"] as const) {
           const needed = outstanding.reduce(
-            (sum, row) => sum + (row.value.quote?.resources[key] ?? Number.POSITIVE_INFINITY),
+            (sum, { quote }) => sum + (quote?.resources[key] ?? Number.POSITIVE_INFINITY),
             resources[key],
           );
           if (!budget || !Number.isSafeInteger(needed) || needed > budget.policy.quota[key])
@@ -342,6 +363,13 @@ export function capacity(
         if (value.generation !== target.generation || !value.managed || value.status !== "running")
           return yield* failure("unavailable", "generation");
         const adapter = yield* getAdapter(store, value.adapterId, "stop");
+        const bound: ThreadId[] = [];
+        for (const { value: row } of yield* store.bindings.forTarget(target.targetId)) {
+          const child =
+            row.threadId !== threadId && (yield* lineage(store, row.threadId)).has(threadId);
+          // A child that has finished keeps its binding, but uses the sandbox no longer.
+          if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
+        }
         if (
           (yield* store.holds.forTarget(target.targetId)).some(
             ({ value: hold }) => hold.threadId !== threadId,
@@ -349,7 +377,7 @@ export function capacity(
           (yield* store.jobs.forTarget(target.targetId)).some(
             ({ value: job }) => !over.has(job.jobId),
           ) ||
-          (yield* store.bindings.forTarget(target.targetId)).length
+          bound.length
         )
           return yield* failure("busy", "lease");
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
@@ -360,17 +388,17 @@ export function capacity(
     );
     if (!state) return;
     const { adapter, authority, operationId } = state;
-    // The next listing says again whether its worker answers.
-    const undo = Effect.gen(function* () {
-      const row = yield* store.targets.get(target.targetId);
-      if (row?.value.status === "stopping" && row.value.generation === target.generation)
-        yield* written(
-          yield* store.targets.replace({ ...row.value, status: "running" }, row.version),
-        );
-    });
+    const ended = (status: "running" | "unknown") =>
+      store.transaction(notStopping(store, target, status)).pipe(publicResult);
     yield* transport(ports, adapter.environmentId)
       .stop(route(adapter, authority, operationId), target)
-      .pipe(Effect.catch(providerFailed(store, operationId, undo)));
+      .pipe(
+        Effect.tapError((error) => ended(refused(error) ? "running" : "unknown")),
+        Effect.catch(providerFailed(store, operationId, Effect.void)),
+        Effect.onInterrupt(() =>
+          ended("unknown").pipe(Effect.andThen(unknownOutcome(store, operationId)), Effect.ignore),
+        ),
+      );
     yield* store.transaction(
       Effect.gen(function* () {
         yield* closeTarget(store, target);

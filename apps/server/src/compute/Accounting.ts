@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { Stored } from "./ComputeStore.ts";
-import { failure, openThread, required, sameTarget, written, type Store } from "./Core.ts";
+import { failure, lineage, openThread, required, sameTarget, written, type Store } from "./Core.ts";
 import { placements, type Observation, type Placement } from "./Placement.ts";
 
 const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
@@ -62,6 +62,18 @@ export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation"
   return next;
 });
 
+/** A create paid for its sandbox until the end, so only the end or its thread's deletion frees it. */
+export const releaseThread = Effect.fn("ComputeController.releaseThread")(function* (
+  store: Store,
+  threadId: ThreadId,
+  deleted = false,
+) {
+  for (const hold of yield* store.holds.forThread(threadId)) {
+    const paid = (yield* store.operations.get(hold.value.operationId))?.value.verb === "create";
+    if (deleted || !paid) yield* releaseAllocation(store, hold);
+  }
+});
+
 export const finishAllocation = Effect.fn("ComputeController.finishAllocation")(function* (
   store: Store,
   job: ComputeJob,
@@ -90,10 +102,7 @@ export const reconcileHolds = Effect.fn("ComputeController.reconcileHolds")(func
   store: Store,
 ) {
   for (const row of yield* store.settlements.pending()) {
-    if (row.value.settledAtMs !== null) {
-      for (const hold of yield* store.holds.forThread(row.value.threadId))
-        yield* releaseAllocation(store, hold);
-    }
+    if (row.value.settledAtMs !== null) yield* releaseThread(store, row.value.threadId);
     yield* written(yield* store.settlements.replace({ ...row.value, pending: false }, row.version));
   }
   for (const row of yield* store.holds.expired(yield* Clock.currentTimeMillis))
@@ -102,13 +111,16 @@ export const reconcileHolds = Effect.fn("ComputeController.reconcileHolds")(func
 
 export const reserve = Effect.fn("ComputeController.reserve")(function* (
   store: Store,
-  request: Placement,
+  request: Omit<Placement, "holders">,
   receipt: ComputeReceipt,
 ) {
   yield* openThread(store, request.authority.threadId);
   yield* reconcileHolds(store);
   const observation = yield* observe(store);
-  const { candidates, rejection } = placements(observation, request);
+  const { candidates, rejection } = placements(observation, {
+    ...request,
+    holders: yield* lineage(store, request.authority.threadId),
+  });
   const choice = candidates[0];
   if (!choice) return yield* rejection;
   const { targetId, generation } = choice.eligibility.target;
@@ -138,14 +150,16 @@ export const ownedHold = Effect.fn("ComputeController.ownedHold")(function* (
 ) {
   const now = yield* Clock.currentTimeMillis;
   const rows = yield* store.holds.forTarget(target.targetId);
+  // A whole sandbox also serves the threads below the one that reserved it.
+  const holders = yield* lineage(store, threadId);
   let selected: Stored<ComputeHold> | null = null;
   for (const row of rows) {
     const h = row.value;
     if (!sameTarget(h.target, target)) continue;
-    if (h.kind === "exclusive" && (h.threadId !== threadId || h.state === "draining"))
+    if (h.kind === "exclusive" && (!holders.has(h.threadId) || h.state === "draining"))
       return yield* failure("denied", "lease");
     if (
-      h.threadId === threadId &&
+      (h.threadId === threadId || h.kind === "exclusive") &&
       (holdId === undefined || h.holdId === holdId) &&
       // One job at a time spends a shared place. A thread's own whole sandbox runs several.
       (h.state === "held" || (h.kind === "exclusive" && h.state === "consumed")) &&

@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
-import { releaseAllocation } from "./Accounting.ts";
+import { releaseThread } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
@@ -50,8 +50,6 @@ type Preparing = {
   readonly authority: ComputeAuthority;
   readonly receipt: ComputeReceipt;
   readonly snapshot: ComputeSnapshotManifest | null;
-  /** An agent's own first move. If it fails, its thread is back on this server. */
-  readonly ownMove: boolean;
 };
 
 /**
@@ -62,7 +60,6 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   store: Store,
   id: ComputeOperationId,
   error: ComputeFailure,
-  ownMove = false,
 ) {
   const receipt = (yield* required(yield* store.operations.get(id), "idempotency")).value;
   if (receipt.state !== "reserved" || !receipt.binding || !receipt.threadId) return;
@@ -76,7 +73,7 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
         yield* store.bindings.replace(
           {
             ...status,
-            binding: ownMove ? null : { ...binding, state: "blocked", failure: error },
+            binding: receipt.ownMove ? null : { ...binding, state: "blocked", failure: error },
           },
           row.version,
         ),
@@ -239,7 +236,12 @@ export function bindings(
         : yield* store.bindings.insert(pending),
     );
     yield* written(
-      yield* store.operations.insert({ ...receipt, target, binding: replace ? status : pending }),
+      yield* store.operations.insert({
+        ...receipt,
+        target,
+        binding: replace ? status : pending,
+        ...(actor.kind === "thread" && prior === null ? { ownMove: true } : {}),
+      }),
     );
     return {
       preparing: {
@@ -248,7 +250,6 @@ export function bindings(
         authority,
         receipt,
         snapshot,
-        ownMove: actor.kind === "thread" && prior === null,
       },
     } satisfies { preparing: Preparing };
   });
@@ -325,9 +326,7 @@ export function bindings(
         const error = Option.getOrElse(Exit.findErrorOption(exit), () =>
           failure("unavailable", "workspace"),
         );
-        return store.transaction(
-          abandon(store, receipt.operationId, error, result.preparing.ownMove),
-        );
+        return store.transaction(abandon(store, receipt.operationId, error));
       },
     );
   }, publicResult);
@@ -361,8 +360,7 @@ export function bindings(
             )
           )
             return yield* failure("busy", "job");
-          for (const hold of yield* store.holds.forThread(threadId))
-            yield* releaseAllocation(store, hold);
+          yield* releaseThread(store, threadId);
           const result: ComputeBindingStatus = {
             threadId,
             revision: bindingRevision + 1,

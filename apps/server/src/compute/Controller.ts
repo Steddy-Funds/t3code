@@ -5,7 +5,7 @@ import * as Schedule from "effect/Schedule";
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
 import { abandon, bindings } from "./Bindings.ts";
-import { capacity } from "./Capacity.ts";
+import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
@@ -48,6 +48,8 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
         state: "unknown",
         failure: failure("outcome_unknown"),
       });
+    if (receipt.state === "dispatched" && receipt.verb === "stop" && receipt.target)
+      yield* notStopping(store, receipt.target, "unknown");
   }
   for (const { value: job } of yield* store.jobs.active())
     if (job.state === "dispatching") yield* recordStatus(store, job.jobId, { state: "unknown" });
@@ -80,7 +82,15 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
     ComputeService,
     Effect.gen(function* () {
       const ports = yield* dependencies;
-      yield* ports.store.transaction(recoverPreparations(ports.store)).pipe(publicResult);
+      // One unreadable record must not keep the server, and every thread without a sandbox, down.
+      yield* ports.store.transaction(recoverPreparations(ports.store)).pipe(
+        publicResult,
+        Effect.catch((error) =>
+          Effect.logError("Compute could not read its records of interrupted work", {
+            code: error.code,
+          }),
+        ),
+      );
       const controller = makeController(ports);
       yield* reconcile(ports).pipe(
         Effect.catch((error) =>

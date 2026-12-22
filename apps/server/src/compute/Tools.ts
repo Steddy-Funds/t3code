@@ -39,7 +39,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
 import { childrenProblem, noWayBackProblem, noWayBackText, oneWayProblem } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
-import { NOT_A_SANDBOX } from "./Refusals.ts";
+import { NOT_A_SANDBOX, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -203,7 +203,7 @@ export const computeTools = [
     ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
-        status: service.binding(actor, input),
+        status: Effect.map(service.binding(actor, input), statusForAgent),
         authorized: service.authorized(actor, input),
         savedValues: service.savedValues(actor, input),
         machines: service.machines(actor, input),

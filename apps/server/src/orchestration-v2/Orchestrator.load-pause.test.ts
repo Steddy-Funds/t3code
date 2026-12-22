@@ -668,3 +668,55 @@ it.effect("Force stop on a paused thread ends the pause, so its run is not conti
     ]);
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
+
+it.effect(
+  "settling a paused thread ends the pause and unpauses its containers, and nothing starts later",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:load-pause-settle");
+      const settle = (id: string) =>
+        orchestrator.dispatch({ type: "thread.settle", commandId: CommandId.make(id), threadId });
+      yield* createThread(threadId);
+      yield* userSend(threadId, "active", "start_immediately");
+      const runId = yield* makeRunLive(threadId);
+      yield* agentSend(threadId, "agent follow-up");
+      yield* pause(threadId, runId);
+
+      // As without a pause, a thread whose run has not ended cannot be settled.
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(settle("settle:load-pause:live"))));
+      yield* settleRun(threadId, runId, "interrupted");
+
+      yield* settle("settle:load-pause");
+      const settled = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(settled.thread.settledOverride, "settled");
+      assert.isNull(settled.thread.loadPause ?? null);
+      assert.deepEqual(
+        (yield* outbox(CommandId.make("settle:load-pause"))).filter(
+          ({ type }) => type === "load-pause.cleanup",
+        ),
+        [
+          {
+            type: "load-pause.cleanup",
+            payload: { type: "load-pause.cleanup", containersPaused: containers },
+          },
+        ],
+      );
+      // As without a pause, settling cancels the queued agent message.
+      const ended = ["active:interrupted", "agent follow-up:cancelled"];
+      assert.deepEqual(yield* runState(threadId), ended);
+
+      const clearId = yield* resume(threadId, "thread.load-pause.clear");
+      assert.deepEqual(yield* outbox(clearId), []);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("unsettle:load-pause"),
+        threadId,
+        reason: "user",
+      });
+      assert.equal(yield* drainCleanup, 1);
+      yield* orchestrator.resumeQueuedRuns;
+      assert.deepEqual(yield* Ref.get(yield* Unpaused), [containers]);
+      assert.deepEqual(yield* runState(threadId), ended);
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);

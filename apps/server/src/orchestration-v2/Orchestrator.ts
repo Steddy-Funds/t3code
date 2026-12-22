@@ -6026,6 +6026,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "settled",
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
+            loadPause: null,
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
@@ -6754,7 +6755,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
     // Archiving ends the guest share, so its waiting files go too.
     yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
-    if (command.type === "thread.archive" && thread.loadPause != null) {
+    if (
+      (command.type === "thread.archive" || command.type === "thread.settle") &&
+      thread.loadPause != null
+    ) {
       yield* pushLoadPauseCleanup(command, effects, thread.loadPause, false);
     }
 

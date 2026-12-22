@@ -84,6 +84,8 @@ export interface ComputePolicyPort {
   readonly thisMachine: Effect.Effect<string>;
   readonly resolve: (actor: ComputeActor, threadId: ThreadId) => Result<ComputeAuthority>;
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
+  /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
+  readonly inTurn: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,

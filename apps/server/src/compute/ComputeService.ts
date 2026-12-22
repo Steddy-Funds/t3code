@@ -35,6 +35,7 @@ import type {
   ComputeReleaseInput,
   ComputeContinued,
   ComputeContinueInput,
+  ComputeMoveInput,
   ComputeReplaceInput,
   ComputeRevokeInput,
   ComputeRunInput,
@@ -166,6 +167,10 @@ export class ComputeService extends Context.Service<
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
+    /** Asks for a move, which goes on by itself, also after a restart, or takes one back. */
+    readonly move: Call<ComputeMoveInput, ComputeBindingStatus>;
+    /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
+    readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /**
      * Binds a thread whose sandbox is gone to another one, with its last snapshot. `busy` while the
      * old one still runs. `not_found` without a snapshot: then `bind` from a commit.

@@ -57,6 +57,7 @@ export function computeHandlers(
     [WS_METHODS.computeSnapshot]: handle(compute.snapshot),
     [WS_METHODS.computeOffload]: handle(compute.offload),
     [WS_METHODS.computeReplace]: handle(compute.replace),
+    [WS_METHODS.computeMove]: handle(compute.move),
     [WS_METHODS.computeRunRecord]: handle(compute.runRecord),
   };
 }

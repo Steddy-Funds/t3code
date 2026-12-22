@@ -184,6 +184,16 @@ const make = Effect.gen(function* () {
     return { ...authority, grants };
   });
 
+  const inTurn = (threadId: ThreadId) =>
+    threads
+      .getThreadRecords(threadId, ["runs"], {
+        runStatuses: ["preparing", "starting", "running", "waiting"],
+      })
+      .pipe(
+        Effect.map(({ runs }) => runs.length > 0),
+        Effect.mapError(() => failure("unavailable", "storage")),
+      );
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -266,6 +276,7 @@ const make = Effect.gen(function* () {
     thisMachine,
     resolve,
     grantScope,
+    inTurn,
     machines,
     authorize: authorizeOperation,
   });

@@ -82,9 +82,21 @@ export function computeInstructions(context: ComputeSessionContext) {
 export const newsText = (context: ComputeSessionContext) =>
   [continuedText(context), endedJobsText(context)].filter(Boolean).join("\n\n");
 
-function continuedText({ binding, continued }: ComputeSessionContext) {
+function continuedText({ continued, binding, sandboxName, hostName }: ComputeSessionContext) {
   if (!continued) return "";
   const { savedAtMs, withheldCount, refsLeft } = continued;
+  const withheld = withheldCount
+    ? `${withheldCount} files were left out because their names suggest credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
+    : "";
+  if (continued.planned)
+    return [
+      `T3 moved this thread to another sandbox: ${sandboxName ?? "a new one"} (${binding.provider}${hostName ? `, on ${hostName}` : ""}). Its files, commits, local branches and stashes came along, uncommitted changes included. They are now in ${binding.roots.join(", ")}, wherever they were before.`,
+      "Every command and service of the old one has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+      withheld,
+      "Install and start again what you still need.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
@@ -95,9 +107,7 @@ function continuedText({ binding, continued }: ComputeSessionContext) {
     refsLeft
       ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
       : "",
-    withheldCount
-      ? `${withheldCount} files were left out because their names suggest credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
-      : "",
+    withheld,
     "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
   ]
     .filter(Boolean)
@@ -122,5 +132,5 @@ function endedJobsText({ endedJobs }: ComputeSessionContext) {
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn, because T3 or the sandbox restarted or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn, because T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
 }

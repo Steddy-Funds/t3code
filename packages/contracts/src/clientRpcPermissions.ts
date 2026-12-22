@@ -88,6 +88,7 @@ const computeRpcScopes = {
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeOffload]: computeOperationScopes.offload,
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
+  [WS_METHODS.computeMove]: computeOperationScopes.replace,
   [WS_METHODS.computeRunRecord]: [AuthOrchestrationReadScope],
 } as const satisfies { readonly [M in `compute.${string}`]: ComputeScopes };
 

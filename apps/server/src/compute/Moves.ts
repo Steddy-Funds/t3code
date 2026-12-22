@@ -1,0 +1,315 @@
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeCaptureResult,
+  ComputeFailure,
+  ComputeMove,
+  ComputeMoveInput,
+  ComputeSandboxTarget,
+  ComputeStartProblem,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
+
+import { readChoices } from "./Allowance.ts";
+import type { bindings } from "./Bindings.ts";
+import type { capacity } from "./Capacity.ts";
+import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeService } from "./ComputeService.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
+import {
+  failure,
+  openThread,
+  operationId,
+  publicResult,
+  readBinding,
+  ref,
+  sameTarget,
+  sandboxScope,
+  written,
+} from "./Core.ts";
+import type { jobs } from "./Jobs.ts";
+import { isQuiet } from "./Reclaim.ts";
+import type { ControllerPorts } from "./Routing.ts";
+import type { ComputeStartFailure, starts } from "./Start.ts";
+import { checkBound, isGone } from "./WorkspaceAccess.ts";
+
+type Unsaved = NonNullable<ComputeMove["unsaved"]>;
+type Failed = { readonly problem: ComputeStartProblem; readonly unsaved?: Unsaved };
+
+const notSaved = (unsaved?: Unsaved): { readonly failed: Failed } => ({
+  failed: { problem: { reason: "copy" }, ...(unsaved && { unsaved }) },
+});
+
+const problemOf = (error: ComputeStartFailure | ComputeFailure | ComputeStoreError): Failed => {
+  if (error._tag === "ComputeStartFailure")
+    return { problem: error.start.problem ?? { reason: "other" } };
+  if (error._tag === "ComputeFailure" && error.code === "snapshot_mismatch")
+    return { problem: { reason: "copy" } };
+  const silent = error._tag === "ComputeFailure" && error.code === "unavailable";
+  return { problem: { reason: silent ? "no_answer" : "other" } };
+};
+
+/**
+ * Moves a thread to another sandbox while its own still runs. The new one is made and the files are
+ * saved before anything ends. The thread changes over only if nothing happened since the snapshot,
+ * so nothing is lost and nobody has to agree to a loss.
+ */
+export function moves(
+  ports: ControllerPorts,
+  { makeBeside, endLater, giveUp }: ReturnType<typeof starts>,
+  { moveTo }: Pick<ReturnType<typeof bindings>, "moveTo">,
+  { stop }: Pick<ReturnType<typeof capacity>, "stop">,
+  { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
+  capture: ComputeService["Service"]["capture"],
+) {
+  const { store, policy } = ports;
+  const running = new Map<ThreadId, Fiber.Fiber<void>>();
+
+  const settled = Effect.fn("ComputeService.settled")(function* (threadId: ThreadId) {
+    const changing = Effect.gen(function* () {
+      const { binding } = (yield* readBinding(store, threadId)).status;
+      // A subagent in the same files waits as well.
+      return (
+        binding !== null &&
+        (yield* store.bindings.forTarget(binding.target.targetId)).some(
+          ({ value }) =>
+            value.binding?.state === "replacing" &&
+            value.binding.workspaceId === binding.workspaceId,
+        )
+      );
+    });
+    yield* changing.pipe(
+      Effect.repeat({ while: (still) => still, schedule: Schedule.spaced("250 millis") }),
+    );
+  }, publicResult);
+
+  /** The move and where the thread is, or null once it was taken back or the thread left. */
+  const current = Effect.fn("ComputeMoves.current")(function* (threadId: ThreadId, id: string) {
+    const { row, status } = yield* readBinding(store, threadId);
+    const { binding, move } = status;
+    return row && binding?.state === "bound" && move?.clientRequestId === id && !move.problem
+      ? { row, status, binding, move }
+      : null;
+  });
+
+  const update = (threadId: ThreadId, id: string, patch: Partial<ComputeMove> | null) =>
+    store.transaction(
+      Effect.gen(function* () {
+        const found = yield* current(threadId, id);
+        if (!found) return;
+        const { move: _, ...rest } = found.status;
+        yield* written(
+          yield* store.bindings.replace(
+            patch ? { ...rest, move: { ...found.move, ...patch } } : rest,
+            found.row.version,
+          ),
+        );
+      }),
+    );
+
+  const save = Effect.fn("ComputeMoves.save")(function* (
+    actor: ComputeActor,
+    { threadId, revision: bindingRevision }: ComputeBinding,
+  ) {
+    const clientRequestId = operationId();
+    const saved = yield* capture(actor, { threadId, bindingRevision, clientRequestId }).pipe(
+      Effect.timeoutOrElse({
+        duration: "10 minutes",
+        orElse: () => Effect.fail(failure("unavailable", "channel")),
+      }),
+      Effect.result,
+    );
+    if (Result.isFailure(saved)) {
+      const { code } = saved.failure;
+      if (code === "unavailable") return yield* saved.failure;
+      return notSaved(code === "approval_required" ? "approval" : undefined);
+    }
+    const result: ComputeCaptureResult = saved.success;
+    if (result.kind !== "captured") return notSaved("approval");
+    if (result.snapshot.refsLeft) return notSaved("refs");
+    return { snapshotDigest: result.snapshot.digest };
+  });
+
+  /** Moves the thread once its turn is over. Answers why it could not. */
+  const attempt = Effect.fn("ComputeMoves.attempt")(function* (
+    threadId: ThreadId,
+    id: string,
+    made: (target: ComputeSandboxTarget) => void,
+  ) {
+    const actor = { kind: "thread", threadId } as const;
+    while (true) {
+      const found = yield* current(threadId, id);
+      if (!found) return null;
+      yield* openThread(store, threadId);
+      const { binding, move } = found;
+      // The thread's next message goes on in a new one by itself.
+      if (yield* isGone(store, binding)) {
+        yield* update(threadId, id, null);
+        return null;
+      }
+      if (!(yield* isQuiet(ports, binding))) {
+        if (move.stage !== "waiting") yield* update(threadId, id, { stage: "waiting" });
+        yield* Effect.sleep("1 second");
+        continue;
+      }
+      // What can't be saved is known before a sandbox is made or a command ends.
+      const first = yield* save(actor, binding);
+      if ("failed" in first) return first;
+      const { to } = move;
+      if (to.kind === "new") yield* update(threadId, id, { stage: "creating" });
+      const target =
+        to.kind === "sandbox"
+          ? to.target
+          : yield* makeBeside(threadId, to.adapterId, binding.target).pipe(
+              Effect.tap((target) => Effect.sync(() => made(target))),
+              Effect.map(ref),
+            );
+      if (!(yield* current(threadId, id))) return null;
+      if (!(yield* isQuiet(ports, binding))) continue;
+      yield* update(threadId, id, { stage: "copying" });
+      yield* endJobs(
+        (yield* store.jobs.forTarget(binding.target.targetId)).filter(
+          ({ value }) => value.workspaceId === binding.workspaceId,
+        ),
+      );
+      const quietSinceMs = yield* Clock.currentTimeMillis;
+      const last = yield* save(actor, binding);
+      if ("failed" in last) return last;
+      const moved = yield* moveTo(actor, {
+        threadId,
+        clientRequestId: operationId(),
+        bindingRevision: binding.revision,
+        target,
+        quietSinceMs,
+        ...last,
+      }).pipe(
+        Effect.as(true),
+        // Someone went on or saved in the old one meanwhile. That comes along on the next try.
+        Effect.catchIf(
+          ({ code, reason }) =>
+            (code === "busy" && reason === "workspace") ||
+            (code === "snapshot_mismatch" && reason === "digest"),
+          () => Effect.succeed(false),
+        ),
+      );
+      if (moved) return { left: binding };
+      yield* Effect.sleep("1 second");
+    }
+  });
+
+  /** Another thread there may have work that is not saved. Then it ends once nobody needs it. */
+  const stopOld = Effect.fn("ComputeMoves.stopOld")(function* (
+    threadId: ThreadId,
+    { target, workspaceId }: ComputeBinding,
+  ) {
+    const others = yield* store.bindings.forTarget(target.targetId);
+    if (others.some(({ value }) => value.binding?.workspaceId !== workspaceId)) return;
+    yield* stop(
+      { kind: "thread", threadId },
+      { threadId, target: ref(target), clientRequestId: operationId() },
+    );
+  });
+
+  const perform = Effect.fn("ComputeMoves.perform")(function* (threadId: ThreadId, id: string) {
+    let made: ComputeSandboxTarget | null = null;
+    let used = false;
+    yield* Effect.gen(function* () {
+      const result = yield* attempt(threadId, id, (target) => {
+        made = target;
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not move a thread to another sandbox", { threadId, error }).pipe(
+            Effect.as({ failed: problemOf(error) }),
+          ),
+        ),
+      );
+      if (!result) return;
+      if ("failed" in result) return yield* update(threadId, id, result.failed);
+      used = true;
+      yield* giveUp(threadId).pipe(Effect.ignore);
+      yield* stopOld(threadId, result.left).pipe(
+        Effect.catch((error) =>
+          Effect.logInfo("The sandbox a thread moved out of was not stopped", { threadId, error }),
+        ),
+      );
+    }).pipe(
+      Effect.ensuring(
+        Effect.suspend(() => (made && !used ? endLater(threadId, made) : Effect.void)),
+      ),
+      Effect.catch((error) => Effect.logWarning("A move has stopped", { threadId, error })),
+      Effect.ensuring(Effect.sync(() => running.delete(threadId))),
+    );
+  });
+
+  const begin = Effect.fnUntraced(function* (threadId: ThreadId, id: string) {
+    if (!running.has(threadId))
+      running.set(threadId, yield* perform(threadId, id).pipe(Effect.forkDetach));
+  });
+
+  const move = Effect.fn("ComputeService.move")(function* (
+    actor: ComputeActor,
+    { threadId, bindingRevision, clientRequestId, to }: ComputeMoveInput,
+  ) {
+    const authority = yield* policy.resolve(actor, threadId);
+    if (!to) {
+      const { status, taken } = yield* store.transaction(
+        Effect.gen(function* () {
+          const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+          if (!row || !status.move) return { status, taken: false };
+          if (status.binding?.state === "replacing") return yield* failure("busy", "workspace");
+          const { move: _, ...rest } = status;
+          yield* written(yield* store.bindings.replace(rest, row.version));
+          return { status: rest, taken: true };
+        }),
+      );
+      const fiber = taken && running.get(threadId);
+      if (fiber) yield* Fiber.interrupt(fiber);
+      return status;
+    }
+    const known =
+      to.kind === "sandbox" ||
+      (yield* readChoices(store))?.choices.some(
+        ({ adapter }) => adapter.adapterId === to.adapterId,
+      );
+    const requestedAtMs = yield* Clock.currentTimeMillis;
+    const status = yield* store.transaction(
+      Effect.gen(function* () {
+        yield* openThread(store, threadId);
+        const binding = yield* checkBound(ports, authority, bindingRevision);
+        if (
+          !known ||
+          !sandboxScope(authority, binding.target, "replace") ||
+          (to.kind === "sandbox" && !sandboxScope(authority, to.target, "bind"))
+        )
+          return yield* failure("denied", "grant");
+        if (to.kind === "sandbox" && sameTarget(to.target, binding.target))
+          return yield* failure("invalid_request", "workspace");
+        const { row, status } = yield* readBinding(store, threadId);
+        if (!row || status.move?.clientRequestId === clientRequestId) return status;
+        if (status.move && !status.move.problem) return yield* failure("busy", "workspace");
+        const next: ComputeBindingStatus = {
+          ...status,
+          move: { clientRequestId, to, requestedAtMs, stage: "waiting" },
+        };
+        yield* written(yield* store.bindings.replace(next, row.version));
+        return next;
+      }),
+    );
+    if (status.move && !status.move.problem) yield* begin(threadId, status.move.clientRequestId);
+    return status;
+  }, publicResult);
+
+  /** Goes on with the moves an earlier run of the server left. */
+  const resume = Effect.gen(function* () {
+    for (const { value } of yield* store.bindings.active())
+      if (value.move && !value.move.problem)
+        yield* begin(value.threadId, value.move.clientRequestId);
+  }).pipe(publicResult);
+
+  return { move, settled, resume };
+}

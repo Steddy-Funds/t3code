@@ -1,4 +1,5 @@
 import type {
+  ComputeBinding,
   ComputeJobId,
   ComputeSandboxTarget,
   ComputeTargetRef,
@@ -98,6 +99,31 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
       value.jobId === undefined &&
       value.target !== undefined &&
       sameTarget(value.target, target),
+  );
+});
+
+/**
+ * Whether nobody works in a thread's workspace. With `sinceMs`, that also nobody has since then: a
+ * snapshot begun at that time has everything.
+ */
+export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  { target, workspaceId }: ComputeBinding,
+  sinceMs?: number,
+) {
+  // A subagent can work in the same files.
+  for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
+    if (value.binding?.workspaceId !== workspaceId) continue;
+    const { threadId } = value;
+    if ((yield* store.runs.active(threadId)) || (yield* policy.inTurn(threadId))) return false;
+    if (sinceMs === undefined) continue;
+    if ((yield* store.operations.sentSince(threadId, sinceMs)).length > 0) return false;
+  }
+  return (
+    sinceMs === undefined ||
+    !(yield* store.jobs.forTarget(target.targetId)).some(
+      ({ value }) => value.workspaceId === workspaceId,
+    )
   );
 });
 

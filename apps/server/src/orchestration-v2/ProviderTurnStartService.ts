@@ -970,6 +970,7 @@ export const layer: Layer.Layer<
       captureStartingRun: (run: OrchestrationV2Run) => void,
     ) {
       const { runId, threadId } = input;
+      yield* compute.settled(threadId);
       // Before the run: a thread that has left its sandbox marked what must not run here by then.
       const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);

@@ -41,6 +41,7 @@ import {
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
+import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
@@ -55,7 +56,11 @@ import {
 type StartFromParent = Omit<ComputeBindInput, "source"> & {
   readonly parentSnapshot: ComputeDigest;
 };
-type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent;
+/** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
+type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
+  readonly quietSinceMs: number;
+};
+type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent | PlannedMove;
 
 type Preparing = {
   readonly next: ComputeBinding;
@@ -66,6 +71,7 @@ type Preparing = {
   readonly snapshot: ComputeSnapshotManifest | null;
   /** The thread worked in a sandbox that has ended. */
   readonly after: ComputeBindingStatus | null;
+  readonly planned: boolean;
 };
 
 /** The thread keeps its branch in another sandbox, without the work of this one. */
@@ -316,7 +322,13 @@ export function bindings(
       // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
       if (prior.snapshotDigest !== input.snapshotDigest)
         return yield* failure("snapshot_mismatch", "digest");
-      if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
+      if ("quietSinceMs" in input) {
+        // Taken back, or ended, which leaves nothing to plan.
+        if (over || !status.move || status.move.problem)
+          return yield* failure("stale_binding", "workspace");
+        if (!(yield* isQuiet(ports, prior, input.quietSinceMs)))
+          return yield* failure("busy", "workspace");
+      } else if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
         return yield* failure("approval_required", "recovery_gap");
     } else if (
       prior &&
@@ -373,6 +385,7 @@ export function bindings(
           prior && over && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
+        planned: "quietSinceMs" in input,
       },
     } satisfies { preparing: Preparing };
   });
@@ -383,7 +396,7 @@ export function bindings(
     workspace: ComputeWorkspace,
     skillDigest: string | null,
   ) {
-    const { next, revision, authority, receipt, snapshot, after } = state;
+    const { next, revision, authority, receipt, snapshot, after, planned } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
     const { row, status } = yield* readBinding(store, next.threadId, revision);
@@ -399,11 +412,13 @@ export function bindings(
     )
       return yield* failure("denied", "grant");
     yield* verifyAccess(ports, live, next.target);
-    const saved = snapshot && after ? yield* lastSave(store, after) : null;
+    const before = planned ? status : after;
+    const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
-    const continued = after && {
+    const continued = before && {
       ...from,
+      ...(planned && { planned: true as const }),
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
@@ -450,7 +465,9 @@ export function bindings(
               : yield* failure("snapshot_mismatch", "digest");
         if (
           !matchesWorkspace(next, workspace) ||
-          (snapshot && snapshot.digest !== workspace.snapshotDigest)
+          (snapshot && snapshot.digest !== workspace.snapshotDigest) ||
+          // The sandbox it would leave still has them.
+          (state.planned && workspace.refsLost)
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
@@ -548,6 +565,7 @@ export function bindings(
     bind: bindOrReplace,
     startFromParent: bindOrReplace,
     replace: bindOrReplace,
+    moveTo: bindOrReplace,
     continueIn,
     leave,
     unbind,

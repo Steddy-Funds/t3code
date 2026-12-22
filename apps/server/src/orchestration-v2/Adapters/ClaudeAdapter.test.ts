@@ -4034,6 +4034,79 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const attachedContext =
+    '<t3_context version="1">\n<context id="c1">\nLook at @a.md\n</context>\n</t3_context>';
+
+  it.effect("sends attached context in a block before what the person typed", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const quotes = "<assistant_citations>\nSee @b.md\n</assistant_citations>";
+      const typed = "[Review comment: #42; ref=c1] Fix it as in @c.md";
+      const text = `${typed}\n\n${quotes}\n\n${attachedContext}`;
+      const attachments = [
+        ChatFileAttachment.make({
+          type: "file",
+          id: ChatAttachmentId.make("attached-context-12345678-1234-1234-1234-123456789abc"),
+          name: "data.csv",
+          mimeType: "text/csv",
+          sizeBytes: 4,
+        }),
+      ];
+      const turn = yield* h.startTurn(text);
+      yield* h.steerTurn(turn, text);
+      yield* h.steerTurn(turn, text, { attachments });
+      const [started, steered, withFile] = h.claude.offers();
+      const attached = { type: "text" as const, text: `${quotes}\n\n${attachedContext}` };
+      assert.deepEqual(started?.message.content, [attached, { type: "text", text: typed }]);
+      assert.deepEqual(steered?.message.content, [attached, { type: "text", text: typed }]);
+      const [first, last, ...rest] = [withFile?.message.content ?? []].flat();
+      assert.deepEqual(first, attached);
+      assert.isTrue(
+        typeof last === "object" && last.type === "text" && last.text.startsWith(typed),
+      );
+      assert.isEmpty(rest);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps a goal's attached context in its block, where it names no file or skill", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const attached = attachedContext.replace("@a.md", "@a.md and $deploy");
+      yield* h.startTurn(`/goal Ship @c.md\n\n${attached}`);
+      assert.equal(
+        h.claude.offers()[0]?.message.content,
+        `/goal Ship @c.md\n\n${attached.replace(/[@$]/g, "$&\u2060")}`,
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps an agent's message as written when it asks for the highest effort", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ installedVersion: "2.1.354" });
+      yield* h.startTurn("Look at @a.md", { createdBy: "agent" });
+      assert.deepEqual(h.claude.offers()[0]?.message.content, [
+        { type: "text", text: "Look at @a.md" },
+        { type: "text", text: "Ultrathink:" },
+      ]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("goes by the Claude Code that is running after an update", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+        installedVersion: "2.1.354",
+      });
+      yield* h.startTurn("Hello.");
+      yield* h.claude.emitAndWait(F.init({ claude_code_version: "2.1.247" }));
+      yield* h.finishTurn();
+      yield* h.startTurn("Look at @a.md", { createdBy: "agent" });
+      const sent = h.claude.offers()[1];
+      assert.equal(sent?.message.content, "Look at @\u2060a.md");
+      assert.isUndefined(sent?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("lets only the typed end of a person's message open files", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({
@@ -11419,7 +11492,8 @@ describe("ClaudeAdapter sandbox threads", () => {
 
   it.effect.each([
     { version: "2.1.289", says: "This thread’s Claude Code is 2.1.289." },
-    { version: "", says: "Claude did not report its version" },
+    { version: "v22.11.0\n2.1.289", says: "This thread’s Claude Code is 2.1.289." },
+    { version: "", says: "Check the Claude path in Settings" },
   ])("starts no Claude Code that says it is '$version'", ({ version, says }) =>
     Effect.gen(function* () {
       const error = yield* startBound(

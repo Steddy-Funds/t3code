@@ -478,7 +478,7 @@ export async function importCommits(
   });
   if (holding.length) {
     // What the file already held is no secret of this sandbox, also where a commit brings it back.
-    const atStart = await headEntries(start, project);
+    const atStart = await headEntries(start, view);
     const before = holding.map(({ file, counts }) => {
       const first = atStart.get(file.path ?? "")?.object;
       return { file, counts, from: first ? [...file.from, first] : file.from };

@@ -57,10 +57,11 @@ export const childWork = (
     const last = yield* lastSave(store, child);
     const hide = hideSavedValues(yield* workspaces.savedValues(threadId));
     const result = (
-      found: Effect.Success<ReturnType<Out["readCommits"]>>,
+      read: Effect.Success<ReturnType<Out["readCommits"]>>,
       branch: string | null,
     ) => {
-      const [problem] = hide.commits(found).problems;
+      const found = hide.commits(read);
+      const [problem] = found.problems;
       const old = !fresh && found.savedAtMs !== undefined && last;
       const notes = [
         ...(old
@@ -74,7 +75,7 @@ export const childWork = (
         ...(branch && { branch: hide.text(branch) }),
         ...(found.uncommitted && { uncommitted: found.uncommitted }),
         ...(problem && {
-          problem: `The child has to change this before its commits can come: ${problemText(problem, hide.commits(found))}`,
+          problem: `The child has to change this before its commits can come: ${problemText(problem, found)}`,
         }),
         ...(notes.length > 0 && { note: notes.join(" ") }),
       };

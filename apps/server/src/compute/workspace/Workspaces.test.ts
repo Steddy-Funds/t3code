@@ -1465,6 +1465,15 @@ it.effect("lets a file keep a saved value the project already had there, but not
       const commit = commitAll(root, "once more");
       const held = { rule: "withheld_file" as const, savedValue: "NPM_TOKEN" };
       assert.deepEqual((yield* bring()).problems, [{ ...held, commit, path: "bulk.bin" }]);
+
+      // An offloaded job can start from a commit that only the sandbox has.
+      write(root, "bulk.bin", `more\n${token}\n${token}\n`);
+      commitAll(root, "a job's");
+      const left = snapshotOf(yield* workspaces.capture(access, {}));
+      const own = "t3-offload/thread";
+      const job = { threadId, bindingRevision: 1, own, apply: false, packed: true };
+      const { problems: none } = yield* workspaces.commits(left, { ...job, start: commit });
+      assert.deepEqual(none, []);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

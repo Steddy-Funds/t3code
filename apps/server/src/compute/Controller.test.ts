@@ -4673,6 +4673,10 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
     state.leftOut = [{ root: 0, path: "big.bin", reason: "size", sizeBytes: 1 }];
     const partly = yield* bring(large);
     assert.include(partly.problem, "big.bin");
+    state.leftOut = [{ root: 0, path: "key.txt", reason: "name", savedValue: "KEY" }];
+    const holding = yield* bring(large);
+    assert.include(holding.problem, "key.txt (KEY)");
+    assert.notInclude(holding.problem, "Print");
     state.leftOut = [];
     state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
     assert.include((yield* bring(large)).problem, "2 GB");

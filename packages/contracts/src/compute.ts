@@ -164,6 +164,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
    * `unsaved`: the sandbox whose work only its machine can save.
    */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
+  /** With `running`: some are past their time, and only a person can say that those are gone. */
+  overdue: Schema.optionalKey(Schema.Literal(true)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
@@ -372,6 +374,8 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** A linked machine counts that already, and this one's limit is 0 until a person sets it. */
+        movedAway: Schema.optionalKey(Schema.Literal(true)),
         /** As for everything, with its own month. Absent: it starts again when everything does. */
         monthlyFromMs: Schema.optionalKey(NonNegativeInt),
         countsFromMs: Schema.optionalKey(NonNegativeInt),
@@ -416,6 +420,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
+  /** When its provider last listed it here. */
+  listedAtMs: Schema.optionalKey(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   cost: ComputeReuseCost,
@@ -892,6 +898,8 @@ export const ComputeProviderState = Schema.Literals([
   "not_allowed",
   /** The link to its machine has ended. */
   "not_linked",
+  /** Its machine was linked again after that, which an administrator has to confirm. */
+  "new_link",
   "no_answer",
   // An app that doesn't know a later state still shows the provider.
 ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("no_answer" as const)));
@@ -936,6 +944,8 @@ export const ComputeProviderEntry = Schema.Struct({
   running: NonNegativeInt,
   /** Of a linked machine that answers. */
   lent: Schema.optionalKey(ComputeLentProviders),
+  /** How many of those are past their time. */
+  overdue: Schema.optionalKey(PositiveInt),
   /** Only for administrators. */
   setup: Schema.optionalKey(
     Schema.Struct({
@@ -948,6 +958,8 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** A linked machine counts what was spent. */
+      movedAway: Schema.optionalKey(Schema.Literal(true)),
       /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
       monthlyFromMs: Schema.optionalKey(NonNegativeInt),
       renewsAtMs: Schema.optionalKey(PositiveInt),
@@ -989,6 +1001,8 @@ export const ComputeProviders = Schema.Struct({
             provider: ComputeProvider,
             name: Id,
             usedMicros: PositiveInt,
+            /** The linked machine it was on. Only that one can count it. */
+            environmentId: Schema.optionalKey(EnvironmentId),
           }),
         ),
       ),

@@ -16413,10 +16413,10 @@
   "c4e68ca143d1cb28": "Byt konto",
   "d356add77d113720": "Koppla från",
   "ad6392ce4488c5dc": "Använd befintligt CLI",
-  "eaa58299394bedb1": [
+  "9936611cdb77086c": [
     "En administratör för ",
     ["machine"],
-    " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”."
+    " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”. Det visas när en leverantör har lagts till där."
   ],
   "a7c971fa72a5be93": "T3 Connect-enheter",
   "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
@@ -24541,6 +24541,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "Bekräfta…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -25619,6 +25620,7 @@
   "d8c3e5c650d93e02": "Pusha dem först",
   "f5be9300a44952d7": "Hämta dem först",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Skulle ha stoppats ", ["time"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
   "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],
   "478c57c99bcac1a1": "Sandlådans förberedelse",
@@ -25887,6 +25889,7 @@
   "d4e24aeac2602b89": "Så installerar du",
   "c29443cf02d905d6": "Skaffa en nyckel",
   "efaff85d7c31ee42": "Ta bort utan att spara",
+  "c9f484bacc8c5dfb": "Ingen körs, ta bort",
   "a8bace16c3342056": "Stoppa dem och ta bort",
   "a4581b9283039748": "Var nya trådar startar utan sandlåda.",
   "83d8b9f8fb73587d": "Storlekar",
@@ -25917,6 +25920,17 @@
   "1715c10ed87db238": "per timme",
   "aeb26bf6fcbadb8b": "Ersätt nyckel",
   "7a1900b7ac10f58e": ["Öppna ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code fortsätter be ",
+    ["provider"],
+    " att stoppa. Tills dess kan det kosta mer än din gräns."
+  ],
+  "18bc56ba6c6d0cf3": "Är det fortfarande samma maskin?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " länkades igen efter att den tidigare länken hade upphört. När du bekräftar skapas nya sandlådor där igen, med en kopia av projektet."
+  ],
+  "cd5c741d08cd08f6": "Använd den nya länken",
   "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
   "10de80333e2a5a33": [
     "Stänger av ",
@@ -25930,6 +25944,11 @@
   "0fff8c7fe6a2a1af": "Ingen leverantör där har ”Skapa utan att fråga” på.",
   "2667e47a2ed9f8c6": "Av",
   "65b2bd09ed92bcab": ["Ta bort ", ["provider"], "?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code kunde inte se att sandlådorna vars tid är ute har stoppats. Kontrollera hos ",
+    ["provider"],
+    " att ingen av dem körs. Efter detta kan T3 Code inte stoppa dem."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -25990,6 +26009,16 @@
   "94bc15c79340d20d": "Ingen storlek är på",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandlåda har gått över sin tid"],
+        "other": [["overdue"], " sandlådor har gått över sin tid"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Nyckeln har gått ut eller återkallats",
   "6ac112d1fd762a45": "Utloggad",
   "57a22d22bafcb893": "Inget svar",
@@ -25998,6 +26027,7 @@
   "bcf5d2b8ea0f4f9f": "Behöver en inställning",
   "7c36d8e222819bc2": "Inte tillåten där än",
   "8e7d2778e922e4a0": "Inte länkad längre",
+  "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",
   "f8c04ba60d19c928": "Inget har ändrats: den maskinen har inte tillåtit den här än. Tillåt den där i Inställningar → Beräkningskraft, under ”Används av”, och försök igen.",
   "fc0e6bf75fecc019": "Inget har ändrats: det som använts här ryms inte inom den andra maskinens gräns. Sänk gränsen här till det som använts, höj gränsen där med skillnaden och försök igen.",
   "98136af50f89d07a": "Inget har ändrats: utgiftsgränserna på den maskinen har löpt ut.",

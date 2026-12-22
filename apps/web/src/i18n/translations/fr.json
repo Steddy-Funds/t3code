@@ -16577,10 +16577,10 @@
   "c4e68ca143d1cb28": "Changer de compte",
   "d356add77d113720": "Déconnecter",
   "ad6392ce4488c5dc": "Utiliser la CLI existante",
-  "eaa58299394bedb1": [
+  "9936611cdb77086c": [
     "Un administrateur de ",
     ["machine"],
-    " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par »."
+    " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par ». Cela apparaît dès qu’un fournisseur y est ajouté."
   ],
   "a7c971fa72a5be93": "Appareils T3 Connect",
   "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
@@ -24821,6 +24821,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "Confirmer…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -25926,6 +25927,7 @@
   "d8c3e5c650d93e02": "Les pousser d’abord",
   "f5be9300a44952d7": "Les récupérer d’abord",
   "29bdcddd899ad270": ["Réservé par un fil jusqu’au ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Aurait dû s’arrêter : ", ["time"]],
   "04278b7bc6735998": "Ce bac à sable est sur le point de s’arrêter.",
   "528118b3d676901f": ["Au plus ", ["total"], " : ", ["hourly"], " par heure jusqu’au ", ["until"]],
   "478c57c99bcac1a1": "Préparation du bac à sable",
@@ -26192,6 +26194,7 @@
   "d4e24aeac2602b89": "Comment l’installer",
   "c29443cf02d905d6": "Obtenir une clé",
   "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "c9f484bacc8c5dfb": "Aucun ne tourne, retirer",
   "a8bace16c3342056": "Les arrêter et retirer",
   "a4581b9283039748": "Où démarrent les nouveaux fils sans bac à sable.",
   "83d8b9f8fb73587d": "Tailles",
@@ -26222,6 +26225,17 @@
   "1715c10ed87db238": "par heure",
   "aeb26bf6fcbadb8b": "Remplacer la clé",
   "7a1900b7ac10f58e": ["Ouvrir ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code continue de demander l’arrêt à ",
+    ["provider"],
+    ". D’ici là, cela peut coûter plus que votre limite."
+  ],
+  "18bc56ba6c6d0cf3": "Est-ce toujours la même machine ?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " a été associée de nouveau après la fin de l’association précédente. Dès que vous confirmez, de nouveaux bacs à sable y sont de nouveau créés, avec une copie du projet."
+  ],
+  "cd5c741d08cd08f6": "Utiliser la nouvelle association",
   "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
   "10de80333e2a5a33": [
     "Désactive ",
@@ -26235,6 +26249,11 @@
   "0fff8c7fe6a2a1af": "Aucun fournisseur n’y a « Créer sans demander » activé.",
   "2667e47a2ed9f8c6": "Désactivé",
   "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code n’a pas pu voir que les bacs à sable dont le temps est écoulé se sont arrêtés. Vérifiez chez ",
+    ["provider"],
+    " qu’aucun ne tourne. Ensuite, T3 Code ne pourra plus les arrêter."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26299,6 +26318,16 @@
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " bac à sable a dépassé son temps"],
+        "other": [["overdue"], " bacs à sable ont dépassé leur temps"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",
@@ -26307,6 +26336,7 @@
   "bcf5d2b8ea0f4f9f": "Un réglage est nécessaire",
   "7c36d8e222819bc2": "Pas encore autorisée là-bas",
   "8e7d2778e922e4a0": "N’est plus associé",
+  "cb25955b13a0cdf1": "Associé de nouveau, pas encore confirmé",
   "f8c04ba60d19c928": "Rien n’a changé : cette machine-là n’a pas encore autorisé celle-ci. Autorisez-la là-bas dans Paramètres → Calcul, sous « Utilisé par », puis réessayez.",
   "fc0e6bf75fecc019": "Rien n’a changé : ce qui a été dépensé ici ne tient pas dans la limite de l’autre machine. Abaissez la limite d’ici à ce qui est dépensé, relevez celle de là-bas de la différence, puis réessayez.",
   "98136af50f89d07a": "Rien n’a changé : les limites de dépenses de l’autre machine ont pris fin.",

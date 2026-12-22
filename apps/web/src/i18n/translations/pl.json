@@ -17911,10 +17911,10 @@
   "c4e68ca143d1cb28": "Zmień konto",
   "d356add77d113720": "Rozłącz",
   "ad6392ce4488c5dc": "Użyj istniejącego CLI",
-  "eaa58299394bedb1": [
+  "9936611cdb77086c": [
     "Administrator ",
     ["machine"],
-    " musi zezwolić na ten komputer: tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”."
+    " musi zezwolić na ten komputer: tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”. Sekcja pojawia się, gdy zostanie tam dodany dostawca."
   ],
   "a7c971fa72a5be93": "Urządzenia T3 Connect",
   "9cadf972da80c2d7": ["Unieważnić ", ["name"], "?"],
@@ -26435,6 +26435,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "Potwierdź…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -27552,6 +27553,7 @@
   "d8c3e5c650d93e02": "Najpierw wypchnij",
   "f5be9300a44952d7": "Najpierw pobierz",
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
@@ -27846,6 +27848,7 @@
   "d4e24aeac2602b89": "Jak zainstalować",
   "c29443cf02d905d6": "Zdobądź klucz",
   "efaff85d7c31ee42": "Usuń bez zapisywania",
+  "c9f484bacc8c5dfb": "Żadna nie działa, usuń",
   "a8bace16c3342056": "Zatrzymaj je i usuń",
   "a4581b9283039748": "Gdzie zaczynają się nowe wątki bez piaskownicy.",
   "83d8b9f8fb73587d": "Rozmiary",
@@ -27876,6 +27879,17 @@
   "1715c10ed87db238": "za godzinę",
   "aeb26bf6fcbadb8b": "Zastąp klucz",
   "7a1900b7ac10f58e": ["Otwórz ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code nadal prosi ",
+    ["provider"],
+    " o zatrzymanie. Do tego czasu koszt może przekroczyć Twój limit."
+  ],
+  "18bc56ba6c6d0cf3": "Czy to nadal ten sam komputer?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    ": powiązano ponownie po zakończeniu poprzedniego powiązania. Po potwierdzeniu znów będą tam tworzone nowe piaskownice, z kopią projektu."
+  ],
+  "cd5c741d08cd08f6": "Użyj nowego powiązania",
   "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
   "10de80333e2a5a33": [
     "Wyłącza tutaj: ",
@@ -27889,6 +27903,11 @@
   "0fff8c7fe6a2a1af": "Żaden dostawca nie ma tam włączonego „Tworzenia bez pytania”.",
   "2667e47a2ed9f8c6": "Wył.",
   "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code nie widzi, aby piaskownice po upływie czasu się zatrzymały. Sprawdź w ",
+    ["provider"],
+    ", czy żadna z nich nie działa. Potem T3 Code nie będzie mógł ich zatrzymać."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -27951,6 +27970,18 @@
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " piaskownica przekroczyła swój czas"],
+        "few": [["overdue"], " piaskownice przekroczyły swój czas"],
+        "many": [["overdue"], " piaskownic przekroczyło swój czas"],
+        "other": [["overdue"], " piaskownicy przekroczyło swój czas"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",
@@ -27959,6 +27990,7 @@
   "bcf5d2b8ea0f4f9f": "Wymaga jednego ustawienia",
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
   "8e7d2778e922e4a0": "Już niepowiązane",
+  "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",
   "f8c04ba60d19c928": "Nic się nie zmieniło: tamten komputer jeszcze nie zezwolił na ten. Zezwól na niego tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”, i spróbuj ponownie.",
   "fc0e6bf75fecc019": "Nic się nie zmieniło: kwota wydana tutaj nie mieści się w limicie tamtego komputera. Obniż tutejszy limit do wydanej kwoty, podnieś tamten o różnicę i spróbuj ponownie.",
   "98136af50f89d07a": "Nic się nie zmieniło: limity wydatków na tamtym komputerze wygasły.",

@@ -395,6 +395,12 @@ it("shows a sandbox at a linked machine's provider once, from the server that ca
     const shown = () =>
       registry.get(fleet).sandboxes.map(({ environmentId, state }) => [environmentId, state]);
     expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt).toBeUndefined();
+    // Without administrator access there, the machine that pays stops it.
+    const { budget: _, ...sandboxes } = row({ threadIds: ["thread"] }).value;
+    registry.set(listed[borrower]!, AsyncResult.success(sandboxes as ComputeInventory));
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt?.environmentId).toBe(lender);
     registry.set(away, true);
     expect(shown()).toEqual([[lender, "running"]]);
   } finally {

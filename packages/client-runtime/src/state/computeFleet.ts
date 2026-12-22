@@ -47,6 +47,8 @@ export interface FleetSandbox extends Pick<
   /** The server that manages it, whose threads use it. */
   readonly environmentId: EnvironmentId;
   readonly state: "running" | "idle" | "shared" | "reserved" | "silent" | "starting" | "ended";
+  /** The row of the server that stops it instead, where this connection may not do that here. */
+  readonly stopAt?: FleetSandbox;
   /** How long ago it last reported; null when it never did. */
   readonly seenAgeMs: number | null;
 }
@@ -123,19 +125,26 @@ function fleetSandboxes(
 
 /**
  * Both servers list a sandbox that one made at the other's provider. The one whose threads work in
- * it can save them, so its row stays while that server answers.
+ * it can save them, so its row stays while that server answers. It is stopped there too, unless only
+ * the other one takes this connection for an administrator.
  */
-function withoutTwins(sandboxes: readonly FleetSandbox[]): readonly FleetSandbox[] {
-  const ids = (of: (sandbox: FleetSandbox) => boolean) =>
-    new Set(sandboxes.filter(of).map(({ target }) => target.targetId));
+function withoutTwins(
+  sandboxes: readonly FleetSandbox[],
+  administered: ReadonlySet<EnvironmentId>,
+): readonly FleetSandbox[] {
   const isElsewhere = ({ environmentId, target }: FleetSandbox) =>
     environmentId !== target.environmentId;
-  const lent = ids(({ usedBy }) => usedBy !== undefined);
-  const heard = ids((sandbox) => isElsewhere(sandbox) && sandbox.state !== "silent");
-  return sandboxes.filter((sandbox) => {
+  const byId = (rows: readonly FleetSandbox[]) =>
+    new Map(rows.map((one) => [one.target.targetId, one] as const));
+  const lent = byId(sandboxes.filter(({ usedBy }) => usedBy !== undefined));
+  const heard = byId(sandboxes.filter((one) => isElsewhere(one) && one.state !== "silent"));
+  return sandboxes.flatMap((sandbox) => {
     const { targetId } = sandbox.target;
-    if (sandbox.usedBy !== undefined) return !heard.has(targetId);
-    return !isElsewhere(sandbox) || heard.has(targetId) || !lent.has(targetId);
+    if (sandbox.usedBy !== undefined) return heard.has(targetId) ? [] : [sandbox];
+    const twin = isElsewhere(sandbox) ? lent.get(targetId) : undefined;
+    if (twin === undefined) return [sandbox];
+    if (!heard.has(targetId)) return [];
+    return administered.has(sandbox.environmentId) ? [sandbox] : [{ ...sandbox, stopAt: twin }];
   });
 }
 
@@ -154,6 +163,7 @@ export function createSandboxFleetAtom(options: {
     const sandboxes: FleetSandbox[] = [];
     const budgets: SandboxFleet["budgets"][number][] = [];
     const errors: SandboxFleet["errors"][number][] = [];
+    const administered = new Set<EnvironmentId>();
     let refreshInMs = Number.POSITIVE_INFINITY;
     for (const { environmentId, label } of get(options.serversAtom)) {
       const result = get(options.sandboxes(environmentId));
@@ -174,6 +184,7 @@ export function createSandboxFleetAtom(options: {
       if (awayMs !== null && own.length > 0)
         refreshInMs = Math.min(refreshInMs, AWAY_REFRESH_MS - (awayMs % AWAY_REFRESH_MS));
       sandboxes.push(...own);
+      if ("budget" in last.value) administered.add(environmentId);
       const budget = "budget" in last.value ? last.value.budget : null;
       if (budget !== null && own.length > 0) budgets.push({ label, budget });
     }
@@ -181,7 +192,7 @@ export function createSandboxFleetAtom(options: {
       const timer = setTimeout(() => get.refreshSelf(), refreshInMs);
       get.addFinalizer(() => clearTimeout(timer));
     }
-    return { sandboxes: withoutTwins(sandboxes), budgets, errors };
+    return { sandboxes: withoutTwins(sandboxes, administered), budgets, errors };
   }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("compute:fleet"));
 }
 
@@ -283,8 +294,9 @@ export function fleetSandboxUse(
 }
 
 /** What stopping it does, for the person who is about to. */
-export const fleetSandboxStopNote = ({ threadIds, usedBy }: FleetSandbox, resolve: M) =>
-  usedBy !== undefined
+export const fleetSandboxStopNote = (sandbox: FleetSandbox, resolve: M) => {
+  const { threadIds, usedBy } = sandbox.stopAt ?? sandbox;
+  return usedBy !== undefined
     ? resolve(
         msg`Only ${{ machine: usedBy }} can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide.`,
       )
@@ -295,6 +307,7 @@ export const fleetSandboxStopNote = ({ threadIds, usedBy }: FleetSandbox, resolv
             "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
           ),
         );
+};
 
 /** Above the threads whose work could not be saved, each with its `fleetUnsavedLoss`. */
 export function fleetUnsavedNote({ threads, machine }: ComputeUnsavedWork, resolve: M): string {
@@ -349,7 +362,7 @@ const used = (total: number, available: number) => Math.max(0, total - available
 
 /** Everything else there is to say, a line each. `time` writes a moment as the client does. */
 export function fleetSandboxDetails(
-  { target: { sample, expiresAtMs }, holds, seenAgeMs }: FleetSandbox,
+  { target: { sample, status, expiresAtMs }, holds, seenAgeMs }: FleetSandbox,
   time: (atMs: number) => string,
   resolve: M,
 ): readonly string[] {
@@ -387,7 +400,13 @@ export function fleetSandboxDetails(
           : resolve(msg`Reserved by one thread until ${{ until }}`),
     );
   }
-  if (expiresAtMs) lines.push(resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`));
+  if (expiresAtMs)
+    lines.push(
+      // oxlint-disable-next-line effecttsgo/global-date -- Read as the page is drawn, outside any Effect.
+      expiresAtMs <= Date.now() && status !== "stopped"
+        ? resolve(msg`Should have stopped at ${{ time: time(expiresAtMs) }}`)
+        : resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`),
+    );
   return lines;
 }
 

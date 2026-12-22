@@ -45,7 +45,14 @@ import type { hub } from "./Hub.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView, sandboxesView } from "./Placement.ts";
 import { idleSince } from "./Reclaim.ts";
-import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
+import {
+  afterLink,
+  getAdapter,
+  refresh,
+  route,
+  transport,
+  type ControllerPorts,
+} from "./Routing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
 
 /** What a thread still does while a save takes longer than this gets one more. */
@@ -310,10 +317,9 @@ export function administration(
           yield* written(
             yield* store.targets.replace(
               {
-                ...row.value,
+                ...(relinked ? afterLink(next.provider, row.value) : row.value),
                 channelReady: false,
                 ...(row.value.connection !== "lost" && { connection: "unreachable" }),
-                generation: row.value.generation + (relinked ? 1 : 0),
               },
               row.version,
             ),

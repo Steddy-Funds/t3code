@@ -16684,6 +16684,7 @@
   "cde0a1933c345337": ["Wspólne użycie do ", ["until"], ", najwyżej ", ["price"]],
   "36b9ee9c264e76c4": ["Zarezerwowana przez jeden wątek do ", ["until"], ", najwyżej ", ["price"]],
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
   "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
   "9ce5b65e946b7361": ["do ", ["until"]],
@@ -16889,6 +16890,18 @@
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " piaskownica przekroczyła swój czas"],
+        "few": [["overdue"], " piaskownice przekroczyły swój czas"],
+        "many": [["overdue"], " piaskownic przekroczyło swój czas"],
+        "other": [["overdue"], " piaskownicy przekroczyło swój czas"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",
@@ -16897,6 +16910,7 @@
   "bcf5d2b8ea0f4f9f": "Wymaga jednego ustawienia",
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
   "8e7d2778e922e4a0": "Już niepowiązane",
+  "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",
   "f8c04ba60d19c928": "Nic się nie zmieniło: tamten komputer jeszcze nie zezwolił na ten. Zezwól na niego tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”, i spróbuj ponownie.",
   "fc0e6bf75fecc019": "Nic się nie zmieniło: kwota wydana tutaj nie mieści się w limicie tamtego komputera. Obniż tutejszy limit do wydanej kwoty, podnieś tamten o różnicę i spróbuj ponownie.",
   "98136af50f89d07a": "Nic się nie zmieniło: limity wydatków na tamtym komputerze wygasły.",

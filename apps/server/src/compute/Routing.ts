@@ -1,9 +1,11 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeAdapterId,
   type ComputeFailure,
   type ComputeLentProviders,
   type ComputeOperationId,
+  type ComputeProvider,
   type ComputeRawTarget,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
@@ -25,6 +27,7 @@ import type {
 import {
   failure,
   fingerprint,
+  isOtherLink,
   operationId,
   publicResult,
   required,
@@ -171,6 +174,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     ...target,
     sample: isNew ? { ...sample, receivedAtMs } : last,
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
+    listedAtMs: receivedAtMs,
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
   };
   yield* written(
@@ -180,45 +184,60 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   );
 });
 
-/** Whether the link to the machine that has these sandboxes is over. */
+/** Whether the link to the machine that has these sandboxes is over, also if there is another now. */
 export const isUnlinked = (ports: ControllerPorts, { linkId, environmentId }: ComputeAdapter) =>
   linkId === null
     ? Effect.succeed(false)
     : ports.peers.linkId(environmentId).pipe(
-        Effect.map((now) => now === null),
+        Effect.map((now) => now === null || isOtherLink(now, linkId, ports.peers.renews)),
         Effect.orElseSucceed(() => false),
       );
 
-/** The provider over the present link, where its machine was linked again since it was added. */
+/**
+ * What a new link does to a sandbox made over the earlier one. A machine that lends stops those with
+ * their link. At a provider linked one by one it runs on, and the machine lists it as before.
+ */
+export const afterLink = (provider: ComputeProvider, target: ComputeSandboxTarget) => ({
+  ...target,
+  channelReady: false,
+  generation: target.generation + (provider === COMPUTE_MACHINE ? 1 : 0),
+});
+
+/** Puts a provider on the present link to its machine. */
+export const takeLink = Effect.fn("ComputeController.takeLink")(function* (
+  { store, peers }: ControllerPorts,
+  { adapterId, environmentId, revision }: ComputeAdapter,
+) {
+  const enrolled = yield* peers.enrolled(environmentId, adapterId).pipe(
+    Effect.timeoutOrElse({
+      duration: "5 seconds",
+      orElse: () => Effect.fail(failure("unavailable", "link")),
+    }),
+  );
+  return yield* store.transaction(
+    Effect.gen(function* () {
+      const { value, version } = yield* required(yield* store.adapters.get(adapterId), "provider");
+      if (value.revision !== revision) return value;
+      const next = { ...value, linkId: enrolled.linkId, revision: revision + 1 };
+      yield* written(yield* store.adapters.replace(next, version));
+      for (const row of yield* store.targets.forAdapter(adapterId))
+        yield* written(
+          yield* store.targets.replace(afterLink(value.provider, row.value), row.version),
+        );
+      return next;
+    }),
+  );
+});
+
+/** The provider over the present link, where that renewed the one it was added over. */
 export const relinked = Effect.fn("ComputeController.relinked")(
   function* (ports: ControllerPorts, adapter: ComputeAdapter) {
-    const { adapterId, environmentId, linkId, revision } = adapter;
+    const { environmentId, linkId } = adapter;
     if (linkId === null) return adapter;
     const now = yield* ports.peers.linkId(environmentId);
-    if (now === null || now === linkId) return adapter;
-    const enrolled = yield* ports.peers
-      .enrolled(environmentId, adapterId)
-      .pipe(Effect.timeout("5 seconds"));
-    return yield* ports.store.transaction(
-      Effect.gen(function* () {
-        const { value, version } = yield* required(
-          yield* ports.store.adapters.get(adapterId),
-          "provider",
-        );
-        if (value.revision !== revision) return value;
-        const next = { ...value, linkId: enrolled.linkId, revision: revision + 1 };
-        yield* written(yield* ports.store.adapters.replace(next, version));
-        // What a thread was given over the old link ends with it.
-        for (const row of yield* ports.store.targets.forAdapter(adapterId))
-          yield* written(
-            yield* ports.store.targets.replace(
-              { ...row.value, channelReady: false, generation: row.value.generation + 1 },
-              row.version,
-            ),
-          );
-        return next;
-      }),
-    );
+    return now === null || !ports.peers.renews(now, linkId)
+      ? adapter
+      : yield* takeLink(ports, adapter);
   },
   (effect, _, adapter) => Effect.orElseSucceed(effect, () => adapter),
 );

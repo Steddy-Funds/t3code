@@ -15527,6 +15527,7 @@
   "cde0a1933c345337": ["Uso compartilhado até ", ["until"], ", no máximo ", ["price"]],
   "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "6556a9510af2abd8": ["Para: ", ["time"]],
   "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
   "9ce5b65e946b7361": ["até ", ["until"]],
@@ -15712,6 +15713,16 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",
@@ -15720,6 +15731,7 @@
   "bcf5d2b8ea0f4f9f": "Precisa de uma configuração",
   "7c36d8e222819bc2": "Ainda não permitida lá",
   "8e7d2778e922e4a0": "Não está mais vinculado",
+  "cb25955b13a0cdf1": "Vinculado de novo, ainda não confirmado",
   "f8c04ba60d19c928": "Nada mudou: aquela máquina ainda não permitiu esta. Permita lá em Configurações → Computação, em “Usado por”, e tente novamente.",
   "fc0e6bf75fecc019": "Nada mudou: o que foi gasto aqui não cabe no limite daquela máquina. Reduza o limite daqui ao que foi gasto, aumente o de lá pela diferença e tente novamente.",
   "98136af50f89d07a": "Nada mudou: os limites de gastos daquela máquina terminaram.",

@@ -38,6 +38,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
@@ -97,7 +98,7 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
 });
 
 /** Whether files may have changed since the last save, or it could not take everything. */
-const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
+export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
   store: Store,
   { threadId, target }: Pick<ComputeBinding, "threadId" | "target">,
   saved: Effect.Success<ReturnType<typeof lastSave>>,
@@ -264,7 +265,7 @@ export function bindings(
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
       ...(adapter && { adapterName: target?.via?.name ?? adapter.name }),
-      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
+      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(holds.length && { holds }),
     };
   }, publicResult);

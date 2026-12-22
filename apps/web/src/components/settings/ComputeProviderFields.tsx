@@ -73,7 +73,7 @@ export function ComputeNotAllowed({ machine }: { readonly machine: string }) {
   const gt = useGT();
   return (
     <p className="text-sm text-muted-foreground">
-      {gt`An administrator of ${{ machine }} has to allow this machine: there, in Settings → Compute, under Used by.`}
+      {gt`An administrator of ${{ machine }} has to allow this machine: there, in Settings → Compute, under Used by. That appears once a provider is added there.`}
     </p>
   );
 }

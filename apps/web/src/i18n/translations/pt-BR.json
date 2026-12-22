@@ -16532,10 +16532,10 @@
   "c4e68ca143d1cb28": "Trocar de conta",
   "d356add77d113720": "Desconectar",
   "ad6392ce4488c5dc": "Usar o CLI existente",
-  "eaa58299394bedb1": [
+  "9936611cdb77086c": [
     "Um administrador de ",
     ["machine"],
-    " precisa permitir esta máquina: lá, em Configurações → Computação, em “Usado por”."
+    " precisa permitir esta máquina: lá, em Configurações → Computação, em “Usado por”. Isso aparece quando um provedor é adicionado lá."
   ],
   "a7c971fa72a5be93": "Dispositivos do T3 Connect",
   "9cadf972da80c2d7": ["Revogar ", ["name"], "?"],
@@ -24721,6 +24721,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "Confirmar…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -25812,6 +25813,7 @@
   "d8c3e5c650d93e02": "Fazer push antes",
   "f5be9300a44952d7": "Trazê-los antes",
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
   "478c57c99bcac1a1": "Preparação do sandbox",
@@ -26080,6 +26082,7 @@
   "d4e24aeac2602b89": "Como instalar",
   "c29443cf02d905d6": "Obter uma chave",
   "efaff85d7c31ee42": "Remover sem salvar",
+  "c9f484bacc8c5dfb": "Nenhum está rodando, remover",
   "a8bace16c3342056": "Pará-los e remover",
   "a4581b9283039748": "Onde novas threads começam sem um sandbox.",
   "83d8b9f8fb73587d": "Tamanhos",
@@ -26110,6 +26113,17 @@
   "1715c10ed87db238": "por hora",
   "aeb26bf6fcbadb8b": "Substituir chave",
   "7a1900b7ac10f58e": ["Abrir ", ["label"]],
+  "326f4fc4becb25ed": [
+    "O T3 Code continua pedindo a ",
+    ["provider"],
+    " que pare. Até lá, isso pode custar mais que o seu limite."
+  ],
+  "18bc56ba6c6d0cf3": "Ainda é a mesma máquina?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " foi vinculada de novo depois que o vínculo anterior terminou. Quando você confirmar, novos sandboxes voltarão a ser criados lá, com uma cópia do projeto."
+  ],
+  "cd5c741d08cd08f6": "Usar o novo vínculo",
   "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
   "10de80333e2a5a33": [
     "Desativa ",
@@ -26123,6 +26137,11 @@
   "0fff8c7fe6a2a1af": "Nenhum provedor de lá está com “Criar sem perguntar” ativado.",
   "2667e47a2ed9f8c6": "Desativado",
   "65b2bd09ed92bcab": ["Remover ", ["provider"], "?"],
+  "1994f9cb5ba76f42": [
+    "O T3 Code não conseguiu ver que os sandboxes com tempo esgotado pararam. Verifique em ",
+    ["provider"],
+    " se nenhum deles está rodando. Depois disso, o T3 Code não poderá pará-los."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26183,6 +26202,16 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",
@@ -26191,6 +26220,7 @@
   "bcf5d2b8ea0f4f9f": "Precisa de uma configuração",
   "7c36d8e222819bc2": "Ainda não permitida lá",
   "8e7d2778e922e4a0": "Não está mais vinculado",
+  "cb25955b13a0cdf1": "Vinculado de novo, ainda não confirmado",
   "f8c04ba60d19c928": "Nada mudou: aquela máquina ainda não permitiu esta. Permita lá em Configurações → Computação, em “Usado por”, e tente novamente.",
   "fc0e6bf75fecc019": "Nada mudou: o que foi gasto aqui não cabe no limite daquela máquina. Reduza o limite daqui ao que foi gasto, aumente o de lá pela diferença e tente novamente.",
   "98136af50f89d07a": "Nada mudou: os limites de gastos daquela máquina terminaram.",

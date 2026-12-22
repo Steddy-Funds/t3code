@@ -16568,10 +16568,10 @@
   "c4e68ca143d1cb28": "Konto wechseln",
   "d356add77d113720": "Trennen",
   "ad6392ce4488c5dc": "Vorhandene CLI verwenden",
-  "eaa58299394bedb1": [
+  "9936611cdb77086c": [
     "Ein Administrator von ",
     ["machine"],
-    " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“."
+    " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“. Das erscheint, sobald dort ein Anbieter hinzugefügt ist."
   ],
   "a7c971fa72a5be93": "T3-Connect-Geräte",
   "9cadf972da80c2d7": [["name"], " widerrufen?"],
@@ -24771,6 +24771,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "Bestätigen…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -25872,6 +25873,7 @@
   "d8c3e5c650d93e02": "Zuerst pushen",
   "f5be9300a44952d7": "Zuerst holen",
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
   "528118b3d676901f": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde bis ", ["until"]],
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
@@ -26140,6 +26142,7 @@
   "d4e24aeac2602b89": "So installierst du es",
   "c29443cf02d905d6": "Schlüssel holen",
   "efaff85d7c31ee42": "Ohne Sichern entfernen",
+  "c9f484bacc8c5dfb": "Keine läuft, entfernen",
   "a8bace16c3342056": "Stoppen und entfernen",
   "a4581b9283039748": "Wo neue Threads ohne Sandbox starten.",
   "83d8b9f8fb73587d": "Größen",
@@ -26170,6 +26173,17 @@
   "1715c10ed87db238": "pro Stunde",
   "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
   "7a1900b7ac10f58e": [["label"], " öffnen"],
+  "326f4fc4becb25ed": [
+    "T3 Code bittet ",
+    ["provider"],
+    " weiter um den Stopp. Bis dahin kann das mehr kosten als dein Limit."
+  ],
+  "18bc56ba6c6d0cf3": "Ist das noch derselbe Rechner?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " wurde erneut verknüpft, nachdem die frühere Verknüpfung geendet hatte. Sobald du bestätigst, werden dort wieder neue Sandboxes erstellt, mit einer Kopie des Projekts."
+  ],
+  "cd5c741d08cd08f6": "Neue Verknüpfung verwenden",
   "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
   "10de80333e2a5a33": [
     "Schaltet ",
@@ -26183,6 +26197,11 @@
   "0fff8c7fe6a2a1af": "Dort ist bei keinem Anbieter „Ohne Nachfrage erstellen“ eingeschaltet.",
   "2667e47a2ed9f8c6": "Aus",
   "65b2bd09ed92bcab": [["provider"], " entfernen?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code konnte nicht sehen, dass die Sandboxes nach Ablauf ihrer Zeit gestoppt haben. Prüfe bei ",
+    ["provider"],
+    ", dass keine davon läuft. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26243,6 +26262,16 @@
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " Sandbox ist über ihre Zeit"],
+        "other": [["overdue"], " Sandboxes sind über ihre Zeit"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
   "57a22d22bafcb893": "Keine Antwort",
@@ -26251,6 +26280,7 @@
   "bcf5d2b8ea0f4f9f": "Eine Einstellung fehlt",
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
   "8e7d2778e922e4a0": "Nicht mehr verknüpft",
+  "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",
   "f8c04ba60d19c928": "Nichts geändert: Der andere Rechner hat diesen noch nicht erlaubt. Erlaube ihn dort unter Einstellungen → Rechenleistung, bei „Genutzt von“, und versuche es dann erneut.",
   "fc0e6bf75fecc019": "Nichts geändert: Was hier ausgegeben wurde, passt nicht unter das Limit des anderen Rechners. Senke das Limit hier auf den ausgegebenen Betrag, erhöhe das Limit dort um die Differenz und versuche es dann erneut.",
   "98136af50f89d07a": "Nichts geändert: Die Ausgabenlimits auf dem anderen Rechner sind abgelaufen.",

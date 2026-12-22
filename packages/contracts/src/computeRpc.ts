@@ -224,6 +224,8 @@ export const ComputeSaveProviderInput = Schema.Struct({
   provider: ComputeProvider,
   /** Of the linked machine, for the kind `machine`. */
   environmentId: Schema.optionalKey(EnvironmentId),
+  /** Only puts one in the state `new_link` on the link its machine has now. */
+  newLink: Schema.optionalKey(Schema.Literal(true)),
   /**
    * For the kind `machine`: own providers it replaces. In one step they go off, what they spent
    * counts there, and their limit here becomes 0. Without its answer nothing changes.
@@ -283,6 +285,8 @@ export const ComputeRemoveProviderInput = Schema.Struct({
   stopRunning: Schema.Boolean,
   /** As for stopping one sandbox. */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** A person has looked at the provider: none of those past their time still runs. */
+  overdueGone: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeRemoveProviderInput = typeof ComputeRemoveProviderInput.Type;
 

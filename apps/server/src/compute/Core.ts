@@ -82,6 +82,13 @@ export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentI
 export const lentAdapterId = (environmentId: EnvironmentId) =>
   newAdapterId(ComputeProviderInstanceId.make(COMPUTE_MACHINE), environmentId);
 
+/** A link that a person has to confirm before what was added over the earlier one uses it. */
+export const isOtherLink = (
+  now: string,
+  before: string,
+  renews: (now: string, before: string) => boolean,
+) => now !== before && !renews(now, before);
+
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 
 export const sandboxScope = (

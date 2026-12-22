@@ -67,7 +67,8 @@ function Details({
   const { target, source, environmentId, threadIds, state } = sandbox;
   const host = useSandboxHostName(environmentId, target.environmentId);
   const titles = useAtomValue(machineThreadTitlesAtom(environmentId));
-  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
+  const stopAt = sandbox.stopAt ?? sandbox;
+  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(stopAt.environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,9 +80,9 @@ function Details({
     setStopping(true);
     setError(null);
     setUnsaved(null);
-    const { targetId, generation } = target;
+    const { targetId, generation } = stopAt.target;
     const result = await stop({
-      environmentId,
+      environmentId: stopAt.environmentId,
       input: { target: { targetId, generation }, ...choice },
     });
     setStopping(false);

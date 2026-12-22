@@ -93,12 +93,10 @@ export function hub(
     entered.add(target.targetId);
   };
 
-  /** The create for a linked machine or a thread that came from one, or null for anything else. */
-  const madeFor = Effect.fnUntraced(function* ({ targetId }: Pick<ComputeTargetRef, "targetId">) {
-    for (const { value } of yield* store.operations.ofTarget(targetId))
-      if (value.verb === "create" && value.link !== undefined)
-        return { ...value, link: value.link };
-    return null;
+  /** The request a sandbox was made by. One made over a link before those counted here has none. */
+  const creatorOf = Effect.fnUntraced(function* ({ targetId }: Pick<ComputeTargetRef, "targetId">) {
+    const receipts = yield* store.operations.ofTarget(targetId);
+    return receipts.find(({ value }) => value.verb === "create" && !value.peerSession)?.value;
   });
 
   /** A sandbox made for a machine, and its row. Nobody hears of another one's. */
@@ -107,7 +105,7 @@ export function hub(
     target: ComputeTargetRef,
   ) {
     const row = yield* store.targets.get(target.targetId);
-    if (!row || (yield* madeFor(target))?.namespace !== namespace)
+    if (!row || (yield* creatorOf(target))?.namespace !== namespace)
       return yield* failure("not_found", "provider");
     if (!sameTarget(row.value, target)) return yield* failure("stale_binding", "generation");
     return row;
@@ -366,12 +364,12 @@ export function hub(
    */
   const older = (link: string): ComputeTransport => {
     const from: Borrower = { link, namespace: fingerprint(["lent by its own id", link]) };
-    /** Whether it was made for this machine. Another one's isn't found. */
+    /** Whether it was made for this machine. Another one's isn't found, nor one of our threads'. */
     const isMine = Effect.fnUntraced(function* (target: ComputeTargetRef) {
-      const owner = yield* madeFor(target);
-      if (owner && owner.namespace !== from.namespace)
+      const creator = yield* creatorOf(target);
+      if (creator && creator.namespace !== from.namespace)
         return yield* failure("not_found", "provider");
-      return owner !== null;
+      return creator !== undefined;
     });
     return {
       enrolled: drivers.enrolled,
@@ -380,9 +378,9 @@ export function hub(
         const allowed = yield* isAllowed(link);
         const seen: ComputeSandboxTarget[] = [];
         for (const target of yield* drivers.inventory(asked)) {
-          const owner = yield* madeFor(target);
-          if (!owner) seen.push(target);
-          else if (owner.namespace === from.namespace)
+          const creator = yield* creatorOf(target);
+          if (!creator) seen.push(target);
+          else if (creator.namespace === from.namespace)
             seen.push(allowed ? target : { ...target, leaving: true });
         }
         return seen;
@@ -525,8 +523,16 @@ export function hub(
   }, publicResult);
 
   const borrowerOf = Effect.fn("ComputeHub.borrowerOf")(function* (target: ComputeTargetRef) {
-    const owner = yield* madeFor(target);
-    return owner && isLent(owner) ? yield* ports.linkName(owner.link) : null;
+    const creator = yield* creatorOf(target);
+    if (creator)
+      return creator.link !== undefined && isLent(creator)
+        ? yield* ports.linkName(creator.link)
+        : null;
+    const row = yield* store.targets.get(target.targetId);
+    if (!row) return null;
+    const lent = yield* store.operations.lent(row.value.adapterId, yield* Clock.currentTimeMillis);
+    const made = lent.find(({ value }) => value.createdTarget?.targetId === target.targetId);
+    return made?.value.lentTo?.machine ?? null;
   });
   /** The machine that may have unsaved work in a sandbox made for it. Only that one can save it. */
   const waitsFor = (target: ComputeTargetRef) =>

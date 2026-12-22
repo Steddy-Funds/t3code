@@ -3,6 +3,7 @@ import {
   ComputeWorkerFrame,
   COMPUTE_MACHINE,
   computeRawPermission,
+  type ComputeAdapter,
   type ComputeAdapterCommand,
   type ComputeAdapterId,
   type ComputeFailure,
@@ -31,7 +32,14 @@ import type {
   ComputeRoute,
   ComputeWorkerChannel,
 } from "../compute/ComputePorts.ts";
-import { failure, fingerprint, lentAdapterId, operationId, sameTarget } from "../compute/Core.ts";
+import {
+  failure,
+  fingerprint,
+  isOtherLink,
+  lentAdapterId,
+  operationId,
+  sameTarget,
+} from "../compute/Core.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { PeerLinks } from "./PeerLinks.ts";
 
@@ -117,15 +125,31 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     const isOver = DateTime.isLessThanOrEqualTo(current.link.expiresAt, yield* DateTime.now);
     return isOver ? null : current.incarnation;
   });
+  const renews = (now: string, before: string) => links.renews?.(now, before) ?? false;
   /** What holds for a sandbox there once the link is over, instead of the error. */
   const orUnlinked =
-    <B>(environmentId: EnvironmentId, over: Effect.Effect<B, ComputeFailure>) =>
+    <B>(
+      {
+        environmentId,
+        linkId: before,
+        provider,
+      }: Pick<ComputeAdapter, "environmentId" | "linkId" | "provider">,
+      over: Effect.Effect<B, ComputeFailure>,
+    ) =>
     <A>(call: Effect.Effect<A, ComputeFailure>) =>
       call.pipe(
         Effect.catch((error) =>
           linkId(environmentId).pipe(
-            Effect.orElseSucceed(() => ""),
-            Effect.flatMap((now) => (now === null ? over : Effect.fail(error))),
+            // At a provider linked one by one they may still run after the machine is linked again.
+            Effect.map(
+              (now) =>
+                now === null ||
+                (provider === COMPUTE_MACHINE &&
+                  before !== null &&
+                  isOtherLink(now, before, renews)),
+            ),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((isOver) => (isOver ? over : Effect.fail(error))),
           ),
         ),
       );
@@ -236,6 +260,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
 
   const port: ComputePeerPort = {
     linkId,
+    renews,
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
       const peer = yield* resolve(environmentId, undefined, adapterId);
       const result = yield* call(
@@ -270,7 +295,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
         return result.targets;
       },
-      (effect, { adapter }) => effect.pipe(orUnlinked(adapter.environmentId, Effect.succeed([]))),
+      (effect, { adapter }) => effect.pipe(orUnlinked(adapter, Effect.succeed([]))),
     ),
     create: Effect.fn("PeerComputeRelay.create")(function* (route, request) {
       const result = yield* call(
@@ -292,9 +317,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       // What counts on the other machine is stopped there. What counts here may still cost.
       (effect, { adapter }) =>
         adapter.provider === COMPUTE_MACHINE
-          ? effect.pipe(
-              orUnlinked(adapter.environmentId, Effect.fail(failure("not_found", "provider"))),
-            )
+          ? effect.pipe(orUnlinked(adapter, Effect.fail(failure("not_found", "provider"))))
           : effect,
     ),
     stop: Effect.fn("PeerComputeRelay.stop")(function* (route, target) {

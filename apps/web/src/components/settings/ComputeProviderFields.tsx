@@ -163,26 +163,30 @@ export function ComputeSizesField({
   const change = (product: string, next: Partial<ComputeSizeChoice>) =>
     onChange(sizes.map((size) => (size.product === product ? { ...size, ...next } : size)));
   return (
-    <ul className="divide-y divide-border/50">
+    <ul className="@container/sizes divide-y divide-border/50">
       {sizes.map((size, index) => {
         const name = computeSizeName(index, size.product, m);
         const { product, on, hourlyMicros, typedMicros, unavailable } = size;
         const price = hourlyMicros ?? typedMicros;
         return (
-          <li key={product} className="flex min-h-9 items-center gap-3 text-sm">
+          <li key={product} className="flex min-h-9 items-center gap-3 py-1 text-sm">
             <label className="flex min-w-0 flex-1 items-center gap-2">
               {sizes.length > 1 ? (
-                <>
-                  <Checkbox
-                    checked={on}
-                    disabled={disabled || (!on && (price === null || unavailable))}
-                    onCheckedChange={(next) => change(product, { on: next })}
-                  />
-                  <span className="w-24 shrink-0 truncate">{name}</span>
-                </>
+                <Checkbox
+                  checked={on}
+                  disabled={disabled || (!on && (price === null || unavailable))}
+                  onCheckedChange={(next) => change(product, { on: next })}
+                />
               ) : null}
-              <span className="min-w-0 truncate text-muted-foreground">
-                {computeSizeLabel(size, m)}
+              <span className="flex min-w-0 flex-col @min-[24rem]/sizes:flex-row @min-[24rem]/sizes:gap-2">
+                {sizes.length > 1 ? (
+                  <span className="truncate @min-[24rem]/sizes:w-24 @min-[24rem]/sizes:shrink-0">
+                    {name}
+                  </span>
+                ) : null}
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {computeSizeLabel(size, m)}
+                </span>
               </span>
             </label>
             {unavailable ? (

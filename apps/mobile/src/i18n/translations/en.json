@@ -71,7 +71,7 @@
   "e7bd97e7e42f893c": "Choose a workspace folder",
   "84b2622c626d0b01": "Subagent work",
   "20bf98d0d72fad93": "Commits from the sandbox",
-  "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
+  "ad27d45160da8c66": "Leave the sandbox?",
   "eeab50854085cc43": "Move to another sandbox",
   "1985556666eb4e8a": "Run in a sandbox",
   "8e13d7c081a05ceb": "Edit group",
@@ -3890,7 +3890,6 @@
   "8e052dbae6bb304d": "How long",
   "b329b359dcf4ab7a": "No other thread can use it until the time is up or you release it.",
   "a78e4bbde9a45c8c": "Release",
-  "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
       "count",
@@ -3913,7 +3912,6 @@
     ["machine"],
     ". Files changed in the sandbox stay in the sandbox."
   ],
-  "556e58b8567a34ff": ["Return to ", ["machine"]],
   "b24ac369bafb3a7e": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
   "2466d7f567f2cd39": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "9791b1b2b9a47c2d": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
@@ -3936,8 +3934,8 @@
   "abb04a985c76807e": "Close",
   "5db48bed62463610": "Nothing was changed. A new worktree keeps both.",
   "5dae4d9080e99a9e": "The sandbox’s work can’t come along",
+  "363745826d82ba19": "Leave without them",
   "bfe2c0f13490abe0": "See why",
-  "b18f56295a78caa1": "Return without them",
   "222755476f7e0bc8": ["Pushed ", ["branch"]],
   "62e56510442c59bc": [["branch"], " is on ", ["machine"]],
   "8edf502f870f3691": "Ask for a pull request",
@@ -3956,8 +3954,9 @@
   ],
   "c79fff251a2f9285": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
   "179de5ef0b5a3dd1": "These files don’t come along either:",
+  "a96549720425000f": "Leave the sandbox",
   "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
-  "482710c129d4d1c9": "If you return without them, these are lost when the sandbox stops",
+  "cadf46e69d84674b": "If you leave without them, these are lost when the sandbox stops",
   "2c316ae29d4972f5": "Its commits. How many isn’t known.",
   "c7a5ce82a5328a00": [
     [
@@ -15229,6 +15228,7 @@
   "034c7e16b16c6e4f": "This agent",
   "ab3dd925953b6d78": "This thread’s files are in its sandbox.",
   "759755bea6d644e7": [["machine"], "’s copy doesn’t have its changes."],
+  "19a7b6f8762a68e7": "Leave the sandbox…",
   "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "4613958e305723c0": [["more"], " more"],
@@ -15257,6 +15257,7 @@
     ]
   ],
   "f17df72edbff1dd4": "Commit…",
+  "41c271f38c1061aa": "More",
   "71f59fa4b99e3b03": ["“", ["title"], "” is working in the thread’s worktree"],
   "1df3b42363f35c4f": ["git ", ["command"], " isn’t finished in the thread’s worktree"],
   "c448ad1f7e2b56a0": ["The thread’s worktree is on no branch now. It was on ", ["before"], "."],
@@ -15510,7 +15511,7 @@
   "e542a04199695cda": ["Shared with ", ["title"], " and ", ["more"], " more"],
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
-  "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "5a4fd3bd3bacbf4e": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
   "e097e8fb5337e02d": [
     "No room for it. All sandboxes together may use ",
     ["limit"],
@@ -15638,6 +15639,12 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "2d58747db8497334": "The thread can switch once the sandbox answers. None of its files are saved so far.",
+  "059cf059e2bd03ad": [
+    "The thread can switch once the sandbox answers. Its files are saved up to ",
+    ["time"],
+    ", later changes aren’t."
+  ],
   "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
   "23829f350745ecd0": [
     "The next message runs on ",
@@ -15714,6 +15721,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
+  "2f8304c9228b6536": "If you leave without the sandbox’s work, it is lost",
   "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
   "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",
   "14f76841d51a6017": ["From the last saved files (", ["time"], "). Later changes are lost."],
@@ -15727,7 +15735,6 @@
       }
     ]
   ],
-  "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
   "e6b7152efc124781": "How much that is isn’t known.",
   "d5628089e372e490": [["git"], " refused the push"],
   "67033087f8728b3e": [["machine"], " can’t sign in to ", ["git"]],

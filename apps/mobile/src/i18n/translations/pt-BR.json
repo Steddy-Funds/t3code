@@ -71,7 +71,7 @@
   "e7bd97e7e42f893c": "Escolher uma pasta de trabalho",
   "84b2622c626d0b01": "Trabalho de subagentes",
   "20bf98d0d72fad93": "Commits do sandbox",
-  "a24ebe6d3068cc24": ["Voltar para ", ["machine"], "?"],
+  "ad27d45160da8c66": "Sair do sandbox?",
   "eeab50854085cc43": "Mover para outro sandbox",
   "1985556666eb4e8a": "Executar em um sandbox",
   "8e13d7c081a05ceb": "Editar grupo",
@@ -3950,7 +3950,6 @@
   "8e052dbae6bb304d": "Por quanto tempo",
   "b329b359dcf4ab7a": "Nenhuma outra thread pode usá-lo até o tempo acabar ou você liberá-lo.",
   "a78e4bbde9a45c8c": "Liberar",
-  "4c43b68c424d1ff1": ["Voltar para ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
       "count",
@@ -3973,7 +3972,6 @@
     ["machine"],
     ". Os arquivos alterados no sandbox ficam no sandbox."
   ],
-  "556e58b8567a34ff": ["Voltar para ", ["machine"]],
   "b24ac369bafb3a7e": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
   "2466d7f567f2cd39": "O novo sandbox começa do último snapshot. Comandos e terminais em execução são encerrados.",
   "9791b1b2b9a47c2d": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
@@ -3996,8 +3994,8 @@
   "abb04a985c76807e": "Fechar",
   "5db48bed62463610": "Nada foi alterado. Um novo worktree mantém os dois.",
   "5dae4d9080e99a9e": "O trabalho do sandbox não pode vir junto",
+  "363745826d82ba19": "Sair sem eles",
   "bfe2c0f13490abe0": "Ver o motivo",
-  "b18f56295a78caa1": "Voltar sem eles",
   "222755476f7e0bc8": ["Push de ", ["branch"], " feito"],
   "62e56510442c59bc": [["branch"], " está em ", ["machine"]],
   "8edf502f870f3691": "Pedir um pull request",
@@ -4016,8 +4014,9 @@
   ],
   "c79fff251a2f9285": "Arquivos ignorados pelo Git, outras branches e stashes não são levados. Eles se perdem quando o sandbox para.",
   "179de5ef0b5a3dd1": "Estes arquivos também não são levados:",
+  "a96549720425000f": "Sair do sandbox",
   "ff839a68d278b15b": "O sandbox não tem commits nem arquivos alterados a perder",
-  "482710c129d4d1c9": "Se você voltar sem eles, isto se perde quando o sandbox para",
+  "cadf46e69d84674b": "Se você sair sem eles, isto será perdido quando o sandbox parar",
   "2c316ae29d4972f5": "Os commits dele. Não se sabe quantos.",
   "c7a5ce82a5328a00": [
     [
@@ -15472,6 +15471,7 @@
   "034c7e16b16c6e4f": "Este agente",
   "ab3dd925953b6d78": "Os arquivos desta thread estão no sandbox dela.",
   "759755bea6d644e7": ["A cópia de ", ["machine"], " não tem as mudanças dela."],
+  "19a7b6f8762a68e7": "Sair do sandbox…",
   "e0685fd9688a1419": ["Abrir a cópia de ", ["machine"]],
   "52a9e566676cab87": ["Executar em ", ["machine"]],
   "4613958e305723c0": ["mais ", ["more"]],
@@ -15500,6 +15500,7 @@
     ]
   ],
   "f17df72edbff1dd4": "Fazer commit…",
+  "41c271f38c1061aa": "Mais",
   "71f59fa4b99e3b03": ["“", ["title"], "” está trabalhando no worktree da thread"],
   "1df3b42363f35c4f": ["git ", ["command"], " não foi concluído no worktree da thread"],
   "c448ad1f7e2b56a0": [
@@ -15778,7 +15779,7 @@
   "e542a04199695cda": ["Compartilhado com ", ["title"], " e mais ", ["more"]],
   "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "94eb25cf803e7007": "Não a partir de um sandbox",
-  "14c421ee1606635d": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, primeiro devolva a thread a essa máquina. Os arquivos alterados no sandbox ficam no sandbox.",
+  "5a4fd3bd3bacbf4e": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, saia primeiro do sandbox. A thread pode levar seus commits e alterações.",
   "e097e8fb5337e02d": [
     "Não há espaço para ele. Todos os sandboxes juntos podem usar ",
     ["limit"],
@@ -15913,6 +15914,12 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "2d58747db8497334": "A thread pode mudar assim que o sandbox responder. Por enquanto, nenhum dos arquivos dele está salvo.",
+  "059cf059e2bd03ad": [
+    "A thread pode mudar assim que o sandbox responder. Os arquivos dele estão salvos até ",
+    ["time"],
+    "; as alterações posteriores, não."
+  ],
   "e62ff54c9be8630a": ["A próxima mensagem é executada em ", ["machine"], "."],
   "23829f350745ecd0": [
     "A próxima mensagem é executada em ",
@@ -15989,6 +15996,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Arquivos ignorados pelo Git, outras branches e stashes se perdem quando o sandbox para.",
+  "2f8304c9228b6536": "Se você sair sem o trabalho do sandbox, ele será perdido",
   "18beeb53ddd1833a": "Esta conexão não pode alterar o controle de versão, então o trabalho do sandbox não pode vir junto.",
   "d16295b74aca1bcc": "O sandbox voltou a responder, então os arquivos dele são salvos de novo antes.",
   "14f76841d51a6017": [
@@ -16006,7 +16014,6 @@
       }
     ]
   ],
-  "2367d8339a984e15": "Se você voltar sem o trabalho do sandbox, ele se perde",
   "e6b7152efc124781": "Não se sabe quanto é.",
   "d5628089e372e490": [["git"], " recusou o push"],
   "67033087f8728b3e": [["machine"], " não consegue entrar em ", ["git"]],

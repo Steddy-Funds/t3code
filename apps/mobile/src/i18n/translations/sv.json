@@ -71,7 +71,7 @@
   "e7bd97e7e42f893c": "Välj en arbetsmapp",
   "84b2622c626d0b01": "Subagentarbete",
   "20bf98d0d72fad93": "Commits från sandlådan",
-  "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
+  "ad27d45160da8c66": "Lämna sandlådan?",
   "eeab50854085cc43": "Flytta till en annan sandlåda",
   "1985556666eb4e8a": "Kör i en sandlåda",
   "8e13d7c081a05ceb": "Redigera grupp",
@@ -3925,7 +3925,6 @@
   "8e052dbae6bb304d": "Hur länge",
   "b329b359dcf4ab7a": "Ingen annan tråd kan använda den förrän tiden är ute eller du släpper den.",
   "a78e4bbde9a45c8c": "Släpp",
-  "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
       "count",
@@ -3948,7 +3947,6 @@
     ["machine"],
     ". Filer som ändrats i sandlådan stannar i sandlådan."
   ],
-  "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
   "b24ac369bafb3a7e": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
   "2466d7f567f2cd39": "Den nya sandlådan börjar från den senaste ögonblicksbilden. Kommandon och terminaler som körs avslutas.",
   "9791b1b2b9a47c2d": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
@@ -3971,8 +3969,8 @@
   "abb04a985c76807e": "Stäng",
   "5db48bed62463610": "Inget har ändrats. En ny worktree behåller båda.",
   "5dae4d9080e99a9e": "Arbetet i sandlådan kan inte följa med",
+  "363745826d82ba19": "Lämna utan dem",
   "bfe2c0f13490abe0": "Visa varför",
-  "b18f56295a78caa1": "Återvänd utan dem",
   "222755476f7e0bc8": [["branch"], " pushad"],
   "62e56510442c59bc": [["branch"], " finns på ", ["machine"]],
   "8edf502f870f3691": "Be om en pull request",
@@ -3991,8 +3989,9 @@
   ],
   "c79fff251a2f9285": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
   "179de5ef0b5a3dd1": "De här filerna följer inte heller med:",
+  "a96549720425000f": "Lämna sandlådan",
   "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
-  "482710c129d4d1c9": "Om du återvänder utan dem går det här förlorat när sandlådan stoppas",
+  "cadf46e69d84674b": "Om du lämnar utan dem går detta förlorat när sandlådan stoppas",
   "2c316ae29d4972f5": "Dess commits. Hur många går inte att säga.",
   "c7a5ce82a5328a00": [
     [
@@ -15328,6 +15327,7 @@
   "034c7e16b16c6e4f": "Den här agenten",
   "ab3dd925953b6d78": "Den här trådens filer finns i dess sandlåda.",
   "759755bea6d644e7": ["Kopian på ", ["machine"], " saknar dess ändringar."],
+  "19a7b6f8762a68e7": "Lämna sandlådan…",
   "e0685fd9688a1419": ["Öppna kopian på ", ["machine"]],
   "52a9e566676cab87": ["Kör på ", ["machine"]],
   "4613958e305723c0": [["more"], " till"],
@@ -15356,6 +15356,7 @@
     ]
   ],
   "f17df72edbff1dd4": "Committa…",
+  "41c271f38c1061aa": "Mer",
   "71f59fa4b99e3b03": ["”", ["title"], "” arbetar i trådens worktree"],
   "1df3b42363f35c4f": ["git ", ["command"], " är inte slutfört i trådens worktree"],
   "c448ad1f7e2b56a0": ["Trådens worktree är inte på någon gren nu. Den var på ", ["before"], "."],
@@ -15614,7 +15615,7 @@
   "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",
-  "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
+  "5a4fd3bd3bacbf4e": "Detta skulle använda filerna på trådens dator, inte de i sandlådan. Lämna sandlådan först för att fortsätta. Tråden kan ta med sig sina commits och ändringar.",
   "e097e8fb5337e02d": [
     "Det finns inte plats för den. Alla sandlådor tillsammans får använda ",
     ["limit"],
@@ -15749,6 +15750,12 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "2d58747db8497334": "Tråden kan byta när sandlådan svarar. Hittills är inga av dess filer sparade.",
+  "059cf059e2bd03ad": [
+    "Tråden kan byta när sandlådan svarar. Dess filer är sparade fram till ",
+    ["time"],
+    ", senare ändringar är det inte."
+  ],
   "e62ff54c9be8630a": ["Nästa meddelande körs på ", ["machine"], "."],
   "23829f350745ecd0": [
     "Nästa meddelande körs på ",
@@ -15825,6 +15832,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
+  "2f8304c9228b6536": "Om du lämnar utan sandlådans arbete går det förlorat",
   "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
   "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
   "14f76841d51a6017": [
@@ -15842,7 +15850,6 @@
       }
     ]
   ],
-  "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
   "e6b7152efc124781": "Hur mycket det är går inte att säga.",
   "d5628089e372e490": [["git"], " nekade pushen"],
   "67033087f8728b3e": [["machine"], " kan inte logga in på ", ["git"]],

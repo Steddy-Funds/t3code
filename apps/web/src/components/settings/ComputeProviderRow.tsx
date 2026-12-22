@@ -172,19 +172,25 @@ export function ComputeProviderRow({
         className="size-4 shrink-0 text-muted-foreground"
       />
       <SharedTooltipTrigger
-        render={<span className="w-60 min-w-0 shrink truncate text-sm font-medium" />}
+        render={
+          <span className="min-w-0 flex-1 truncate text-sm font-medium @min-[34rem]/provider:w-60 @min-[34rem]/provider:flex-none @min-[34rem]/provider:shrink" />
+        }
         label={title}
       >
         {title}
       </SharedTooltipTrigger>
       {trouble ? (
-        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{trouble}</span>
+        <span className="w-full min-w-0 ps-6 text-sm text-destructive @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate @min-[34rem]/provider:ps-0">
+          {trouble}
+        </span>
       ) : (
-        <span className="flex min-w-0 flex-1 gap-x-4 text-sm text-muted-foreground">
+        <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:flex-nowrap @min-[34rem]/provider:ps-0">
           {setup ? (
-            <span className="min-w-0 flex-1 truncate">{computeProviderCost(setup, m)}</span>
+            <span className="min-w-0 @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate">
+              {computeProviderCost(setup, m)}
+            </span>
           ) : null}
-          <span className="w-24 shrink-0 truncate">
+          <span className="shrink-0 truncate empty:hidden @min-[34rem]/provider:w-24 @min-[34rem]/provider:empty:block">
             {entry.running > 0 ? gt`${{ count: entry.running }} running` : null}
           </span>
         </span>
@@ -196,11 +202,11 @@ export function ComputeProviderRow({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "border-b border-border/50 last:border-b-0",
+        "@container/provider border-b border-border/50 last:border-b-0",
         isDragging && "relative z-10 bg-background shadow-md",
       )}
     >
-      <div className="flex min-h-12 items-center gap-2 px-3 py-2 sm:px-4">
+      <div className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2 sm:px-4 @min-[34rem]/provider:flex-nowrap">
         {sortable ? (
           <button
             ref={setActivatorNodeRef}
@@ -216,7 +222,7 @@ export function ComputeProviderRow({
         {setup ? (
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[34rem]/provider:flex-nowrap rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-expanded={open}
             aria-controls={open ? panelId : undefined}
             onClick={() => onOpenChange(!open)}
@@ -224,24 +230,35 @@ export function ComputeProviderRow({
             {facts}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-2">{facts}</div>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[34rem]/provider:flex-nowrap">
+            {facts}
+          </div>
         )}
         {setup ? (
           <>
-            {trouble === null || docker?.state || open ? null : setsUpAgain ? (
-              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
-                {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
-              </Button>
-            ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
-              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
-                {entry.state === "needs_setting"
-                  ? gt`Show command`
-                  : setup.account?.by === "key"
-                    ? gt`Replace key`
-                    : gt`Sign in`}
-              </Button>
-            ) : (
-              <CheckAgain {...props} />
+            {trouble === null || docker?.state || open ? null : (
+              <span
+                className={cn(
+                  "order-last w-full @min-[34rem]/provider:order-none @min-[34rem]/provider:w-auto @min-[34rem]/provider:ps-0",
+                  sortable ? "ps-14" : "ps-6",
+                )}
+              >
+                {setsUpAgain ? (
+                  <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                    {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
+                  </Button>
+                ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
+                  <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                    {entry.state === "needs_setting"
+                      ? gt`Show command`
+                      : setup.account?.by === "key"
+                        ? gt`Replace key`
+                        : gt`Sign in`}
+                  </Button>
+                ) : (
+                  <CheckAgain {...props} />
+                )}
+              </span>
             )}
             <Switch
               aria-label={title}
@@ -407,6 +424,7 @@ function ProviderEditor({
         <Button
           size="sm"
           variant="ghost-destructive"
+          className="-ms-2.5"
           disabled={pending}
           onClick={() => setRemoving(true)}
         >

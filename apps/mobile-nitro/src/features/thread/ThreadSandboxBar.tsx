@@ -509,6 +509,8 @@ function SandboxActions({
   const m = useMessages();
   const { environmentId } = threadRef;
   const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  const mayLeave = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  const [more, setMore] = useState(false);
   const takesMessage = useAtomValue(computeReturnAtom(environmentId));
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
@@ -551,7 +553,16 @@ function SandboxActions({
           />
         ) : null}
         <MoveButton threadRef={threadRef} status={status} binding={binding} />
-        <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
+        {more ? (
+          <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
+        ) : mayLeave ? (
+          <Button
+            label={m(msg({ context: "menu with more actions" })`More`)}
+            tone="text"
+            compact
+            onPress={() => setMore(true)}
+          />
+        ) : null}
       </View>
     </>
   );

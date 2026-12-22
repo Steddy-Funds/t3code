@@ -24591,6 +24591,7 @@
   "3f225cccb28ff1cd": "en pause",
   "f26673643fcdec9c": "Réessayer",
   "166d7e9f9693261d": "Réglages Labs",
+  "19a7b6f8762a68e7": "Quitter le bac à sable…",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
   "3c1b66a2c683daa3": "Send",
   "8952c7b5414527c2": "Add to message",
@@ -25575,7 +25576,6 @@
   "597a2dbab28dc273": ["Donner accès à ", ["sandbox"]],
   "349a0ac3761b5717": "Bacs à sable en cours de démarrage",
   "ee4780e75f6d2869": ["Réservé jusqu’au ", ["until"], " pour ", ["price"], " au plus"],
-  "4c43b68c424d1ff1": ["Revenir à ", ["machine"], "…"],
   "23829f350745ecd0": [
     "Le prochain message s’exécute sur ",
     ["machine"],
@@ -25602,7 +25602,8 @@
   "2de369b3318ad385": ["Arrêter ", ["sandbox"], " ?"],
   "e817682762f1387d": "Enregistrer aussi ces fichiers ?",
   "9e8cbc760cea2b39": "Passer à un bac à sable de votre choix",
-  "a24ebe6d3068cc24": ["Revenir à ", ["machine"], " ?"],
+  "ad27d45160da8c66": "Quitter le bac à sable ?",
+  "a96549720425000f": "Quitter le bac à sable",
   "60bf9f175ada8d1f": [
     [
       "count",
@@ -25623,7 +25624,6 @@
       }
     ]
   ],
-  "556e58b8567a34ff": ["Revenir à ", ["machine"]],
   "794ff79e07ca8623": "Le worktree du fil a des commits que le bac à sable n’a pas",
   "e32c5b223f8a5e0f": [
     [
@@ -25854,6 +25854,7 @@
     ["machine"],
     ". Les modifications faites dans le bac à sable ne suivent pas. Le bac à sable s’arrête peu après, et elles sont alors perdues."
   ],
+  "363745826d82ba19": "Quitter sans eux",
   "f8652658724bcda4": "Utiliser un autre fournisseur",
   "910a8dde637e0064": "Les limites de dépenses ont pris fin.",
   "c3ef4d843c1b2116": "La limite de dépenses est atteinte.",
@@ -25955,7 +25956,7 @@
   "e542a04199695cda": ["Partagé avec ", ["title"], " et ", ["more"], " de plus"],
   "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "94eb25cf803e7007": "Pas depuis un bac à sable",
-  "14c421ee1606635d": "Cela utiliserait les fichiers de la machine du fil, pas ceux de son bac à sable. Pour continuer, ramenez d’abord le fil sur cette machine. Les fichiers modifiés dans le bac à sable y restent.",
+  "5a4fd3bd3bacbf4e": "Cela utiliserait les fichiers de la machine du fil, pas ceux de son bac à sable. Pour continuer, quittez d’abord le bac à sable. Le fil peut emporter ses commits et ses modifications.",
   "e097e8fb5337e02d": [
     "Pas de place pour lui. Tous les bacs à sable réunis peuvent utiliser ",
     ["limit"],
@@ -26088,6 +26089,12 @@
   "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
+  "2d58747db8497334": "Le fil pourra changer dès que le bac à sable répondra. Aucun de ses fichiers n’est enregistré pour l’instant.",
+  "059cf059e2bd03ad": [
+    "Le fil pourra changer dès que le bac à sable répondra. Ses fichiers sont enregistrés jusqu’à ",
+    ["time"],
+    ", pas les modifications suivantes."
+  ],
   "e62ff54c9be8630a": ["Le prochain message s’exécute sur ", ["machine"], "."],
   "edda36a31fc90429": ["Le fil n’est pas passé sur ", ["machine"]],
   "80ced7e823ef8b38": "Le fil n’est pas revenu dans un bac à sable",
@@ -26156,6 +26163,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Les fichiers ignorés par Git, les autres branches et les stashs sont perdus quand le bac à sable s’arrête.",
+  "2f8304c9228b6536": "Si vous partez sans le travail du bac à sable, il est perdu",
   "18beeb53ddd1833a": "Cette connexion ne peut pas modifier la gestion de versions, le travail du bac à sable ne peut donc pas suivre.",
   "d16295b74aca1bcc": "Le bac à sable répond à nouveau, ses fichiers sont donc d’abord réenregistrés.",
   "14f76841d51a6017": [
@@ -26163,10 +26171,9 @@
     ["time"],
     "). Les modifications ultérieures sont perdues."
   ],
-  "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
   "e6b7152efc124781": "On ne sait pas combien cela représente.",
   "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
-  "482710c129d4d1c9": "Si vous revenez sans eux, ceci est perdu quand le bac à sable s’arrête",
+  "cadf46e69d84674b": "Si vous partez sans eux, ceci est perdu à l’arrêt du bac à sable",
   "2c316ae29d4972f5": "Ses commits. On ne sait pas combien.",
   "c7a5ce82a5328a00": [
     [
@@ -26496,7 +26503,6 @@
   "441e9e95d412c9c9": "Le fil continue avec les derniers fichiers enregistrés. La branche actuelle est transférée avec ses 100 derniers commits. Les autres branches locales et les stashs le sont aussi.",
   "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
   "334c7e4f8021db21": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
-  "4f74c6359e7a50b8": "Revenir sans eux",
   "aa6259452b23c975": "Le travail du bac à sable ne peut pas suivre",
   "0020ecd80f39f857": "Voir pourquoi",
   "b51cd3bbc970bded": "Rien n’a été modifié. Un nouveau worktree conserve les deux.",

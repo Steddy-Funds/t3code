@@ -123,10 +123,19 @@ export const withinTaskLimit = Effect.fn("mcp.withinTaskLimit")(function* (
   );
   const dropped = options?.length !== modelSelection.options?.length;
   if (!lowered && !dropped) return { runtimeMode, modelSelection };
+  const limits = `The user limits agents' tasks ${place === "sandbox" ? "in sandboxes" : "on this machine"} to ${RUNTIME_MODE_LABELS[limit]}, so`;
+  const reasons = [
+    ...(lowered ? [`${limits} this one runs in ${RUNTIME_MODE_LABELS[limited]}.`] : []),
+    ...(dropped
+      ? [
+          `${lowered ? "The" : `${limits} the`} option for the agent's own mode was left out: it could allow more.`,
+        ]
+      : []),
+  ];
   return {
     runtimeMode: limited,
     modelSelection: { ...modelSelection, ...(options && { options }) },
-    runtimeModeReason: `The user limits agents' tasks ${place === "sandbox" ? "in sandboxes" : "on this machine"} to ${RUNTIME_MODE_LABELS[limit]}, so this one runs in ${RUNTIME_MODE_LABELS[limited]}.${dropped ? " The option for the agent's own mode was left out: it could allow more." : ""}`,
+    runtimeModeReason: reasons.join(" "),
   };
 });
 

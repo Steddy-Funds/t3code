@@ -352,10 +352,19 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         const { runtimeMode } = (yield* readCaller()).limits;
+        const { agentTaskMachineMode, agentTaskSandboxMode } =
+          yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+            Effect.mapError(unavailable),
+          );
+        // Else an agent could give a task it started the mode that the user's limit left out.
+        const limited = [agentTaskMachineMode, agentTaskSandboxMode].some(
+          (mode) => mode !== "full-access",
+        );
         yield* refuseAgentModePick({
-          callerRuntimeMode: isRuntimeModeAbove(runtimeMode, thread.runtimeMode)
-            ? thread.runtimeMode
-            : runtimeMode,
+          callerRuntimeMode:
+            limited && isRuntimeModeAbove(runtimeMode, thread.runtimeMode)
+              ? thread.runtimeMode
+              : runtimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(
             providers.find((provider) => provider.instanceId === modelSelection.instanceId),

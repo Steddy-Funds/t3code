@@ -105,7 +105,7 @@ const isAgentModePick = (
  * already runs with or the thread already has; repeating it grants nothing new.
  */
 export function refuseAgentModePick(input: {
-  /** Of the caller, or of the thread it changes if that is narrower. */
+  /** Under a limit for agents' tasks, that of the thread it changes if narrower. */
   readonly callerRuntimeMode: RuntimeMode;
   readonly picked: ReadonlyArray<ProviderOptionSelection> | undefined;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
@@ -122,7 +122,7 @@ export function refuseAgentModePick(input: {
     : Effect.fail(
         new OrchestratorMcpFailure({
           code: "runtime_mode_escalation_denied",
-          message: `Option ${pick.id} sets the agent's own mode, which T3 cannot hold to ${input.callerRuntimeMode}. Both the caller and the thread need full access for it; leave it out.`,
+          message: `Option ${pick.id} sets the agent's own mode, which T3 cannot hold to ${input.callerRuntimeMode}. Only a full-access caller may set it, and while the user limits agents' tasks, only on a full-access thread; leave it out.`,
         }),
       );
 }

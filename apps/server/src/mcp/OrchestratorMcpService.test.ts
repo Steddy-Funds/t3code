@@ -3811,6 +3811,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const named = yield* start("approval-required");
       assert.deepEqual(named.modelSelection.options, [{ id: "reasoningEffort", value: "high" }]);
       assert.include(named.started.runtimeModeReason, "left out");
+      assert.notInclude(named.started.runtimeModeReason, "runs in");
       const refused = yield* start("full-access", "sandbox").pipe(Effect.flip);
       assert.include(refused.message, "Nothing was started.");
     }),

@@ -900,7 +900,10 @@ it.effect("an MCP fork is held to the user's limit for agents' tasks", () => {
   );
 });
 
-it.effect("a thread's own agent mode takes a full-access client and thread to change", () => {
+it.effect.each([
+  ["approval-required", ["approval-required", "full-access"]],
+  ["full-access", ["approval-required"]],
+] as const)("with a limit of %s, refuses a thread's own agent mode to %j clients", ([limit, refused]) => {
   const agentThreadId = ThreadId.make("agent-thread");
   const fullThreadId = ThreadId.make("full-agent-thread");
   const picks: Array<unknown> = [];
@@ -928,7 +931,7 @@ it.effect("a thread's own agent mode takes a full-access client and thread to ch
           Effect.provideService(McpSchema.McpServerClient, client),
         );
 
-    for (const access of ["approval-required", "full-access"] as const)
+    for (const access of refused)
       expect(declaredFailure(yield* configure(access, "yolo"))).toMatchObject({
         code: "runtime_mode_escalation_denied",
       });
@@ -936,11 +939,13 @@ it.effect("a thread's own agent mode takes a full-access client and thread to ch
 
     // The mode the thread already runs in can be sent again.
     expect((yield* configure("approval-required", "ask")).isError).toBe(false);
-    expect((yield* configure("full-access", "yolo", fullThreadId)).isError).toBe(false);
+    const open = refused.includes("full-access") ? fullThreadId : agentThreadId;
+    expect((yield* configure("full-access", "yolo", open)).isError).toBe(false);
     expect(picks).toHaveLength(2);
   }).pipe(
     Effect.provide(
       layerThreadServer({
+        settings: { agentTaskMachineMode: limit },
         seedThreads: (
           [
             [agentThreadId, "approval-required"],

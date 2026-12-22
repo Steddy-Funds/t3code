@@ -84,6 +84,7 @@ const makeTestLayer = (
   wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
   ) => ProjectionStore.ProjectionStoreV2Shape,
+  settings?: Parameters<typeof ServerSettings.layerTest>[0],
 ) =>
   Layer.mergeAll(
     layerDatabase,
@@ -96,6 +97,7 @@ const makeTestLayer = (
         databaseLayer: layerDatabase,
         runEffectWorker: false,
         ...(wrapProjectionStore ? { wrapProjectionStore } : {}),
+        ...(settings ? { settings } : {}),
       },
     ),
   );
@@ -2947,6 +2949,60 @@ it.effect("logs each snooze with how it ended, and keeps the reason recorded aft
     );
     assert.deepStrictEqual(yield* snoozeLog.list({ limit: 1 }), entries.slice(0, 1));
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "logs the snooze a thread gets by joining a sleeping group, and no tag or group edit",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const snoozeLog = yield* ThreadSnoozeLog.make;
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId: sleeper } = yield* completeAndSnoozeThread("group-sleeper", 60);
+      const { threadId: joiner } = yield* completeAndSnoozeThread("group-joiner", 60);
+      const setGroup = (threadId: ThreadId, commandId: string, name: string | null) =>
+        orchestrator.dispatch({
+          type: "thread.group.set",
+          commandId: CommandId.make(commandId),
+          threadId,
+          group: name === null ? null : { id: "sleeping", name },
+        });
+      const tag = (commandId: string) =>
+        orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(commandId),
+          threadId: joiner,
+          tag: commandId,
+          tagged: true,
+        });
+      const logged = snoozeLog
+        .list({ threadId: joiner })
+        .pipe(Effect.map((entries) => entries.map(({ snoozeId, endKind }) => [snoozeId, endKind])));
+
+      // The log starts empty, like one created after the thread was snoozed.
+      yield* sql`DELETE FROM thread_snooze_log`;
+      yield* TestClock.adjust("1 minute");
+      yield* tag("tag-snoozed-before-the-log");
+      assert.deepStrictEqual(yield* logged, []);
+      yield* orchestrator.dispatch({
+        type: "thread.unsnooze",
+        commandId: CommandId.make("wake-joiner"),
+        threadId: joiner,
+        reason: "user",
+      });
+      yield* tag("tag-awake");
+      assert.deepStrictEqual(yield* logged, []);
+
+      yield* setGroup(sleeper, "group-the-sleeper", "Sleeping");
+      yield* setGroup(joiner, "join-the-group", "Sleeping");
+      const joined = [["join-the-group", null]];
+      assert.deepStrictEqual(yield* logged, joined);
+      yield* TestClock.adjust("1 minute");
+      yield* tag("tag-asleep");
+      yield* setGroup(joiner, "rename-the-group", "Later");
+      yield* setGroup(joiner, "leave-the-group", null);
+      assert.deepStrictEqual(yield* logged, joined);
+    }).pipe(Effect.provide(makeTestLayer(undefined, { threadGroupsEnabled: true }))),
 );
 
 const checkQueueAndStopReads = (type: "thread.stop" | "run.interrupt") =>

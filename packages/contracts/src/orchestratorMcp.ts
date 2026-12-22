@@ -71,7 +71,7 @@ export const OrchestratorMcpStartedPlace = {
     description: "Why it runs on the machine though sandboxes are the default.",
   }),
   runtimeModeReason: Schema.optional(Schema.String).annotate({
-    description: "Why it runs in a narrower mode than yours or the one you named.",
+    description: "What the user's limit for agents' tasks took from it.",
   }),
 };
 

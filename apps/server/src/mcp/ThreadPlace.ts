@@ -9,9 +9,11 @@ import {
   type RuntimeMode,
   type ServerProvider,
   type ServerSettings,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import type { ComputeService } from "../compute/ComputeService.ts";
 import { mayRunInSandbox } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
@@ -106,21 +108,61 @@ export const withinTaskLimit = Effect.fn("mcp.withinTaskLimit")(function* (
   OrchestratorMcpFailure
 > {
   const limit = place === "sandbox" ? settings.agentTaskSandboxMode : settings.agentTaskMachineMode;
-  if (!isRuntimeModeAbove(runtimeMode, limit)) return { runtimeMode, modelSelection };
-  const limited = yield* resolveRuntimeMode(limit, "inherit", {
-    modelSelection,
-    supportedRuntimeModes: provider?.supportedRuntimeModes,
-  });
-  // An agent's own mode could skip the approvals of the narrower one.
+  if (limit === "full-access") return { runtimeMode, modelSelection };
+  const lowered = isRuntimeModeAbove(runtimeMode, limit);
+  const limited = lowered
+    ? yield* resolveRuntimeMode(limit, "inherit", {
+        modelSelection,
+        supportedRuntimeModes: provider?.supportedRuntimeModes,
+      })
+    : runtimeMode;
+  // An agent's own mode could skip the approvals of this one, whoever picked it.
   const options = withoutAgentModePicks(
     modelSelection.options,
     providerOptionDescriptors(provider),
   );
+  const dropped = options?.length !== modelSelection.options?.length;
+  if (!lowered && !dropped) return { runtimeMode, modelSelection };
   return {
     runtimeMode: limited,
     modelSelection: { ...modelSelection, ...(options && { options }) },
-    runtimeModeReason: `The user limits agents' tasks ${place === "sandbox" ? "in sandboxes" : "on this machine"} to ${RUNTIME_MODE_LABELS[limit]}, so this one runs in ${RUNTIME_MODE_LABELS[limited]}.`,
+    runtimeModeReason: `The user limits agents' tasks ${place === "sandbox" ? "in sandboxes" : "on this machine"} to ${RUNTIME_MODE_LABELS[limit]}, so this one runs in ${RUNTIME_MODE_LABELS[limited]}.${dropped ? " The option for the agent's own mode was left out: it could allow more." : ""}`,
   };
+});
+
+/** The same for one that works in the place of another thread, so it can't move to the machine. */
+export const sharedTaskLimit = Effect.fn("mcp.sharedTaskLimit")(function* (
+  place: ComputeStartPlace,
+  task: AgentTaskMode,
+  limit: AgentTaskLimit,
+) {
+  const within = yield* withinTaskLimit(place, task, limit);
+  // A provider may have no mode within the limit that works in a sandbox.
+  if (
+    place === "sandbox" &&
+    within.runtimeMode !== task.runtimeMode &&
+    isRuntimeModeAbove("auto", within.runtimeMode)
+  )
+    return yield* refused(
+      `The user limits agents' tasks in sandboxes to ${RUNTIME_MODE_LABELS[limit.settings.agentTaskSandboxMode]}, and this provider has no such mode. Nothing was started.`,
+    );
+  return within;
+});
+
+/** Tells of a task in Full access that gets no machine, though the thread it comes from has one. */
+export const noMachineReason = Effect.fn("mcp.noMachineReason")(function* (
+  compute: Pick<ComputeService["Service"], "authority">,
+  from: ThreadId,
+  runtimeMode: RuntimeMode,
+  { settings }: AgentTaskLimit,
+) {
+  if (runtimeMode !== "full-access" || settings.agentTaskMachineMode === "full-access") return undefined;
+  const { grants } = yield* compute
+    .authority({ kind: "thread", threadId: from }, { threadId: from })
+    .pipe(Effect.orElseSucceed(() => ({ grants: [] })));
+  return grants.some(({ scope }) => scope.kind === "raw")
+    ? `The user limits agents' tasks on this machine to ${RUNTIME_MODE_LABELS[settings.agentTaskMachineMode]}, so this one gets no access to a machine from its sandbox.`
+    : undefined;
 });
 
 /** Where an agent's new thread runs, and in which mode there. */

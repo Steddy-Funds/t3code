@@ -403,13 +403,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       "agentTaskMachineMode",
                       gt`Agents’ tasks on the machine`,
                       RUNTIME_MODE_CHOICES,
-                      gt`The most a task or thread that an agent starts may do on the machine.`,
+                      gt`The most a task or thread may do on the machine when an agent, the t3 thread start command or another MCP client starts it.`,
                     )}
                     {permissionChoices(
                       "agentTaskSandboxMode",
                       gt`Agents’ tasks in sandboxes`,
                       SANDBOX_MODE_CHOICES,
-                      gt`The most a task or thread that an agent starts may do in a sandbox.`,
+                      gt`The most a task or thread may do in a sandbox when an agent, the t3 thread start command or another MCP client starts it.`,
                     )}
                   </>
                 )}

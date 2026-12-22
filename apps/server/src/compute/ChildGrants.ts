@@ -12,6 +12,8 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   child: OrchestrationV2AppThread,
   /** It gets files of its own, so the parent's sandbox is not its place. */
   separate: boolean,
+  /** An agent started it, and the user holds those below Full access on machines. */
+  withoutMachines: boolean,
 ) {
   const parentId = localParent(child);
   if (!parentId) return;
@@ -40,7 +42,8 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   // It must not use the parent's sandbox while its own is still being made either.
   const apart = separate && !(isFull(authority) && isFull(child));
   const grants = ownGrants(authority.grants, current?.target).filter(
-    ({ scope }) => !apart || scope.kind !== "sandbox",
+    ({ scope }) =>
+      !(apart && scope.kind === "sandbox") && !(withoutMachines && scope.kind === "raw"),
   );
   const edge = delegation({ ...authority, grants }, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));

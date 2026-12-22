@@ -60,9 +60,7 @@ import {
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
-  isRuntimeModeAbove,
   ProviderRequestKind,
-  RUNTIME_MODE_LABELS,
   type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
@@ -161,6 +159,8 @@ import {
   agentThreadStart,
   machineRefused,
   mayUseMachine,
+  noMachineReason,
+  sharedTaskLimit,
   withinTaskLimit,
 } from "./ThreadPlace.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -3093,11 +3093,14 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
-        // An edit that leaves where it runs keeps the stored mode, which its user may have raised.
-        const moved =
+        // New work, or work in a new place, is this agent's own. Any other edit keeps the stored
+        // mode, which its user may have raised.
+        const changed =
           threadId === null &&
-          (existing.threadId !== null || (place ?? "machine") !== (existing.place ?? "machine"));
-        const { runtimeModeReason, ...start } = moved
+          (existing.threadId !== null ||
+            (place ?? "machine") !== (existing.place ?? "machine") ||
+            (input.prompt !== undefined && input.prompt !== existing.prompt));
+        const { runtimeModeReason, ...start } = changed
           ? yield* withinTaskLimit(
               place ?? "machine",
               existing,
@@ -3714,25 +3717,17 @@ const make = Effect.gen(function* () {
         start ??
         (isRetryOfAcceptedDelegation
           ? { runtimeMode, modelSelection: target.modelSelection }
-          : yield* withinTaskLimit(
+          : yield* sharedTaskLimit(
               sandboxed ? "sandbox" : "machine",
               { runtimeMode, modelSelection: target.modelSelection },
               limit,
             ));
-      // A provider may have no mode within the limit that works in a sandbox.
-      if (
-        start === undefined &&
-        sandboxed &&
-        child.runtimeMode !== runtimeMode &&
-        isRuntimeModeAbove("auto", child.runtimeMode)
-      )
-        return yield* failure(
-          "invalid_request",
-          `The user limits agents' tasks in sandboxes to ${RUNTIME_MODE_LABELS[limit.settings.agentTaskSandboxMode]}, and this provider has no such mode. Nothing was started.`,
-        );
-      const started =
-        start?.started ??
-        ("runtimeModeReason" in child ? { runtimeModeReason: child.runtimeModeReason } : undefined);
+      const runtimeModeReason = isRetryOfAcceptedDelegation
+        ? undefined
+        : ((start?.started ?? ("runtimeModeReason" in child ? child : undefined))
+            ?.runtimeModeReason ??
+          (yield* noMachineReason(compute, parent.thread.id, child.runtimeMode, limit)));
+      const started = { ...start?.started, ...(runtimeModeReason && { runtimeModeReason }) };
       // Past its cap the launch's default selection takes no nested repository. A parent in a
       // worktree keeps the launch default: its saved selection may name untracked folders. A
       // sandbox takes only the commit.

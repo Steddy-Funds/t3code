@@ -73,11 +73,11 @@ const guarded = <A>(run: () => Promise<A>) =>
 export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (options: {
   readonly target: ComputeTargetRef;
   readonly path: string;
-  /** Where this process, as root, looks for programs. */
-  readonly ownPath: string;
+  /** This process's own, root's. */
+  readonly environment: NodeJS.ProcessEnv;
   readonly helper: readonly [string, ...string[]];
 }) {
-  const { target, path, ownPath, helper } = options;
+  const { target, path, environment, helper } = options;
   yield* guarded(checkGuest);
   const scope = yield* Effect.scope;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -96,7 +96,7 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
         const files = yield* makeFileHelper({
           target,
           // Jobs of the account can read this process's environment.
-          environment: { PATH: ownPath, HOME: account.home },
+          environment: { PATH: environment.PATH, HOME: account.home },
           command: asAccount(account, helper),
         }).pipe(
           Scope.provide(scope),

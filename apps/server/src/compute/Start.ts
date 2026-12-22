@@ -143,6 +143,8 @@ export interface ComputeStartInput {
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
+  /** The person asked for a new one, so it joins none that runs. */
+  readonly fresh?: boolean;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -558,7 +560,7 @@ export function starts(
             Effect.mapError(() => cannotStart({ reason: "other" }, commit)),
           );
           if (current) return { ...commit, provider: current.provider, targetName: current.name };
-          if (!before.target) {
+          if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit));
             if (joined) return joined;
           }

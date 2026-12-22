@@ -54,7 +54,7 @@ const main = Effect.gen(function* () {
       accounts: yield* makeAccounts({
         target,
         path: jobPath,
-        ownPath: process.env.PATH ?? "",
+        environment: process.env,
         helper: [
           process.execPath,
           process.argv[1] ?? "",

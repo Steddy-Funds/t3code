@@ -1047,7 +1047,7 @@ it.effect.each(["free", "hourly"] as const)(
         target: ref(next),
         snapshotDigest: saved.snapshot.digest,
       });
-      assert.deepInclude(status.binding, { state: "bound", roots: [own] });
+      assert.deepInclude(status.binding, { state: "bound", roots: offered?.roots });
       assert.equal(status.binding?.snapshotDigest, saved.snapshot.digest);
     }).pipe(Effect.provide(layer)),
 );

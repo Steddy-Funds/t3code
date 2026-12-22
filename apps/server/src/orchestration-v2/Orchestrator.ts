@@ -15117,7 +15117,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...state.preparationItem,
           title: {
             worktree: "Preparing worktree",
-            sandbox: "Creating a sandbox",
+            sandbox: "Starting in a sandbox",
             setup: "Starting setup script",
           }[command.phase],
           updatedAt: now,

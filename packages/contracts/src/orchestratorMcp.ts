@@ -211,9 +211,6 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
-/** Whether the task of a sandboxed thread gets a sandbox of its own when `isolation` is left out. */
-export const SANDBOX_TASK_ISOLATION: "shared" | "worktree" = "worktree";
-
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
@@ -224,7 +221,8 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   role: Schema.optional(OrchestratorMcpTaskRole),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
-      description: `'shared': your own files, the default on a machine. 'worktree': its own sandbox or new checkout, by \`place\`, from your commit without uncommitted edits. If you work in a sandbox, '${SANDBOX_TASK_ISOLATION}' is the default, and 'worktree' starts with all your files, uncommitted edits included.`,
+      description:
+        "'shared': your own files, the default on a machine. 'worktree': files of its own, in a sandbox or a new checkout, by `place`, from your commit without uncommitted edits. If you work in a sandbox, 'worktree' is the default and starts with all your files, uncommitted edits included.",
     }),
   ),
   place: OrchestratorMcpPlace,

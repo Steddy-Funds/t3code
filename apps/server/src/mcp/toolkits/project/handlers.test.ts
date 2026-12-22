@@ -585,7 +585,10 @@ it.effect("a thread starts another from a run it may read, with that run's messa
             expect(actor).toEqual({ kind: "thread", threadId: caller });
             if (runId === "run:foreign") return Effect.fail(failure("denied", "permission"));
             return Effect.succeed({
-              text: runId === "run:files" ? "" : "Fix the parser",
+              text:
+                runId === "run:files"
+                  ? "![a.png](t3-context://v1/image/ctx_1)"
+                  : "Fix the parser [Terminal](t3-context://v1/terminal/ctx_2)",
               attachments: 2,
               modelSelection: model,
             });

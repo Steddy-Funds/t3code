@@ -40,6 +40,7 @@ import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import {
   resolveProjectFileBackedSetting,
@@ -397,12 +398,15 @@ const launchesThread = McpToolAccess.startsThreads(
               Effect.catch((error) => (replaying ? Effect.undefined : Effect.fail(error))),
             );
       const repeats = earlier !== undefined && !asked.message?.trim();
-      const task = repeats ? earlier.text : asked.message;
+      // What its references point at stays with the first thread, as its attachments do.
+      const task = repeats
+        ? replaceComposerContextReferences(earlier.text, () => "").trim()
+        : asked.message;
       if (fromRun !== undefined && !replaying && !task?.trim())
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
-            "That run's message was only files, which do not come along. Pass `message`. No thread was created.",
+            "That run's message was only files or references, which do not come along. Pass `message`. No thread was created.",
         });
       const input = {
         ...asked,

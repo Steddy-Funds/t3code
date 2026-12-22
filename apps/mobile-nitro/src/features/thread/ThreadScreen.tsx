@@ -1724,7 +1724,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                     />
                   ) : null}
                   <ChildThreadApprovals threadRef={threadRef} />
-                  <ThreadSandboxBar threadRef={threadRef} />
+                  <ThreadSandboxBar threadRef={threadRef} startShown={sandboxRunId !== null} />
                   <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
                   <ThreadSideChatsRow environmentId={environmentId} threadId={threadId} />
                   <BackgroundWorkLine threadRef={threadRef} canOperate={canOperate} />

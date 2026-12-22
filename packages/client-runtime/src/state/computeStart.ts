@@ -134,7 +134,7 @@ export function sandboxStageLabel(
     case "fetch":
       return resolve(msg("Create sandbox"));
     case "checkout":
-      if (sandbox?.restoredAtMs !== undefined) return resolve(msg("Restore files"));
+      if (sandbox?.continues) return resolve(msg("Restore files"));
       return baseRef === null
         ? resolve(msg("Copy the project"))
         : resolve(msg`Copy ${{ branch: baseRef }}`);
@@ -153,11 +153,23 @@ export function sandboxStageDetail(
   return id === "checkout" ? (sandbox.commit?.slice(0, 8) ?? null) : null;
 }
 
-/** `savedAt`: the time of the files it was given, in the reader's format. */
-export const sandboxReadyLabel = (savedAt: string | null, resolve: M) =>
-  savedAt === null
-    ? resolve(msg("Sandbox ready"))
-    : resolve(msg`New sandbox ready · files of ${{ time: savedAt }}`);
+/** `formatTime` writes a time in the reader's format. */
+export function sandboxReadyLabel(
+  { restoredAtMs, startedFrom }: ComputeSandboxStart,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  if (restoredAtMs !== undefined)
+    return resolve(msg`New sandbox ready · files of ${{ time: formatTime(restoredAtMs) }}`);
+  switch (startedFrom) {
+    case "branch":
+      return resolve(msg("New sandbox ready · unsaved work is gone"));
+    case "start":
+      return resolve(msg("New sandbox ready · the old one’s work is gone"));
+    default:
+      return resolve(msg("Sandbox ready"));
+  }
+}
 
 export interface SandboxStartCopy {
   readonly title: string;
@@ -259,7 +271,7 @@ export function sandboxStartCopy(
       });
     case "copy":
       return copy(
-        sandbox.restoredAtMs !== undefined
+        sandbox.continues
           ? resolve(msg("Couldn’t restore the files"))
           : baseRef === null
             ? resolve(msg("Couldn’t copy the project"))

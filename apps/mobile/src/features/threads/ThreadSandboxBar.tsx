@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   computeConnectionNote,
+  computeEndReason,
   computeFailureCopy,
   computeNeedsAttention,
   computeProviderName,
+  computeSharedLabel,
   computeShortName,
   computeStateLabel,
-  computeStopReason,
+  computeTimeLeft,
   computeWithheldLabel,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
@@ -17,25 +19,41 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { useNowMinuteMs } from "../../lib/clock";
 import { computeEnvironment, savedAtLabel, useThreadCompute } from "../../state/compute";
+import { useThreadShell } from "../../state/entities";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 
 /** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
-export function ThreadSandboxBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function ThreadSandboxBar({
+  threadRef,
+  startShown,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** The card of a sandbox start says what happens, so this doesn't. */
+  readonly startShown: boolean;
+}) {
   const status = useThreadCompute(threadRef);
   return status?.binding ? (
-    <BoundSandbox threadRef={threadRef} status={status} binding={status.binding} />
+    <BoundSandbox
+      threadRef={threadRef}
+      startShown={startShown}
+      status={status}
+      binding={status.binding}
+    />
   ) : null;
 }
 
 function BoundSandbox({
   threadRef,
+  startShown,
   status,
   binding,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly startShown: boolean;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
@@ -52,7 +70,8 @@ function BoundSandbox({
     gt`Another machine`;
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const state = computeStateLabel(binding, connection, m);
-  const attention = computeNeedsAttention(binding, status);
+  const left = computeTimeLeft(status, useNowMinuteMs(), m);
+  const attention = computeNeedsAttention(binding, status) || left?.soon === true;
   return (
     <View className="px-4 pb-2">
       <Pressable
@@ -68,7 +87,7 @@ function BoundSandbox({
           tintColorClassName={attention ? "accent-warning-foreground" : "accent-foreground-muted"}
         />
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-          {sandbox} · {state}
+          {sandbox} · {left?.soon ? left.label : state}
         </Text>
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}
@@ -76,9 +95,15 @@ function BoundSandbox({
           tintColorClassName="accent-icon-subtle"
         />
       </Pressable>
-      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
+      {startShown ? null : <SandboxNote status={status} binding={binding} />}
       {expanded ? (
-        <SandboxDetails threadRef={threadRef} status={status} binding={binding} host={host} />
+        <SandboxDetails
+          threadRef={threadRef}
+          status={status}
+          binding={binding}
+          host={host}
+          timeLeft={left?.label ?? null}
+        />
       ) : null}
     </View>
   );
@@ -86,32 +111,16 @@ function BoundSandbox({
 
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
-  threadRef: { environmentId, threadId },
   status,
   binding,
 }: {
-  readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
   const { connection, continues = false } = status;
   const m = useMessages();
-  const digest = binding.snapshotDigest;
   const lost = connection === "stopped" || connection === "unreachable";
-  const { data: page } = useEnvironmentQuery(
-    digest === null || !lost
-      ? null
-      : computeEnvironment.snapshot({
-          environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
-        }),
-  );
-  const note = computeConnectionNote(
-    binding,
-    status,
-    page && savedAtLabel(page.snapshot.verifiedAtMs),
-    m,
-  );
+  const note = computeConnectionNote(binding, status, savedAtLabel, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
@@ -130,14 +139,20 @@ function SandboxDetails({
   status,
   binding,
   host,
+  timeLeft,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly host: string;
+  readonly timeLeft: string | null;
 }) {
+  const gt = useGT();
   const m = useMessages();
-  const { targetName: name, stoppedByT3 } = status;
+  const { targetName: name, connection, ended, savedAtMs, sharedWith = [] } = status;
+  const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
+  const [other] = sharedWith;
+  const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
   const digest = binding.snapshotDigest;
   const { data: page } = useEnvironmentQuery(
     digest === null
@@ -158,11 +173,18 @@ function SandboxDetails({
           {root}
         </Text>
       ))}
-      {stoppedByT3 ? (
+      {timeLeft ? <Text className="text-xs text-foreground-muted">{timeLeft}</Text> : null}
+      {connection === "ready" && savedAtMs !== undefined ? (
         <Text className="text-xs text-foreground-muted">
-          {computeStopReason(stoppedByT3, savedAtLabel(stoppedByT3.atMs), m)}
+          {gt`Files saved ${{ time: savedAtLabel(savedAtMs) }}`}
         </Text>
       ) : null}
+      {other ? (
+        <Text className="text-xs text-foreground-muted">
+          {computeSharedLabel(sharedWith.length, sharer?.title, m)}
+        </Text>
+      ) : null}
+      {reason ? <Text className="text-xs text-foreground-muted">{reason}</Text> : null}
       {binding.state === "bound" && binding.skillDigest === null ? (
         <Text className="text-xs text-foreground-muted">{m(NO_SANDBOX_SKILLS)}</Text>
       ) : null}

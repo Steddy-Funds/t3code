@@ -74,7 +74,7 @@ export function SandboxStartCard({
     },
     m,
   );
-  const { problem, restoredAtMs } = sandbox;
+  const { problem, continues = false } = sandbox;
   const noRoom = problem?.reason === "no_room";
   const failed = snapshot.phase === "failed";
   const duration = setupElapsed(snapshot.startedAt, snapshot.endedAt, now, m);
@@ -95,11 +95,7 @@ export function SandboxStartCard({
         }}
       >
         <SetupLabel
-          label={
-            snapshot.phase === "done"
-              ? sandboxReadyLabel(restoredAtMs === undefined ? null : savedAtLabel(restoredAtMs), m)
-              : title
-          }
+          label={snapshot.phase === "done" ? sandboxReadyLabel(sandbox, savedAtLabel, m) : title}
           color={failed ? theme.danger : running ? theme.muted : theme.secondary}
           running={running}
         />
@@ -132,7 +128,7 @@ export function SandboxStartCard({
             }}
           >
             <Button label={m(msg("Cancel"))} tone="text" compact onPress={onCancel} />
-            {onStartAgain && restoredAtMs === undefined ? (
+            {onStartAgain && !continues ? (
               <Button
                 label={m(msg`Run on ${{ machine }}`)}
                 compact
@@ -176,7 +172,7 @@ export function SandboxStartCard({
               onPress={() => startAgain()}
             />
           ) : null}
-          {restoredAtMs !== undefined ? (
+          {continues ? (
             <Line color={theme.secondary}>
               {m(msg`Return to ${{ machine }} on the web or desktop.`)}
             </Line>

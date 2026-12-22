@@ -85,7 +85,7 @@ export function recordedSandboxStart(
     stages: waiting ? SANDBOX_STAGES : [],
     error: failure?.message ?? null,
     sequence: 0,
-    sandbox: failure?.sandbox ?? {},
+    sandbox: failure?.sandbox ?? (run.continuesSandbox ? { continues: true } : {}),
   };
 }
 

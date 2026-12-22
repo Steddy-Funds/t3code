@@ -25,7 +25,6 @@ import { T, useGT, useMessages } from "gt-react";
 import { LaptopIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { useClientSettings } from "~/hooks/useSettings";
 import {
   computeAdminAtom,
   computeEnvironment,
@@ -36,7 +35,6 @@ import {
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useEnvironmentQueryData } from "~/state/query";
-import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import {
   CollapsedSummaryRow,
@@ -46,6 +44,7 @@ import {
   StageRow,
 } from "../chat/WorktreeSetupCard";
 import { Button } from "../ui/button";
+import { useSandboxTime } from "./SandboxStatus";
 
 const SHOWN_SANDBOXES = 3;
 
@@ -77,11 +76,7 @@ function SandboxProgress({ snapshot, sandbox, environmentId, onCancel, onStartAg
   const m = useMessages();
   const machine = useSandboxHostName(environmentId)(environmentId);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const format = useClientSettings((settings) => settings.timestampFormat);
-  const savedAt =
-    sandbox.restoredAtMs === undefined
-      ? null
-      : formatDateTimeTimestamp(new Date(sandbox.restoredAtMs).toISOString(), format);
+  const formatTime = useSandboxTime();
   const running = snapshot.phase === "running";
   return (
     <>
@@ -96,11 +91,14 @@ function SandboxProgress({ snapshot, sandbox, environmentId, onCancel, onStartAg
           />
         ))
       ) : (
-        <CollapsedSummaryRow snapshot={snapshot} label={sandboxReadyLabel(savedAt, m)} />
+        <CollapsedSummaryRow
+          snapshot={snapshot}
+          label={sandboxReadyLabel(sandbox, formatTime, m)}
+        />
       )}
       <SetupActions>
         <SetupDetailsButton open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
-        {running && onStartAgain && sandbox.restoredAtMs === undefined ? (
+        {running && onStartAgain && !sandbox.continues ? (
           <Button
             type="button"
             size="xs"
@@ -218,7 +216,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
                 <T>Try again</T>
               </Button>
             ) : null}
-            {sandbox.restoredAtMs === undefined ? (
+            {!sandbox.continues ? (
               <Button
                 type="button"
                 size="xs"

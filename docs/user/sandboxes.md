@@ -51,9 +51,9 @@ Forks and child threads made before you turned on **Create without asking** aren
 
 ## When a sandbox ends
 
-A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done. A sandbox whose threads are all settled stops too. The files are saved first.
+A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done. A sandbox whose threads are all settled stops too. The files are saved first. In the last 15 minutes, the cube in the thread's header shows the time left.
 
-If the thread got or created its sandbox by itself, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost. If you picked the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
+If the thread got or created its sandbox by itself, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or the limit that's in the way of a new one. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you picked the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 
 ## Move a thread into a sandbox
 
@@ -61,7 +61,7 @@ If the thread got or created its sandbox by itself, your next message starts a n
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
-A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the cube to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
+A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 

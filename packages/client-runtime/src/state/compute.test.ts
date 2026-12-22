@@ -89,24 +89,27 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   const stopped = { ...binding, snapshotDigest };
   expect([...computeActions(stopped, "stopped")]).toEqual(["unbind", "replace"]);
   expect(computeStateLabel(stopped, "stopped", mFallback)).toBe("Ended");
-  const detail = (
-    of: typeof binding,
-    status: Omit<Parameters<typeof computeConnectionNote>[1], "connection"> = {},
-  ) =>
-    computeConnectionNote(of, { connection: "stopped", ...status }, "Dec 22, 3:10 AM", mFallback)
-      ?.detail;
-  expect(detail(stopped)).toBe(
-    "Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.",
-  );
-  expect(detail(binding)).toContain("no snapshot");
-  expect(detail(stopped, { continues: true })).toBe(
+  const detail = (status: Omit<Parameters<typeof computeConnectionNote>[1], "connection">) =>
+    computeConnectionNote(
+      stopped,
+      { connection: "stopped", ...status },
+      () => "Dec 22, 3:10 AM",
+      mFallback,
+    )?.detail;
+  const lost = { savedAtMs: 1, changedSinceSave: true } as const;
+  expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
+  expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
+  expect(detail({ changedSinceSave: true })).toContain("no snapshot");
+  expect(detail({ savedAtMs: 1, continues: true })).toBe("Your next message starts a new one.");
+  expect(detail({ ...lost, continues: true })).toBe(
     "Your next message starts a new one with the files of Dec 22, 3:10 AM.",
   );
-  const stoppedByT3 = { reason: "idle", atMs: 1 } as const;
-  expect(detail(stopped, { continues: true, stoppedByT3 })).toBe(
-    "Your next message starts a new one.",
+  expect(detail({ changedSinceSave: true, continues: true })).toContain(
+    "None of its files were saved.",
   );
-  expect(detail(binding, { continues: true })).toContain("None of its files were saved.");
+  expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toBe(
+    "No room for another sandbox",
+  );
 });
 
 it("never calls a sandbox ready from its binding alone", () => {

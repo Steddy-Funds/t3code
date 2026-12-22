@@ -4149,6 +4149,7 @@
   "5737875718619901": "Sandbox",
   "e931ec9567b4b466": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
   "0cbf17448762f387": "Ein anderer Rechner",
+  "1a92f659204eb689": ["Dateien gesichert: ", ["time"]],
   "b1cb2a570a595749": "Ändere das in T3 Code im Web oder auf dem Desktop.",
   "db2eeccf47a34fa3": "Agent stoppen?",
   "fac83bd7643624dd": [["label"], " stoppen?"],
@@ -8281,32 +8282,50 @@
   "e580e017cff4a0da": "Verbindung zur Sandbox wird wiederhergestellt",
   "6d5c7dd4a5067865": "Eine Nachricht, die du jetzt sendest, wartet einen Moment darauf.",
   "123db36a7facd2a8": "Sandbox beendet",
-  "7ed80d7a0352d87d": "Deine nächste Nachricht startet eine neue. Von ihren Dateien wurde nichts gesichert.",
-  "902110bf15a5da4a": "Deine nächste Nachricht startet eine neue.",
-  "ed9bacd429a3c87d": "Deine nächste Nachricht startet eine neue mit den zuletzt gesicherten Dateien.",
-  "6493fb9c132a3d44": [
-    "Deine nächste Nachricht startet eine neue mit den Dateien von ",
-    ["time"],
-    "."
-  ],
-  "2e323b126e2154e3": "Sie hat keinen Snapshot, daher sind die dort gemachten Änderungen verloren.",
-  "a60092cb75f09de6": "Ihre Dateien sind gesichert.",
-  "98c4f9f5e2c52a34": "Ihr letzter Snapshot enthält ihre Dateien. Spätere Änderungen sind verloren.",
-  "b9c7280c5641e79a": [
-    "Ihre Dateien sind bis ",
-    ["time"],
-    " gesichert. Spätere Änderungen sind verloren."
-  ],
   "81988266c964a2e5": "Diese Sandbox antwortet nicht",
   "b3d5959f38959d97": "Sie läuft möglicherweise noch. Von ihren Dateien gibt es keinen Snapshot.",
-  "535707b298837657": "Sie läuft möglicherweise noch. Ihr letzter Snapshot enthält ihre Dateien.",
   "732f4361f43b4ee6": [
     "Sie läuft möglicherweise noch. Ihre Dateien sind bis ",
     ["time"],
     " gesichert."
   ],
+  "7d761d9c26b5742e": "Ausgabenlimits abgelaufen",
+  "d341b987aa7f64d2": "Kein Platz für eine weitere Sandbox",
+  "1917eb2be237fefe": "Ausgabenlimit erreicht",
+  "133d5146c6edbcc4": "Für diesen Thread nicht verfügbar",
+  "902110bf15a5da4a": "Deine nächste Nachricht startet eine neue.",
+  "a60092cb75f09de6": "Ihre Dateien sind gesichert.",
+  "7ed80d7a0352d87d": "Deine nächste Nachricht startet eine neue. Von ihren Dateien wurde nichts gesichert.",
+  "2e323b126e2154e3": "Sie hat keinen Snapshot, daher sind die dort gemachten Änderungen verloren.",
+  "6493fb9c132a3d44": [
+    "Deine nächste Nachricht startet eine neue mit den Dateien von ",
+    ["time"],
+    "."
+  ],
+  "b9c7280c5641e79a": [
+    "Ihre Dateien sind bis ",
+    ["time"],
+    " gesichert. Spätere Änderungen sind verloren."
+  ],
+  "1f817b97337cbb80": "T3 Code hat sie nicht beendet.",
+  "b9c9b7fe0602fb16": [["time"], " an ihrem Zeitlimit beendet."],
   "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
+  "9b3f4da5650c4eca": [["time"], " in T3 Code beendet."],
   "6f47c94508a62c91": [["time"], " beendet, als ihre Threads erledigt waren."],
+  "fa9c4fc3506bab15": ["Noch ", ["minutes"], " Min."],
+  "649ae71a167b27d1": ["Noch ", ["hours"], " Std. ", ["minutes"], " Min."],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "one": ["Mit ", ["others"], " anderen Thread geteilt"],
+        "other": ["Mit ", ["others"], " anderen Threads geteilt"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["Geteilt mit ", ["title"]],
+  "e542a04199695cda": ["Geteilt mit ", ["title"], " und ", ["more"], " weiteren"],
   "e953b05bfec4827f": "Keine Skills in dieser Sandbox",
   "dc5e6321a4f44ff9": [
     ["count"],
@@ -8383,21 +8402,20 @@
   "0270c948591b5cf3": "Braucht einen ersten Commit",
   "6a610553c231bfa0": "Nicht mit Git-Submodulen",
   "609ca6c067258cb9": "Nur der oberste Ordner eines Repositorys",
-  "7d761d9c26b5742e": "Ausgabenlimits abgelaufen",
   "31f7174f9ad464b3": ["Ausgabenlimits am ", ["day"], " abgelaufen"],
-  "133d5146c6edbcc4": "Für diesen Thread nicht verfügbar",
   "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
   "82e7611c92ba3176": "Der Sandbox-Anbieter",
   "9754a05005797367": "Sandbox erstellen",
   "16e73dea6ac14140": "Dateien wiederherstellen",
   "1c1f6a7782fe141d": "Projekt kopieren",
   "f39cd41fb306c90f": [["branch"], " kopieren"],
-  "85084a869b90f29c": "Sandbox bereit",
   "fd9f22f821fc72e3": ["Neue Sandbox bereit · Dateien von ", ["time"]],
+  "10e1f71186a33649": "Neue Sandbox bereit · nicht gesicherte Arbeit ist verloren",
+  "0b9356f3d96dddc2": "Neue Sandbox bereit · die Arbeit der alten ist verloren",
+  "85084a869b90f29c": "Sandbox bereit",
   "47791ef5f246e6a4": "Sandbox wird erstellt",
   "20da0db983614a70": "Sandbox abgebrochen",
   "b93d541398c19563": "Die Sandbox wurde nicht erstellt",
-  "d341b987aa7f64d2": "Kein Platz für eine weitere Sandbox",
   "aff058fc395d7d77": [
     ["machine"],
     " erlaubt ",
@@ -8412,7 +8430,6 @@
     ["memory"],
     " GB für alle Sandboxes zusammen."
   ],
-  "1917eb2be237fefe": "Ausgabenlimit erreicht",
   "e49d5d5a797e3149": [
     ["used"],
     " von ",

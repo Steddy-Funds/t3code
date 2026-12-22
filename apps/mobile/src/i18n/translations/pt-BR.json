@@ -15540,7 +15540,6 @@
   "40850512b9d574cf": "Ele não aceita novos sandboxes.",
   "c514b8f9d01cc139": "Detalhes da execução",
   "b3244829b8a473a6": "Não foi possível carregar a execução.",
-  "c305fe6dafba7973": "Nada foi registrado para esta execução.",
   "673d55913b71fbaf": "Não é possível executar de novo: os arquivos foram removidos.",
   "2cbf61ed8ee0a398": "Execute de novo na web ou no desktop.",
   "151a025ec193075e": ["Tentativa anterior, ", ["time"]],
@@ -15628,7 +15627,6 @@
   "e5cb24b0dea0bdb7": "Nada extra",
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",
-  "4e980b06dcd81539": "Nada foi registrado para esta execução.",
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
   "eef178581e5989d8": "Execute de novo na web ou no desktop."
 }

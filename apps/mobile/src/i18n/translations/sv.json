@@ -15403,7 +15403,6 @@
   "40850512b9d574cf": "Den tar inte emot nya sandlådor.",
   "c514b8f9d01cc139": "Körningsdetaljer",
   "b3244829b8a473a6": "Det gick inte att läsa in körningen.",
-  "c305fe6dafba7973": "Inget registrerades för den här körningen.",
   "673d55913b71fbaf": "Kan inte köras igen: filerna har tagits bort.",
   "2cbf61ed8ee0a398": "Kör den igen på webben eller datorn.",
   "151a025ec193075e": ["Tidigare försök, ", ["time"]],
@@ -15491,7 +15490,6 @@
   "e5cb24b0dea0bdb7": "Inget extra",
   "c56e785c4113d6ed": [["cost"], " för sandlådan"],
   "7a2f3c01c674b630": "Agentens logg",
-  "4e980b06dcd81539": "Inget registrerades för den här körningen.",
   "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
   "eef178581e5989d8": "Kör den igen på webben eller datorn."
 }

@@ -114,13 +114,9 @@ function RunDialog({
               started={run?.started ?? []}
               onClose={onClose}
             />
-          ) : query.error !== null ? null : query.isSuccess ? (
-            <p className="text-muted-foreground">
-              <T>Nothing was recorded for this run.</T>
-            </p>
-          ) : (
+          ) : query.error === null ? (
             <Spinner size="sm" />
-          )}
+          ) : null}
           {earlier.map((attempt) => (
             <Collapsible key={attempt.attemptId}>
               <CollapsibleTrigger className="text-muted-foreground hover:text-foreground">
@@ -269,7 +265,7 @@ function RunFile({
     setError(null);
     void assetLink(environmentId, { _tag: "compute-run-file", threadId, attemptId, file })
       .then(async (url) => {
-        if (file === "log") await downloadMedia(url, "agent-log.jsonl");
+        if (file === "log") await downloadMedia(url, new URL(url).pathname.split("/").at(-1)!);
         else setText(await (await readMediaBlob(url)).text());
       })
       .catch((cause: unknown) => setError(thrownErrorMessage(cause, m) ?? gt`Please try again.`))

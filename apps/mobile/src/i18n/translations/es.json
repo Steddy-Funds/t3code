@@ -15557,7 +15557,6 @@
   "40850512b9d574cf": "No acepta sandboxes nuevos.",
   "c514b8f9d01cc139": "Detalles de la ejecución",
   "b3244829b8a473a6": "No se pudo cargar la ejecución.",
-  "c305fe6dafba7973": "No se registró nada de esta ejecución.",
   "673d55913b71fbaf": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "2cbf61ed8ee0a398": "Vuelve a ejecutarla en la web o el escritorio.",
   "151a025ec193075e": ["Intento anterior, ", ["time"]],
@@ -15645,7 +15644,6 @@
   "e5cb24b0dea0bdb7": "Nada adicional",
   "c56e785c4113d6ed": [["cost"], " por el sandbox"],
   "7a2f3c01c674b630": "Registro del agente",
-  "4e980b06dcd81539": "No se registró nada de esta ejecución.",
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "eef178581e5989d8": "Vuelve a ejecutarla en la web o el escritorio."
 }

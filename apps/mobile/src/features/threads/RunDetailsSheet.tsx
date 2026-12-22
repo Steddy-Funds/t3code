@@ -60,13 +60,9 @@ export function RunDetailsSheet({
             </Text>
             <Button label={gt`Try again`} tone="secondary" onPress={query.refresh} />
           </View>
-        ) : attempts === undefined ? (
+        ) : attempts === undefined || last === undefined ? (
           <Text className="font-sans text-sm text-foreground-secondary">
             <T>Loading…</T>
-          </Text>
-        ) : last === undefined ? (
-          <Text className="font-sans text-sm text-foreground-secondary">
-            <T>Nothing was recorded for this run.</T>
           </Text>
         ) : (
           <>

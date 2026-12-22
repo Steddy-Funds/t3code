@@ -86,13 +86,9 @@ export function RunDetailsSheet() {
           </Text>
           <Button label={m(msg("Try again"))} tone="secondary" onPress={refresh} />
         </View>
-      ) : attempts === undefined ? (
+      ) : attempts === undefined || last === undefined ? (
         <Text fontSize={14} color={theme.secondary}>
           {m(msg("Loading…"))}
-        </Text>
-      ) : last === undefined ? (
-        <Text fontSize={14} color={theme.secondary}>
-          {m(msg("Nothing was recorded for this run."))}
         </Text>
       ) : (
         <>

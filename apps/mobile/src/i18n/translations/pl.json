@@ -16697,7 +16697,6 @@
   "40850512b9d574cf": "Nie przyjmuje nowych piaskownic.",
   "c514b8f9d01cc139": "Szczegóły uruchomienia",
   "b3244829b8a473a6": "Nie udało się wczytać uruchomienia.",
-  "c305fe6dafba7973": "Nic nie zapisano o tym uruchomieniu.",
   "673d55913b71fbaf": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "2cbf61ed8ee0a398": "Uruchom ponownie w przeglądarce lub aplikacji na komputer.",
   "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
@@ -16795,7 +16794,6 @@
   "e5cb24b0dea0bdb7": "Bez dodatkowych kosztów",
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
   "7a2f3c01c674b630": "Dziennik agenta",
-  "4e980b06dcd81539": "Nic nie zapisano o tym uruchomieniu.",
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "eef178581e5989d8": "Uruchom ponownie w przeglądarce lub aplikacji na komputer."
 }

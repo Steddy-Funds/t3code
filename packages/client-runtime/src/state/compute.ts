@@ -349,7 +349,6 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
 export const SANDBOX_DOCKER_TITLE = msg("Docker in sandboxes");
 export const SANDBOX_DOCKER_NOTE = msg(
   "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
@@ -366,6 +365,7 @@ export const sandboxSizeChoices = (resolve: M) =>
     label: computeResourcesLabel(SANDBOX_SIZES[size], resolve),
   }));
 
+/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
   base: string | null,

@@ -59,6 +59,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { follow } from "../orchestration-v2/SandboxTurnStop.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
+import { quotaUse } from "./Accounting.ts";
 import { effectiveAuthority } from "./Authority.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
@@ -1825,7 +1826,10 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
     assert.deepEqual(yield* isOn, before);
     state.providerRefuses = null;
 
-    const left = yield* remove("yes", true);
+    const removal = yield* Effect.forkChild(remove("yes", true));
+    // This one never says that it has stopped.
+    yield* TestClock.adjust("1 minute");
+    const left = yield* Fiber.join(removal);
     assert.include(calls, "stop");
     assert.notInclude(
       left.providers.map((entry) => entry.adapterId),
@@ -2298,31 +2302,35 @@ it.effect.each(["stopped", "missing", "no answer", "restarted", "never listed"] 
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("counts a sandbox that runs past its time until it has stopped, over the limit too", () =>
-  Effect.gen(function* () {
-    const { ports, service, state, store } = yield* fixture([]);
-    yield* service.setBudget(admin, hourly);
-    state.hourlyMicros = 36_000;
-    const created = yield* service.create(owner, anHour);
-    const at = (seconds: number) =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(now + seconds * 1000);
-        yield* reconcile(ports);
-        const { value } = (yield* store.budget.get(1))!;
-        const inUse = (yield* store.operations.provisions(now + seconds * 1000)).length;
-        return [value.reservedMicros, value.committedMicros, value.providers?.[0]?.usedMicros, inUse];
-      });
-    assert.deepEqual(yield* at(3599), [36_000, 0, 36_000, 1]);
-    // A minute ahead of what a listing shows, so that nothing takes that money until the next one.
-    assert.deepEqual(yield* at(3600), [36_600, 0, 36_600, 1]);
-    assert.deepEqual(yield* at(4200), [42_600, 0, 42_600, 1]);
-    state.unlisted = true;
-    assert.deepEqual(yield* at(5000), [42_600, 0, 42_600, 1]);
-    state.unlisted = false;
-    assert.deepEqual(yield* at(5001), [50_610, 0, 50_610, 1]);
-    state.targets = [{ ...created, status: "stopped" }];
-    assert.deepEqual(yield* at(5030), [0, 50_300, 50_300, 0]);
-  }).pipe(Effect.provide(layer)),
+it.effect.each([60_000, 40_000])(
+  "counts a sandbox that runs past its time until it has stopped, up to a total of %i",
+  (capMicros) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, { ...hourly, policy: { ...hourly.policy, capMicros } });
+      state.hourlyMicros = 36_000;
+      const created = yield* service.create(owner, anHour);
+      const at = (seconds: number) =>
+        Effect.gen(function* () {
+          const atMs = now + seconds * 1000;
+          yield* TestClock.setTime(atMs);
+          yield* reconcile(ports);
+          const { value } = (yield* store.budget.get(1))!;
+          const { sandboxes } = yield* quotaUse(store, atMs);
+          return [value.reservedMicros, value.committedMicros, sandboxes];
+        });
+      const upTo = (micros: number) => Math.min(capMicros, micros);
+      assert.deepEqual(yield* at(3599), [36_000, 0, 1]);
+      // A minute more than a listing shows, so that nothing takes that money until the next one.
+      assert.deepEqual(yield* at(3600), [36_600, 0, 1]);
+      assert.deepEqual(yield* at(4200), [upTo(42_600), 0, 1]);
+      state.unlisted = true;
+      assert.deepEqual(yield* at(5000), [upTo(42_600), 0, 1]);
+      state.unlisted = false;
+      assert.deepEqual(yield* at(5001), [upTo(50_610), 0, 1]);
+      state.targets = [{ ...created, status: "stopped" }];
+      assert.deepEqual(yield* at(5030), [0, upTo(50_300), 0]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("can stop a sandbox again whose stop came to nothing", () =>

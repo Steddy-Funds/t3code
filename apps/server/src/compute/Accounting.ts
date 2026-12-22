@@ -129,8 +129,9 @@ const COSTS = new Set<string>(["starting", "running", "stopping"]);
 const NEXT_LOOK_MS = 60_000;
 
 /**
- * Reserves more for what a listing just showed past its time, beyond the limits too: it runs, so it
- * costs that. Only a listing does so, as one that no longer comes says nothing about how long it ran.
+ * Reserves more for what a listing just showed past its time, over its provider's own limit too, but
+ * never over the total, which the table refuses. Nothing new starts by then. Only a listing does so,
+ * as one that no longer comes says nothing about how long it ran.
  */
 export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(function* (
   store: Store,
@@ -143,10 +144,14 @@ export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(func
     const made = (yield* store.targets.get(target.targetId))?.value;
     if (made?.adapterId !== adapterId || !COSTS.has(made.status)) continue;
     const seconds = Math.ceil((now + NEXT_LOOK_MS - createdAtMs) / 1000);
-    const reservedMicros = costMicros(quote.hourlyMicros, seconds);
-    if (reservedMicros <= quote.reservedMicros) continue;
-    yield* charge(store, adapterId, reservedMicros - quote.reservedMicros, "overrun");
-    const next = { ...value, quote: { ...quote, reservedMicros } };
+    const { value: budget } = yield* required(yield* store.budget.get(1), "cap");
+    const more = Math.min(
+      costMicros(quote.hourlyMicros, seconds) - quote.reservedMicros,
+      budget.policy.capMicros - budget.reservedMicros - budget.committedMicros,
+    );
+    if (more <= 0) continue;
+    yield* charge(store, adapterId, more, "overrun");
+    const next = { ...value, quote: { ...quote, reservedMicros: quote.reservedMicros + more } };
     yield* written(yield* store.operations.replace(next, version));
   }
 });

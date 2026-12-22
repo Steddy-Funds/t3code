@@ -809,7 +809,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     const before = (yield* calls).length;
     const since = calls.pipe(
       Effect.map((all) =>
-        all.slice(before).filter((call) => /^(?:bin.tailscale |\S+ .*(?:policy| stop ))/.test(call)),
+        all
+          .slice(before)
+          .filter((call) => /^(?:bin.tailscale |\S+ .*(?:policy| stop ))/.test(call)),
       ),
     );
     const tailnet = drivers.inventory(route).pipe(Effect.map(([row]) => row?.tailnet));

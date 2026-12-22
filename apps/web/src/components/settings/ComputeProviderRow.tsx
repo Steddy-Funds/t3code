@@ -1,8 +1,13 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { computeOverdueOf, computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
+import {
+  computeOverdueOf,
+  computeUnsavedOf,
+  formatMicros,
+} from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  COMPUTE_FIRST_EXTRA_STARTS,
   COMPUTE_MICROS,
   type ComputeProviderSave,
   type ComputeSignIn,
@@ -22,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/state/compute-providers";
 import type {
   ComputeBudget,
+  ComputeExtraStartLimits,
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
@@ -361,6 +367,13 @@ function ProviderEditor({
           onSave={save}
         />
       ) : null}
+      {setup.extraStarts && limits ? (
+        <ExtraStartsRow
+          extraStarts={setup.extraStarts}
+          pending={pending}
+          onSave={(extraStarts) => save({ extraStarts })}
+        />
+      ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
         <ComputeError>{error}</ComputeError>
         <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>
@@ -578,6 +591,76 @@ function AccountRow({
               )}
             </div>
           ) : null}
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+/** Starts past the plan's, which cost money of their own. */
+function ExtraStartsRow({
+  extraStarts: { limits, usedMicros },
+  pending,
+  onSave,
+}: {
+  readonly extraStarts: NonNullable<Setup["extraStarts"]>;
+  readonly pending: boolean;
+  readonly onSave: (next: ComputeExtraStartLimits | null) => void;
+}) {
+  const gt = useGT();
+  const used = formatMicros(usedMicros);
+  const amount = (
+    label: string,
+    micros: number,
+    least: 0 | 1,
+    onAmount: (next: number) => void,
+  ) => (
+    <label className="flex items-center gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="flex items-center gap-1.5">
+        $
+        <DraftInput
+          size="sm"
+          className="w-20"
+          inputMode="decimal"
+          disabled={pending}
+          value={String(micros / COMPUTE_MICROS)}
+          onCommit={(text) => {
+            const next = parseAmount(text, COMPUTE_MICROS, least);
+            if (next !== null && next !== micros) onAmount(next);
+          }}
+        />
+      </span>
+    </label>
+  );
+  return (
+    <SettingsRow
+      title={gt`Use extra starts that cost money`}
+      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account.`}
+      status={
+        limits
+          ? gt`${{ used }} of ${{ cap: formatMicros(limits.capMicros) }} spent this month`
+          : usedMicros > 0
+            ? gt`${{ used }} spent this month`
+            : null
+      }
+      control={
+        <Switch
+          aria-label={gt`Use extra starts that cost money`}
+          checked={limits !== null}
+          disabled={pending}
+          onCheckedChange={(on) => onSave(on ? COMPUTE_FIRST_EXTRA_STARTS : null)}
+        />
+      }
+    >
+      {limits ? (
+        <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2 pb-2 text-sm">
+          {amount(gt`Most for one start`, limits.maxMicros, 1, (maxMicros) =>
+            onSave({ ...limits, maxMicros }),
+          )}
+          {amount(gt`Most for a month`, limits.capMicros, 0, (capMicros) =>
+            onSave({ ...limits, capMicros }),
+          )}
         </div>
       ) : null}
     </SettingsRow>

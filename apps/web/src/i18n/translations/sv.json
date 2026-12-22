@@ -6494,6 +6494,7 @@
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",
   "4a2528bddfc4b083": "Begäran misslyckades.",
+  "5db444c5824d8e43": "Sandlådan du valde har avslutats eller kan inte längre användas. Välj en annan.",
   "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "89345e9a975112a8": "Mermaid-diagram",
   "075797c48575b7e8": "Visa Markdown-källa",
@@ -18299,8 +18300,8 @@
   "e466d65f3252de93": ["Kunde inte uppdatera ", ["provider"]],
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
-  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den T3 Code-version som den här miljön kör.",
   "1e152e52e1854268": "Miljön stöder inte den här inställningen. Uppdatera T3 Code där.",
+  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den T3 Code-version som den här miljön kör.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
   "e2b388715f77b641": "Leverantören togs bort, men hanterade filer finns kvar",
@@ -23619,11 +23620,11 @@
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
   "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
-  "1774ab1bf4f8947d": "Delad panelbredd",
-  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
   "b782e83d7a9d58a7": "Använd samma bredd för högerpanelen i varje tråd. När avstängt behåller varje tråd sin egen bredd.",
   "73002d07c97d5cdf": "Återställ delad panelbredd till standard",
   "7617d40445b3d64c": "Använd samma bredd för högerpanelen i varje tråd",
+  "1774ab1bf4f8947d": "Delad panelbredd",
+  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
   "ecc1823f3b7b99dc": [["label"], "-konto för ", ["owner"], " på ", ["host"]],
   "371d90deafc56de4": [["label"], "-konto för ", ["repository"], " på ", ["host"]],
   "54603e12d94d2b7d": [["label"], "-konto · ", ["environment"]],
@@ -25290,6 +25291,16 @@
     ]
   ],
   "5c4d5600895a5981": ["Tråden fortsätter i sin worktree på ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil där ersätts av trådens version."],
+        "other": [["count"], " ocommittade filer där ersätts av trådens version."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -25626,6 +25637,13 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
+  "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
+  "14f76841d51a6017": [
+    "Från de senast sparade filerna (",
+    ["time"],
+    "). Senare ändringar går förlorade."
+  ],
   "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
   "e6b7152efc124781": "Hur mycket det är går inte att säga.",
   "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
@@ -25673,6 +25691,16 @@
   "7764a5efa1b959c0": ["Committa och pusha till ", ["git"]],
   "8681280df55ea9d4": ["Pusha till ", ["git"]],
   "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil går förlorad när sandlådan stoppas."],
+        "other": [["count"], " ocommittade filer går förlorade när sandlådan stoppas."]
+      }
+    ]
+  ],
   "4aac3df10e042338": "Allt är pushat.",
   "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
   "dfa4280847af3996": "Sandlådan har inga nya commits.",
@@ -25972,6 +26000,8 @@
   "7188d9b0cf44d096": [["path"], " (länk ut ur projektet)"],
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
+  "5d5f7196b220bdbe": "Inte sparade, så de här stannar i den här sandlådan:",
+  "00d612a3a3227def": "Inte sparade, så de här stannar kvar och går förlorade när den här sandlådan stoppas efter flytten:",
   "8399de6a2107ddae": ["Inte sparat: ", ["files"]],
   "286ab4766c2af1ea": ["Stannade på ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "En stor fil sparas även när den ändras senare. Alla andra filer sparas bara som de är nu.",
@@ -26010,7 +26040,6 @@
   "d442b19b5b1051d0": ["Det här skulle lämnas kvar: ", ["files"], "."],
   "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen.",
   "04fde8b7f44bbdb9": "Förlorat",
-  "a64356a7bd1f1a4d": "Inte sparade, så de här följer inte heller med:",
   "9ebdff3b117e9934": "Finns inte i ögonblicksbilden, så de här går också förlorade:",
   "48d0946c736b25b0": "Spara också…",
   "75d13466f5e7b20b": "Flytta ändå",

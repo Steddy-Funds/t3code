@@ -246,8 +246,7 @@ it.effect.each([
       reason: new RpcClientError.RpcClientDefect({ message: "lost", cause: "lost" }),
     });
     const client = {
-      [WS_METHODS.computeBinding]: () =>
-        Effect.succeed({ threadId, revision: 2, binding: bound }),
+      [WS_METHODS.computeBinding]: () => Effect.succeed({ threadId, revision: 2, binding: bound }),
       [WS_METHODS.computeReturn]: (input: { readonly clientRequestId: string }) =>
         Effect.suspend(() => {
           requests.push(input.clientRequestId);
@@ -260,7 +259,7 @@ it.effect.each([
     const input = { threadId, bindingRevision: binding.revision, changes: true };
     const ended = yield* compute.returnToMachine.run(registry, { environmentId, input }).pipe(
       Effect.map(({ kind }): string => kind),
-      Effect.catchTag("ComputeFailure", ({ code }) => Effect.succeed(code)),
+      Effect.catchTags({ ComputeFailure: ({ code }) => Effect.succeed(code) }),
     );
     expect(ended).toBe(ends);
     expect(requests).toEqual(sent);

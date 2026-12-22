@@ -3886,6 +3886,7 @@
   "62f99ca5873199c0": [["open"], " öppna · ", ["linked"], " länkade"],
   "486b44785860e453": "Välj en sandlåda…",
   "9b4e02b033afc255": "Flytta till en annan sandlåda…",
+  "b49f4a5840c71c10": "Flytta ändå?",
   "5737875718619901": "Sandlåda",
   "e5392e17260c6c81": "Skapa en eller ge den här tråden åtkomst på webben eller datorn.",
   "31b87996cd01b9bb": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
@@ -7694,6 +7695,7 @@
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
+  "5db444c5824d8e43": "Sandlådan du valde har avslutats eller kan inte längre användas. Välj en annan.",
   "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "c2e60f56d82c0c52": "Ingen sandlåda körs.",
   "36b31ab8d3fc677a": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
@@ -15625,6 +15627,8 @@
   "7188d9b0cf44d096": [["path"], " (länk ut ur projektet)"],
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
+  "5d5f7196b220bdbe": "Inte sparade, så de här stannar i den här sandlådan:",
+  "00d612a3a3227def": "Inte sparade, så de här stannar kvar och går förlorade när den här sandlådan stoppas efter flytten:",
   "8399de6a2107ddae": ["Inte sparat: ", ["files"]],
   "286ab4766c2af1ea": ["Stannade på ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "En stor fil sparas även när den ändras senare. Alla andra filer sparas bara som de är nu.",
@@ -15795,6 +15799,23 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
+  "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
+  "14f76841d51a6017": [
+    "Från de senast sparade filerna (",
+    ["time"],
+    "). Senare ändringar går förlorade."
+  ],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil går förlorad när sandlådan stoppas."],
+        "other": [["count"], " ocommittade filer går förlorade när sandlådan stoppas."]
+      }
+    ]
+  ],
   "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
   "e6b7152efc124781": "Hur mycket det är går inte att säga.",
   "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
@@ -15837,6 +15858,16 @@
     ]
   ],
   "5c4d5600895a5981": ["Tråden fortsätter i sin worktree på ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil där ersätts av trådens version."],
+        "other": [["count"], " ocommittade filer där ersätts av trådens version."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -15920,14 +15951,12 @@
   "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
   "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
   "d3cdfb87d690de50": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
-  "775f55eefafab661": "De här filerna följer inte heller med:",
   "163a524159ca36fa": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
   "78d041e7faab4f71": "Den nya sandlådan börjar från den senaste ögonblicksbilden. Kommandon och terminaler som körs avslutas.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
   "bfa5124be12107ff": "Senaste ögonblicksbild",
   "4382ef22379bd6f1": "Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
-  "9ebdff3b117e9934": "Finns inte i ögonblicksbilden, så de här går också förlorade:",
   "c44244265efa491d": "Skapa en eller ge den här tråden åtkomst på webben eller datorn.",
   "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
   "8fedcc748d6b02a4": "Ändringar som inte har committats följer inte med.",

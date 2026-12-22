@@ -3930,6 +3930,7 @@
   "62f99ca5873199c0": [["open"], " ouvertes · ", ["linked"], " associées"],
   "486b44785860e453": "Choisir un bac à sable…",
   "9b4e02b033afc255": "Passer à un autre bac à sable…",
+  "b49f4a5840c71c10": "Déplacer quand même ?",
   "5737875718619901": "Bac à sable",
   "e5392e17260c6c81": "Créez-en un ou donnez accès à ce fil sur le web ou l’ordinateur.",
   "31b87996cd01b9bb": "Ce bac à sable tourne pour un autre fil. Chaque fil a son propre dossier, mais les fils d’un même bac à sable peuvent lire et modifier les fichiers des autres.",
@@ -7811,6 +7812,7 @@
   "b0e6a3f41db36fc2": "Une autre modification du bac à sable est en cours. Réessayez dans un instant.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
+  "5db444c5824d8e43": "Le bac à sable choisi est terminé ou ne peut plus être utilisé. Choisissez-en un autre.",
   "d6b6e91336ab03ec": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "c2e60f56d82c0c52": "Aucun bac à sable n’est actif.",
   "36b31ab8d3fc677a": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
@@ -15843,6 +15845,8 @@
   "7188d9b0cf44d096": [["path"], " (lien hors du projet)"],
   "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
+  "5d5f7196b220bdbe": "Non enregistrés, ceux-ci restent donc dans ce bac à sable :",
+  "00d612a3a3227def": "Non enregistrés, ceux-ci restent donc ici et sont perdus quand ce bac à sable s’arrête après le déplacement :",
   "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
   "286ab4766c2af1ea": ["Resté sur ", ["machine"], " : ", ["files"]],
   "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
@@ -16013,6 +16017,23 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "Cette connexion ne peut pas modifier la gestion de versions, le travail du bac à sable ne peut donc pas suivre.",
+  "d16295b74aca1bcc": "Le bac à sable répond à nouveau, ses fichiers sont donc d’abord réenregistrés.",
+  "14f76841d51a6017": [
+    "D’après les derniers fichiers enregistrés (",
+    ["time"],
+    "). Les modifications ultérieures sont perdues."
+  ],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité est perdu quand le bac à sable s’arrête."],
+        "other": [["count"], " fichiers non commités sont perdus quand le bac à sable s’arrête."]
+      }
+    ]
+  ],
   "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
   "e6b7152efc124781": "On ne sait pas combien cela représente.",
   "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
@@ -16069,6 +16090,16 @@
     ]
   ],
   "5c4d5600895a5981": ["Le fil continue dans son worktree sur ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité y est remplacé par la version du fil."],
+        "other": [["count"], " fichiers non commités y sont remplacés par la version du fil."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -16152,14 +16183,12 @@
   "aa6259452b23c975": "Le travail du bac à sable ne peut pas suivre",
   "b51cd3bbc970bded": "Rien n’a été modifié. Un nouveau worktree conserve les deux.",
   "d3cdfb87d690de50": "Les fichiers ignorés par Git, les autres branches et les stashs ne sont pas transférés. Ils sont perdus quand le bac à sable s’arrête.",
-  "775f55eefafab661": "Ces fichiers ne sont pas transférés non plus :",
   "163a524159ca36fa": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
   "78d041e7faab4f71": "Le nouveau bac à sable part du dernier instantané. Les commandes et terminaux en cours s’arrêtent.",
   "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
   "334c7e4f8021db21": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
   "bfa5124be12107ff": "Dernier instantané",
   "4382ef22379bd6f1": "La branche actuelle est transférée, avec ses 100 derniers commits. Les autres branches locales et les stashs le sont aussi.",
-  "9ebdff3b117e9934": "Absents de l’instantané, ceux-ci sont donc aussi perdus :",
   "c44244265efa491d": "Créez-en un ou donnez accès à ce fil sur le web ou l’ordinateur.",
   "5af3cce488d3f75c": "Ce bac à sable tourne pour un autre fil. Chaque fil a son propre dossier, mais les fils d’un même bac à sable peuvent lire et modifier les fichiers des autres.",
   "8fedcc748d6b02a4": "Les modifications non commitées ne sont pas incluses.",

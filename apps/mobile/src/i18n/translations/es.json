@@ -3913,6 +3913,7 @@
   "62f99ca5873199c0": [["open"], " abiertas · ", ["linked"], " vinculadas"],
   "486b44785860e453": "Elegir un sandbox…",
   "9b4e02b033afc255": "Mover a otro sandbox…",
+  "b49f4a5840c71c10": "¿Mover de todos modos?",
   "5737875718619901": "Sandbox",
   "e5392e17260c6c81": "Crea uno o da acceso a este hilo en la web o el escritorio.",
   "31b87996cd01b9bb": "Este sandbox se ejecuta para otro hilo. Cada hilo tiene su propia carpeta, pero los hilos de un mismo sandbox pueden leer y cambiar los archivos de los demás.",
@@ -7760,6 +7761,7 @@
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
+  "5db444c5824d8e43": "El sandbox que elegiste terminó o ya no se puede usar. Elige otro.",
   "d6b6e91336ab03ec": "No hay otro sandbox listo para este hilo.",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",
   "36b31ab8d3fc677a": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
@@ -15786,6 +15788,8 @@
   "7188d9b0cf44d096": [["path"], " (enlace fuera del proyecto)"],
   "2ae0552a98ff6f63": [["path"], " (repositorio Git)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
+  "5d5f7196b220bdbe": "No están guardados, así que se quedan en este sandbox:",
+  "00d612a3a3227def": "No están guardados, así que se quedan aquí y se pierden cuando este sandbox se detiene tras el traslado:",
   "8399de6a2107ddae": ["Sin guardar: ", ["files"]],
   "286ab4766c2af1ea": ["Se quedó en ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Un archivo grande se guarda también cuando cambia más adelante. Cualquier otro se guarda solo tal como está ahora.",
@@ -15956,6 +15960,23 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
+  "d16295b74aca1bcc": "El sandbox vuelve a responder, así que antes se guardan de nuevo sus archivos.",
+  "14f76841d51a6017": [
+    "De los últimos archivos guardados (",
+    ["time"],
+    "). Los cambios posteriores se pierden."
+  ],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit se pierde cuando el sandbox se detiene."],
+        "other": [["count"], " archivos sin commit se pierden cuando el sandbox se detiene."]
+      }
+    ]
+  ],
   "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
   "e6b7152efc124781": "No se sabe cuánto es.",
   "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
@@ -16012,6 +16033,22 @@
     ]
   ],
   "5c4d5600895a5981": ["El hilo continúa en su worktree en ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " archivo sin commit de ese worktree se reemplaza por la versión del hilo."
+        ],
+        "other": [
+          ["count"],
+          " archivos sin commit de ese worktree se reemplazan por la versión del hilo."
+        ]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -16095,14 +16132,12 @@
   "aa6259452b23c975": "El trabajo del sandbox no se puede traer",
   "b51cd3bbc970bded": "No se cambió nada. Un worktree nuevo conserva ambos.",
   "d3cdfb87d690de50": "Los archivos que Git ignora, las demás ramas y los stashes no se trasladan. Se pierden cuando el sandbox se detiene.",
-  "775f55eefafab661": "Estos archivos tampoco se trasladan:",
   "163a524159ca36fa": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
   "78d041e7faab4f71": "El nuevo sandbox empieza desde la última instantánea. Los comandos y terminales en ejecución terminan.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
   "bfa5124be12107ff": "Última instantánea",
   "4382ef22379bd6f1": "Se traslada la rama actual, con sus últimos 100 commits. También se trasladan las demás ramas locales y los stashes.",
-  "9ebdff3b117e9934": "No están en la instantánea, así que también se pierden:",
   "c44244265efa491d": "Crea uno o da acceso a este hilo en la web o el escritorio.",
   "5af3cce488d3f75c": "Este sandbox se ejecuta para otro hilo. Cada hilo tiene su propia carpeta, pero los hilos de un mismo sandbox pueden leer y cambiar los archivos de los demás.",
   "8fedcc748d6b02a4": "Los cambios sin confirmar no se incluyen.",

@@ -6598,6 +6598,7 @@
   "51739a26cade1165": "Impossible d’associer la pull request",
   "18d85c7136c84604": "Impossible de dissocier la pull request",
   "4a2528bddfc4b083": "La requête a échoué.",
+  "5db444c5824d8e43": "Le bac à sable choisi est terminé ou ne peut plus être utilisé. Choisissez-en un autre.",
   "d6b6e91336ab03ec": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "89345e9a975112a8": "Diagramme Mermaid",
   "075797c48575b7e8": "Afficher la source Markdown",
@@ -18494,8 +18495,8 @@
   "e466d65f3252de93": ["Impossible de mettre à jour ", ["provider"]],
   "f3d22b20bb1626fd": "La commande de mise à jour du fournisseur n’a pas pu démarrer.",
   "bf8dc75bfb03ff52": "Impossible de mettre à jour l’instance du fournisseur",
-  "16cd2351d95d9dbc": "Ce paramètre n'existe plus dans la version de T3 Code de cet environnement.",
   "1e152e52e1854268": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y T3 Code à jour.",
+  "16cd2351d95d9dbc": "Ce paramètre n'existe plus dans la version de T3 Code de cet environnement.",
   "169deb753849aaea": ["Supprimer l’instance du fournisseur ", ["provider"], " ?"],
   "c7cbf68c5346e288": "Impossible de supprimer l’instance du fournisseur",
   "e2b388715f77b641": "Fournisseur supprimé, mais des fichiers gérés restent",
@@ -23894,11 +23895,11 @@
   "c626556267b04869": "La dictée n’a pas été envoyée. Sécurisez ou retirez les clés du brouillon d’origine, puis renvoyez-le.",
   "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
   "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
-  "1774ab1bf4f8947d": "Largeur de panneau partagée",
-  "0a29678f5952bd2d": "droite latéral panneau diff modifications navigateur redimensionner taille chaque tous fils",
   "b782e83d7a9d58a7": "Utilise la même largeur de panneau de droite dans chaque fil. Si désactivé, chaque fil conserve sa propre largeur.",
   "73002d07c97d5cdf": "Réinitialiser la largeur de panneau partagée à la valeur par défaut",
   "7617d40445b3d64c": "Utiliser la même largeur de panneau de droite dans chaque fil",
+  "1774ab1bf4f8947d": "Largeur de panneau partagée",
+  "0a29678f5952bd2d": "droite latéral panneau diff modifications navigateur redimensionner taille chaque tous fils",
   "ecc1823f3b7b99dc": ["Compte ", ["label"], " pour ", ["owner"], " sur ", ["host"]],
   "371d90deafc56de4": ["Compte ", ["label"], " pour ", ["repository"], " sur ", ["host"]],
   "54603e12d94d2b7d": ["Compte ", ["label"], " · ", ["environment"]],
@@ -25588,6 +25589,16 @@
     ]
   ],
   "5c4d5600895a5981": ["Le fil continue dans son worktree sur ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité y est remplacé par la version du fil."],
+        "other": [["count"], " fichiers non commités y sont remplacés par la version du fil."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -25928,6 +25939,13 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "Cette connexion ne peut pas modifier la gestion de versions, le travail du bac à sable ne peut donc pas suivre.",
+  "d16295b74aca1bcc": "Le bac à sable répond à nouveau, ses fichiers sont donc d’abord réenregistrés.",
+  "14f76841d51a6017": [
+    "D’après les derniers fichiers enregistrés (",
+    ["time"],
+    "). Les modifications ultérieures sont perdues."
+  ],
   "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
   "e6b7152efc124781": "On ne sait pas combien cela représente.",
   "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
@@ -25989,6 +26007,16 @@
   "7764a5efa1b959c0": ["Commiter et pousser vers ", ["git"]],
   "8681280df55ea9d4": ["Pousser vers ", ["git"]],
   "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité est perdu quand le bac à sable s’arrête."],
+        "other": [["count"], " fichiers non commités sont perdus quand le bac à sable s’arrête."]
+      }
+    ]
+  ],
   "4aac3df10e042338": "Tout est poussé.",
   "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
   "dfa4280847af3996": "Le bac à sable n’a pas de nouveaux commits.",
@@ -26296,6 +26324,8 @@
   "7188d9b0cf44d096": [["path"], " (lien hors du projet)"],
   "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
+  "5d5f7196b220bdbe": "Non enregistrés, ceux-ci restent donc dans ce bac à sable :",
+  "00d612a3a3227def": "Non enregistrés, ceux-ci restent donc ici et sont perdus quand ce bac à sable s’arrête après le déplacement :",
   "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
   "286ab4766c2af1ea": ["Resté sur ", ["machine"], " : ", ["files"]],
   "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
@@ -26334,7 +26364,6 @@
   "d442b19b5b1051d0": ["Resterait sur place : ", ["files"], "."],
   "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
   "04fde8b7f44bbdb9": "Perdu",
-  "a64356a7bd1f1a4d": "Non enregistrés, ceux-ci ne suivent donc pas non plus :",
   "9ebdff3b117e9934": "Absents de l’instantané, ceux-ci sont donc aussi perdus :",
   "48d0946c736b25b0": "Enregistrer aussi…",
   "75d13466f5e7b20b": "Déplacer quand même",

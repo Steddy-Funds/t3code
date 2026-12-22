@@ -6421,6 +6421,7 @@
   "51739a26cade1165": "Unable to link pull request",
   "18d85c7136c84604": "Unable to unlink pull request",
   "4a2528bddfc4b083": "The request failed.",
+  "5db444c5824d8e43": "The sandbox you chose has ended or can’t be used any more. Choose another one.",
   "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
   "89345e9a975112a8": "Mermaid diagram",
   "075797c48575b7e8": "Show markdown source",
@@ -25153,6 +25154,16 @@
     ]
   ],
   "5c4d5600895a5981": ["The thread continues in its worktree on ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file there is replaced by the thread’s version."],
+        "other": [["count"], " uncommitted files there are replaced by the thread’s version."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -25474,6 +25485,9 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
+  "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",
+  "14f76841d51a6017": ["From the last saved files (", ["time"], "). Later changes are lost."],
   "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
   "e6b7152efc124781": "How much that is isn’t known.",
   "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
@@ -25527,6 +25541,16 @@
   "7764a5efa1b959c0": ["Commit and push to ", ["git"]],
   "8681280df55ea9d4": ["Push to ", ["git"]],
   "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is lost when the sandbox stops."],
+        "other": [["count"], " uncommitted files are lost when the sandbox stops."]
+      }
+    ]
+  ],
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
   "dfa4280847af3996": "The sandbox has no new commits.",
@@ -25818,6 +25842,8 @@
   "7188d9b0cf44d096": [["path"], " (link out of the project)"],
   "2ae0552a98ff6f63": [["path"], " (Git repository)"],
   "e529ba0c9beace3e": [["named"], " and ", ["rest"], " more"],
+  "5d5f7196b220bdbe": "Not saved, so these stay behind in this sandbox:",
+  "00d612a3a3227def": "Not saved, so these stay behind and are lost when this sandbox stops after the move:",
   "8399de6a2107ddae": ["Not saved: ", ["files"]],
   "286ab4766c2af1ea": ["Stayed on ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "A large file is also saved when it changes later. Any other file is saved only as it is now.",
@@ -25856,7 +25882,6 @@
   "d442b19b5b1051d0": ["It would leave behind ", ["files"], "."],
   "03026405cab70e81": "Everything is saved now. You can try again.",
   "04fde8b7f44bbdb9": "Lost",
-  "a64356a7bd1f1a4d": "Not saved, so these don’t come along either:",
   "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
   "48d0946c736b25b0": "Save too…",
   "75d13466f5e7b20b": "Move anyway",

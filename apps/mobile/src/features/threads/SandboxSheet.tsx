@@ -396,9 +396,7 @@ function ReturnWithWork({
           ) : null}
         </>
       )}
-      {denied ? (
-        <Text className="text-sm text-foreground">{m(COMPUTE_RETURN_DENIED)}</Text>
-      ) : null}
+      {denied ? <Text className="text-sm text-foreground">{m(COMPUTE_RETURN_DENIED)}</Text> : null}
       {canLeaveIt ? <ReturnLoss found={found} /> : null}
       <Footer error={error}>
         <Button

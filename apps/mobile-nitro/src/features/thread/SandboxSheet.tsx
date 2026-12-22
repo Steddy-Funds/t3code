@@ -302,9 +302,7 @@ function ReturnWithWork({
   const close = (
     <Button
       label={
-        pending
-          ? m(msg({ context: "button that closes the dialog" })`Close`)
-          : m(msg("Cancel"))
+        pending ? m(msg({ context: "button that closes the dialog" })`Close`) : m(msg("Cancel"))
       }
       fullWidth
       onPress={onClose}

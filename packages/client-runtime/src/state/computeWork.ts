@@ -124,9 +124,10 @@ export function computeReturnState(
     unread,
     denied,
     connection,
-  }: Pick<ComputeBindingStatus, "connection"> & {
+  }: {
     readonly unread: boolean;
     readonly denied: boolean;
+    readonly connection: ComputeBindingStatus["connection"] | undefined;
   },
 ) {
   const saved = read?.savedAtMs !== undefined;
@@ -247,20 +248,27 @@ export function computeReturnClashTitle(
       );
 }
 
-/** Where the thread goes on, and what it finds there. */
+/** Where the thread goes on, what it finds there, and what of the person's files that replaces. */
 export function computeReturnNote(
-  { branch, commits, head, base, uncommitted }: ComputeCommits,
+  { branch, commits, head, base, uncommitted, replaces }: ComputeCommits,
   { changes, inOwnWorktree }: { readonly changes: boolean; readonly inOwnWorktree: boolean },
   machine: string,
   resolve: M,
 ): string {
   const count = commits.length;
-  if (inOwnWorktree)
-    return count > 0
-      ? resolve(
-          msg`${plural({ count }, { one: part`${{ count }} commit comes along to the thread’s worktree.`, other: part`${{ count }} commits come along to the thread’s worktree.` })}`,
-        )
-      : resolve(msg`The thread continues in its worktree on ${{ machine }}.`);
+  if (inOwnWorktree) {
+    const note =
+      count > 0
+        ? resolve(
+            msg`${plural({ count }, { one: part`${{ count }} commit comes along to the thread’s worktree.`, other: part`${{ count }} commits come along to the thread’s worktree.` })}`,
+          )
+        : resolve(msg`The thread continues in its worktree on ${{ machine }}.`);
+    const replaced = (changes ? replaces?.either : replaces?.committed) ?? 0;
+    if (replaced === 0) return note;
+    return `${note} ${resolve(
+      msg`${plural({ count: replaced }, { one: part`${{ count: replaced }} uncommitted file there is replaced by the thread’s version.`, other: part`${{ count: replaced }} uncommitted files there are replaced by the thread’s version.` })}`,
+    )}`;
+  }
   if (count > 0)
     return resolve(
       msg`${plural({ count }, { one: part`${{ count }} commit comes along as ${{ branch }}, in a new worktree.`, other: part`${{ count }} commits come along as ${{ branch }}, in a new worktree.` })}`,

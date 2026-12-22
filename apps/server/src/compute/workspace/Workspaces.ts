@@ -78,7 +78,7 @@ import {
 } from "./Manifest.ts";
 import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
-import { arrive } from "./Return.ts";
+import { arrive, changedSince, unchangedIn } from "./Return.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 
@@ -289,11 +289,25 @@ const make = Effect.gen(function* () {
       Effect.scoped,
     );
 
+  /** What of `started` nobody changed in the thread's own worktree, and what the save changed. */
+  const stillInWorktree = Effect.fn("ComputeWorkspaces.stillInWorktree")(function* (
+    threadId: ThreadId,
+    started: ComputeSnapshotManifest["entries"],
+    save: ComputeDigest,
+  ) {
+    const { worktreePath } = yield* storage(projections.getThread(threadId));
+    const saved = yield* storage(store.snapshots.get(save));
+    if (!worktreePath || !saved) return undefined;
+    const files = yield* attempt(() => unchangedIn(worktreePath, started));
+    return { files, changed: changedSince(started, saved.value.entries) };
+  });
+
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
     branch: string,
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
-    { threadId, apply, expectedHead, packed, uncommitted, message }: ComputeCommitsRequest,
+    asked: ComputeCommitsRequest,
   ) {
+    const { threadId, apply, expectedHead, packed, uncommitted, message, replacesWith } = asked;
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
       "workspace",
@@ -321,7 +335,12 @@ const make = Effect.gen(function* () {
     if ("request" in from) yield* download(from, packs);
     const changes = uncommitted || message ? result.changes : [];
     const received = { ...result, head, changes, message };
-    const found = yield* imported({ cwd, start, branch, tip, apply, packed, received });
+    const stillThere =
+      replacesWith && workspace.changesFrom && inherited
+        ? yield* stillInWorktree(threadId, inherited.value.entries, replacesWith)
+        : undefined;
+    const input = { cwd, start, branch, tip, apply, packed, received, stillThere };
+    const found = yield* imported(input);
     return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
   });
 
@@ -364,7 +383,7 @@ const make = Effect.gen(function* () {
       yield* storage(store.workspaces.get(snapshot.workspaceId)),
       "workspace",
     );
-    const { startCommit: start, parentSnapshot, machineFolder } = workspace;
+    const { startCommit: start, parentSnapshot, changesFrom, machineFolder } = workspace;
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const { head, ...saved } = yield* attempt(() => savedCommits(snapshot, blobs));
     const here = yield* inFolder(attempt(() => checkedOut(folder)));
@@ -389,7 +408,9 @@ const make = Effect.gen(function* () {
       if (found.problems[0]?.rule === "diverged") return { ...clash, diverged: true };
       if (found.problems.length) return { kind: "problems", commits: found };
     }
-    const first = parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)));
+    // Another thread's files say nothing about what is in this folder.
+    const first =
+      changesFrom && parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)));
     const entries = changes ? snapshot.entries : [];
     const started = first ? first.value.entries : [];
     const files = yield* inFolder(attempt(() => arrive({ folder, head, entries, started }, blobs)));

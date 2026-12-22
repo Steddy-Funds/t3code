@@ -120,7 +120,10 @@ const returnOnce = (input: ComputeReturnInput) => {
       return request;
     }),
   ).pipe(
-    Effect.catchCause((cause) => (isLostTransportCause(cause) ? unknown : Effect.failCause(cause))),
+    Effect.catchCauseIf(
+      (cause) => isLostTransportCause(cause),
+      () => unknown,
+    ),
   );
 };
 
@@ -739,9 +742,7 @@ export const computeLeftOutLines = (
 ): readonly string[] => [
   ...files.map((file) =>
     computeLeftOutFile(
-      roots.length > 1
-        ? { ...file, path: `${roots[file.root] ?? file.root}/${file.path}` }
-        : file,
+      roots.length > 1 ? { ...file, path: `${roots[file.root] ?? file.root}/${file.path}` } : file,
       resolve,
     ),
   ),

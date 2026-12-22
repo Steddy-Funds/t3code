@@ -3891,6 +3891,7 @@
   "62f99ca5873199c0": [["open"], " offen · ", ["linked"], " verknüpft"],
   "486b44785860e453": "Sandbox auswählen…",
   "9b4e02b033afc255": "In eine andere Sandbox umziehen…",
+  "b49f4a5840c71c10": "Trotzdem umziehen?",
   "5737875718619901": "Sandbox",
   "e5392e17260c6c81": "Erstelle eine oder gib diesem Thread Zugriff, im Web oder auf dem Desktop.",
   "31b87996cd01b9bb": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
@@ -7771,6 +7772,7 @@
   "b0e6a3f41db36fc2": "Eine andere Sandbox-Änderung läuft gerade. Versuche es gleich noch einmal.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
+  "5db444c5824d8e43": "Die gewählte Sandbox ist beendet oder kann nicht mehr verwendet werden. Wähle eine andere.",
   "d6b6e91336ab03ec": "Für diesen Thread ist keine andere Sandbox bereit.",
   "c2e60f56d82c0c52": "Es läuft keine Sandbox.",
   "36b31ab8d3fc677a": "Für diesen Thread ist keine andere laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
@@ -15827,6 +15829,8 @@
   "7188d9b0cf44d096": [["path"], " (Link aus dem Projekt heraus)"],
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
+  "5d5f7196b220bdbe": "Nicht gespeichert, daher bleiben diese in dieser Sandbox zurück:",
+  "00d612a3a3227def": "Nicht gespeichert, daher bleiben diese zurück und gehen verloren, wenn diese Sandbox nach dem Umzug stoppt:",
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
   "286ab4766c2af1ea": ["Auf ", ["machine"], " geblieben: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",
@@ -15997,6 +16001,23 @@
       }
     ]
   ],
+  "18beeb53ddd1833a": "Diese Verbindung darf die Versionskontrolle nicht ändern, daher kann die Arbeit der Sandbox nicht mitkommen.",
+  "d16295b74aca1bcc": "Die Sandbox antwortet wieder, daher werden ihre Dateien vorher neu gespeichert.",
+  "14f76841d51a6017": [
+    "Aus den zuletzt gespeicherten Dateien (",
+    ["time"],
+    "). Spätere Änderungen gehen verloren."
+  ],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei geht verloren, wenn die Sandbox stoppt."],
+        "other": [["count"], " nicht committete Dateien gehen verloren, wenn die Sandbox stoppt."]
+      }
+    ]
+  ],
   "2367d8339a984e15": "Wenn du ohne die Arbeit der Sandbox zurückkehrst, geht sie verloren",
   "e6b7152efc124781": "Wie viel das ist, ist nicht bekannt.",
   "ff839a68d278b15b": "Die Sandbox hat keine Commits oder geänderten Dateien, die verloren gehen könnten",
@@ -16053,6 +16074,22 @@
     ]
   ],
   "5c4d5600895a5981": ["Der Thread macht in seinem Worktree auf ", ["machine"], " weiter."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " nicht committete Datei dort wird durch die Version des Threads ersetzt."
+        ],
+        "other": [
+          ["count"],
+          " nicht committete Dateien dort werden durch die Version des Threads ersetzt."
+        ]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",
@@ -16136,14 +16173,12 @@
   "aa6259452b23c975": "Die Arbeit aus der Sandbox kann nicht mitkommen",
   "b51cd3bbc970bded": "Nichts wurde geändert. Ein neuer Worktree behält beides.",
   "d3cdfb87d690de50": "Von Git ignorierte Dateien, andere Branches und Stashes kommen nicht mit. Sie gehen verloren, wenn die Sandbox stoppt.",
-  "775f55eefafab661": "Auch diese Dateien kommen nicht mit:",
   "163a524159ca36fa": "Der Thread zieht um, sobald keine Runde mehr läuft, mit seinen Dateien, Commits, Branches und Stashes. Laufende Befehle und Terminals werden beendet.",
   "78d041e7faab4f71": "Die neue Sandbox beginnt mit dem letzten Snapshot. Laufende Befehle und Terminals werden beendet.",
   "3f569994b3adf505": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
   "334c7e4f8021db21": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
   "bfa5124be12107ff": "Letzter Snapshot",
   "4382ef22379bd6f1": "Der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere lokale Branches und Stashes kommen auch mit.",
-  "9ebdff3b117e9934": "Nicht im Snapshot, daher gehen auch diese verloren:",
   "c44244265efa491d": "Erstelle eine oder gib diesem Thread Zugriff, im Web oder auf dem Desktop.",
   "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
   "8fedcc748d6b02a4": "Nicht committete Änderungen werden nicht übernommen.",

@@ -287,7 +287,6 @@ function MoveSandbox({
   onClose,
 }: ChoiceProps & { readonly binding: ComputeBinding }) {
   const { environmentId } = threadRef;
-  const theme = useTheme();
   const m = useMessages();
   const choice = useSandboxChoice(threadRef, status);
   const [accepted, setAccepted] = useState(false);

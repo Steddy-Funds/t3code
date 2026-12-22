@@ -168,6 +168,14 @@ export interface CommitImport {
   readonly brought?: string | null | undefined;
   /** Returns the checked commits as a pack. */
   readonly packed?: boolean | undefined;
+  /** What came along and is still the same in the thread's worktree. Says how many would change. */
+  readonly stillThere?:
+    | {
+        readonly files: readonly string[];
+        /** The sandbox has another version of these, in no commit. */
+        readonly changed: ReadonlySet<string>;
+      }
+    | undefined;
   readonly received: {
     readonly head: string;
     readonly uncommitted: number;
@@ -369,6 +377,7 @@ export async function importCommits(
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
   const { cwd, scratch, start, branch, tip, apply, forCheckout, brought, packed, received } = input;
+  const { stillThere } = input;
   const {
     uncommitted,
     uncommittedFiles,
@@ -503,7 +512,14 @@ export async function importCommits(
   if (problems.length) return { ...outcome, problems: problems.slice(0, problemLimit) };
 
   const between = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", start, head];
-  outcome.ciFiles = (await gitRecords(between, view)).filter((path) => ciFile.test(path));
+  const committed = new Set(await gitRecords(between, view));
+  outcome.ciFiles = [...committed].filter((path) => ciFile.test(path));
+  if (stillThere) {
+    const { files: still, changed: later } = stillThere;
+    const either = still.filter((path) => committed.has(path) || later.has(path)).length;
+    const replaces = { committed: still.filter((path) => committed.has(path)).length, either };
+    if (either) Object.assign(outcome, { replaces });
+  }
   if (!commits.length) return outcome;
 
   // Only what the checked commits need, whatever else was sent.

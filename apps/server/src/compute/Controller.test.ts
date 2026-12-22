@@ -1484,9 +1484,9 @@ it.effect("works on the machine from its second turn when the first had nothing 
     const { onMachine } = yield* status;
     assert.notProperty(onMachine, "commitsLeft");
     assert.notProperty(onMachine, "uncommitted");
-    const news = returnedText(yield* service.returned(threadId), "/project", false);
-    assert.include(news, "call t3_worktree_handoff with a new `branch`: you go on");
-    assert.notInclude(news, "baseRef");
+    const news = returnedText(yield* service.returned(threadId), "/project", null);
+    // Whatever the project's folder has checked out by then.
+    assert.include(news, `baseRef \`${"a".repeat(40)}\` and startFromOrigin false`);
   }).pipe(Effect.provide(layer)),
 );
 

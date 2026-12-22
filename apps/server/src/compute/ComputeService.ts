@@ -208,7 +208,9 @@ export class ComputeService extends Context.Service<
      * What an agent that switches would leave for good, where T3 may not make a sandbox to come back
      * to. Null where it may.
      */
-    readonly stranded: (threadId: ThreadId) => Effect.Effect<
+    readonly stranded: (
+      threadId: ThreadId,
+    ) => Effect.Effect<
       { readonly uncommitted: number; readonly commitsLeft: boolean } | null,
       ComputeFailure
     >;

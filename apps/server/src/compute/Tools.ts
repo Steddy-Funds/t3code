@@ -347,7 +347,9 @@ export const computeTools = [
       return {
         ...("problem" in asked ? {} : { machine: name }),
         ...asked,
-        ...(left && { back: "T3 may not make a sandbox without asking here, so there is no way back by itself." }),
+        ...(left && {
+          back: "T3 may not make a sandbox without asking here, so there is no way back by itself.",
+        }),
       };
     }),
   ),

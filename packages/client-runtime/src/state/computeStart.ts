@@ -601,10 +601,7 @@ function switchProblem(problem: ComputeSwitchProblem, resolve: M): string {
     : why;
 }
 
-function switchProblemReason(
-  { reason, children = [] }: ComputeSwitchProblem,
-  resolve: M,
-): string {
+function switchProblemReason({ reason, children = [] }: ComputeSwitchProblem, resolve: M): string {
   switch (reason) {
     case "unsaved":
       return resolve(msg("Not everything in its sandbox could be saved, so it stays there."));

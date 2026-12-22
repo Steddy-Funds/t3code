@@ -177,7 +177,10 @@ export function switches(
       { kind: "t3", threadId },
       { threadId, bindingRevision: binding.revision },
     ).pipe(
-      Effect.map(({ uncommitted, problems }) => ({ uncommitted, commitsLeft: problems.length > 0 })),
+      Effect.map(({ uncommitted, problems }) => ({
+        uncommitted,
+        commitsLeft: problems.length > 0,
+      })),
       // Its worker filled it, so its commits have no place in the project.
       Effect.catchIf(
         ({ code }) => code === "unsupported_surface",
@@ -372,7 +375,7 @@ export function switches(
       yield* fail(threadId, wanted, held);
       return null;
     }
-    let jobsEnded = false;
+    let jobsEnded = false as boolean;
     const reason = yield* toMachine(threadId, wanted, () => {
       jobsEnded = true;
     }).pipe(

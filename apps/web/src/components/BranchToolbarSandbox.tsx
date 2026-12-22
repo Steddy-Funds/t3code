@@ -1,0 +1,106 @@
+import {
+  type ComputePlace,
+  type ComputePlaceOffer,
+  computeNewSandboxLabel,
+  computePlaceReason,
+  computeUncommitted,
+  computeUncommittedCount,
+  computeUncommittedDetail,
+  computeUncommittedLabel,
+} from "@t3tools/client-runtime/state/compute";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
+import { BoxIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
+
+import { useEnvironmentQueryData } from "~/state/query";
+import { vcsEnvironment } from "~/state/vcs";
+import { ComposerContextLabel } from "./ComposerContextLabel";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+
+type PlaceFailure = Extract<ComputePlaceOffer["sandbox"], { readonly code: unknown }>;
+
+/** Where the draft's thread will run, on a server that can start it in a sandbox. */
+export interface DraftPlace {
+  readonly offer: ComputePlaceOffer;
+  readonly place: ComputePlace;
+  /** Why the draft fell back to the machine although a sandbox is the default. */
+  readonly blocked: PlaceFailure | undefined;
+  /** The branch it starts from, or null for whatever the checkout is on. */
+  readonly base: string | null;
+}
+
+export function SandboxItemContent({ offer }: Pick<DraftPlace, "offer">) {
+  const m = useMessages();
+  return (
+    <span className="flex min-w-0 items-start gap-1.5">
+      <BoxIcon className="mt-1 size-3 shrink-0" />
+      <span className="flex min-w-0 flex-col">
+        <span>{computeNewSandboxLabel(m)}</span>
+        {"code" in offer.sandbox ? (
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computePlaceReason(offer.sandbox, m)}
+          </span>
+        ) : null}
+      </span>
+    </span>
+  );
+}
+
+export function SandboxBlockedIcon({ blocked }: { readonly blocked: PlaceFailure }) {
+  const m = useMessages();
+  return (
+    <SharedTooltipTrigger
+      render={<span className="inline-flex shrink-0" />}
+      label={computePlaceReason(blocked, m)}
+    >
+      <InfoIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+/** Said before sending: a sandbox starts from a commit, so edits in the checkout stay behind. */
+export function UncommittedNote({
+  environmentId,
+  cwd,
+  base,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly base: DraftPlace["base"];
+}) {
+  const m = useMessages();
+  const uncommitted = computeUncommitted(
+    useEnvironmentQueryData(vcsEnvironment.status({ environmentId, input: { cwd } })),
+    base,
+  );
+  if (uncommitted === null) return null;
+  const label = computeUncommittedLabel(uncommitted.count, m);
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="status"
+          aria-label={label}
+          tabIndex={0}
+          className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.75 text-warning-foreground sm:h-6"
+          data-composer-context-control
+        />
+      }
+      label={
+        <span className="flex flex-col">
+          {computeUncommittedDetail(uncommitted, m).map((line) => (
+            <span key={line} className="wrap-anywhere">
+              {line}
+            </span>
+          ))}
+        </span>
+      }
+    >
+      <TriangleAlertIcon className="size-3 shrink-0" />
+      <span className="hidden group-data-[compact]/composer-context:inline">
+        {computeUncommittedCount(uncommitted.count)}
+      </span>
+      <ComposerContextLabel>{label}</ComposerContextLabel>
+    </SharedTooltipTrigger>
+  );
+}

@@ -13,6 +13,7 @@ import {
   type ComputeTargetRef,
   type EnvironmentId,
   type ThreadId,
+  type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
@@ -278,11 +279,77 @@ export interface ComputePlaceOffer {
     | Pick<ComputeFailure, "code" | "reason">;
 }
 
-/** Where a new thread runs: the choice made for it, else the server's default. */
+/**
+ * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
+ * picked for it is on the machine.
+ */
 export const computePlace = (
   offer: ComputePlaceOffer,
   chosen: ComputePlace | undefined,
-): ComputePlace => ("code" in offer.sandbox ? "machine" : (chosen ?? offer.default));
+  worktreePath: string | null,
+): ComputePlace =>
+  "code" in offer.sandbox || worktreePath !== null ? "machine" : (chosen ?? offer.default);
+
+export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+
+/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
+export const computePlaceBlocked = (
+  offer: ComputePlaceOffer,
+  chosen: ComputePlace | undefined,
+  worktreePath: string | null,
+) =>
+  "code" in offer.sandbox &&
+  offer.default === "sandbox" &&
+  chosen !== "machine" &&
+  worktreePath === null
+    ? offer.sandbox
+    : undefined;
+
+/** The short reason beside a place that can't be picked. */
+export const computePlaceReason = (
+  failure: Pick<ComputeFailure, "code" | "reason">,
+  resolve: M,
+): string =>
+  failure.code === "unsupported_surface" && failure.reason === "unsupported_harness"
+    ? resolve(msg("Only Codex and Claude"))
+    : computeFailureCopy(failure, resolve);
+
+/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+export function computeUncommitted(
+  status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
+  base: string | null,
+): { readonly count: number; readonly paths: readonly string[] } | null {
+  if (status === null || (base !== null && base !== status.refName)) return null;
+  const { files, fileCount = files.length } = status.workingTree;
+  return fileCount === 0
+    ? null
+    : { count: fileCount, paths: files.slice(0, 8).map(({ path }) => path) };
+}
+
+export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
+
+export const computeUncommittedLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} uncommitted change stays behind`,
+        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+      },
+    )}`,
+  );
+
+/** The files that stay behind, one a line, and what brings them along. */
+export const computeUncommittedDetail = (
+  { count, paths }: { readonly count: number; readonly paths: readonly string[] },
+  resolve: M,
+): readonly string[] => [
+  ...paths,
+  ...(paths.length > 0 && count > paths.length
+    ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
+    : []),
+  resolve(msg("Commit them to bring them along.")),
+];
 
 export type ComputeConnection = "ready" | "connecting" | "stopped" | "unreachable";
 

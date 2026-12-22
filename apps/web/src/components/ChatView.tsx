@@ -313,7 +313,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { type ComputePlace, computePlace } from "@t3tools/client-runtime/state/compute";
+import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute";
 import { useNewThreadPlace, useThreadSandboxed } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -2753,13 +2753,39 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
-  const envMode: DraftThreadEnvMode = canOverrideServerThreadEnvMode
-    ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
-    : derivedEnvMode;
+  const placeOffer = useNewThreadPlace(
+    isLocalDraftThread && draftThread && activeProviderInstanceId !== null
+      ? {
+          environmentId,
+          projectId: draftThread.projectId,
+          providerInstanceId: activeProviderInstanceId,
+          runtimeMode,
+        }
+      : null,
+  );
+  const place = placeOffer
+    ? computePlace(placeOffer, draftThread?.place, activeWorktreePath)
+    : undefined;
+  // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
+  const envMode: DraftThreadEnvMode =
+    place === "sandbox"
+      ? "worktree"
+      : canOverrideServerThreadEnvMode
+        ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
+        : derivedEnvMode;
   const activeThreadBranch =
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
+  const draftPlace =
+    placeOffer && place
+      ? {
+          offer: placeOffer,
+          place,
+          blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath),
+          base: activeThreadBranch,
+        }
+      : undefined;
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
@@ -2787,29 +2813,6 @@ export default function ChatView(props: ChatViewProps) {
       ? (draftThread?.worktreeRepositories ?? rememberedWorktreeRepositories)
       : undefined,
   }).strategyRepositories;
-  const placeOffer = useNewThreadPlace(
-    isLocalDraftThread && draftThread && activeProviderInstanceId !== null
-      ? {
-          environmentId,
-          projectId: draftThread.projectId,
-          providerInstanceId: activeProviderInstanceId,
-          runtimeMode,
-        }
-      : null,
-  );
-  const onPlaceChangeStable = useStableCallback((place: ComputePlace) => {
-    cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
-    setDraftThreadContext(composerDraftTarget, { place });
-    scheduleComposerFocusStable();
-  });
-  const draftPlace = placeOffer
-    ? {
-        offer: placeOffer,
-        place: computePlace(placeOffer, draftThread?.place),
-        base: envMode === "worktree" && activeWorktreePath === null ? activeThreadBranch : null,
-        onChange: onPlaceChangeStable,
-      }
-    : undefined;
   const localCheckoutBranchMismatch = isServerThread
     ? resolveLocalCheckoutBranchMismatch({
         effectiveEnvMode: envMode,
@@ -3643,7 +3646,7 @@ export default function ChatView(props: ChatViewProps) {
     sendEnvMode,
     worktreeRepositories,
     // With several models the server decides for each: not every agent works in a sandbox.
-    place: draftPlace && multipleModelSelections !== null ? draftThread?.place : draftPlace?.place,
+    place: multipleModelSelections !== null && place ? draftThread?.place : place,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,

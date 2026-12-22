@@ -91,7 +91,9 @@ export function computePlaceReason(
     case "agent_version":
       return problem.minimumVersion === undefined
         ? resolve(msg("Needs a newer Codex"))
-        : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
+        : resolve(
+            msg`Needs ${{ agent: problem.agentName ?? "Codex" }} ${{ version: problem.minimumVersion }} or later`,
+          );
     case "agent_login":
       return resolve(msg("Needs an API key or a token"));
     case "access_mode":

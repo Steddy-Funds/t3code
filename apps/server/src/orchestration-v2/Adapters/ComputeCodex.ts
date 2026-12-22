@@ -13,7 +13,7 @@ import type { ComputeSessionContext } from "@t3tools/contracts";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import { failure } from "../../compute/Core.ts";
-import { HarnessRefused } from "../../compute/HarnessProfile.ts";
+import { HarnessRefused, harnessVersion } from "../../compute/HarnessProfile.ts";
 import { computeInstructions, newsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 import type { RunLog } from "../../compute/workspace/RunLogs.ts";
@@ -50,15 +50,7 @@ export const preflight = Effect.fn("ComputeCodex.preflight")(function* (
   env: NodeJS.ProcessEnv,
 ) {
   const invocation = { cwd, env, extendEnv: false, forceKillAfter: "2 seconds" as const };
-  const version = yield* spawner.string(ChildProcess.make(binary, ["--version"], invocation)).pipe(
-    Effect.timeout("30 seconds"),
-    Effect.map((text) => /\d+\.\d+\.\d+/.exec(text)?.[0]),
-    Effect.orElseSucceed(() => undefined),
-  );
-  if (!version)
-    return yield* new HarnessRefused({
-      detail: "Codex did not report its version on this server, so the sandbox thread can’t start.",
-    });
+  const version = yield* harnessVersion(spawner, "codex", binary, { cwd, env });
   yield* Effect.gen(function* () {
     const out = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-schema-" });
     const args = ["app-server", "generate-json-schema", "--experimental", "--out", out];

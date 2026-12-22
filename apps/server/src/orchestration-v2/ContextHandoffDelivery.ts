@@ -1,6 +1,7 @@
 import { isCompactionCommandMessage } from "@t3tools/contracts";
 import type {
   OrchestrationV2ContextHandoff,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2ProviderThread,
   RunId,
 } from "@t3tools/contracts";
@@ -31,6 +32,15 @@ export const INLINE_USER_HEADING = "User message:\n";
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>
   context === "" ? userText : `${context}\n\n${INLINE_USER_HEADING}${userText}`;
+
+/** `prompt` is the message's text as the provider gets it. A guest's text is not its sender's. */
+export const typedLengthOf = (
+  message: Pick<OrchestrationV2ConversationMessage, "text" | "context">,
+  prompt: string,
+): number | undefined => {
+  const typed = message.context?.guest === undefined ? message.context?.typedLength : 0;
+  return typed === undefined || prompt.endsWith(message.text) ? typed : 0;
+};
 
 export const scheduledResponseContext = (response: string): string => {
   const text = response.trim();

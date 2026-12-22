@@ -3429,6 +3429,65 @@ it.effect("checks a queued scheduled /goal against the thread's current provider
   ),
 );
 
+it.effect.each(["steers", "restarts"])(
+  "sends a queued message an agent changed as not typed when it %s the turn",
+  (delivery) =>
+    Effect.gen(function* () {
+      const steers = delivery === "steers";
+      const delivered: Array<ProviderAdapter.ProviderAdapterSteerInput["message"]> = [];
+      const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
+        `agent-edit-${delivery}`,
+        !steers,
+        steers,
+        undefined,
+        undefined,
+        undefined,
+        ({ message }) => Effect.sync(() => void delivered.push(message)),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("queued"),
+          threadId,
+          messageId: MessageId.make("message:queued"),
+          text: "queued",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const { id: queuedRunId } = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.status === "queued",
+        )!;
+        // The person changing it again doesn't make all of it theirs.
+        for (const createdBy of ["agent", undefined] as const)
+          yield* orchestrator.dispatch({
+            type: "queued-run.edit",
+            commandId: CommandId.make(`edit:${createdBy}`),
+            threadId,
+            runId: queuedRunId,
+            text: `changed by ${createdBy ?? "user"}`,
+            ...(createdBy === undefined ? {} : { createdBy }),
+          });
+        yield* orchestrator.dispatch({
+          type: "queued-message.promote-to-steer",
+          commandId: CommandId.make("promote"),
+          threadId,
+          queuedRunId,
+          targetRunId: started[0]!.runId,
+        });
+        yield* worker.drain();
+        const message = steers ? delivered[0] : started[1]?.message;
+        assert.equal(message?.text, "changed by user");
+        assert.equal(message?.typedLength, 0);
+        assert.isUndefined(started[0]!.message.typedLength);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
 it.effect("marks the model switch on a promoted message that restarts the turn", () =>
   Effect.gen(function* () {
     const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness(

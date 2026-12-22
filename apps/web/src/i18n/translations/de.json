@@ -25622,7 +25622,7 @@
   "ae2f6df44eb584eb": "Neue Sandbox",
   "146383b2e0d8d552": "Nur Codex und Claude",
   "b819cb41cf8e4dc8": "Braucht ein neueres Codex",
-  "d0affc656f713e9d": ["Braucht Codex ", ["version"], " oder neuer"],
+  "b1f45641f8b84dda": ["Braucht ", ["agent"], " ", ["version"], " oder neuer"],
   "a399d366309d62aa": "Braucht einen API-Schlüssel oder ein Token",
   "bb5974dfb898bb6e": ["Nicht mit „", ["mode"], "“"],
   "1c77d7322f52f372": "Nicht im Planmodus",

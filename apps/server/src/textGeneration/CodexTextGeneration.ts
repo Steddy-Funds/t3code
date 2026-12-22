@@ -79,7 +79,7 @@ const CODEX_THREAD_SOURCE = {
   generateTranscriptionPostProcessing: "transcription_post_processing",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // These describe a checkout, so they may look at it. The others have all they need in the prompt.
-const CODEX_SHELL_OPERATIONS = new Set<TextGenerationOperations.Operation>([
+const CODEX_CHECKOUT_OPERATIONS = new Set<TextGenerationOperations.Operation>([
   "generatePrContent",
   "generateReviewGuide",
 ]);
@@ -355,11 +355,20 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const strictConfigVersion = strictConfig
         ? yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env })
         : null;
-      const disableDaybreak =
+      const acceptsKeySince = (version: string) =>
         !strictConfig ||
         (strictConfigVersion != null &&
           parseSemver(strictConfigVersion) !== null &&
-          compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
+          compareSemverVersions(strictConfigVersion, version) >= 0);
+      const disableDaybreak = acceptsKeySince("0.161.0");
+      const toolsOff = CODEX_CHECKOUT_OPERATIONS.has(operation)
+        ? []
+        : [
+            "shell_tool",
+            // Codex could not turn this one off before 0.147.
+            ...(acceptsKeySince("0.147.0") ? ["view_image"] : []),
+            "multi_agent",
+          ];
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
       const spawnCommand = yield* resolveSpawnCommand(
@@ -388,9 +397,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.codex_hooks=false",
           "--config",
           "features.hooks=false",
-          ...(CODEX_SHELL_OPERATIONS.has(operation)
-            ? []
-            : ["--config", "features.shell_tool=false"]),
+          ...toolsOff.flatMap((feature) => ["--config", `features.${feature}=false`]),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",

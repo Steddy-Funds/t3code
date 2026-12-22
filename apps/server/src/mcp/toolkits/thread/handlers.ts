@@ -454,6 +454,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             // An agent must not turn a person's queued message into a provider sign-out.
             const command = yield* ThreadMessageIntake.withQueuedAttachmentsOnSignOutText({
               type: "queued-run.edit",
+              createdBy: "agent",
               commandId: yield* newCommandId(),
               threadId: projection.thread.id,
               runId,

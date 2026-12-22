@@ -16550,7 +16550,7 @@
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Tylko Codex i Claude",
   "b819cb41cf8e4dc8": "Wymaga nowszego Codexa",
-  "d0affc656f713e9d": ["Wymaga Codexa ", ["version"], " lub nowszego"],
+  "b1f45641f8b84dda": ["Wymaga: ", ["agent"], " ", ["version"], " lub nowszy"],
   "a399d366309d62aa": "Wymaga klucza API lub tokenu",
   "bb5974dfb898bb6e": ["Nie w trybie ", ["mode"]],
   "1c77d7322f52f372": "Nie w trybie planowania",

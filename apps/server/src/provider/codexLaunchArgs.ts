@@ -79,6 +79,8 @@ const EXEC_DISABLED_FEATURES = new Set([
   "hooks",
   "codex_hooks",
   "shell_tool",
+  "view_image",
+  "multi_agent",
 ]);
 
 // Codex can apply explicit --enable flags after trailing -c overrides.

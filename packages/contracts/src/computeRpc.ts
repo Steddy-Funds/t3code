@@ -225,7 +225,7 @@ export const ComputeSaveProviderInput = Schema.Struct({
   environmentId: Schema.optionalKey(EnvironmentId),
   /**
    * For the kind `machine`: own providers it replaces. In one step they go off, what they spent
-   * counts there, and the limit here is what was spent. Without its answer nothing changes.
+   * counts there, and their limit here becomes 0. Without its answer nothing changes.
    */
   replaces: Schema.optionalKey(Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(64))),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),

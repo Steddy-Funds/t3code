@@ -20,7 +20,7 @@ import { useGT } from "gt-react-native";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
-import { useThreadShell } from "./entities";
+import { useQuietThreadShell, useThreadShell } from "./entities";
 import { useLinkedEnvironments } from "./peerLinks";
 import { environmentIdentitiesAtom } from "./presentation";
 import { useEnvironmentQuery } from "./query";
@@ -102,6 +102,24 @@ export function useRunsWithDetails(threadRef: ScopedThreadRef) {
     (thread) => thread?.projection.runs ?? NO_RUNS,
   );
   return allowed && runs.length > 0 ? runsWithDetails(runs) : NO_DETAIL_RUNS;
+}
+
+/**
+ * Where a new sandbox for a sandboxed thread can be made now. The server runs Git for each answer,
+ * so ask only while it is shown.
+ */
+export function useNewSandboxOffer(threadRef: ScopedThreadRef | null) {
+  const shell = useQuietThreadShell(threadRef);
+  return useEnvironmentQuery(
+    shell &&
+      sandboxes.startAtom({
+        environmentId: shell.environmentId,
+        projectId: shell.projectId,
+        providerInstanceId: shell.modelSelection.instanceId,
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+      }),
+  );
 }
 
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */

@@ -25691,6 +25691,7 @@
   "16e73dea6ac14140": "Återställ filer",
   "1c1f6a7782fe141d": "Kopiera projektet",
   "f39cd41fb306c90f": ["Kopiera ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · laddar troligen ner en ny avbildning"],
   "fd9f22f821fc72e3": ["Ny sandlåda klar · filer från ", ["time"]],
   "10e1f71186a33649": "Ny sandlåda klar · osparat arbete är borta",
   "0b9356f3d96dddc2": "Ny sandlåda klar · arbetet i den gamla är borta",

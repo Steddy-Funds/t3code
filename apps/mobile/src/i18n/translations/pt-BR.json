@@ -15833,6 +15833,7 @@
   "16e73dea6ac14140": "Restaurar arquivos",
   "1c1f6a7782fe141d": "Copiar o projeto",
   "f39cd41fb306c90f": ["Copiar ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · provavelmente baixando uma nova imagem"],
   "fd9f22f821fc72e3": ["Novo sandbox pronto · arquivos de ", ["time"]],
   "10e1f71186a33649": "Novo sandbox pronto · o trabalho não salvo foi perdido",
   "0b9356f3d96dddc2": "Novo sandbox pronto · o trabalho do anterior foi perdido",
@@ -16127,6 +16128,8 @@
   "89fd0463e36ccf8e": "Os comandos e as alterações de arquivos do agente e os terminais desta thread passam para o sandbox. A conversa fica aqui.",
   "6e5a9f37b20607ca": "Pastas",
   "61293d1ce81a6d8c": "Usar este sandbox",
+  "d1801683ffd775f0": "Reconectando ao sandbox. A thread pode mudar assim que ele responder.",
+  "3d8642d7573b6041": "Reconectando ao sandbox. A thread pode mudar assim que ele responder.",
   "151a025ec193075e": ["Tentativa anterior, ", ["time"]],
   "edc384b3e5fab116": [
     "Estes são os arquivos de ",

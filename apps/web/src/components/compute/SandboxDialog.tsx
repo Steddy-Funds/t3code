@@ -12,7 +12,9 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import {
   COMPUTE_CHOICE_GONE,
+  computeMoveAnswer,
   computeMoveChoice,
+  computeMoveState,
   computeNoChoiceLabel,
   computeSandboxChoice,
 } from "@t3tools/client-runtime/state/compute-choice";
@@ -885,7 +887,7 @@ function MoveSandbox({
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
   const choice = useSandboxChoice(threadRef, status, created);
-  const { admin, targets, inventory, options, picked, setPicked, starting, reserveFirst } = choice;
+  const { admin, targets, inventory, options, setPicked, starting, reserveFirst } = choice;
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
@@ -894,12 +896,10 @@ function MoveSandbox({
   // While the sandbox answers, everything in it comes along. Otherwise only the last save is left.
   const connecting = status.connection === "connecting";
   const unanswered = status.connection === "unreachable";
-  // What was selected and accepted counts only for the state in which it was: another one loses
-  // other work, and may not have the same sandboxes to move to.
-  const state = `${connecting ? "ready" : status.connection}:${unanswered ? snapshotDigest : ""}`;
+  const state = computeMoveState(binding, status);
   const [asked, setAsked] = useState({ state, accepted: false });
-  const current = asked.state === state;
-  const accepted = current && asked.accepted;
+  const answer = computeMoveAnswer(state, asked, choice);
+  const { current, accepted, picked } = answer;
   const wanted = sandboxWanted(
     useEnvironmentSettings(environmentId),
     useQuietThreadShell(threadRef),
@@ -916,9 +916,9 @@ function MoveSandbox({
     binding,
     status,
     inventory,
-    current ? choice : { ...choice, chosen: undefined },
+    answer.choice,
     // The files of a sandbox that has ended are all there is, so nothing is left to give up.
-    { picked: current ? picked : "", accepted: accepted || !unanswered, wanted },
+    { picked, accepted: accepted || !unanswered, wanted },
   );
   return (
     <SandboxView

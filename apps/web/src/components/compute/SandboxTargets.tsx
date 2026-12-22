@@ -62,8 +62,8 @@ export function SandboxTargets({
           cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
         >
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
-            {hostName(adapter.environmentId)}
+            {computeProviderName(adapter.provider, m, adapter.name)}
+            {adapter.environmentId ? ` · ${hostName(adapter.environmentId)}` : null}
           </span>
           {size ? (
             <span className="text-muted-foreground text-xs tabular-nums">

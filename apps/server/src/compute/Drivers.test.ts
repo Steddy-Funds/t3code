@@ -1,6 +1,7 @@
 // Replays the envelopes of sbx 0.48 and boat 1.0.180 through stand-in CLIs. Nothing here contacts a
 // provider, so none of it is evidence about a live one.
 // oxlint-disable effecttsgo/node-builtin-import -- The stand-ins are real executables, so every spawned command is recorded.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -11,7 +12,9 @@ import {
   ComputeAdapterId,
   ComputeOperationId,
   ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
+  ThreadId,
   type ComputeFailure,
   type ComputeProvider,
   type ComputeProvision,
@@ -23,10 +26,12 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import type { ComputeRoute } from "./ComputePorts.ts";
-import { digest, ref } from "./Core.ts";
+import type { ComputeRoute, ComputeWorkspaceAccess } from "./ComputePorts.ts";
+import { digest, operationId, ref } from "./Core.ts";
 import { make } from "./Drivers.ts";
 import { sandboxName } from "./SandboxProvider.ts";
+import { chunkBytes, workspaceFolder } from "./workspace/Blobs.ts";
+import { send as sendBlob } from "./workspace/Transfer.ts";
 
 const environmentId = EnvironmentId.make("host");
 const KEY = "boat_secret_value";
@@ -51,7 +56,10 @@ const host = Effect.fn(function* () {
   const file = (name: string) => NodePath.join(folder, name);
   const write = (name: string, value: unknown) =>
     Effect.promise(() =>
-      NodeFSP.writeFile(file(name), typeof value === "string" ? value : JSON.stringify(value)),
+      NodeFSP.writeFile(
+        file(name),
+        typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value),
+      ),
     );
   const script = (name: string, body: string) =>
     Effect.promise(() =>
@@ -91,11 +99,26 @@ const host = Effect.fn(function* () {
       new)
         [ -e refusal ] && cat refusal && exit 1
         [ -e nowhere ] && exit 1
-        printf '{"sandboxes":[{"id":"bx_aaaaaaa2","name":"brisk-otter","state":"provisioning","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$5" "\${12%%=*}" "\${12#*=}" > boat.json
+        state=provisioning; [ -e worker.mjs ] && state=ready
+        printf '{"sandboxes":[{"id":"bx_aaaaaaa2","name":"brisk-otter","state":"'$state'","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$5" "\${12%%=*}" "\${12#*=}" > boat.json
         echo '{"event":"created","id":"bx_aaaaaaa2"}'
         [ ! -e lost ] ;;
       stop) sed -i 's/"state":"[a-z]*"/"state":"stopping"/' boat.json ;;
-      *) exit 1 ;;
+      files)
+        [ -e worker.mjs ] || exit 1
+        [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
+        cp "$6" "home$(basename "$7")"
+        [ ! -e denies ] ;;
+      *) [ "$2" = ssh ] && [ -e worker.mjs ] || exit 1
+        case "$4" in
+          *supervise*)
+            cat boot >&2
+            read -r line
+            exec '${process.execPath}' worker.mjs "$4" "$line" ;;
+        esac
+        mkdir -p bin && printf '#!/bin/sh\nshift; exec "$@"\n' > bin/sudo && chmod +x bin/sudo
+cut -d' ' -f2 boot > boot_id
+        PATH="$PWD/bin:$PATH" sh -c "$(printf %s "$4" | sed "s#/home/user/#$PWD/home#g; s#/var/lib/t3-compute#$PWD/guest#g; s#/proc/sys/kernel/random#$PWD#")" ;;
     esac`,
   );
   yield* write("limits.json", { canStart: true, nextStartDollars: 0 });
@@ -150,6 +173,7 @@ const host = Effect.fn(function* () {
     dropPipe,
     calls,
     called,
+    folder,
     list: yield* list.pipe(Effect.provide(ServerConfig.layerTest(folder, folder))),
   };
 });
@@ -163,6 +187,12 @@ const target = { targetId, generation: Number(generation) };
 const say = (frame) => console.log(JSON.stringify(frame));
 let archives = worker + node;
 let held = "";
+const stage = async ({ workspaceId }, { digest, offset, base64, final }) => {
+  const { openBlobs, workspaceFolder } = await import("${import.meta.dirname}/workspace/Blobs.ts");
+  const blobs = await openBlobs("guest/" + workspaceFolder(workspaceId) + "/blobs");
+  fs.appendFileSync("calls", final ? "final\\n" : "chunk\\n");
+  await blobs.stage(digest, offset, Buffer.from(base64, "base64"), final);
+};
 process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
   if (archives > 0) {
     archives -= data.length;
@@ -179,6 +209,21 @@ process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
     // As behind a long copy: the measurement waits, and answers to the copy still come in.
     if (command?.kind === "sample" && fs.existsSync("busy")) {
       say({ kind: "result", version, operationId: "copy", target, result: { kind: "ack" } });
+      continue;
+    }
+    if (command?.kind === "fetchBlob") {
+      const failure = { _tag: "ComputeFailure", code: "not_found", reason: "digest" };
+      say({ kind: "failure", version, operationId, target, failure });
+      continue;
+    }
+    if (command?.kind === "stageBlob") {
+      stage(JSON.parse(line).context, command).then(
+        () => say({ kind: "result", version, operationId, target, result: { kind: "ack" } }),
+        ({ code, reason }) => {
+          const failure = { _tag: "ComputeFailure", code, reason };
+          say({ kind: "failure", version, operationId, target, failure });
+        },
+      );
       continue;
     }
     const total = { cpuMillicores: 1000, memoryBytes: 1024, diskBytes: 1024 };
@@ -725,5 +770,70 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
       assert.notInclude(yield* calls, "boat --no-update --json stop bx_aaaaaaa3");
     }),
+  );
+
+  it.effect(
+    "sends large files by Boat's own command, and by the connection if they don't arrive",
+    () =>
+      Effect.gen(function* () {
+        const { start, write, calls, folder } = yield* host();
+        yield* write("worker.mjs", WORKER);
+        yield* write("boot", bootOf("7"));
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "boat");
+        const target = ref(yield* drivers.create(route, yield* provision("boat")));
+        const { request } = yield* drivers.channel(route, target);
+        const workspaceId = ComputeWorkspaceId.make("workspace");
+        const store = NodePath.join(folder, "guest", workspaceFolder(workspaceId), "blobs");
+        yield* Effect.promise(() => NodeFSP.mkdir(store, { recursive: true }));
+        const send = Effect.fn(function* (size: number) {
+          const before = (yield* calls).length;
+          const bytes = NodeCrypto.randomBytes(size);
+          const id = digest(bytes);
+          yield* write("source", bytes);
+          const access = {
+            request: (command: Parameters<ComputeWorkspaceAccess["request"]>[0]) =>
+              request({
+                version: 1,
+                operationId: operationId(),
+                target,
+                context: {
+                  threadId: ThreadId.make("thread"),
+                  bindingRevision: 1,
+                  policyRevision: 1,
+                  workspaceId,
+                  roots: ["/"],
+                },
+                command,
+              }),
+          };
+          yield* sendBlob(access, id, NodePath.join(folder, "source"), size);
+          const stored = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(store, id)));
+          assert.isTrue(stored.equals(bytes));
+          const names = yield* Effect.promise(() =>
+            NodeFSP.readdir(folder, { recursive: true, withFileTypes: true }),
+          );
+          const left = names.filter(
+            (file) =>
+              file.name.includes(".t3-part") || file.parentPath.includes("compute-uploads/"),
+          );
+          assert.deepEqual(left, []);
+          const since = (yield* calls).slice(before);
+          const puts = since.filter((call) =>
+            call.startsWith("boat --no-update --json files put "),
+          );
+          return [puts.length, count(since, "chunk"), count(since, "final")];
+        });
+        const large = 21 * 1024 ** 2;
+        assert.deepEqual(yield* send(large), [2, 0, 1]);
+        // It may report a failure although the file is there.
+        yield* write("denies", "");
+        assert.deepEqual(yield* send(large), [2, 0, 1]);
+        yield* write("cut", "");
+        const chunks = Math.ceil(large / chunkBytes) - 1;
+        assert.deepEqual(yield* send(large), [2, chunks, 2]);
+        assert.deepEqual(yield* send(chunkBytes + 1), [0, 1, 1]);
+        assert.deepEqual(yield* send(1), [0, 0, 1]);
+      }),
   );
 });

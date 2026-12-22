@@ -120,8 +120,7 @@ export function BehindSandbox({
   if (!sandboxed || shown) return children;
   const hostCopy = { label: m(msg`Open ${{ machine }}’s copy`), open: () => setShown(true) };
   // While it is being made, the sandbox has nothing to show.
-  if (status?.binding)
-    return sandbox({ threadRef, status, binding: status.binding, hostCopy });
+  if (status?.binding) return sandbox({ threadRef, status, binding: status.binding, hostCopy });
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar title={{ text: title }} />

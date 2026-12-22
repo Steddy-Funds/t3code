@@ -71,7 +71,7 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText } from "../../apps/server/src/compute/Launch.ts";
+import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
 import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
@@ -418,9 +418,11 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
      * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude.
+     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
      */
-    sandboxes: Schema.optional(Schema.Literals(["offered", "open", "bound", "bound_root"])),
+    sandboxes: Schema.optional(
+      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+    ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
@@ -450,7 +452,8 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
      * `DeviceError` or `PreviewAutomationError` fails the call. `{"$peerFailure": "unreachable" |
-     * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. See also `nextMock` and `sandboxWords`.
+     * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. `"$input.<key>"` is what the
+     * call asked for under that key. See also `nextMock` and `sandboxWords`.
      */
     mocks: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** Regexes on one part of a shell command. A match wins over the shell simulator. */
@@ -459,8 +462,23 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The thread just came back from a sandbox: T3 says so ahead of `prompt`. */
     returned: Schema.optional(
-      Schema.Struct({ machine: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        machine: Schema.String,
+        branch: Schema.optionalKey(Schema.String),
+        switched: Schema.optionalKey(Contracts.ComputeOnMachine),
+        /** What the sandbox started from: a commit, and the branch it was on. */
+        start: Schema.optionalKey(
+          Schema.Struct({ commit: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+        ),
+        oneWay: Schema.optionalKey(
+          Schema.Literals(["not_allowed", "limits_ended", "spending_cap"]),
+        ),
+        /** The checkout is the thread's own worktree, not the project's folder. */
+        ownWorktree: Schema.optionalKey(Schema.Boolean),
+      }),
     ),
+    /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
+    takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -1333,7 +1351,19 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
  * A `{"$byArgs": [{"args": {...}, "result": ...}]}` mock answers with the first entry whose `args`
  * match the call partially, as `expect` matches them; with none, the runner's default.
  */
-const nextMock = (sample: Sample, name: string, mock: unknown, input: unknown) => {
+const nextMock = (sample: Sample, name: string, mock: unknown, input: unknown) =>
+  withInput(pickMock(sample, name, mock, input), input);
+
+const withInput = (mock: unknown, input: unknown): unknown => {
+  if (typeof mock === "string" && mock.startsWith("$input."))
+    return isRecord(input) ? input[mock.slice("$input.".length)] : undefined;
+  if (Array.isArray(mock)) return mock.map((item) => withInput(item, input));
+  return isRecord(mock)
+    ? Object.fromEntries(Object.entries(mock).map(([key, value]) => [key, withInput(value, input)]))
+    : mock;
+};
+
+const pickMock = (sample: Sample, name: string, mock: unknown, input: unknown) => {
   if (isRecord(mock) && Array.isArray(mock.$byArgs)) {
     const hit = mock.$byArgs.find((entry) => isRecord(entry) && matches(entry.args ?? {}, input));
     return isRecord(hit) ? hit.result : undefined;
@@ -1523,8 +1553,12 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned } = testCase.setup;
-  const returnedNote = returned ? `${returnedText(returned, base.environment.cwd)}\n\n` : "";
+  const { returned, takenBack } = testCase.setup;
+  const returnedNote = returned
+    ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
+    : takenBack
+      ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
+      : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +

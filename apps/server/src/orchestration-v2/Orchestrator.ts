@@ -13,10 +13,10 @@ import type {
 import {
   latestExecutedRun,
   latestRootProviderFailure,
+  keepsNoneWaiting,
   orchestrationV2WorktreePending,
   runLacksWorkspace,
   runRanAfter,
-  stoppedSandboxStart,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isListedAppThread, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
@@ -1246,7 +1246,7 @@ function worktreeSetupPending(
   return projection.runs.some(
     (run) =>
       (run.status === "failed" || run.status === "interrupted") &&
-      !stoppedSandboxStart(run) &&
+      !keepsNoneWaiting(run) &&
       runLacksWorkspace(run, projection.thread.worktreePath),
   );
 }
@@ -3030,8 +3030,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const worktreeMissing =
         endedRunId !== undefined &&
         failedRun?.id === endedRunId &&
-        // A retry of the stopped start takes its turn back, and then lets the queue go.
-        (!stoppedSandboxStart(failedRun) ||
+        // A retry of the ended start takes its turn back, and then lets the queue go.
+        (!keepsNoneWaiting(failedRun) ||
           (yield* worktreeSetupTracker.retriesWorkspace(threadId))) &&
         runLacksWorkspace(failedRun, projection.thread.worktreePath);
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
@@ -9528,7 +9528,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
       (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
-      !stoppedSandboxStart(latestRun) &&
+      !keepsNoneWaiting(latestRun) &&
       runLacksWorkspace(latestRun, projection.thread.worktreePath)
         ? latestRun
         : undefined;

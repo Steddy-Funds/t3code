@@ -25101,6 +25101,19 @@
   "349a0ac3761b5717": "Starting sandboxes",
   "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
   "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "The next message runs on ",
+    ["machine"],
+    ". The sandbox is saved for when the thread goes back."
+  ],
+  "340ac18e6f9c4c5d": "It can go back to a sandbox once Create without asking is on.",
+  "649c16cb4d67199a": "Its sandbox ended before anything was saved, so its files are lost.",
+  "73f73242e2f31efc": [
+    "Its sandbox ended and is saved up to ",
+    ["time"],
+    ". Later changes are lost."
+  ],
+  "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25347,6 +25360,48 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
+  "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
+  "80ced7e823ef8b38": "The thread didn’t go back to a sandbox",
+  "8df9fc7ec6f9500f": ["Works on ", ["machine"], " from the next message"],
+  "c84df3f5749bd1a8": "Its sandbox is saved first, for when it goes back.",
+  "0ce719824c9d0744": "Works in a sandbox again from the next message",
+  "315ba13f9f49b54d": ["Commits made on ", ["machine"], " come along."],
+  "504e12b99abee704": "Not in a sandbox.",
+  "5b1377e589e0c33f": ["Not in a sandbox. Its last one is saved from ", ["time"], "."],
+  "2baf655a673f4345": "Commits that didn’t fit in the project are back when it returns.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is back when it returns."],
+        "other": [["count"], " uncommitted files are back when it returns."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials was not saved."],
+        "other": [["count"], " files with credentials were not saved."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Works on ", ["machine"]],
+  "87524c54c721f060": "Its commands and services there have ended.",
+  "e1112a9ef0314c66": "Not everything in its sandbox could be saved, so it stays there.",
+  "dccdd17eefdffb2e": "Its sandbox didn’t answer, so nothing could be saved.",
+  "51c6a0d86077c393": "Its agent can do that only with full access.",
+  "e8ef3e3386fe8a4d": [
+    "Still at work in the same files: ",
+    ["threads"],
+    ". What they change after the switch doesn’t come along."
+  ],
+  "a1d53aa8aae62cfd": "Some of its work is in no commit, and it could not go back for it while Create without asking is off.",
+  "479225b77a549a30": "It goes on in its sandbox.",
   "02f2e77507c17fc2": "Machine access",
   "034c7e16b16c6e4f": "This agent",
   "93bd3e7a9f0be2ca": "Creating a sandbox",
@@ -25642,6 +25697,7 @@
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "9fa2c77d640bbcc3": "Run again in a new sandbox…",
   "cf90ee426e291357": "Open Machines",
+  "bd945c4cad615bee": ["Works on ", ["machine"], ", not in a sandbox"],
   "be85f674c63b8fd6": ["Lost: ", ["files"]],
   "aeb62cf21902c7d7": ["Its files are saved up to ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hard link)"],
@@ -25691,6 +25747,8 @@
   "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
   "48d0946c736b25b0": "Save too…",
   "75d13466f5e7b20b": "Move anyway",
+  "04d8cf6f7edd329d": "Switch anyway",
+  "c94700b2a9565533": "Back to a sandbox",
   "25ac437b1efccbf7": ["Reconnect ", ["label"], " to set up its compute."],
   "f8846cf90974c5de": "Connect an environment to set up its compute.",
   "1385dbf1d12edecf": "Medium",

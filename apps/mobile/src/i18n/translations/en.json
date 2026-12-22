@@ -3721,6 +3721,7 @@
   "b3aad2dbbbd74823": "Could not send guest message",
   "3bb3bdfb5d4897f5": "Could not dismiss guest message",
   "a9c009ddc444e832": "Dismiss",
+  "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "07e1ec06abd2c4fd": "Send",
   "e99e4f88c2647948": "Send or dismiss pending guest messages in the thread before creating a new link.",
   "db30c2a1ad04dfa0": "Guest messages are waiting",
@@ -15116,6 +15117,8 @@
   "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "4613958e305723c0": [["more"], " more"],
+  "d5cd0a448858056a": "Switch anyway",
+  "4e926eddedd6481b": "Back to a sandbox",
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],
   "1a92f659204eb689": ["Files saved ", ["time"]],
   "f90ab3275e5ea0c5": [
@@ -15333,6 +15336,60 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "The next message runs on ",
+    ["machine"],
+    ". The sandbox is saved for when the thread goes back."
+  ],
+  "340ac18e6f9c4c5d": "It can go back to a sandbox once Create without asking is on.",
+  "649c16cb4d67199a": "Its sandbox ended before anything was saved, so its files are lost.",
+  "73f73242e2f31efc": [
+    "Its sandbox ended and is saved up to ",
+    ["time"],
+    ". Later changes are lost."
+  ],
+  "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
+  "80ced7e823ef8b38": "The thread didn’t go back to a sandbox",
+  "8df9fc7ec6f9500f": ["Works on ", ["machine"], " from the next message"],
+  "c84df3f5749bd1a8": "Its sandbox is saved first, for when it goes back.",
+  "0ce719824c9d0744": "Works in a sandbox again from the next message",
+  "315ba13f9f49b54d": ["Commits made on ", ["machine"], " come along."],
+  "504e12b99abee704": "Not in a sandbox.",
+  "5b1377e589e0c33f": ["Not in a sandbox. Its last one is saved from ", ["time"], "."],
+  "2baf655a673f4345": "Commits that didn’t fit in the project are back when it returns.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is back when it returns."],
+        "other": [["count"], " uncommitted files are back when it returns."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials was not saved."],
+        "other": [["count"], " files with credentials were not saved."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Works on ", ["machine"]],
+  "87524c54c721f060": "Its commands and services there have ended.",
+  "e1112a9ef0314c66": "Not everything in its sandbox could be saved, so it stays there.",
+  "dccdd17eefdffb2e": "Its sandbox didn’t answer, so nothing could be saved.",
+  "51c6a0d86077c393": "Its agent can do that only with full access.",
+  "e8ef3e3386fe8a4d": [
+    "Still at work in the same files: ",
+    ["threads"],
+    ". What they change after the switch doesn’t come along."
+  ],
+  "a1d53aa8aae62cfd": "Some of its work is in no commit, and it could not go back for it while Create without asking is off.",
+  "479225b77a549a30": "It goes on in its sandbox.",
   "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [

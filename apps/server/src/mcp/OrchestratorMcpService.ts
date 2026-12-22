@@ -3561,7 +3561,8 @@ const make = Effect.gen(function* () {
         isComputeConfined(callerScope.compute) &&
         ((isolation === "worktree" && !sandboxed) ||
           (input.target?.environmentId !== undefined &&
-            input.target.environmentId !== callerScope.environmentId))
+            input.target.environmentId !== callerScope.environmentId &&
+            !(sandboxed && mayUseMachine(callerScope, input.target.environmentId))))
       ) {
         return yield* failure(
           "invalid_request",

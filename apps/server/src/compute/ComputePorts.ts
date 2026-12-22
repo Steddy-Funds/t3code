@@ -115,10 +115,15 @@ export interface ComputePolicyPort {
   readonly projectSandbox: (threadId: ThreadId) => Result<ProjectSandbox>;
   /** From the thread's own records, so it is gone with the thread. */
   readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
+  /** The titles of the threads it started that are in a turn in the same files it works in. */
+  readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
-  readonly machines: (
-    authority: ComputeAuthority,
-  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
+  readonly machines: (authority: ComputeAuthority) => Result<{
+    readonly mayAsk: boolean;
+    /** Whether its agent may take the whole thread to one. */
+    readonly maySwitch: boolean;
+    readonly machines: ReadonlyArray<ComputeMachine>;
+  }>;
 }
 
 export interface ComputeRoute {
@@ -269,6 +274,14 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     commits: { readonly branch: string; readonly head: string; readonly pack: ComputeDigest },
   ) => Result<string | null>;
+  /**
+   * The commits that `from` has on this machine after `start` and `tip`. `ahead` is null where it
+   * doesn't come after `start`, and a pack is missing where there are none or too many.
+   */
+  readonly machineCommits: (
+    threadId: ThreadId,
+    commits: { readonly start: string; readonly tip: string | null; readonly from: string },
+  ) => Result<Omit<Extract<ComputeWorkerResult, { readonly kind: "commits" }>, "kind">>;
   /** A free branch name from `name` or the thread's title. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (

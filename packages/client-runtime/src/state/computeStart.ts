@@ -8,6 +8,7 @@ import {
   type ComputeSandboxStart,
   type ComputeStartPlace,
   type ComputeStartProblem,
+  type ComputeSwitchProblem,
   type ComputeThreadStart,
   holdsSandboxSize,
   type NewThreadPlace,
@@ -595,3 +596,151 @@ export const newSandboxes = (
       return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+
+type SwitchStatus = Pick<
+  ComputeBindingStatus,
+  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay"
+>;
+
+/** What a switch to the machine means for the thread's sandbox, said before a person asks for it. */
+export function computeSwitchCost(
+  { connection, savedAtMs, changedSinceSave, leftOut, oneWay }: SwitchStatus,
+  machine: string,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const loses = connection === "stopped" && changedSinceSave;
+  return [
+    loses
+      ? resolve(msg`The next message runs on ${{ machine }}.`)
+      : resolve(
+          msg`The next message runs on ${{ machine }}. The sandbox is saved for when the thread goes back.`,
+        ),
+    loses ? lostWork({ savedAtMs, leftOut }, formatTime, resolve) : null,
+    oneWay ? resolve(NO_WAY_BACK) : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const NO_WAY_BACK = msg("It can go back to a sandbox once Create without asking is on.");
+
+function lostWork(
+  {
+    savedAtMs,
+    leftOut,
+  }: { readonly savedAtMs?: number | undefined; readonly leftOut?: ComputeLeftOut | undefined },
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  if (savedAtMs === undefined)
+    return resolve(msg("Its sandbox ended before anything was saved, so its files are lost."));
+  const saved = resolve(
+    msg`Its sandbox ended and is saved up to ${{ time: formatTime(savedAtMs) }}. Later changes are lost.`,
+  );
+  return leftOut
+    ? `${saved} ${resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)}`
+    : saved;
+}
+
+export interface ComputeSwitchNote {
+  readonly kind: "waiting" | "failed" | "machine";
+  readonly title: string;
+  readonly detail: string;
+}
+
+/**
+ * Where a thread that changes between its sandbox and the machine stands. Null on any other thread,
+ * and while it moves on to a linked machine, whose own banner tells that.
+ */
+export function computeSwitchNote(
+  {
+    binding,
+    switching,
+    onMachine,
+    oneWay,
+  }: Pick<ComputeBindingStatus, "binding" | "switching" | "onMachine" | "oneWay">,
+  machine: string,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): ComputeSwitchNote | null {
+  if (switching && !switching.onwardTo) {
+    if (switching.problem)
+      return {
+        kind: "failed",
+        title:
+          switching.to === "machine"
+            ? resolve(msg`The thread didn’t switch to ${{ machine }}`)
+            : resolve(msg("The thread didn’t go back to a sandbox")),
+        detail: switchProblem(switching.problem, resolve),
+      };
+    return switching.to === "machine"
+      ? {
+          kind: "waiting",
+          title: resolve(msg`Works on ${{ machine }} from the next message`),
+          detail: resolve(msg("Its sandbox is saved first, for when it goes back.")),
+        }
+      : {
+          kind: "waiting",
+          title: resolve(msg("Works in a sandbox again from the next message")),
+          detail: resolve(msg`Commits made on ${{ machine }} come along.`),
+        };
+  }
+  if (binding || !onMachine) return null;
+  const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft, lost } = onMachine;
+  const saved = lost
+    ? `${resolve(msg("Not in a sandbox."))} ${lostWork({ savedAtMs, leftOut: lost.leftOut }, formatTime, resolve)}`
+    : savedAtMs === undefined
+      ? resolve(msg("Not in a sandbox."))
+      : resolve(
+          msg`Not in a sandbox. Its last one is saved from ${{ time: formatTime(savedAtMs) }}.`,
+        );
+  const kept = commitsLeft
+    ? resolve(msg("Commits that didn’t fit in the project are back when it returns."))
+    : uncommitted > 0
+      ? resolve(
+          msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file is back when it returns.`, other: part`${{ count: uncommitted }} uncommitted files are back when it returns.` })}`,
+        )
+      : null;
+  const withheld =
+    withheldCount > 0
+      ? resolve(
+          msg`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials was not saved.`, other: part`${{ count: withheldCount }} files with credentials were not saved.` })}`,
+        )
+      : null;
+  return {
+    kind: "machine",
+    title: resolve(msg`Works on ${{ machine: onMachine.name }}`),
+    detail: [saved, kept, withheld, oneWay ? resolve(NO_WAY_BACK) : null].filter(Boolean).join(" "),
+  };
+}
+
+function switchProblem(problem: ComputeSwitchProblem, resolve: M): string {
+  const why = switchProblemReason(problem, resolve);
+  return problem.jobsEnded
+    ? `${why} ${resolve(msg("Its commands and services there have ended."))}`
+    : why;
+}
+
+function switchProblemReason({ reason, children = [] }: ComputeSwitchProblem, resolve: M): string {
+  switch (reason) {
+    case "unsaved":
+      return resolve(msg("Not everything in its sandbox could be saved, so it stays there."));
+    case "no_answer":
+      return resolve(msg("Its sandbox didn’t answer, so nothing could be saved."));
+    case "denied":
+      return resolve(msg("Its agent can do that only with full access."));
+    case "children":
+      return resolve(
+        msg`Still at work in the same files: ${{ threads: children.join(", ") }}. What they change after the switch doesn’t come along.`,
+      );
+    case "one_way":
+      return resolve(
+        msg(
+          "Some of its work is in no commit, and it could not go back for it while Create without asking is off.",
+        ),
+      );
+    case "other":
+      return resolve(msg("It goes on in its sandbox."));
+  }
+}

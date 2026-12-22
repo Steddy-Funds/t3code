@@ -3581,7 +3581,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* Effect.flip(create(sandboxed, { prompt, place: "machine" })),
           yield* Effect.flip(delegate(sandboxed, { place: "machine" })),
         ])
-          assert.include(refused.message, "request_machine_access");
+          assert.include(refused.message, "with full access");
         assert.equal((yield* create(allowed, { prompt, place: "machine" })).place, "machine");
 
         // It may write to work in a sandbox and answer who wrote to it, and to no other thread.
@@ -3614,7 +3614,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal((yield* lastRun(returned.threadId))?.place, "sandbox");
         for (const threadId of [other, returned.threadId, byDefault.threadId]) {
           const unasked = yield* send(sandboxed, threadId, `unasked:${threadId}`).pipe(Effect.flip);
-          assert.include(unasked.message, "request_machine_access");
+          assert.include(unasked.message, "with full access");
         }
         yield* send(allowed, returned.threadId, "with-access");
         // The user's tasks on the machine are not its to change or end either.
@@ -3642,7 +3642,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             yield* Effect.flip(ended),
             yield* Effect.flip(service.updateScheduledTask(caller, move)),
           ])
-            assert.include(refused.message, "request_machine_access");
+            assert.include(refused.message, "with full access");
         }
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -3765,7 +3765,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.include(impossible.message, "submodules");
         const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);
         assert.include(nowhere.message, "submodules");
-        assert.include(nowhere.message, "request_machine_access");
+        assert.include(nowhere.message, "with full access");
+        const unnamed = yield* create(allowed, { prompt }).pipe(Effect.flip);
+        assert.include(unnamed.message, 'name place "machine"');
 
         // Work from a linked machine may make none, and hears whose it is and what helps.
         mayCreate = false;

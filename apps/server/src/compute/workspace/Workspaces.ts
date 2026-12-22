@@ -58,7 +58,7 @@ import {
 } from "../skills/Bundle.ts";
 import { sandboxAttachmentPath } from "./Attach.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
-import { branchTip, countInBlobs, importCommits, savedCommits } from "./Commits.ts";
+import { branchTip, countInBlobs, exportCommits, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
@@ -158,10 +158,11 @@ const make = Effect.gen(function* () {
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
-    const { startCommit, parentSnapshot, filledAtMs } = source ?? {};
+    const { startCommit, startBranch, parentSnapshot, filledAtMs } = source ?? {};
     const origin = {
       ...(filledAtMs !== undefined && { filledAtMs }),
       ...(startCommit && { startCommit }),
+      ...(startBranch && { startBranch }),
       ...(parentSnapshot && { parentSnapshot }),
     };
     const lost = result.refsLost && { refsLost: result.refsLost };
@@ -214,7 +215,9 @@ const make = Effect.gen(function* () {
     };
     const workspace = yield* restore(access, snapshot);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
-    return { ...workspace, filledAtMs, ...(base.commit && { startCommit: base.commit }) };
+    if (!base.commit) return { ...workspace, filledAtMs };
+    const { commit: startCommit, branch: startBranch } = base;
+    return { ...workspace, filledAtMs, startCommit, ...(startBranch && { startBranch }) };
   });
 
   const savedValues = Effect.fn("ComputeWorkspaces.savedValues")(function* (threadId: ThreadId) {
@@ -417,6 +420,13 @@ const make = Effect.gen(function* () {
     const result = yield* access.request({ kind: "receive", ...commits });
     if (result.kind !== "received") return yield* failure("snapshot_mismatch", "protocol");
     return result.branch;
+  });
+
+  const machineCommits: ComputeWorkspacePort["machineCommits"] = Effect.fn(
+    "ComputeWorkspaces.machineCommits",
+  )(function* (threadId, commits) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
   });
 
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
@@ -715,6 +725,7 @@ const make = Effect.gen(function* () {
     commits,
     projectFolder,
     receive,
+    machineCommits,
     branchName,
     branch,
     push,

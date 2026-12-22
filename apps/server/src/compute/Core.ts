@@ -157,8 +157,10 @@ export const askedForDocker = Effect.fn("ComputeController.askedForDocker")(func
   store: Store,
   threadId: ThreadId,
 ) {
-  const { binding } = (yield* readBinding(store, threadId)).status;
-  const made = binding ? yield* store.operations.ofTarget(binding.target.targetId) : [];
+  const { binding, onMachine } = (yield* readBinding(store, threadId)).status;
+  const left = onMachine?.workspaceId && (yield* store.workspaces.get(onMachine.workspaceId));
+  const { target } = binding ?? (left ? left.value : { target: null });
+  const made = target ? yield* store.operations.ofTarget(target.targetId) : [];
   return made.some(({ value }) => value.dockerAsked === true);
 });
 

@@ -104,6 +104,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly mergesInto?: string | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -741,7 +742,7 @@ const make = Effect.gen(function* () {
       yield* setupTracker.begin({
         threadId,
         branch: input.workspaceStrategy.branch ?? null,
-        baseRef: input.workspaceStrategy.baseRef,
+        baseRef: input.workspaceStrategy.mergesInto ?? input.workspaceStrategy.baseRef,
         stages: WORKTREE_SETUP_STAGE_ORDER,
         ...(input.projectCheckStartedAt && { projectCheckStartedAt: input.projectCheckStartedAt }),
         fiber: yield* Effect.fiber,
@@ -858,8 +859,9 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
         }
         const requestedBaseRef = input.workspaceStrategy.baseRef;
+        const baseBranch = input.workspaceStrategy.mergesInto ?? requestedBaseRef;
         let startRef = requestedBaseRef;
-        let baseRefName = requestedBaseRef;
+        let baseRefName = baseBranch;
         const remote =
           input.workspaceStrategy.startFromOrigin === true && projectIsRepository
             ? yield* git
@@ -1017,7 +1019,7 @@ const make = Effect.gen(function* () {
                   plan: taskPlan,
                   branch: branch!,
                   projectStart: { refName: startRef, baseRefName },
-                  baseBranch: input.workspaceStrategy.baseRef,
+                  baseBranch,
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
                   projectCommands: projectCommandsNow,
                   projectProgress: progress,
@@ -1423,6 +1425,13 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const isPreparing = (threadId: ThreadId, runId: RunId) =>
+    threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
+      Effect.map(({ runs }) => runs.some((run) => run.id === runId && run.status === "preparing")),
+      // The read can fail in the same outage, which says nothing about the run.
+      Effect.catchCause(() => Effect.succeed(true)),
+    );
+
   const failPreparedRun = (
     input: Pick<PreparationInput, "commandId" | "place">,
     threadId: ThreadId,
@@ -1454,13 +1463,7 @@ const make = Effect.gen(function* () {
         ...(sandbox && { sandbox: sandbox.start }),
       },
     });
-    const runIsPreparing = threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
-      Effect.map((current) =>
-        current.runs.some((run) => run.id === runId && run.status === "preparing"),
-      ),
-      // The read can fail in the same outage, which says nothing about the run.
-      Effect.catchCause(() => Effect.succeed(true)),
-    );
+    const runIsPreparing = isPreparing(threadId, runId);
     return persistFailure.pipe(
       Effect.catchCause((persistCause) =>
         Effect.gen(function* () {
@@ -1569,7 +1572,8 @@ const make = Effect.gen(function* () {
           runId === null && holdsWorkspace && !Cause.hasInterruptsOnly(cause)
             ? setupTracker.failWorkspace(threadId, failureDetail(Cause.squash(cause)))
             : Effect.void,
-          // Ends as a stopped run does, so its card says that it was cancelled.
+          // Ends as a stopped run does, so its card says that it was cancelled. A shutdown has already
+          // put back a run that starts over with the server.
           inSandbox && runId !== null && Cause.hasInterruptsOnly(cause)
             ? threads
                 .dispatch({
@@ -1578,7 +1582,7 @@ const make = Effect.gen(function* () {
                   threadId,
                   runId,
                 })
-                .pipe(Effect.ignoreCause)
+                .pipe(Effect.ignoreCause, Effect.when(isPreparing(threadId, runId)))
             : failPreparedRun(
                 input,
                 threadId,

@@ -25493,6 +25493,19 @@
   "349a0ac3761b5717": "Sandboxes, die gerade starten",
   "ee4780e75f6d2869": ["Reserviert bis ", ["until"], " für höchstens ", ["price"]],
   "4c43b68c424d1ff1": ["Zurück zu ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "Die nächste Nachricht läuft auf ",
+    ["machine"],
+    ". Die Sandbox wird für die Rückkehr des Threads gespeichert."
+  ],
+  "340ac18e6f9c4c5d": "Er kann in eine Sandbox zurück, sobald „Ohne Nachfrage erstellen“ aktiviert ist.",
+  "649c16cb4d67199a": "Die Sandbox endete, bevor etwas gespeichert wurde. Ihre Dateien sind verloren.",
+  "73f73242e2f31efc": [
+    "Die Sandbox ist beendet und bis ",
+    ["time"],
+    " gespeichert. Spätere Änderungen sind verloren."
+  ],
+  "d2643e3da0f25665": ["Zu ", ["machine"], " wechseln"],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25758,6 +25771,52 @@
   "933b66a83d91e2cc": "Ungenutzt",
   "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
   "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
+  "e62ff54c9be8630a": ["Die nächste Nachricht läuft auf ", ["machine"], "."],
+  "edda36a31fc90429": ["Der Thread hat nicht zu ", ["machine"], " gewechselt"],
+  "80ced7e823ef8b38": "Der Thread ist nicht in eine Sandbox zurückgekehrt",
+  "8df9fc7ec6f9500f": ["Arbeitet ab der nächsten Nachricht auf ", ["machine"]],
+  "c84df3f5749bd1a8": "Seine Sandbox wird vorher für die Rückkehr gespeichert.",
+  "0ce719824c9d0744": "Arbeitet ab der nächsten Nachricht wieder in einer Sandbox",
+  "315ba13f9f49b54d": ["Auf ", ["machine"], " erstellte Commits kommen mit."],
+  "504e12b99abee704": "Nicht in einer Sandbox.",
+  "5b1377e589e0c33f": [
+    "Nicht in einer Sandbox. Seine letzte ist gespeichert, Stand ",
+    ["time"],
+    "."
+  ],
+  "2baf655a673f4345": "Commits, die nicht ins Projekt passten, sind nach der Rückkehr wieder da.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei ist nach der Rückkehr wieder da."],
+        "other": [["count"], " nicht committete Dateien sind nach der Rückkehr wieder da."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei mit Zugangsdaten wurde nicht gespeichert."],
+        "other": [["count"], " Dateien mit Zugangsdaten wurden nicht gespeichert."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Arbeitet auf ", ["machine"]],
+  "87524c54c721f060": "Die Befehle und Dienste dort wurden beendet.",
+  "e1112a9ef0314c66": "Nicht alles in seiner Sandbox konnte gespeichert werden, deshalb bleibt er dort.",
+  "dccdd17eefdffb2e": "Seine Sandbox hat nicht geantwortet, deshalb konnte nichts gespeichert werden.",
+  "51c6a0d86077c393": "Sein Agent kann das nur mit Vollzugriff.",
+  "e8ef3e3386fe8a4d": [
+    "Arbeiten noch in denselben Dateien: ",
+    ["threads"],
+    ". Was sie nach dem Wechsel ändern, kommt nicht mit."
+  ],
+  "a1d53aa8aae62cfd": "Ein Teil der Arbeit ist in keinem Commit, und der Thread könnte nicht dorthin zurück, solange „Ohne Nachfrage erstellen“ deaktiviert ist.",
+  "479225b77a549a30": "Er macht in seiner Sandbox weiter.",
   "02f2e77507c17fc2": "Zugriff auf Rechner",
   "034c7e16b16c6e4f": "Dieser Agent",
   "93bd3e7a9f0be2ca": "Sandbox wird erstellt",
@@ -26065,6 +26124,7 @@
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "9fa2c77d640bbcc3": "In neuer Sandbox erneut ausführen…",
   "cf90ee426e291357": "Machines öffnen",
+  "bd945c4cad615bee": ["Arbeitet auf ", ["machine"], ", nicht in einer Sandbox"],
   "be85f674c63b8fd6": ["Verloren: ", ["files"]],
   "aeb62cf21902c7d7": ["Ihre Dateien sind bis ", ["time"], " gesichert."],
   "8302ebb1e6910d34": [["path"], " (Hardlink)"],
@@ -26114,6 +26174,8 @@
   "9ebdff3b117e9934": "Nicht im Snapshot, daher gehen auch diese verloren:",
   "48d0946c736b25b0": "Auch sichern…",
   "75d13466f5e7b20b": "Trotzdem umziehen",
+  "04d8cf6f7edd329d": "Trotzdem wechseln",
+  "c94700b2a9565533": "Zurück in eine Sandbox",
   "25ac437b1efccbf7": ["Verbinde ", ["label"], " erneut, um die Rechenleistung einzurichten."],
   "f8846cf90974c5de": "Verbinde eine Umgebung, um ihre Rechenleistung einzurichten.",
   "1385dbf1d12edecf": "Mittel",

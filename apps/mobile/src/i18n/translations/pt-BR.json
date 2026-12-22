@@ -3781,6 +3781,7 @@
   "b3aad2dbbbd74823": "Não foi possível enviar a mensagem do convidado",
   "3bb3bdfb5d4897f5": "Não foi possível dispensar a mensagem do convidado",
   "a9c009ddc444e832": "Dispensar",
+  "d2643e3da0f25665": ["Mudar para ", ["machine"]],
   "07e1ec06abd2c4fd": "Enviar",
   "e99e4f88c2647948": "Envie ou dispense as mensagens pendentes do convidado na thread antes de criar um novo link.",
   "db30c2a1ad04dfa0": "Há mensagens do convidado aguardando",
@@ -15352,6 +15353,8 @@
   "e0685fd9688a1419": ["Abrir a cópia de ", ["machine"]],
   "52a9e566676cab87": ["Executar em ", ["machine"]],
   "4613958e305723c0": ["mais ", ["more"]],
+  "d5cd0a448858056a": "Mudar mesmo assim",
+  "4e926eddedd6481b": "Voltar para um sandbox",
   "71b92dfc83a9577d": [["title"], " e mais ", ["others"]],
   "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
   "f90ab3275e5ea0c5": [
@@ -15584,6 +15587,60 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["A próxima mensagem é executada em ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "A próxima mensagem é executada em ",
+    ["machine"],
+    ". O sandbox é salvo para quando a thread voltar."
+  ],
+  "340ac18e6f9c4c5d": "Ela poderá voltar a um sandbox quando “Criar sem perguntar” estiver ativado.",
+  "649c16cb4d67199a": "O sandbox terminou antes de algo ser salvo, então os arquivos dele foram perdidos.",
+  "73f73242e2f31efc": [
+    "O sandbox terminou e está salvo até ",
+    ["time"],
+    ". As alterações posteriores foram perdidas."
+  ],
+  "edda36a31fc90429": ["A thread não mudou para ", ["machine"]],
+  "80ced7e823ef8b38": "A thread não voltou para um sandbox",
+  "8df9fc7ec6f9500f": ["Trabalha em ", ["machine"], " a partir da próxima mensagem"],
+  "c84df3f5749bd1a8": "Antes disso, o sandbox dela é salvo para quando ela voltar.",
+  "0ce719824c9d0744": "Volta a trabalhar em um sandbox a partir da próxima mensagem",
+  "315ba13f9f49b54d": ["Os commits feitos em ", ["machine"], " vão junto."],
+  "504e12b99abee704": "Fora de um sandbox.",
+  "5b1377e589e0c33f": ["Fora de um sandbox. O último está salvo (", ["time"], ")."],
+  "2baf655a673f4345": "Os commits que não couberam no projeto estarão de volta quando ela voltar.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit estará de volta quando ela voltar."],
+        "other": [["count"], " arquivos sem commit estarão de volta quando ela voltar."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo com credenciais não foi salvo."],
+        "other": [["count"], " arquivos com credenciais não foram salvos."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Trabalha em ", ["machine"]],
+  "87524c54c721f060": "Os comandos e serviços de lá foram encerrados.",
+  "e1112a9ef0314c66": "Não foi possível salvar tudo o que há no sandbox dela, então ela fica lá.",
+  "dccdd17eefdffb2e": "O sandbox dela não respondeu, então nada pôde ser salvo.",
+  "51c6a0d86077c393": "O agente dela só pode fazer isso com acesso total.",
+  "e8ef3e3386fe8a4d": [
+    "Ainda trabalhando nos mesmos arquivos: ",
+    ["threads"],
+    ". O que mudarem depois da troca não vem junto."
+  ],
+  "a1d53aa8aae62cfd": "Parte do trabalho não está em nenhum commit, e a thread não poderia voltar para buscá-lo enquanto “Criar sem perguntar” estiver desativado.",
+  "479225b77a549a30": "Ela continua no sandbox dela.",
   "0b9ef2fedfa06934": ["Fazer push de ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [

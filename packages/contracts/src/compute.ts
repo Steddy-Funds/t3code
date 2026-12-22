@@ -678,6 +678,22 @@ const ComputeContinued = Schema.Struct({
   docker: Schema.optionalKey(Schema.Literal(true)),
 });
 
+/** What a thread that worked on the machine has in its new sandbox. */
+const ComputeCameBack = Schema.Struct({
+  atMs: NonNegativeInt,
+  machine: Id,
+  /** Branches with the commits made there. */
+  branches: Schema.Array(Id),
+  /** Changed files there that are in no commit, and stayed. */
+  uncommitted: Schema.optionalKey(NonNegativeInt),
+  /** Commits made there could not be copied. */
+  commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /** The files of the sandbox it had before are here again. */
+  restored: Schema.optionalKey(Schema.Literal(true)),
+  /** Branches and stashes of that one that did not come back. */
+  refsLeft: Schema.optionalKey(NonNegativeInt),
+});
+
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */
 export const ComputeMoveTo = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("sandbox"), target: ComputeTargetRef }),
@@ -704,6 +720,76 @@ export const ComputeMove = Schema.Struct({
 });
 export type ComputeMove = typeof ComputeMove.Type;
 
+const ComputeSwitchProblem = Schema.Struct({
+  /**
+   * `unsaved`: the save would have left something out. `denied`: the thread's mode changed.
+   * `children`: threads it started still work in the files it would leave. `one_way`: some of its
+   * work is in no commit, and T3 may not make a sandbox to bring that back.
+   */
+  reason: Schema.Literals(["unsaved", "no_answer", "denied", "children", "one_way", "other"]),
+  atMs: NonNegativeInt,
+  /** The titles of those threads. */
+  children: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Its commands had been ended for the save that failed. */
+  jobsEnded: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeSwitchProblem = typeof ComputeSwitchProblem.Type;
+
+/**
+ * A change between the sandbox and the machine that was asked for. It happens when the thread's next
+ * turn starts.
+ */
+export const ComputeSwitch = Schema.Struct({
+  clientRequestId: Id,
+  to: Schema.Literals(["machine", "sandbox"]),
+  requestedAtMs: NonNegativeInt,
+  /** What for, in the agent's words. Absent where a person asked. */
+  reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
+  /** Its agent asked, which hears of it when a person takes that back. */
+  byAgent: Schema.optionalKey(Schema.Literal(true)),
+  /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
+  onwardTo: Schema.optionalKey(EnvironmentId),
+  /** A person let it go on although threads it started work in the files it leaves. */
+  withChildren: Schema.optionalKey(Schema.Literal(true)),
+  /** It failed, and the thread goes on where it was. */
+  problem: Schema.optionalKey(ComputeSwitchProblem),
+});
+export type ComputeSwitch = typeof ComputeSwitch.Type;
+
+/** A switch that its agent had asked for, and a person took back. */
+const ComputeTakenBack = Schema.Struct({ to: ComputeSwitch.fields.to, atMs: NonNegativeInt });
+
+/** A thread that left its sandbox to work on the machine, and what a sandbox starts from again. */
+export const ComputeOnMachine = Schema.Struct({
+  name: Id,
+  sinceMs: NonNegativeInt,
+  /** The sandbox's last save. Absent where nothing was saved. */
+  snapshotDigest: Schema.optionalKey(ComputeDigest),
+  workspaceId: Schema.optionalKey(ComputeWorkspaceId),
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Changed files in that save that are in no commit. */
+  uncommitted: Schema.optionalKey(NonNegativeInt),
+  /** Files that save leaves out for their credential names. */
+  withheldCount: Schema.optionalKey(NonNegativeInt),
+  /** It had Docker, and its containers, images and volumes are in no save. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
+  /** Commits that are only in that save, because the project could not take them. */
+  commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The sandbox had ended before, and what came after `savedAtMs` is gone. Without that time nothing
+   * was ever saved.
+   */
+  lost: Schema.optionalKey(
+    Schema.Struct({
+      leftOut: Schema.optionalKey(ComputeLeftOut),
+      refsLeft: Schema.optionalKey(PositiveInt),
+    }),
+  ),
+  /** What for, in the agent's words. Absent where a person asked. */
+  reason: ComputeSwitch.fields.reason,
+});
+export type ComputeOnMachine = typeof ComputeOnMachine.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
@@ -719,6 +805,13 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** The thread came back from the machine. Its agent is told once. */
+  cameBack: Schema.optionalKey(ComputeCameBack),
+  switching: Schema.optionalKey(ComputeSwitch),
+  /** Its agent is told once. */
+  takenBack: Schema.optionalKey(ComputeTakenBack),
+  /** Set while a thread that switched works on the machine. */
+  onMachine: Schema.optionalKey(ComputeOnMachine),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -747,6 +840,8 @@ export const ComputeBindingStatus = Schema.Struct({
    * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.
    */
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
+  /** T3 may not make a sandbox without asking, so one that switches can't go back by itself. */
+  oneWay: Schema.optionalKey(Schema.Literal(true)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
 }).check(
@@ -793,6 +888,12 @@ export const ComputeSessionContext = Schema.Struct({
       }),
     ),
   ),
+  /** Set until the thread's first run after it came back from the machine. */
+  cameBack: Schema.optionalKey(ComputeCameBack),
+  /** A switch to the machine that failed since the thread's last run. */
+  switchProblem: Schema.optionalKey(ComputeSwitchProblem),
+  /** Set if it is new since the thread's last run. */
+  takenBack: Schema.optionalKey(ComputeTakenBack),
   /** Those the thread's last run had not heard of. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** Set if it is new since the thread's last run. */

@@ -27150,6 +27150,19 @@
   "349a0ac3761b5717": "Uruchamiane piaskownice",
   "ee4780e75f6d2869": ["Zarezerwowano do ", ["until"], " za najwyżej ", ["price"]],
   "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "Następna wiadomość zostanie wykonana na ",
+    ["machine"],
+    ". Piaskownica zostanie zapisana na czas powrotu wątku."
+  ],
+  "340ac18e6f9c4c5d": "Będzie mógł wrócić do piaskownicy po włączeniu opcji „Tworzenie bez pytania”.",
+  "649c16cb4d67199a": "Piaskownica zakończyła działanie, zanim cokolwiek zapisano, więc jej pliki przepadły.",
+  "73f73242e2f31efc": [
+    "Piaskownica zakończyła działanie i jest zapisana do ",
+    ["time"],
+    ". Późniejsze zmiany przepadły."
+  ],
+  "d2643e3da0f25665": ["Przełącz na ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -27412,6 +27425,52 @@
   "933b66a83d91e2cc": "Bezczynna",
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
+  "e62ff54c9be8630a": ["Następna wiadomość zostanie wykonana na ", ["machine"], "."],
+  "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
+  "80ced7e823ef8b38": "Wątek nie wrócił do piaskownicy",
+  "8df9fc7ec6f9500f": ["Od następnej wiadomości pracuje na ", ["machine"]],
+  "c84df3f5749bd1a8": "Najpierw jego piaskownica zostanie zapisana na czas powrotu.",
+  "0ce719824c9d0744": "Od następnej wiadomości znów pracuje w piaskownicy",
+  "315ba13f9f49b54d": ["Commity utworzone na ", ["machine"], " przejdą razem z nim."],
+  "504e12b99abee704": "Nie pracuje w piaskownicy.",
+  "5b1377e589e0c33f": ["Nie pracuje w piaskownicy. Ostatnia jest zapisana (", ["time"], ")."],
+  "2baf655a673f4345": "Commity, których nie udało się dodać do projektu, wrócą razem z nim do piaskownicy.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik będzie znów dostępny po powrocie."],
+        "other": [["count"], " niezacommitowanego pliku będzie znów dostępne po powrocie."],
+        "few": [["count"], " niezacommitowane pliki będą znów dostępne po powrocie."],
+        "many": [["count"], " niezacommitowanych plików będzie znów dostępnych po powrocie."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "other": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "few": ["Nie zapisano ", ["count"], " plików z danymi logowania."],
+        "many": ["Nie zapisano ", ["count"], " plików z danymi logowania."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Pracuje na ", ["machine"]],
+  "87524c54c721f060": "Uruchomione tam polecenia i usługi zostały zakończone.",
+  "e1112a9ef0314c66": "Nie udało się zapisać wszystkiego z jego piaskownicy, więc w niej zostaje.",
+  "dccdd17eefdffb2e": "Jego piaskownica nie odpowiedziała, więc nic nie udało się zapisać.",
+  "51c6a0d86077c393": "Jego agent może to zrobić tylko z pełnym dostępem.",
+  "e8ef3e3386fe8a4d": [
+    "Nadal pracują na tych samych plikach: ",
+    ["threads"],
+    ". To, co zmienią po przełączeniu, nie zostanie przeniesione."
+  ],
+  "a1d53aa8aae62cfd": "Część pracy nie jest w żadnym commicie, a wątek nie mógłby po nią wrócić, dopóki opcja „Tworzenie bez pytania” jest wyłączona.",
+  "479225b77a549a30": "Pracuje dalej w swojej piaskownicy.",
   "02f2e77507c17fc2": "Dostęp do komputera",
   "034c7e16b16c6e4f": "Ten agent",
   "93bd3e7a9f0be2ca": "Tworzenie piaskownicy",
@@ -27735,6 +27794,7 @@
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "9fa2c77d640bbcc3": "Uruchom ponownie w nowej piaskownicy…",
   "cf90ee426e291357": "Otwórz Machines",
+  "bd945c4cad615bee": ["Pracuje na ", ["machine"], ", nie w piaskownicy"],
   "be85f674c63b8fd6": ["Utracono: ", ["files"]],
   "aeb62cf21902c7d7": ["Jej pliki są zapisane do: ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (twarde dowiązanie)"],
@@ -27794,6 +27854,8 @@
   "9ebdff3b117e9934": "Brak ich w migawce, więc też przepadną:",
   "48d0946c736b25b0": "Zapisz też…",
   "75d13466f5e7b20b": "Przenieś mimo to",
+  "04d8cf6f7edd329d": "Przełącz mimo to",
+  "c94700b2a9565533": "Wróć do piaskownicy",
   "25ac437b1efccbf7": ["Połącz ponownie z ", ["label"], ", aby skonfigurować moc obliczeniową."],
   "f8846cf90974c5de": "Połącz środowisko, aby skonfigurować jego moc obliczeniową.",
   "1385dbf1d12edecf": "Średni",

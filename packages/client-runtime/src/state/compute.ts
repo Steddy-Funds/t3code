@@ -289,6 +289,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     unbind: command(WS_METHODS.computeUnbind),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
+    switch: command(WS_METHODS.computeSwitch),
     capture: command(WS_METHODS.computeCapture),
     bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),
@@ -877,7 +878,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows"
+        "computeV1" | "computeSandboxRows" | "computeSwitch"
       >;
     };
   } | null>;
@@ -902,6 +903,15 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  /** Whether this connection may switch threads there between their sandbox and the machine. */
+  const switchAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
+        get(compute.switch.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -942,9 +952,16 @@ export function createThreadSandboxAtoms(options: {
     if (ref === null) return Atom.make(false);
     const binding = bindingOf(ref);
     const runs = options.runs(ref);
+    // The next run of a thread that changes places carries that out.
+    const changes = Atom.make((get) =>
+      Option.exists(
+        AsyncResult.value(get(binding)),
+        ({ switching, onMachine }) => switching !== undefined || onMachine !== undefined,
+      ),
+    );
     const step = Atom.make((get) => {
       const run = get(runs).findLast(({ status }) => status !== "queued");
-      return run?.place === "sandbox" ? `${run.id}:${run.status}` : null;
+      return run?.place === "sandbox" || (run && get(changes)) ? `${run.id}:${run.status}` : null;
     });
     const reread = Atom.make((get) => get.subscribe(step, () => get.refresh(binding)));
     const bound = Atom.make((get) =>
@@ -989,6 +1006,7 @@ export function createThreadSandboxAtoms(options: {
   return {
     supportedAtom,
     adminAtom,
+    switchAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,

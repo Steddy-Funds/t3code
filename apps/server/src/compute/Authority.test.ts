@@ -37,12 +37,13 @@ import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
 import * as NodePath from "node:path";
 
+import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import { makeBoundary, permitted } from "../mcp/ComputeTools.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { delegation, effectiveAuthority } from "./Authority.ts";
+import { childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
@@ -89,6 +90,34 @@ const family = Effect.gen(function* () {
   const store = yield* ComputeStore.ComputeStore;
   const now = yield* DateTime.now;
   const providerInstanceId = ProviderInstanceId.make("codex");
+  const begun = (
+    id: ThreadId,
+    preparation: Pick<OrchestrationV2Run, "workspacePreparation"> = {},
+  ) => ({
+    id: EventId.make("run-" + id),
+    type: "run.created" as const,
+    threadId: id,
+    occurredAt: now,
+    payload: {
+      id: RunId.make("run-" + id),
+      threadId: id,
+      ordinal: 1,
+      providerInstanceId,
+      modelSelection: { instanceId: providerInstanceId, model: "fixture" },
+      providerThreadId: null,
+      userMessageId: MessageId.make("message-" + id),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: "preparing" as const,
+      ...preparation,
+      requestedAt: now,
+      startedAt: null,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    },
+  });
+  const begin = (id: ThreadId) => sink.write({ events: [begun(id)] });
   const create = (
     id: ThreadId,
     parentThreadId: ThreadId | null,
@@ -136,34 +165,7 @@ const family = Effect.gen(function* () {
             occurredAt: now,
             payload: thread,
           },
-          ...(workspacePreparation
-            ? [
-                {
-                  id: EventId.make("run-" + id),
-                  type: "run.created" as const,
-                  threadId: id,
-                  occurredAt: now,
-                  payload: {
-                    id: RunId.make("run-" + id),
-                    threadId: id,
-                    ordinal: 1,
-                    providerInstanceId,
-                    modelSelection: thread.modelSelection,
-                    providerThreadId: null,
-                    userMessageId: MessageId.make("message-" + id),
-                    rootNodeId: null,
-                    activeAttemptId: null,
-                    status: "preparing" as const,
-                    workspacePreparation,
-                    requestedAt: now,
-                    startedAt: null,
-                    completedAt: null,
-                    checkpointId: null,
-                    contextHandoffId: null,
-                  },
-                },
-              ]
-            : []),
+          ...(workspacePreparation ? [begun(id, { workspacePreparation })] : []),
         ],
       })
       .pipe(Effect.as(thread));
@@ -193,6 +195,7 @@ const family = Effect.gen(function* () {
     Effect.provide(
       layerStub({
         authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
+        machines: () => Effect.succeed([{ environmentId, name: "Workshop", access: null }]),
       }),
     ),
   );
@@ -205,7 +208,7 @@ const family = Effect.gen(function* () {
     });
   const access = (threadId: ThreadId) =>
     boundaryOf(threadId).pipe(Effect.map(({ compute }) => compute));
-  return { access, boundaryOf, create, remove, resolve, store, threads };
+  return { access, begin, boundaryOf, create, remove, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -310,16 +313,12 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       shared.map((thread) => thread.fork),
       [undefined, undefined, true],
     );
-    // The user's own thread may start others, on the machines it was given. Its helpers may not.
+    // The user's own thread may start others, on the machines it may switch to. Its helpers may not.
     assert.deepEqual(yield* boundaryOf(owner, 3), {
       compute: "bound_root",
       machines: [environmentId],
     });
     assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
-    // One that may only read a machine's files may start nothing there.
-    const readOnly = { ...grant.scope, operations: ["read" as const] };
-    yield* store.grants.replace({ ...grant, scope: readOnly, revision: 2 }, 1);
-    assert.deepEqual(yield* boundaryOf(owner, 3), { compute: "bound_root", machines: [] });
     const elsewhere = yield* start("elsewhere", { lineage, worktreePath: "/other" });
     assert.equal(elsewhere.status?.binding?.state, "blocked");
     // The sandbox was the source's to share.
@@ -394,6 +393,51 @@ it.effect("only the user's own threads with full access read the runs of any thr
     yield* remove(owner);
     assert.isTrue(Result.isFailure(yield* read(owner, unrelated)));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a child in its parent's files works where the parent does, and is found at work there",
+  () =>
+    Effect.gen(function* () {
+      const { begin, create, store, threads } = yield* family;
+      const start = Effect.fnUntraced(function* (
+        name: string,
+        parent: ThreadId,
+        origin: Partial<OrchestrationV2AppThread> = {},
+      ) {
+        const id = ThreadId.make(name);
+        yield* create(id, parent, true, { title: name, ...origin });
+        yield* begin(id);
+        return id;
+      });
+      const atWork = childrenAtWork(store, threads, owner);
+      const binding = {
+        threadId: owner,
+        revision: 3,
+        state: "bound" as const,
+        target: ref(target),
+        provider: "sbx" as const,
+        environmentId,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots,
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      };
+      yield* store.bindings.insert({ threadId: owner, revision: 3, binding });
+      const inSandbox = yield* start("in the sandbox", owner);
+      assert.isNotNull(yield* store.bindings.get(inSandbox));
+      yield* start("below it", inSandbox);
+      assert.sameMembers([...(yield* atWork)], ["in the sandbox", "below it"]);
+
+      const { version } = (yield* store.bindings.get(owner))!;
+      yield* store.bindings.replace({ threadId: owner, revision: 4, binding: null }, version);
+      assert.isEmpty(yield* atWork);
+      const onMachine = yield* start("on the machine", owner);
+      yield* start("in a worktree", owner, { worktreePath: "/worktree" });
+      assert.isNull(yield* store.bindings.get(onMachine));
+      assert.deepEqual(yield* atWork, ["on the machine"]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("gives a thread a folder of its own in another's sandbox, and a fork its source's", () =>
@@ -920,8 +964,31 @@ it.effect(
       }
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
-      for (const name of ["delegate_task", "orchestrator_capabilities"])
-        assert.isTrue(permitted("bound", "tools/call", name));
+      const listed = (name: string) =>
+        (["bound", "bound_root", "switched", "open", "offered"] as const).filter((access) =>
+          permitted(access, "tools/list", name),
+        );
+      assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
+      assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
+      const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
+      const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
+      assert.sameMembers(
+        all.filter((name) => permitted("switched", "tools/list", name)),
+        [...ordinary, "switch_to_sandbox", "list_compute_runs", "read_compute_run"],
+      );
+      for (const name of [
+        "t3_worktree_handoff",
+        "t3_thread_launch",
+        "pull_request_create",
+        "pull_request_merge",
+        "watch_pull_request",
+        "link_pull_request",
+      ]) {
+        assert.include(ordinary, name);
+        assert.isTrue(permitted("switched", "tools/call", name));
+      }
+      assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
+      assert.isTrue(permitted("bound", "tools/call", "orchestrator_capabilities"));
       assert.isFalse(names.has("compute_grant"));
     }),
 );
@@ -935,7 +1002,11 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
         yield* ComputeService,
         { kind: "thread", threadId: owner },
         { runId: "run", open: ["log"] },
-        { next: () => Effect.succeed(false), ask: () => Effect.void },
+        {
+          next: () => Effect.succeed(false),
+          ask: () => Effect.void,
+          move: () => Effect.succeed(null),
+        },
       );
       const { opened, attempts } = found as {
         readonly opened: ReadonlyArray<{ readonly problem: string }>;

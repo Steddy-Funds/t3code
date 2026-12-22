@@ -991,6 +991,8 @@ const WorktreeLaunchStrategy = Schema.Struct({
   ),
   /** `repositories` were picked for an agent that could not name them: a discovered one that fails is skipped. */
   discoveredOptional: Schema.optional(Schema.Boolean),
+  /** The branch its pull request goes to, where `baseRef` names a commit. */
+  mergesInto: Schema.optional(GitRefName),
 });
 
 const ExistingWorkspaceLaunchStrategies = [
@@ -1069,6 +1071,11 @@ export const OrchestrationV2Run = Schema.Struct({
    * Once it is ready, `workspacePreparation` is gone and this stays.
    */
   place: Schema.optional(Schema.Literal("sandbox")),
+  /**
+   * It waits for the worktree of a thread that left its sandbox. One that ends without it keeps no
+   * later message waiting: that one asks again, here or in a sandbox.
+   */
+  afterSandbox: Schema.optional(Schema.Literal(true)),
   /** It ran in a sandbox, or was refused one. `compute.run` tells how. */
   inSandbox: Schema.optional(Schema.Literal(true)),
   /** That sandbox takes the place of the thread's last one, which ended. */

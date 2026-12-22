@@ -68,8 +68,9 @@ import {
   type SandboxStep,
   useThreadMachineName,
 } from "./SandboxSheet";
+import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch";
 
-/** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
+/** Above the composer: the sandbox this thread runs in or left, and nothing on any other thread. */
 export function ThreadSandboxBar({
   threadRef,
   startShown,
@@ -79,13 +80,19 @@ export function ThreadSandboxBar({
   readonly startShown: boolean;
 }) {
   const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <BoundSandbox
-      threadRef={threadRef}
-      startShown={startShown}
-      status={status}
-      binding={status.binding}
-    />
+  if (status?.binding)
+    return (
+      <BoundSandbox
+        threadRef={threadRef}
+        startShown={startShown}
+        status={status}
+        binding={status.binding}
+      />
+    );
+  return !startShown && status?.onMachine ? (
+    <View className="px-4 pb-2">
+      <SandboxSwitch threadRef={threadRef} status={status} />
+    </View>
   ) : null;
 }
 
@@ -139,6 +146,7 @@ function BoundSandbox({
         <>
           <SandboxNote threadRef={threadRef} status={status} binding={binding} open={setStep} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
+          <SandboxSwitch threadRef={threadRef} status={status} />
         </>
       )}
       {expanded ? (
@@ -421,6 +429,7 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
+      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
       <SandboxActions
         threadRef={{ environmentId, threadId }}
         status={status}

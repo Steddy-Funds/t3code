@@ -25,7 +25,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
 import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
@@ -317,7 +317,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
         const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
-          Layer.provide(layerEmptyStore),
+          Layer.provide(layerUnbound),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -630,7 +630,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
       const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
       const layerCapture = CheckpointCaptureService.layer.pipe(
-        Layer.provide(layerEmptyStore),
+        Layer.provide(layerUnbound),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,
@@ -834,7 +834,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
         const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
-          Layer.provide(layerEmptyStore),
+          Layer.provide(layerUnbound),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -1074,7 +1074,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         };
         const commits = yield* Ref.make(0);
         const layerCapture = CheckpointCaptureService.layer.pipe(
-          Layer.provide(layerEmptyStore),
+          Layer.provide(layerUnbound),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -1317,10 +1317,18 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         const compute = yield* ComputeStore.make;
         if (kind === "sandbox") yield* compute.bindings.insert(sandboxBinding(sideChatThreadId));
         const gitUnavailable = () => Effect.die("this run must not snapshot the host worktree");
+        const saved = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
               Layer.succeed(ComputeStore.ComputeStore, compute),
+              // A slow sandbox never holds up the run.
+              layerStub({
+                capture: (_, input) =>
+                  Ref.update(saved, (ids) => [...ids, input.threadId]).pipe(
+                    Effect.andThen(Effect.never),
+                  ),
+              }),
               IdAllocator.layer,
               CheckpointService.layer.pipe(
                 Layer.provide(
@@ -1346,12 +1354,15 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         );
 
         yield* CheckpointCaptureService.CheckpointCaptureServiceV2.use((service) =>
-          service.execute({
-            threadId: sideChatThreadId,
-            runId: sideChatRunId,
-            scopeId: sideChatScopeId,
-          }),
+          service
+            .execute({
+              threadId: sideChatThreadId,
+              runId: sideChatRunId,
+              scopeId: sideChatScopeId,
+            })
+            .pipe(Effect.andThen(Effect.yieldNow)),
         ).pipe(Effect.provide(layerCapture));
+        assert.deepEqual(yield* Ref.get(saved), kind === "sandbox" ? [sideChatThreadId] : []);
 
         const { checkpoints, runs } = yield* projectionStore.getThreadRecords(sideChatThreadId, [
           "runs",
@@ -1445,7 +1456,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         layerVcsProcess,
         layerCheckpointService,
         CheckpointCaptureService.layer.pipe(
-          Layer.provide(layerEmptyStore),
+          Layer.provide(layerUnbound),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -2082,7 +2093,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         capturedAt: now,
       });
       const layerCapture = CheckpointCaptureService.layer.pipe(
-        Layer.provide(layerEmptyStore),
+        Layer.provide(layerUnbound),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,

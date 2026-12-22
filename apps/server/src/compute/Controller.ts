@@ -12,6 +12,7 @@ import { dispatches } from "./Dispatch.ts";
 import { jobs } from "./Jobs.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
+import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 export function makeController(ports: ControllerPorts) {
   const { access, deliverCancel, job, cancel, terminal, jobEvents, tunnel, service } = jobs(ports);
@@ -77,6 +78,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.repeat(Schedule.spaced("30 seconds")),
         Effect.forkScoped,
       );
+      yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
       return controller;
     }),
   );

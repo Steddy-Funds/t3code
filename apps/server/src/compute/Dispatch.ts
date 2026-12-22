@@ -53,6 +53,10 @@ const inlineReply = (
   (operation.kind === "list" && result.kind === "entries") ||
   (operation.kind === "search" && result.kind === "matches") ||
   ((operation.kind === "write" || operation.kind === "patch") && result.kind === "changed");
+const waitedFor = (operation: ComputeProcessOperation) =>
+  operation.kind === "exec"
+    ? !operation.detached
+    : operation.kind === "test" || operation.kind === "git";
 
 export function dispatches(
   ports: ControllerPorts,
@@ -227,6 +231,7 @@ export function dispatches(
             ...(offload ? { snapshotDigest: input.snapshotDigest } : {}),
             ...(allocation?.holdId ? { holdId: allocation.holdId, quote: allocation.quote } : {}),
             ...(operation.kind === "service" ? { servicePort: operation.port } : {}),
+            ...(waitedFor(operation) && { foreground: true }),
           };
           yield* written(
             offload

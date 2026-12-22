@@ -14,6 +14,7 @@ import {
   type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
+  type ComputeWork,
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -28,6 +29,12 @@ import type { ComputeReceipt, ComputeReceiptKey } from "./ComputeReceipt.ts";
 import type { ComputeStore, ComputeStoreError, Stored } from "./ComputeStore.ts";
 
 export type Store = ComputeStore["Service"];
+
+/** The thread's branches in the project, the newest first. */
+export const ownBranches = (work: ComputeWork): readonly string[] => [
+  work.branch,
+  ...(work.earlier ?? []).toReversed(),
+];
 
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });

@@ -20,7 +20,7 @@ import { getMessages, type M, msg, part, plural } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
+import { environmentSession, readEnvironmentScope } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { createPinClassStore, type PinClasses, type PinClassMachine } from "./pinClassStore";
 
@@ -33,6 +33,7 @@ const storedAtom = Atom.family((environmentId: EnvironmentId) =>
 const store = createPinClassStore({
   registry: appAtomRegistry,
   storedAtom,
+  connectionAtom: environmentSession.initialConfigValueAtom,
   mayWrite: (environmentId) => readEnvironmentScope(environmentId, AuthSettingsWriteScope),
   updateSettings: async (request) => {
     const result = await runAtomCommand(
@@ -41,7 +42,9 @@ const store = createPinClassStore({
       request,
       { reportFailure: false },
     );
-    if (result._tag !== "Failure") return { failed: false, message: null };
+    if (result._tag !== "Failure") {
+      return { failed: false, message: null, saved: result.value.pinTags };
+    }
     if (isAtomCommandInterrupted(result)) return { failed: true, message: null };
     const error = squashAtomCommandFailure(result);
     return { failed: true, message: error instanceof Error ? error.message : String(error) };

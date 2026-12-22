@@ -15228,7 +15228,10 @@
   "910a8dde637e0064": "Utgiftsgränserna har löpt ut.",
   "c3ef4d843c1b2116": "Utgiftsgränsen är nådd.",
   "2f41961c4cc29027": "Leverantören som valts för den här tråden är avstängd eller borttagen.",
-  "d023daf27ad7108c": [["provider"], ", som valts för den här tråden, är avstängd eller borttagen."],
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", som valts för den här tråden, är avstängd eller borttagen."
+  ],
   "8638f0282525a90b": "Den här tråden kan inte få en ny.",
   "781a2676312853ca": [["row"], " · inga av dess filer sparades"],
   "01aac8d85409915b": [["row"], " · ändringar efter ", ["time"], " är förlorade"],

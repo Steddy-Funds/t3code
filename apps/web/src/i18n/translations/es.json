@@ -25508,8 +25508,16 @@
   "dbff9604827a24bb": "No se te devuelve dinero.",
   "38906f62e4e0bb84": "Liberar…",
   "e36ddf416a18de0d": "Ahora mismo ningún proveedor crea un sandbox nuevo para este hilo.",
-  "673922b5da9ba82c": ["El hilo continúa con sus archivos en ", ["machine"], ". Los cambios hechos en el sandbox no se trasladan. El sandbox se detiene cuando ningún hilo lo usa, y entonces se pierden."],
-  "98b09f7f45dac4ee": ["El hilo continúa con sus archivos en ", ["machine"], ". Los cambios hechos en el sandbox no se trasladan. El sandbox se detiene poco después, y entonces se pierden."],
+  "673922b5da9ba82c": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los cambios hechos en el sandbox no se trasladan. El sandbox se detiene cuando ningún hilo lo usa, y entonces se pierden."
+  ],
+  "98b09f7f45dac4ee": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los cambios hechos en el sandbox no se trasladan. El sandbox se detiene poco después, y entonces se pierden."
+  ],
   "f8652658724bcda4": "Usar otro proveedor",
   "910a8dde637e0064": "Los límites de gasto han terminado.",
   "c3ef4d843c1b2116": "Se alcanzó el límite de gasto.",

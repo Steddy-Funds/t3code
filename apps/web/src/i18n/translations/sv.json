@@ -25318,13 +25318,24 @@
   "dbff9604827a24bb": "Du får inga pengar tillbaka.",
   "38906f62e4e0bb84": "Släpp…",
   "e36ddf416a18de0d": "Ingen leverantör skapar en ny sandlåda för den här tråden just nu.",
-  "673922b5da9ba82c": ["Tråden fortsätter med sina filer på ", ["machine"], ". Ändringar i sandlådan följer inte med. Sandlådan stoppas när ingen tråd använder den, och då går de förlorade."],
-  "98b09f7f45dac4ee": ["Tråden fortsätter med sina filer på ", ["machine"], ". Ändringar i sandlådan följer inte med. Sandlådan stoppas strax efteråt, och då går de förlorade."],
+  "673922b5da9ba82c": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Ändringar i sandlådan följer inte med. Sandlådan stoppas när ingen tråd använder den, och då går de förlorade."
+  ],
+  "98b09f7f45dac4ee": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Ändringar i sandlådan följer inte med. Sandlådan stoppas strax efteråt, och då går de förlorade."
+  ],
   "f8652658724bcda4": "Använd en annan leverantör",
   "910a8dde637e0064": "Utgiftsgränserna har löpt ut.",
   "c3ef4d843c1b2116": "Utgiftsgränsen är nådd.",
   "2f41961c4cc29027": "Leverantören som valts för den här tråden är avstängd eller borttagen.",
-  "d023daf27ad7108c": [["provider"], ", som valts för den här tråden, är avstängd eller borttagen."],
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", som valts för den här tråden, är avstängd eller borttagen."
+  ],
   "8638f0282525a90b": "Den här tråden kan inte få en ny.",
   "781a2676312853ca": [["row"], " · inga av dess filer sparades"],
   "01aac8d85409915b": [["row"], " · ändringar efter ", ["time"], " är förlorade"],

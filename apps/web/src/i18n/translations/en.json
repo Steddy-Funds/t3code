@@ -25171,8 +25171,16 @@
   "dbff9604827a24bb": "You get no money back.",
   "38906f62e4e0bb84": "Release…",
   "e36ddf416a18de0d": "No provider makes a new sandbox for this thread right now.",
-  "673922b5da9ba82c": ["The thread continues with its files on ", ["machine"], ". Changes made in the sandbox don’t come along. The sandbox stops once no thread uses it, and they are lost then."],
-  "98b09f7f45dac4ee": ["The thread continues with its files on ", ["machine"], ". Changes made in the sandbox don’t come along. The sandbox stops soon after, and they are lost then."],
+  "673922b5da9ba82c": [
+    "The thread continues with its files on ",
+    ["machine"],
+    ". Changes made in the sandbox don’t come along. The sandbox stops once no thread uses it, and they are lost then."
+  ],
+  "98b09f7f45dac4ee": [
+    "The thread continues with its files on ",
+    ["machine"],
+    ". Changes made in the sandbox don’t come along. The sandbox stops soon after, and they are lost then."
+  ],
   "f8652658724bcda4": "Use another provider",
   "910a8dde637e0064": "The spending limits ended.",
   "c3ef4d843c1b2116": "The spending limit is reached.",

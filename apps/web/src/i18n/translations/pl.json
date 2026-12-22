@@ -27228,8 +27228,16 @@
   "dbff9604827a24bb": "Nie dostaniesz zwrotu pieniędzy.",
   "38906f62e4e0bb84": "Zwolnij…",
   "e36ddf416a18de0d": "Żaden dostawca nie tworzy teraz nowej piaskownicy dla tego wątku.",
-  "673922b5da9ba82c": ["Wątek kontynuuje pracę na swoich plikach na ", ["machine"], ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica zatrzymuje się, gdy nie używa jej żaden wątek, i wtedy zostaną utracone."],
-  "98b09f7f45dac4ee": ["Wątek kontynuuje pracę na swoich plikach na ", ["machine"], ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica wkrótce potem się zatrzyma i wtedy zostaną utracone."],
+  "673922b5da9ba82c": [
+    "Wątek kontynuuje pracę na swoich plikach na ",
+    ["machine"],
+    ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica zatrzymuje się, gdy nie używa jej żaden wątek, i wtedy zostaną utracone."
+  ],
+  "98b09f7f45dac4ee": [
+    "Wątek kontynuuje pracę na swoich plikach na ",
+    ["machine"],
+    ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica wkrótce potem się zatrzyma i wtedy zostaną utracone."
+  ],
   "f8652658724bcda4": "Użyj innego dostawcy",
   "910a8dde637e0064": "Okres limitów wydatków się skończył.",
   "c3ef4d843c1b2116": "Osiągnięto limit wydatków.",

@@ -25511,13 +25511,24 @@
   "dbff9604827a24bb": "Você não recebe dinheiro de volta.",
   "38906f62e4e0bb84": "Liberar…",
   "e36ddf416a18de0d": "No momento, nenhum provedor cria um novo sandbox para esta thread.",
-  "673922b5da9ba82c": ["A thread continua com os arquivos dela em ", ["machine"], ". As alterações feitas no sandbox não vão junto. O sandbox para quando nenhuma thread o usa, e elas são perdidas nesse momento."],
-  "98b09f7f45dac4ee": ["A thread continua com os arquivos dela em ", ["machine"], ". As alterações feitas no sandbox não vão junto. O sandbox para logo depois, e elas são perdidas nesse momento."],
+  "673922b5da9ba82c": [
+    "A thread continua com os arquivos dela em ",
+    ["machine"],
+    ". As alterações feitas no sandbox não vão junto. O sandbox para quando nenhuma thread o usa, e elas são perdidas nesse momento."
+  ],
+  "98b09f7f45dac4ee": [
+    "A thread continua com os arquivos dela em ",
+    ["machine"],
+    ". As alterações feitas no sandbox não vão junto. O sandbox para logo depois, e elas são perdidas nesse momento."
+  ],
   "f8652658724bcda4": "Usar outro provedor",
   "910a8dde637e0064": "Os limites de gastos terminaram.",
   "c3ef4d843c1b2116": "O limite de gastos foi atingido.",
   "2f41961c4cc29027": "O provedor escolhido para esta thread está desativado ou foi removido.",
-  "d023daf27ad7108c": [["provider"], ", escolhido para esta thread, está desativado ou foi removido."],
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", escolhido para esta thread, está desativado ou foi removido."
+  ],
   "8638f0282525a90b": "Esta thread não pode ter um novo.",
   "781a2676312853ca": [["row"], " · nenhum dos arquivos foi salvo"],
   "01aac8d85409915b": [["row"], " · as alterações depois de ", ["time"], " foram perdidas"],

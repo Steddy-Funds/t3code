@@ -25625,8 +25625,16 @@
   "dbff9604827a24bb": "Vous n’êtes pas remboursé.",
   "38906f62e4e0bb84": "Libérer…",
   "e36ddf416a18de0d": "Aucun fournisseur ne crée de nouveau bac à sable pour ce fil en ce moment.",
-  "673922b5da9ba82c": ["Le fil continue avec ses fichiers sur ", ["machine"], ". Les modifications faites dans le bac à sable ne suivent pas. Le bac à sable s’arrête dès qu’aucun fil ne l’utilise, et elles sont alors perdues."],
-  "98b09f7f45dac4ee": ["Le fil continue avec ses fichiers sur ", ["machine"], ". Les modifications faites dans le bac à sable ne suivent pas. Le bac à sable s’arrête peu après, et elles sont alors perdues."],
+  "673922b5da9ba82c": [
+    "Le fil continue avec ses fichiers sur ",
+    ["machine"],
+    ". Les modifications faites dans le bac à sable ne suivent pas. Le bac à sable s’arrête dès qu’aucun fil ne l’utilise, et elles sont alors perdues."
+  ],
+  "98b09f7f45dac4ee": [
+    "Le fil continue avec ses fichiers sur ",
+    ["machine"],
+    ". Les modifications faites dans le bac à sable ne suivent pas. Le bac à sable s’arrête peu après, et elles sont alors perdues."
+  ],
   "f8652658724bcda4": "Utiliser un autre fournisseur",
   "910a8dde637e0064": "Les limites de dépenses ont pris fin.",
   "c3ef4d843c1b2116": "La limite de dépenses est atteinte.",

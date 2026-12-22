@@ -15365,7 +15365,10 @@
   "910a8dde637e0064": "Os limites de gastos terminaram.",
   "c3ef4d843c1b2116": "O limite de gastos foi atingido.",
   "2f41961c4cc29027": "O provedor escolhido para esta thread está desativado ou foi removido.",
-  "d023daf27ad7108c": [["provider"], ", escolhido para esta thread, está desativado ou foi removido."],
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", escolhido para esta thread, está desativado ou foi removido."
+  ],
   "8638f0282525a90b": "Esta thread não pode ter um novo.",
   "781a2676312853ca": [["row"], " · nenhum dos arquivos foi salvo"],
   "01aac8d85409915b": [["row"], " · as alterações depois de ", ["time"], " foram perdidas"],

@@ -15432,7 +15432,10 @@
   "910a8dde637e0064": "Die Ausgabenlimits sind abgelaufen.",
   "c3ef4d843c1b2116": "Das Ausgabenlimit ist erreicht.",
   "2f41961c4cc29027": "Der für diesen Thread gewählte Anbieter ist ausgeschaltet oder entfernt.",
-  "d023daf27ad7108c": [["provider"], ", für diesen Thread gewählt, ist ausgeschaltet oder entfernt."],
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", für diesen Thread gewählt, ist ausgeschaltet oder entfernt."
+  ],
   "8638f0282525a90b": "Dieser Thread kann keine neue bekommen.",
   "781a2676312853ca": [["row"], " · keine ihrer Dateien wurde gespeichert"],
   "01aac8d85409915b": [["row"], " · Änderungen nach ", ["time"], " sind verloren"],

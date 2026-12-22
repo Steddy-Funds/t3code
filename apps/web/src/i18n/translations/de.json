@@ -25571,13 +25571,24 @@
   "dbff9604827a24bb": "Du bekommst kein Geld zurück.",
   "38906f62e4e0bb84": "Freigeben…",
   "e36ddf416a18de0d": "Zurzeit erstellt kein Anbieter eine neue Sandbox für diesen Thread.",
-  "673922b5da9ba82c": ["Der Thread arbeitet mit seinen Dateien auf ", ["machine"], " weiter. Änderungen in der Sandbox kommen nicht mit. Die Sandbox wird beendet, sobald kein Thread sie mehr nutzt, und dann gehen sie verloren."],
-  "98b09f7f45dac4ee": ["Der Thread arbeitet mit seinen Dateien auf ", ["machine"], " weiter. Änderungen in der Sandbox kommen nicht mit. Die Sandbox wird kurz danach beendet, und dann gehen sie verloren."],
+  "673922b5da9ba82c": [
+    "Der Thread arbeitet mit seinen Dateien auf ",
+    ["machine"],
+    " weiter. Änderungen in der Sandbox kommen nicht mit. Die Sandbox wird beendet, sobald kein Thread sie mehr nutzt, und dann gehen sie verloren."
+  ],
+  "98b09f7f45dac4ee": [
+    "Der Thread arbeitet mit seinen Dateien auf ",
+    ["machine"],
+    " weiter. Änderungen in der Sandbox kommen nicht mit. Die Sandbox wird kurz danach beendet, und dann gehen sie verloren."
+  ],
   "f8652658724bcda4": "Anderen Anbieter verwenden",
   "910a8dde637e0064": "Die Ausgabenlimits sind abgelaufen.",
   "c3ef4d843c1b2116": "Das Ausgabenlimit ist erreicht.",
   "2f41961c4cc29027": "Der für diesen Thread gewählte Anbieter ist ausgeschaltet oder entfernt.",
-  "d023daf27ad7108c": [["provider"], ", für diesen Thread gewählt, ist ausgeschaltet oder entfernt."],
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", für diesen Thread gewählt, ist ausgeschaltet oder entfernt."
+  ],
   "8638f0282525a90b": "Dieser Thread kann keine neue bekommen.",
   "781a2676312853ca": [["row"], " · keine ihrer Dateien wurde gespeichert"],
   "01aac8d85409915b": [["row"], " · Änderungen nach ", ["time"], " sind verloren"],

@@ -3,6 +3,7 @@
 // a restart or a dropped connection. Nothing here starts or wakes a sandbox that stopped.
 import {
   ComputeAdapterId,
+  ComputeProviderInstanceId,
   ComputeReuseCost,
   ComputeTargetId,
   type ComputeAdapter,
@@ -11,6 +12,7 @@ import {
   type ComputeSandboxTarget,
   type ComputeWorkerRequest,
   ComputeWorkspaceId,
+  type EnvironmentId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -32,9 +34,10 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { makeBoat } from "./boat/BoatDriver.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
-import { failure, fingerprint, operationId, sameTarget } from "./Core.ts";
+import { failure, fingerprint, newAdapterId, operationId, sameTarget } from "./Core.ts";
 import type { SandboxProvider } from "./SandboxProvider.ts";
 import { makeSbx } from "./sbx/SbxDriver.ts";
 import { BOOT_GUARD, install, launch } from "./worker/Bootstrap.ts";
@@ -91,6 +94,7 @@ const isLost = (error: { readonly _tag: string; readonly reason?: unknown }) =>
   error._tag === "ComputeFailure" && error.reason === lost.reason;
 
 export interface DriverOptions {
+  readonly environmentId: EnvironmentId;
   readonly sbx: string;
   readonly boat: string;
   readonly worker: WorkerBundle | null;
@@ -107,10 +111,20 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const scope = yield* Effect.scope;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const providers: Record<ComputeProvider, SandboxProvider> = {
-    sbx: yield* makeSbx(options.sbx),
-    boat: yield* makeBoat(options.boat),
+  const instances = new Map<
+    ComputeAdapterId,
+    Pick<ComputeAdapter, "provider" | "instanceId"> & { readonly driver: SandboxProvider }
+  >();
+  const add = (provider: ComputeProvider, driver: SandboxProvider) => {
+    const instanceId = ComputeProviderInstanceId.make(provider);
+    instances.set(newAdapterId(instanceId, options.environmentId), {
+      provider,
+      instanceId,
+      driver,
+    });
   };
+  add("sbx", yield* makeSbx(options.sbx));
+  add("boat", yield* makeBoat(options.boat));
   const sessions = new Map<string, Session>();
   const filePath = path.join(stateDir, "compute-sandboxes.json");
   const saving = yield* Semaphore.make(1);
@@ -147,10 +161,14 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     Effect.mapError(() => failure("outcome_unknown", "storage")),
   );
 
-  const providerOf = ({ adapterId }: Pick<Managed, "adapterId">) =>
-    providers[adapterId.startsWith("sbx:") ? "sbx" : "boat"];
+  const instanceOf = Effect.fnUntraced(function* ({ adapterId }: Pick<Managed, "adapterId">) {
+    const instance = instances.get(adapterId);
+    if (!instance) return yield* failure("unsupported_surface", "provider");
+    return instance;
+  });
   const find = (sandbox: Managed) =>
-    providerOf(sandbox).list.pipe(
+    instanceOf(sandbox).pipe(
+      Effect.flatMap(({ driver }) => driver.list),
       Effect.map((rows) =>
         rows.find(
           (row) => row.resourceId === sandbox.resourceId && row.createdAt === sandbox.createdAt,
@@ -163,7 +181,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   });
   const halt = Effect.fn("ComputeDrivers.halt")(function* (sandbox: Managed) {
     const row = yield* find(sandbox);
-    if (row && row.status !== "stopped") yield* providerOf(sandbox).stop(row);
+    if (row && row.status !== "stopped") yield* (yield* instanceOf(sandbox)).driver.stop(row);
   });
 
   const stopAgain = (sandbox: Managed) =>
@@ -174,10 +192,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (claim: Claim) {
     if (claims.get(claim.name) !== claim) return;
-    const row = (yield* providerOf(claim).list).find((row) => row.claim === claim.name);
+    const { driver } = yield* instanceOf(claim);
+    const row = (yield* driver.list).find((row) => row.claim === claim.name);
     // The provider may still be working on a create whose client gave up.
     if (!row) return yield* failure("busy", "provider");
-    if (row.status !== "stopped") yield* providerOf(claim).stop(row);
+    if (row.status !== "stopped") yield* driver.stop(row);
   });
 
   // Local sandboxes have no lifetime of their own, and Boat's is only a second line of defence.
@@ -213,7 +232,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const row = yield* find(sandbox);
     if (!row || ENDED.has(row.status)) return yield* lost;
     if (row.status !== "running") return yield* failure("unavailable", "provider");
-    const { command, args } = providerOf(sandbox).shell(row, BOOT_GUARD + script);
+    const { driver } = yield* instanceOf(sandbox);
+    const { command, args } = driver.shell(row, BOOT_GUARD + script);
     const child = yield* spawner.spawn(
       ChildProcess.make(command, args, { forceKillAfter: "2 seconds" }),
     );
@@ -419,11 +439,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     { adapter }: Pick<ComputeRoute, "adapter">,
     capability: "inventory" | "create",
   ) {
-    const provider = providers[adapter.provider];
-    const { inventory, create } = yield* provider.supports;
+    const { driver } = yield* instanceOf(adapter);
+    const { inventory, create } = yield* driver.supports;
     if (!(capability === "inventory" ? inventory : create && options.worker))
       return yield* failure("unsupported_surface", "provider");
-    return provider;
+    return driver;
   });
 
   const own = (route: ComputeRoute, target: Parameters<ComputeTransport["stop"]>[1]) => {
@@ -438,15 +458,17 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       if (sandbox.expiresAtMs > startedAt) yield* open(sandbox, options.worker, startedAt);
 
   return ComputeDrivers.of({
-    enrolled: Effect.fn("ComputeDrivers.enrolled")(function* (environmentId, provider) {
-      const { label, supports } = providers[provider];
+    enrolled: Effect.fn("ComputeDrivers.enrolled")(function* (environmentId, adapterId) {
+      const { provider, instanceId, driver } = yield* instanceOf({ adapterId });
+      const { label, supports } = driver;
       const { inventory, create } = yield* supports;
       if (!inventory) return yield* failure("unsupported_surface", "provider");
       return {
-        adapterId: ComputeAdapterId.make(`${provider}:${environmentId}`),
+        adapterId,
         environmentId,
         linkId: null,
         provider,
+        instanceId,
         revision: 1,
         name: label,
         enabled: true,
@@ -598,6 +620,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 export const layer = Layer.effect(
   ComputeDrivers,
   Effect.gen(function* () {
-    return yield* make({ sbx: "sbx", boat: "boat", worker: yield* workerBundle });
+    const environmentId = yield* (yield* ServerEnvironment).getEnvironmentId;
+    return yield* make({ environmentId, sbx: "sbx", boat: "boat", worker: yield* workerBundle });
   }),
 ) satisfies Layer.Layer<ComputeDrivers, never, unknown>;

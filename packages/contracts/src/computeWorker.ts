@@ -18,7 +18,6 @@ import {
   ComputeGrantId,
   ComputeJobId,
   ComputeOperationId,
-  ComputeProvider,
   ComputeRawGrant,
   ComputeResourceRequest,
   ComputeRoots,
@@ -183,7 +182,7 @@ export type ComputeProvision = typeof ComputeProvision.Type;
 
 // There is no start, wake, arbitrary URL or host command in the adapter protocol.
 export const ComputeAdapterCommand = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("enrollment"), provider: ComputeProvider }),
+  Schema.Struct({ kind: Schema.Literal("enrollment") }),
   Schema.Struct({ kind: Schema.Literal("inventory") }),
   Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
   Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),

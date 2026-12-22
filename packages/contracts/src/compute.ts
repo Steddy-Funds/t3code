@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -8,6 +9,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ProviderSlug } from "./providerInstance.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
 const Id = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
@@ -78,25 +80,103 @@ export const ComputeFailureReason = Schema.Literals([
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
+export const ComputeResources = Schema.Struct({
+  cpuMillicores: NonNegativeInt,
+  memoryBytes: NonNegativeInt,
+  diskBytes: NonNegativeInt,
+});
+export type ComputeResources = typeof ComputeResources.Type;
+
+/** Why the quota, a total over all sandboxes, has no room. */
+export const ComputeQuotaUse = Schema.Struct({
+  asked: ComputeResources,
+  inUse: ComputeResources,
+  limit: ComputeResources,
+  sandboxes: NonNegativeInt,
+});
+export type ComputeQuotaUse = typeof ComputeQuotaUse.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
   reason: Schema.optionalKey(ComputeFailureReason),
   operationId: Schema.optionalKey(ComputeOperationId),
+  quota: Schema.optionalKey(ComputeQuotaUse),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
   }
 }
 
-export const ComputeProvider = Schema.Literals(["sbx", "boat"]);
+/** A kind of provider, such as `sbx`. A client that doesn't know one shows the adapter's name. */
+export const ComputeProvider = ProviderSlug;
 export type ComputeProvider = typeof ComputeProvider.Type;
+/** One account or installation of a kind. The default one is named like its kind. */
+export const ComputeProviderInstanceId = ProviderSlug.pipe(
+  Schema.brand("ComputeProviderInstanceId"),
+);
+export type ComputeProviderInstanceId = typeof ComputeProviderInstanceId.Type;
+
+/** Where a new thread works: in a sandbox made for it, or on this machine. */
+export const ComputeStartPlace = Schema.Literals(["sandbox", "machine"]);
+export type ComputeStartPlace = typeof ComputeStartPlace.Type;
+
+/** Why a new thread gets no sandbox. Those up to `limits_ended` are known before it is sent. */
+export const ComputeStartProblem = Schema.Struct({
+  reason: Schema.Literals([
+    "agent",
+    "agent_version",
+    "agent_login",
+    "access_mode",
+    "interaction_mode",
+    "no_repository",
+    "no_commit",
+    "submodules",
+    "limits_ended",
+    "no_room",
+    "spending_cap",
+    "signed_out",
+    "not_running",
+    "no_answer",
+    "needs_setting",
+    "copy",
+    "other",
+    // A stored thread must stay readable to an app that doesn't know a later reason.
+  ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
+  /** `agent_version`: the first version that works. */
+  minimumVersion: Schema.optionalKey(Id),
+  /** `no_room` */
+  quota: Schema.optionalKey(ComputeQuotaUse),
+  /** `spending_cap` */
+  spend: Schema.optionalKey(
+    Schema.Struct({ usedMicros: NonNegativeInt, limitMicros: NonNegativeInt }),
+  ),
+  /** `spending_cap` and `limits_ended`: when the spending limits end, or ended. */
+  limitsEndAtMs: Schema.optionalKey(PositiveInt),
+  /** `needs_setting`: what to run on the machine. */
+  command: Schema.optionalKey(Id),
+});
+export type ComputeStartProblem = typeof ComputeStartProblem.Type;
+
+/** What is known so far of the sandbox a new thread starts in. */
+export const ComputeSandboxStart = Schema.Struct({
+  provider: Schema.optionalKey(ComputeProvider),
+  adapterName: Schema.optionalKey(Id),
+  targetName: Schema.optionalKey(Id),
+  commit: Schema.optionalKey(Id),
+  /** When the files it gets were saved, for a thread whose earlier sandbox ended. */
+  restoredAtMs: Schema.optionalKey(NonNegativeInt),
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
 
 export const ComputeAdapter = Schema.Struct({
+  /** Opaque: never build or read one from the provider. */
   adapterId: ComputeAdapterId,
   environmentId: EnvironmentId,
   linkId: Schema.NullOr(Id),
   provider: ComputeProvider,
+  instanceId: ComputeProviderInstanceId,
   revision: PositiveInt,
   name: Id,
   enabled: Schema.Boolean,
@@ -109,13 +189,6 @@ export const ComputeTargetRef = Schema.Struct({
   generation: PositiveInt,
 });
 export type ComputeTargetRef = typeof ComputeTargetRef.Type;
-
-export const ComputeResources = Schema.Struct({
-  cpuMillicores: NonNegativeInt,
-  memoryBytes: NonNegativeInt,
-  diskBytes: NonNegativeInt,
-});
-export type ComputeResources = typeof ComputeResources.Type;
 
 export const ComputeResourceRequest = Schema.Struct({
   cpuMillicores: PositiveInt,
@@ -173,6 +246,8 @@ export const ComputeBudgetPolicy = Schema.Struct({
   createWithoutAsking: Schema.optionalKey(
     Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
   ),
+  /** Whether new threads start in a sandbox while `createWithoutAsking` allows one. Absent: yes. */
+  startInSandbox: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 
@@ -414,9 +489,16 @@ export const ComputeBindingStatus = Schema.Struct({
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
   ),
-  /** Only `compute.binding` returns the target's name and this thread's open reservations. */
+  /** Only `compute.binding` returns the fields below. */
   targetName: Schema.optionalKey(Id),
+  adapterName: Schema.optionalKey(Id),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
+  /** T3 stopped the thread's sandbox itself: nobody used it, or the thread was settled. */
+  stoppedByT3: Schema.optionalKey(
+    Schema.Struct({ reason: Schema.Literals(["idle", "settled"]), atMs: NonNegativeInt }),
+  ),
+  /** The sandbox ended, and the thread's next message makes a new one by itself. */
+  continues: Schema.optionalKey(Schema.Boolean),
 }).check(
   Schema.makeFilter(
     ({ threadId, revision, binding }) =>
@@ -493,6 +575,8 @@ export const ComputeInventoryItem = Schema.Struct({
   activeJobs: NonNegativeInt,
   distinctThreads: NonNegativeInt,
   threadIds: Schema.Array(ThreadId),
+  /** When the last run or job in it ended. Absent while one goes on. */
+  idleSinceMs: Schema.optionalKey(NonNegativeInt),
   holds: Schema.Array(ComputeHold),
 });
 export type ComputeInventoryItem = typeof ComputeInventoryItem.Type;
@@ -502,6 +586,8 @@ export const ComputeInventory = Schema.Struct({
   items: Schema.Array(ComputeInventoryItem),
   adapters: Schema.Array(ComputeAdapter),
   budget: Schema.NullOr(ComputeBudget),
+  /** What counts against the quota now, a create without an answer included. */
+  inUse: ComputeResources,
 });
 export type ComputeInventory = typeof ComputeInventory.Type;
 

@@ -7,6 +7,7 @@ import {
   AuthSessionId,
   ComputeAdapterId,
   ComputeGrantId,
+  ComputeProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
   ThreadId,
@@ -45,6 +46,7 @@ const total = { cpuMillicores: 8000, memoryBytes: 8 * 1024 ** 3, diskBytes: 8 * 
 const adapter: ComputeAdapter = {
   adapterId: ComputeAdapterId.make(`sbx:${environmentId}`),
   provider: "sbx",
+  instanceId: ComputeProviderInstanceId.make("sbx"),
   name: "sbx",
   revision: 1,
   enabled: true,

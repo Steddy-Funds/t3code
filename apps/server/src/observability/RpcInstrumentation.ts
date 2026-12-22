@@ -125,6 +125,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.machineNodePower]: "server",
   [WS_METHODS.machineClaimsRelease]: "server",
   [WS_METHODS.computeBinding]: "compute",
+  [WS_METHODS.computeThreadStart]: "compute",
   [WS_METHODS.computeList]: "compute",
   [WS_METHODS.computePlace]: "compute",
   [WS_METHODS.computeBind]: "compute",

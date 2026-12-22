@@ -12,8 +12,8 @@ export const ensureComputeTables = Effect.gen(function* () {
       record_json TEXT NOT NULL CHECK (json_valid(record_json)),
       adapter_id TEXT AS (json_extract(record_json, '$.adapterId')) NOT NULL UNIQUE,
       environment_id TEXT AS (json_extract(record_json, '$.environmentId')) NOT NULL,
-      provider TEXT AS (json_extract(record_json, '$.provider')) NOT NULL,
-      UNIQUE (environment_id, provider)
+      instance_id TEXT AS (json_extract(record_json, '$.instanceId')) NOT NULL,
+      UNIQUE (environment_id, instance_id)
     )
   `;
   yield* sql`

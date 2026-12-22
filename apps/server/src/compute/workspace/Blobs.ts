@@ -46,6 +46,9 @@ export async function hashFile(path: string): Promise<ComputeDigest> {
   return hash.digest("hex");
 }
 
+/** A caller that gave up leaves its write running, so a retry waits for it here. */
+const stages = new Map<string, Promise<void>>();
+
 /** Content-addressed files, visible only once complete and verified. */
 export async function openBlobs(directory: string): Promise<Blobs> {
   await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
@@ -94,6 +97,23 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       await NodeFSP.rm(temporary, { force: true });
     }
   };
+  const stage: Blobs["stage"] = async (id, offset, bytes, final) => {
+    if ((await size(id)) !== null) return;
+    const partial = `${path(id)}.part`;
+    if (offset === 0) await NodeFSP.writeFile(partial, "", { mode: 0o600 });
+    const { size: staged } = await NodeFSP.stat(partial).catch((error: unknown) => {
+      throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
+    });
+    if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
+    if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
+    await NodeFSP.appendFile(partial, bytes);
+    if (!final) return;
+    if ((await hashFile(partial)) !== id) {
+      await NodeFSP.rm(partial, { force: true });
+      throw failure("snapshot_mismatch", "digest");
+    }
+    await publish(partial, id);
+  };
   return {
     path,
     size,
@@ -124,22 +144,16 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       }
       return { bytes, final: offset + bytes.length === total };
     },
-    stage: async (id, offset, bytes, final) => {
-      if ((await size(id)) !== null) return;
-      const partial = `${path(id)}.part`;
-      if (offset === 0) await NodeFSP.writeFile(partial, "", { mode: 0o600 });
-      const { size: staged } = await NodeFSP.stat(partial).catch((error: unknown) => {
-        throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
-      });
-      if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
-      if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
-      await NodeFSP.appendFile(partial, bytes);
-      if (!final) return;
-      if ((await hashFile(partial)) !== id) {
-        await NodeFSP.rm(partial, { force: true });
-        throw failure("snapshot_mismatch", "digest");
-      }
-      await publish(partial, id);
+    stage: (id, ...chunk) => {
+      const key = path(id);
+      const next = (stages.get(key) ?? Promise.resolve()).then(() => stage(id, ...chunk));
+      const settled = next
+        .catch(() => undefined)
+        .then(() => {
+          if (stages.get(key) === settled) stages.delete(key);
+        });
+      stages.set(key, settled);
+      return next;
     },
     retain: async (ids, beforeMs = Infinity) => {
       for (const name of await NodeFSP.readdir(directory)) {

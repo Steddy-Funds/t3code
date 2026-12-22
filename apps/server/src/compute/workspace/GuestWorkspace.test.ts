@@ -271,6 +271,9 @@ describe("GuestWorkspace", () => {
 
       // A crash can leave a private build behind. The next restore clears it.
       NodeFS.mkdirSync(NodePath.join(dir, ".t3-restore-crashed"));
+      // A sender that gave up can leave a write running while its retry starts.
+      const small = Buffer.from("sent twice\n");
+      yield* Effect.all([stageBlob(to, small), stageBlob(to, small)], { concurrency: 2 });
       yield* stageBlob(to, bytes);
       yield* to.send(restore);
       assert.deepStrictEqual(parent(), []);

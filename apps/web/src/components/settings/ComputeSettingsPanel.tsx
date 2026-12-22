@@ -326,7 +326,11 @@ function Providers({
               {installed ? (
                 <>
                   {" "}
-                  {gt`Docker Sandboxes is installed.`} {computeClosesBrowser(machine, m)}
+                  {gt`Docker Sandboxes is installed.`}{" "}
+                  {setup?.budget?.policy.startInSandbox === false
+                    ? null
+                    : gt`Once it is on, new threads start in a sandbox.`}{" "}
+                  {computeClosesBrowser(machine, m)}
                 </>
               ) : null}
             </EmptyDescription>

@@ -7,7 +7,6 @@ import {
   computeMoving,
   computeProviderName,
   computeShortName,
-  formatMicros,
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
@@ -18,7 +17,6 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeEligibility,
-  ComputeHold,
   ComputeInventory,
   ComputeMoveTo,
   ComputeSandboxTarget,
@@ -37,11 +35,9 @@ import {
   useNewSandboxChoices,
   useSandboxHostName,
 } from "~/state/compute";
-import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { DialogWindow } from "../DialogWindow";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -52,6 +48,7 @@ import { SandboxCard, SandboxStanding } from "./SandboxCard";
 import { SandboxCommits } from "./SandboxCommits";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { newSandboxes, takesNew } from "./sandbox.logic";
+import { Reservations, useTargets } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
@@ -222,11 +219,6 @@ function SandboxStep({
     case "commits":
       return <SandboxCommits {...props} binding={binding} />;
   }
-}
-
-/** The running sandboxes the thread may use. The server lists only those that report now. */
-function useTargets({ environmentId, threadId }: ScopedThreadRef) {
-  return useEnvironmentQuery(computeEnvironment.targets({ environmentId, input: { threadId } }));
 }
 
 /** Sandboxes that have not answered yet. A new one is known before the inventory lists it. */
@@ -591,83 +583,6 @@ function Folders({ roots }: { readonly roots: readonly string[] }) {
   );
 }
 
-/** Everything the thread has reserved, also a sandbox it left or may no longer use. */
-function Reservations({ threadRef, status }: Pick<StepProps, "threadRef" | "status">) {
-  const holds = (status.holds ?? []).filter(
-    ({ kind, state }) => kind === "exclusive" && state !== "released",
-  );
-  return holds.length === 0 ? null : <ReservationList threadRef={threadRef} holds={holds} />;
-}
-
-function ReservationList({
-  threadRef,
-  holds,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly holds: readonly ComputeHold[];
-}) {
-  const { environmentId } = threadRef;
-  const admin = useAtomValue(computeAdminAtom(environmentId));
-  const targets = useTargets(threadRef);
-  const inventory = useEnvironmentQueryData(
-    admin ? computeEnvironment.inventory(environmentId) : null,
-  );
-  const known = [...(targets.data ?? []), ...(inventory?.items ?? [])];
-  return holds.map((hold) => (
-    <Reservation
-      key={hold.holdId}
-      threadRef={threadRef}
-      hold={hold}
-      name={known.find(({ target }) => sameComputeTarget(target, hold.target))?.target.name}
-    />
-  ));
-}
-
-function Reservation({
-  threadRef: { environmentId, threadId },
-  hold,
-  name,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly hold: ComputeHold;
-  readonly name: string | undefined;
-}) {
-  const gt = useGT();
-  const format = useClientSettings((settings) => settings.timestampFormat);
-  const release = useAtomCommand(computeEnvironment.release, { reportFailure: false });
-  const { pending, error, send } = useSandboxRequest();
-  const until = formatDateTimeTimestamp(new Date(hold.expiresAtMs).toISOString(), format);
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1">
-          {name === undefined ? null : (
-            <span className="block truncate font-medium">{computeShortName(name)}</span>
-          )}
-          {hold.reservedMicros > 0
-            ? gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`
-            : gt`Reserved until ${{ until }}`}
-        </span>
-        <Button
-          variant="outline"
-          size="xs"
-          disabled={pending}
-          onClick={() =>
-            void send(release({ environmentId, input: { threadId, holdId: hold.holdId } }))
-          }
-        >
-          <T context="verb, end a reservation">Release</T>
-        </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="text-destructive text-xs">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const gt = useGT();
   return (
@@ -756,7 +671,7 @@ function NewSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           <T>Only this thread moves.</T>
         </p>
       ) : null}
-      {cost ? <p>{cost}</p> : null}
+      {choice ? <p>{cost ? `${choice.name} · ${cost}` : choice.name}</p> : null}
     </SandboxView>
   );
 }
@@ -1006,7 +921,6 @@ function MoveSandbox({
         onCreate={() => go({ kind: "create", back: { kind: "move" } })}
         onClose={onClose}
       />
-      <Reservations threadRef={threadRef} status={status} />
       {planned ? (
         <StaysBehind
           threadRef={threadRef}

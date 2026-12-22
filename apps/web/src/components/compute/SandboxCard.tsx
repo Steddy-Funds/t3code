@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   COMPUTE_NOT_SAVED,
   computeActions,
+  computeCostLabel,
   computeConnectionNote,
   computeEndReason,
   computeFailureCopy,
@@ -22,6 +23,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { BoxIcon, ChevronDownIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -48,6 +50,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { SandboxWork } from "./SandboxCommits";
+import { NotReserved, Reservations } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   AskAgain,
@@ -278,7 +281,7 @@ export function SandboxCard({
   readonly onShow: (step: SandboxDialogStep) => void;
   readonly onLeave?: () => void;
 }) {
-  const { connection, targetName, leftOut, sharedWith = [] } = status;
+  const { connection, targetName, hourlyMicros, leftOut, sharedWith = [] } = status;
   const { environmentId } = threadRef;
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
@@ -312,11 +315,23 @@ export function SandboxCard({
           ) : (
             <span className="truncate">{place}</span>
           )}
+          {targetName && connection !== "stopped" ? (
+            <span className="text-muted-foreground tabular-nums">
+              {computeCostLabel(
+                hourlyMicros === undefined
+                  ? { kind: "unknown" }
+                  : hourlyMicros === 0
+                    ? { kind: "included" }
+                    : { kind: "metered", hourlyMicros },
+                m,
+              )}
+            </span>
+          ) : null}
           {binding.state === "bound" && binding.skillDigest === null ? (
             <span className="text-muted-foreground">{m(NO_SANDBOX_SKILLS)}</span>
           ) : null}
         </div>
-        <Happened status={status} binding={binding} />
+        <Happened threadRef={threadRef} status={status} binding={binding} onLeave={onLeave} />
         {connection === "ready" ? (
           <SavedLine threadRef={threadRef} status={status} binding={binding} onShow={onShow} />
         ) : null}
@@ -339,6 +354,13 @@ export function SandboxCard({
         {sharedWith[0] ? (
           <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
         ) : null}
+        <Reservations threadRef={threadRef} status={status} />
+        <NotReserved
+          threadRef={threadRef}
+          status={status}
+          binding={binding}
+          onReserve={(option) => onShow({ kind: "reserve", option })}
+        />
         {move ? (
           <div className="flex flex-col gap-1">
             <div role="status" className="flex flex-col gap-0.5">
@@ -363,8 +385,16 @@ export function SandboxCard({
 }
 
 /** What happened to a sandbox that is not ready. Why it ended is on hover. */
-function Happened({ status, binding }: Pick<BoundProps, "status" | "binding">) {
+function Happened({
+  threadRef,
+  status,
+  binding,
+  onLeave,
+}: BoundProps & { readonly onLeave: (() => void) | undefined }) {
+  const { environmentId } = threadRef;
+  const gt = useGT();
   const m = useMessages();
+  const admin = useAtomValue(computeAdminAtom(environmentId));
   const formatTime = useSandboxTime();
   const note = computeConnectionNote(binding, status, formatTime, m);
   const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
@@ -374,14 +404,31 @@ function Happened({ status, binding }: Pick<BoundProps, "status" | "binding">) {
         {computeFailureCopy(binding.failure, m)}
       </p>
     ) : null;
+  const blocked = status.cannotContinue?.reason;
+  const limited =
+    blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
   return (
-    <SharedTooltipTrigger
-      label={reason}
-      disabled={reason === null}
-      render={<p role="status" className="text-muted-foreground wrap-anywhere" />}
-    >
-      {note.detail}
-    </SharedTooltipTrigger>
+    <div className="flex items-start justify-between gap-3">
+      <SharedTooltipTrigger
+        label={reason}
+        disabled={reason === null}
+        render={<p role="status" className="min-w-0 text-muted-foreground wrap-anywhere" />}
+      >
+        {note.detail}
+      </SharedTooltipTrigger>
+      {status.connection === "unreachable" ? (
+        <AskAgain threadRef={threadRef} />
+      ) : admin && (limited || blocked === "emptying") ? (
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={onLeave}
+          render={<Link to="/settings/compute" search={{ machine: environmentId }} />}
+        >
+          {limited ? gt`Change limits` : gt`Open settings`}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -405,12 +452,9 @@ function SavedLine({
     <div className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center justify-between gap-3">
         {problem ? (
-          <SharedTooltipTrigger
-            label={problem}
-            render={<span className="min-w-0 truncate text-warning-foreground" />}
-          >
-            <T>Couldn’t save files</T>
-          </SharedTooltipTrigger>
+          <span role="status" className="min-w-0 text-warning-foreground">
+            {problem}
+          </span>
         ) : savedAtMs === undefined ? (
           <span className="text-muted-foreground">
             <T>Not saved yet</T>
@@ -502,7 +546,7 @@ function WaysOn({
           </Button>
         ) : null}
         <Button size="sm" variant="outline" onClick={() => onShow("return")}>
-          {gt`Use ${{ machine }}…`}
+          {gt`Return to ${{ machine }}…`}
         </Button>
       </div>
       <Menu>
@@ -511,9 +555,11 @@ function WaysOn({
           <ChevronDownIcon aria-hidden className="size-3" />
         </MenuTrigger>
         <MenuPopup align="start">
-          <MenuItem onClick={() => onShow("move")}>
-            <T>Move to a sandbox I choose…</T>
-          </MenuItem>
+          {actions.has("move") || actions.has("replace") ? (
+            <MenuItem onClick={() => onShow("move")}>
+              <T>Move to a sandbox I choose…</T>
+            </MenuItem>
+          ) : null}
           {admin ? (
             <MenuItem onClick={() => onShow("access")}>
               <T context="menu item, what a thread may use">Access…</T>

@@ -943,8 +943,9 @@ it.effect.each(["free", "hourly"] as const)(
       const { service, start, state, store, requests } = yield* bySetting();
       if (price === "hourly") state.hourlyMicros = 1;
       yield* start;
-      const { binding } = yield* service.binding(owner, { threadId });
+      const { binding, hourlyMicros } = yield* service.binding(owner, { threadId });
       if (!binding) return assert.fail("the first thread has its sandbox");
+      assert.equal(hourlyMicros, price === "hourly" ? 1 : 0);
       const guestId = ThreadId.make("guest");
       const guest: ComputeActor = { kind: "thread", threadId: guestId };
       const list = service.list(guest, { threadId: guestId });

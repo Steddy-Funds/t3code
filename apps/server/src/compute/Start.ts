@@ -315,15 +315,15 @@ export function starts(
       publicResult,
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
-    if (!found?.choices.length)
+    const choices = found?.choices.filter(({ adapter }) => !only || adapter.adapterId === only);
+    if (!found || !choices?.length)
       return yield* cannotStart({ reason: found ? "emptying" : "other" }, start);
     let firstRefusal: ComputeStartFailure | null = null;
     let full: ComputeQuotaUse | undefined;
     const tryAll = Effect.gen(function* () {
-      for (const { adapter, rate } of found.choices) {
+      for (const { adapter, rate } of choices) {
         if (stopped()) return null;
         const { provider, name: adapterName, adapterId } = adapter;
-        if (only && adapterId !== only) continue;
         const here = { ...start, provider, adapterName };
         yield* onProgress("create", here);
         const no = (problem: ComputeStartProblem) => cannotStart(problem, here);

@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/compute-start";
 import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import type {
+  ComputeAdapterId,
   ComputeStartChoice,
   ComputeStartPlace,
   ComputeStartProblem,
@@ -46,22 +47,24 @@ export interface DraftPlace {
   readonly fromRun: DraftFromRun | undefined;
   /** The providers to pick from. Empty where there is nothing to pick. */
   readonly choices: readonly ComputeStartChoice[];
-  /** The one picked for this draft. */
+  /** The provider picked for this draft, and what it offers. Nothing once it takes no new ones. */
+  readonly pickedId: ComputeAdapterId | undefined;
   readonly picked: ComputeStartChoice | undefined;
 }
 
 /** What the workspace menus select for it. */
-export const draftSandboxValue = ({ picked }: DraftPlace) =>
-  picked ? sandboxAt(picked.adapterId) : "sandbox";
+export const draftSandboxValue = ({ pickedId }: DraftPlace) =>
+  pickedId ? sandboxAt(pickedId) : "sandbox";
 
 export function useSandboxPlaceLabel(draftPlace: DraftPlace | undefined) {
   const m = useMessages();
+  const gt = useGT();
   const formatTime = useSandboxTime();
-  return draftPlace?.fromRun
-    ? computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m)
-    : draftPlace?.picked
-      ? computeNewSandboxAtLabel(draftPlace.picked, m)
-      : computeNewSandboxLabel(m);
+  if (draftPlace?.fromRun) return computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m);
+  if (draftPlace?.picked) return computeNewSandboxAtLabel(draftPlace.picked, m);
+  return draftPlace?.pickedId
+    ? gt`New sandbox · provider not available`
+    : computeNewSandboxLabel(m);
 }
 
 /** Below "New sandbox", for whoever wants a certain provider. */

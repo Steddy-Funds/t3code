@@ -248,6 +248,10 @@ export function bindings(
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
+      ...(target &&
+        target.cost.kind !== "unknown" && {
+          hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
+        }),
       ...(adapter && { adapterName: adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
       ...(holds.length && { holds }),

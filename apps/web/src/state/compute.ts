@@ -8,6 +8,7 @@ import {
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type ComputeCaptureExceptions,
+  type ComputeEligibility,
   type ComputeThreadStart,
   type EnvironmentId,
   type OrchestrationV2Run,
@@ -148,7 +149,8 @@ export type SandboxDialogStep =
   | "return"
   | "commits"
   | "access"
-  | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions };
+  | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }
+  | { readonly kind: "reserve"; readonly option: ComputeEligibility };
 
 export const sandboxDialog = createThreadDialog<SandboxDialogStep>("compute:dialog-thread");
 export const openSandboxDialog = sandboxDialog.open;

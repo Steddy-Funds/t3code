@@ -2847,9 +2847,11 @@ export default function ChatView(props: ChatViewProps) {
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
   const placeChoices = placeOffer && !fromRun ? computeStartChoices(placeOffer) : [];
-  const pickedChoice = placeChoices.find(
-    ({ adapterId }) => adapterId === draftThread?.sandboxAdapterId,
-  );
+  // Kept when the provider is gone: the thread then doesn't start at another, which may cost money.
+  const pickedAdapterId =
+    place === "sandbox" && placeOffer?.choices && !fromRun
+      ? draftThread?.sandboxAdapterId
+      : undefined;
   const draftPlace =
     placeOffer && place
       ? {
@@ -2861,7 +2863,8 @@ export default function ChatView(props: ChatViewProps) {
           base: activeThreadBranch,
           fromRun,
           choices: placeChoices,
-          picked: pickedChoice,
+          pickedId: pickedAdapterId,
+          picked: placeOffer.choices?.find(({ adapterId }) => adapterId === pickedAdapterId),
         }
       : undefined;
   const startFromOrigin = isLocalDraftThread
@@ -3762,7 +3765,7 @@ export default function ChatView(props: ChatViewProps) {
     // With several models the server decides for each: not every agent works in a sandbox.
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     fromRun,
-    sandboxAdapterId: place === "sandbox" ? pickedChoice?.adapterId : undefined,
+    sandboxAdapterId: pickedAdapterId,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,

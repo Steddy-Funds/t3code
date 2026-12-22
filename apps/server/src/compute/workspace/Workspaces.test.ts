@@ -40,6 +40,7 @@ import {
   exists,
   git,
   repository,
+  runOf,
   scratch,
   status,
   text,
@@ -253,11 +254,14 @@ describe("ComputeWorkspaces", () => {
           openBlobs(NodePath.join(stateDir, "compute", "blobs")),
         );
         write(first.root, "later.md", "superseded\n");
-        const later = snapshotOf(
-          yield* workspaces.capture(first.access, { ...input, exceptions: asked }),
-        );
+        const newer = yield* workspaces.capture(first.access, { ...input, exceptions: asked });
+        const later = { ...snapshotOf(newer), revision: snapshot.revision + 1 };
         NodeFS.rmSync(NodePath.join(first.root, "later.md"));
-        for (const row of [snapshot, later]) yield* store.snapshots.insert(row);
+        const unnamed = { ...later, digest: "f".repeat(64), revision: later.revision + 1 };
+        for (const row of [snapshot, later, unnamed])
+          assert.isTrue(yield* store.snapshots.insert(row));
+        const run = runOf(threadId, { snapshotDigest: later.digest });
+        yield* store.runs.insert(run);
         yield* store.bindings.insert({
           threadId,
           revision: 1,
@@ -266,11 +270,14 @@ describe("ComputeWorkspaces", () => {
         yield* removeUnused(store, blobs, 0);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
         yield* removeUnused(store, blobs, Infinity);
+        assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        assert.isNull(yield* store.snapshots.get(unnamed.digest));
+        // Once the run has ended, only the list of what it started from stays.
+        yield* store.runs.replace({ ...run, endedAtMs: 2, outcome: "succeeded" }, 1);
+        yield* removeUnused(store, blobs, Infinity);
         assert.isNull(yield* Effect.promise(() => blobs.size(later.digest)));
-        assert.deepStrictEqual(
-          (yield* store.snapshots.all()).map(({ value }) => value.digest),
-          [snapshot.digest],
-        );
+        assert.deepStrictEqual((yield* store.snapshots.get(later.digest))?.value, later);
+        assert.isNotNull(yield* Effect.promise(() => blobs.size(snapshot.digest)));
 
         // The worker and everything it kept are gone.
         NodeFS.rmSync(first.stateDir, { recursive: true });

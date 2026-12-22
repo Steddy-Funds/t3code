@@ -7,8 +7,9 @@ import { attempt } from "./Failure.ts";
 import { entryBlobs, readBase } from "./Manifest.ts";
 
 /**
- * Drops snapshots from before `beforeMs` that no binding or unfinished run names, then all content
- * nothing names. Run records keep their instructions, and skill bundles their files.
+ * Drops from before `beforeMs` the snapshots nothing names and the content nothing needs. What an
+ * ended run started from keeps its list of files, but not the files, so nobody can move from it.
+ * Run records keep their instructions, and skill bundles their files.
  */
 export const removeUnused = Effect.fn("ComputeWorkspaces.removeUnused")(function* (
   store: Store,
@@ -21,7 +22,7 @@ export const removeUnused = Effect.fn("ComputeWorkspaces.removeUnused")(function
     used.add(bundle.digest);
     for (const { digest } of bundle.files) used.add(digest);
   }
-  for (const { value: snapshot } of yield* store.snapshots.all()) {
+  for (const { value: snapshot } of yield* store.snapshots.inUse(beforeMs)) {
     used.add(snapshot.digest);
     for (const digest of entryBlobs(snapshot)) used.add(digest);
     for (const { treeDigest } of snapshot.bases) {

@@ -26,6 +26,7 @@ import {
   type ComputeProcessOperation,
   type ComputeProvider,
   type ComputeSandboxTarget,
+  type ComputeSnapshotEntry,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
 } from "@t3tools/contracts";
@@ -61,6 +62,8 @@ import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
+import { captureExceptions } from "./workspace/Manifest.ts";
+import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
@@ -1139,6 +1142,131 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     assert.equal(yield* at(expiresAtMs - 4 * 60_000), 2);
     assert.equal(yield* at(expiresAtMs - 3 * 60_000), 3);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "moves a thread from its own snapshot while a finished subagent saves the same files",
+  () =>
+    Effect.gen(function* () {
+      const expiresAtMs = now + 10 * 60_000;
+      const { ports, state, store } = yield* fixture([{ ...docker, expiresAtMs }, boat]);
+      const file = (path: string): ComputeSnapshotEntry => ({
+        root: 0,
+        path,
+        layer: "worktree",
+        value: { kind: "file", digest: fingerprint(path), sizeBytes: 9, executable: false },
+        approval: "exception",
+      });
+      let files = [file("a.bin"), file("b.bin")];
+      let running = 0;
+      const capture: ControllerPorts["workspaces"]["capture"] = Effect.fnUntraced(function* (
+        access,
+        { exceptions },
+      ) {
+        assert.equal(++running, 1, "two captures of one workspace at once");
+        yield* Effect.yieldNow;
+        running--;
+        const asked = captureExceptions(files);
+        if (asked && exceptions?.digest !== asked.digest) return asked;
+        const row = yield* store.workspaces.get(access.workspaceId).pipe(Effect.orDie);
+        const revision = (row?.value.revision ?? 0) + 1;
+        return {
+          digest: fingerprint([access.workspaceId, revision]),
+          workspaceId: access.workspaceId,
+          revision,
+          policyRevision: 1,
+          checkpointId: null,
+          bases: [{ root: "/src", commit: null, treeDigest: "e".repeat(64) }],
+          entries: files,
+          withheld: [],
+          withheldCount: 0,
+          verifiedAtMs: now,
+        };
+      });
+      const start = Effect.gen(function* () {
+        const service = makeController({ ...ports, workspaces: { ...ports.workspaces, capture } });
+        const loop = yield* captureUnattended(store, service.capture).pipe(Effect.forkScoped);
+        return { service, loop };
+      });
+      const at = Effect.fnUntraced(function* (time: number) {
+        const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+        state.targets = state.targets.map((t) => ({ ...t, lastPingAtMs: time, sample: seen }));
+        for (const next of state.targets) {
+          const row = yield* store.targets.get(next.targetId);
+          if (row) yield* store.targets.replace(next, row.version);
+        }
+        yield* TestClock.setTime(time);
+      });
+      const saved = Effect.fnUntraced(function* (id: ThreadId) {
+        return (yield* store.bindings.get(id))?.value.binding?.snapshotDigest ?? null;
+      });
+
+      const service = makeController({ ...ports, workspaces: { ...ports.workspaces, capture } });
+      const parent = { threadId: otherId, bindingRevision: 1 };
+      const { binding } = yield* service.bind(other, { ...bind, threadId: otherId });
+      if (!binding) return assert.fail("expected a binding");
+      yield* store.bindings.insert({ threadId, revision: 1, binding: { ...binding, threadId } });
+      const approve = Effect.fnUntraced(function* (thread: typeof parent) {
+        const asked = yield* service.capture(admin, { ...thread, clientRequestId: "ask" });
+        if (asked.kind !== "approval") return yield* Effect.die("expected an approval request");
+        const { exceptions } = asked;
+        yield* service.capture(admin, { ...thread, clientRequestId: "approve", exceptions });
+      });
+      yield* approve(parent);
+      yield* approve({ ...parent, threadId });
+
+      // A file someone approved is gone. The other is still what they approved.
+      files = [file("b.bin")];
+      const first = yield* saved(otherId);
+      const { loop } = yield* start;
+      yield* at(now + 30_000);
+      const second = yield* saved(otherId);
+      assert.notEqual(second, first);
+      yield* Fiber.interrupt(loop);
+
+      files = [file("b.bin"), { ...file("gone"), value: { kind: "deleted" }, approval: "policy" }];
+      const { service: restarted } = yield* start;
+      yield* at(expiresAtMs - 4 * 60_000);
+      const own = yield* saved(otherId);
+      const childs = yield* saved(threadId);
+      if (!own || !childs) return assert.fail("expected both snapshots");
+      assert.notEqual(own, second);
+      assert.equal(
+        (yield* store.workspaces.get(binding.workspaceId))?.value.snapshotDigest,
+        childs,
+      );
+
+      // Never approved, so it is not saved without a person.
+      files = [file("b.bin"), file("c.bin")];
+      const unapproved = restarted.capture(other, { ...parent, clientRequestId: "unapproved" });
+      assert.equal((yield* Effect.flip(unapproved)).code, "approval_required");
+
+      const move = (snapshotDigest: string) =>
+        restarted.replace(admin, {
+          ...parent,
+          target: ref(boat),
+          snapshotDigest,
+          clientRequestId: `move ${snapshotDigest}`,
+          acceptRecoveryGap: true,
+        });
+      assert.equal((yield* Effect.flip(move(childs))).code, "snapshot_mismatch");
+
+      // What an ended run started from can still be listed, but not moved from.
+      if (!first) return assert.fail("expected the first snapshot");
+      const ended = runOf(otherId, { snapshotDigest: first, endedAtMs: now, outcome: "succeeded" });
+      yield* store.runs.insert(ended);
+      yield* store.snapshots.removeUnused(Infinity);
+      const page = { threadId: otherId, offset: 0, limit: 10 };
+      const listed = yield* restarted.snapshot(admin, { ...page, digest: first });
+      assert.deepEqual(
+        listed.entries.map(({ path }) => path),
+        ["a.bin", "b.bin"],
+      );
+      assert.equal((yield* Effect.flip(move(first))).code, "snapshot_mismatch");
+      const unnamed = restarted.snapshot(admin, { ...page, digest: second! });
+      assert.equal((yield* Effect.flip(unnamed)).code, "not_found");
+      assert.equal((yield* move(own)).binding?.snapshotDigest, own);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 const freePort = Effect.callback<number>((resume) => {

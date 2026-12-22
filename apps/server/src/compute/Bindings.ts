@@ -188,15 +188,12 @@ export function bindings(
         return yield* failure("stale_binding", "workspace");
       if (!sandboxScope(authority, prior.target, "replace"))
         return yield* failure("denied", "grant");
+      // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
       if (prior.snapshotDigest !== input.snapshotDigest)
         return yield* failure("snapshot_mismatch", "digest");
       snapshot = (yield* required(yield* store.snapshots.get(input.snapshotDigest), "digest"))
         .value;
-      if (
-        (yield* store.workspaces.get(prior.workspaceId))?.value.snapshotDigest !==
-          snapshot.digest ||
-        fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots)
-      )
+      if (fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots))
         return yield* failure("snapshot_mismatch", "roots");
       if (!input.acceptRecoveryGap || actor.kind !== "client")
         return yield* failure("approval_required", "recovery_gap");

@@ -7,13 +7,16 @@ import { failure, fingerprint } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
 import { git, gitText, gitTo, objectSizes, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
-import { namePolicy } from "./Policy.ts";
+import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
 
 // Enough history for log, blame and local commits without shipping a whole repository.
 const historyLimit = 100;
-/** What other branches and stashes may add, in all. */
-const besideLimit = { refs: 50, commits: 200, sizeBytes: 256 * 1024 * 1024 };
+/**
+ * What other branches and stashes may add, in all. They share a pack with `HEAD`, and all of it is
+ * sent again after each commit, also in a sandbox's last minutes.
+ */
+const besideLimit = { refs: 50, commits: 200, sizeBytes: 32 * 1024 * 1024 };
 const stashRef = "refs/stash";
 
 type Ref = NonNullable<WorkspaceBase["beside"]>["refs"][number];
@@ -64,11 +67,16 @@ const objectsOf = async (args: readonly string[], options: GitOptions) =>
 
 const isWithheld = (path: string | null) => Boolean(path) && namePolicy(path ?? "") === "withheld";
 
-/** The files of a commit that travel. */
-const contentOf = async (commit: string, options: GitOptions) =>
-  [...(await headEntries(commit, options))].flatMap(([path, { mode, object }]) =>
-    mode === "160000" || isWithheld(path) ? [] : [object],
-  );
+/** The files of a commit that travel, and the names of those that don't. */
+async function contentOf(commit: string, options: GitOptions) {
+  const required: string[] = [];
+  const withheld: string[] = [];
+  for (const [path, { mode, object }] of await headEntries(commit, options))
+    if (mode === "160000") continue;
+    else if (!isWithheld(path)) required.push(object);
+    else if (validPath(path)) withheld.push(path);
+  return { required, withheld };
+}
 
 /**
  * The stashes, and the local branches with commits that neither `commit` nor `start` has. Both
@@ -123,14 +131,16 @@ async function weigh({ name, commit }: Ref, reached: readonly string[], options:
   // A stash keeps its index and its untracked files in parents of their own.
   const parts =
     name === stashRef ? lines(await gitText(["rev-parse", `${commit}^@`], options)).slice(1) : [];
-  const required: string[] = [];
-  for (const part of [commit, ...parts]) required.push(...(await contentOf(part, options)));
+  const contents = [];
+  for (const part of [commit, ...parts]) contents.push(await contentOf(part, options));
+  const required = contents.flatMap((content) => content.required);
   const travels = added.filter(({ path }) => path && !isWithheld(path)).map(({ id }) => id);
   const input = `${[...required, ...travels].join("\n")}\n`;
   const sizes = await objectSizes([], { ...options, input });
   if (!required.every((id) => sizes.has(id))) return null;
   return {
     required,
+    withheld: contents.flatMap((content) => content.withheld),
     commits: added.filter(({ path }) => path === null).length,
     sizeBytes: travels.reduce((total, id) => total + Math.max(0, sizes.get(id) ?? 0), 0),
   };
@@ -151,7 +161,8 @@ export async function exportBase(
     start: null,
   },
 ): Promise<WorkspaceBase> {
-  const required = new Set(commit ? await contentOf(commit, options) : []);
+  const required = new Set(commit ? (await contentOf(commit, options)).required : []);
+  const withheld = new Set<string>();
   const reached = refs.length ? await present([commit, start], options) : [];
   const kept: Ref[] = [];
   let [commits, sizeBytes] = [0, 0];
@@ -169,6 +180,7 @@ export async function exportBase(
     commits += adds.commits;
     sizeBytes += adds.sizeBytes;
     for (const id of adds.required) required.add(id);
+    for (const path of adds.withheld) withheld.add(path);
   }
 
   const recent = [`--max-count=${historyLimit}`];
@@ -216,7 +228,10 @@ export async function exportBase(
   if (!refs.length) return base;
   const shallow = await shallowOf(beside, new Map([...history, ...beside]), options);
   const left = refs.length - kept.length;
-  return { ...base, beside: { found: fingerprint(refs), refs: kept, shallow, left } };
+  return {
+    ...base,
+    beside: { found: fingerprint(refs), refs: kept, shallow, left, withheld: [...withheld] },
+  };
 }
 
 /**
@@ -248,12 +263,12 @@ export async function importBase(directory: string, base: WorkspaceBase, blobs: 
       ["update-ref", "--no-deref", ...(branch ? [`refs/heads/${branch}`] : ["HEAD"]), commit],
       options,
     );
-  // Git numbers stashes by their log, so the oldest goes in first.
-  for (const { name, commit: tip, message } of refs.toReversed())
-    await git(
-      ["update-ref", ...(message ? ["--create-reflog", "-m", message] : []), name, tip],
-      options,
-    );
+  // Git numbers stashes by their log, so the oldest goes in first, and one without a message needs
+  // a line there too. One that fails is left for the restore to count: the files must still come.
+  for (const { name, commit: tip, message } of refs.toReversed()) {
+    const log = name === stashRef ? ["--create-reflog", "-m", message || "stash"] : [];
+    await git(["update-ref", ...log, name, tip], options).catch(() => null);
+  }
   // Marks the withheld objects as known to be elsewhere, so gc and fsck accept their absence.
   await git(["config", "core.repositoryFormatVersion", "1"], options);
   await git(["config", "extensions.partialClone", "withheld"], options);

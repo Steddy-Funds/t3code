@@ -552,7 +552,7 @@ const ComputeContinued = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Files left out of the snapshot for their credential names. */
   withheldCount: Schema.optionalKey(NonNegativeInt),
-  /** Other branches and stashes that did not fit in it. */
+  /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
 });
 

@@ -93,10 +93,10 @@ function continuedText({ binding, continued }: ComputeSessionContext) {
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
     "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
     refsLeft
-      ? `Branches or stashes that were too many or too large to save, and are gone: ${refsLeft}.`
+      ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
       : "",
     withheldCount
-      ? `${withheldCount} files were left out because their names suggest credentials.`
+      ? `${withheldCount} files were left out because their names suggest credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
       : "",
     "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
   ]

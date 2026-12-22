@@ -176,6 +176,7 @@ const comparable = (entries: readonly Pick<Entry, "path" | "layer" | "value">[])
     ]),
   );
 
+/** Proves the files and `HEAD`. Returns how many other branches and stashes are not there. */
 async function verify(
   tree: string,
   user: JobUser | undefined,
@@ -191,12 +192,13 @@ async function verify(
   )
     throw failure("snapshot_mismatch", "digest");
   const options: GitOptions = { cwd: tree, user };
-  const names = (refs: NonNullable<WorkspaceBase["beside"]>["refs"]) =>
-    refs.map(({ name, commit }) => `${commit} ${name}`).join("\n");
-  const kept = base.beside?.refs ?? [];
-  if (kept.length && names(await refsBeside(options, base.commit, null)) !== names(kept))
-    throw failure("snapshot_mismatch", "digest");
-  if (!base.commit) return;
+  const lost = (base.beside?.refs ?? []).map(({ name, commit }) => `${commit} ${name}`);
+  if (lost.length)
+    for (const { name, commit } of await refsBeside(options, base.commit, null).catch(() => [])) {
+      const at = lost.indexOf(`${commit} ${name}`);
+      if (at !== -1) lost.splice(at, 1);
+    }
+  if (!base.commit) return lost.length;
   const missing = await git(["cat-file", "--batch-check=%(objectname)"], {
     ...options,
     input:
@@ -206,6 +208,7 @@ async function verify(
         .join("\n") + "\n",
   });
   if (missing?.includes(" missing")) throw failure("snapshot_mismatch", "digest");
+  return lost.length;
 }
 
 const run = (args: readonly [string, ...string[]], cwd: string, user: JobUser | undefined) =>
@@ -226,6 +229,8 @@ export async function checkReplaceable(roots: readonly string[]) {
 
 /** Where a root's proven copy waits. `publish` swaps it in and keeps what it replaces. */
 export interface StagedRoot {
+  /** Other branches and stashes of the snapshot that did not come back. */
+  readonly refsLost: number;
   readonly publish: () => Promise<void>;
   readonly discard: () => Promise<void>;
 }
@@ -255,6 +260,7 @@ export async function stageRoot(
     await run(["rm", "-rf", "--", staging], "/", user);
   };
   const sorted = sortEntries(entries);
+  let refsLost = 0;
   try {
     const tree = NodePath.join(built, name);
     await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
@@ -274,12 +280,13 @@ export async function stageRoot(
       ),
     ]);
     if (base.git) await git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] });
-    await verify(copy, user, base, sorted);
+    refsLost = await verify(copy, user, base, sorted);
   } catch (error) {
     await discard();
     throw error;
   }
   return {
+    refsLost,
     discard,
     publish: async () => {
       if (await occupied(root))

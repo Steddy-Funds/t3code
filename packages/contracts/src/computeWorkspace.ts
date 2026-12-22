@@ -47,6 +47,8 @@ export const ComputeWorkspace = Schema.Struct({
   startCommit: Schema.optionalKey(ComputeCommit),
   /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
   parentSnapshot: Schema.optionalKey(ComputeDigest),
+  /** Other branches and stashes that its restore did not bring back. */
+  refsLost: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeWorkspace = typeof ComputeWorkspace.Type;
 

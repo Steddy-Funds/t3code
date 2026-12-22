@@ -54,6 +54,7 @@ const RootClaim = Schema.Struct({
   workspaceId: ComputeWorkspaceId,
   manifest: Schema.NullOr(ComputeDigest),
   published: Schema.Boolean,
+  refsLost: Schema.optionalKey(NonNegativeInt),
 });
 type RootClaim = typeof RootClaim.Type;
 
@@ -193,7 +194,11 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           treeDigest: treeDigests[at] ?? "",
         })),
         entries,
-        ...withheldFields(before.map((read) => read.state.withheld)),
+        ...withheldFields(
+          before.map(({ state: { withheld } }, at) => [
+            ...new Set([...withheld, ...(bases[at]?.beside?.withheld ?? [])]),
+          ]),
+        ),
         refsLeft: bases.reduce((total, { beside }) => total + (beside?.left ?? 0), 0),
       }),
     );
@@ -232,6 +237,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
     const claimed = { threadId, workspaceId, manifest: command.manifest };
     const pending: Array<{ root: string; at: number }> = [];
+    let refsLost = 0;
+    const done = () => ({ kind: "ack" as const, ...(refsLost && { refsLost }) });
     for (const [at, root] of roots.entries()) {
       const claim = await readRecord(claimPath(root), readClaim);
       const exists = await occupied(root);
@@ -240,12 +247,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         claim?.published &&
         claim.workspaceId === workspaceId &&
         claim.manifest === command.manifest
-      )
+      ) {
+        refsLost += claim.refsLost ?? 0;
         continue;
+      }
       if (exists && claim?.threadId !== threadId) throw failure("busy", "roots");
       pending.push({ root, at });
     }
-    if (!pending.length) return { kind: "ack" };
+    if (!pending.length) return done();
     await checkReplaceable(pending.map(({ root }) => root));
     const manifest = readManifest(await blobs.read(command.manifest));
     if (
@@ -275,16 +284,17 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const copy = await stageRoot(scratch, root, base, entries, blobs, user, command.author);
         staged.push({ root, ...copy });
       }
-      for (const { root, publish } of staged) {
+      for (const { root, publish, refsLost: lost } of staged) {
         await writeRecord(claimPath(root), { ...claimed, published: false });
         await publish();
-        await writeRecord(claimPath(root), { ...claimed, published: true });
+        await writeRecord(claimPath(root), { ...claimed, published: true, refsLost: lost });
+        refsLost += lost;
       }
     } finally {
       for (const { discard } of staged) await discard();
     }
     await writeRecord(statePath(context), { ...state, revision: manifest.revision, bases });
-    return { kind: "ack" };
+    return done();
   };
 
   const run = async ({

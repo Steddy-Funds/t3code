@@ -220,6 +220,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     brought: [] as string[],
     pushed: [] as string[],
     refsLeft: 0,
+    refsLost: 0,
     received: [] as string[],
     unlisted: false,
     recovers: null as ComputeFailure | null,
@@ -482,6 +483,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
               roots: access.roots,
               revision: manifest.revision,
               snapshotDigest: manifest.digest,
+              ...(state.refsLost && { refsLost: state.refsLost }),
             }),
     },
   };
@@ -1830,6 +1832,7 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
     const { revision } = yield* service.bind(other, { ...bind, threadId: otherId });
     state.refsLeft = 2;
+    state.refsLost = 1;
     yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "last" });
     const next = { threadId, bindingRevision, target: ref(boat) };
     const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
@@ -1865,7 +1868,7 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.deepInclude(status.binding, { state: "bound", target: ref(boat) });
     assert.equal(status.binding?.snapshotDigest, kept.binding?.snapshotDigest);
     assert.deepEqual([savedAtMs, withheldCount], [now, 5000]);
-    assert.equal(status.continued?.refsLeft, 2);
+    assert.equal(status.continued?.refsLeft, 3);
 
     // Nothing was saved, so it starts from a commit again.
     const unsaved = { ...next, threadId: otherId, bindingRevision: revision };

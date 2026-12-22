@@ -393,11 +393,12 @@ export function bindings(
     yield* verifyAccess(ports, live, next.target);
     const saved = snapshot && after ? yield* lastSave(store, after) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
+    const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
     const continued = after && {
       ...from,
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
-      ...(snapshot?.refsLeft && { refsLeft: snapshot.refsLeft }),
+      ...(refsLeft && { refsLeft }),
     };
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),

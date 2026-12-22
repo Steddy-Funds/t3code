@@ -41,7 +41,7 @@ import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
-import { manifestBytes } from "./Manifest.ts";
+import { baseBytes, manifestBytes, readBase } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
@@ -710,6 +710,62 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
 
       for (let at = 0; at < 51; at++) git(root, "branch", `many/${at}`, other);
       assert.strictEqual((yield* capture(next)).refsLeft, 2);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("brings the files back even if a branch or stash can't come along whole", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, root } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      write(root, "deploy/.env", "TOKEN=stays\n");
+      write(root, "new.md", "stashed untracked\n");
+      git(root, "stash", "push", "-qum", "with a secret");
+      write(root, "run.sh", "echo stashed\n");
+      git(root, "stash", "store", "-m", "", git(root, "stash", "create").trim());
+      git(root, "checkout", "-q", "--", "run.sh");
+      write(root, "loose.md", "not committed\n");
+      const stashes = () => git(root, "stash", "list", "--format=%H");
+      const before = stashes();
+      assert.lengthOf(before.trim().split("\n"), 2);
+      const saved = snapshotOf(yield* workspaces.capture(access, input));
+      assert.deepInclude(saved.withheld, { root: 0, path: "deploy/.env" });
+
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const blobs = yield* Effect.promise(() =>
+        openBlobs(NodePath.join(stateDir, "compute", "blobs")),
+      );
+      const damaged = yield* Effect.promise(async () => {
+        const [first] = saved.bases;
+        if (!first) return assert.fail("expected a base");
+        const base = readBase(await blobs.read(first.treeDigest));
+        if (!base.beside) return assert.fail("expected the stashes");
+        const gone = { name: "refs/heads/gone", commit: "1".repeat(40) };
+        const beside = { ...base.beside, refs: [...base.beside.refs, gone] };
+        const treeDigest = await blobs.put(baseBytes({ ...base, beside }));
+        const { digest: _digest, verifiedAtMs, ...content } = saved;
+        const moved = { ...content, bases: [{ ...first, treeDigest }] };
+        return { ...moved, verifiedAtMs, digest: await blobs.put(manifestBytes(moved)) };
+      });
+      for (const [name, snapshot, refsLost] of [
+        ["work-b", saved, undefined],
+        ["work-c", damaged, 1],
+      ] as const) {
+        NodeFS.renameSync(root, `${root}-${name}`);
+        const { access: next } = sandbox(dir, name);
+        const restore = workspaces.restore(next, snapshot);
+        assert.strictEqual((yield* restore).refsLost, refsLost);
+        // Asked again after a lost answer.
+        assert.strictEqual((yield* restore).refsLost, refsLost);
+        assert.strictEqual(text(root, "loose.md"), "not committed\n");
+        assert.strictEqual(stashes(), before);
+      }
+      git(root, "stash", "pop", "-q");
+      assert.strictEqual(text(root, "run.sh"), "echo stashed\n");
+      git(root, "checkout", "-q", "--", "run.sh");
+      assert.throws(() => git(root, "stash", "pop", "-q"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

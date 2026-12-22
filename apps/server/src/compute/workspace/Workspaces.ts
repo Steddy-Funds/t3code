@@ -141,7 +141,8 @@ const make = Effect.gen(function* () {
       ...(startCommit && { startCommit }),
       ...(parentSnapshot && { parentSnapshot }),
     };
-    return { workspaceId, target, roots, revision, snapshotDigest, ...origin };
+    const lost = result.refsLost && { refsLost: result.refsLost };
+    return { workspaceId, target, roots, revision, snapshotDigest, ...origin, ...lost };
   });
 
   const project = Effect.fn("ComputeWorkspaces.project")(function* (threadId: ThreadId) {

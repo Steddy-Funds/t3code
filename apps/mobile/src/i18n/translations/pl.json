@@ -16673,7 +16673,6 @@
   "9ce5b65e946b7361": ["do ", ["until"]],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
-  "0a4b085e95686882": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, jeśli to możliwe, co może potrwać dwie minuty.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
   "2de369b3318ad385": ["Zatrzymać ", ["sandbox"], "?"],
   "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
@@ -16695,6 +16694,40 @@
   "1d943aa083cb9b14": "Dostawca jest opróżniany",
   "4f8dcb3b829c667c": [["provider"], ": trwa opróżnianie"],
   "40850512b9d574cf": "Nie przyjmuje nowych piaskownic.",
+  "b2ad7ce8c6cf5aab": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać.",
+  "31510330c09c50fd": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, co przy dużym projekcie może potrwać 10 minut. Jeśli czegoś nie da się zapisać, piaskownica nie zostanie zatrzymana i decyzja należy do ciebie.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątku nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "few": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątków nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "many": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątków nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "other": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątku nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "wszystko, co tam zrobił",
+  "ab2a77238dcb6be9": ["wszystko od: ", ["time"]],
+  "2a783beac5eec439": "Zatrzymaj bez zapisywania",
+  "001723b7dff358ad": "Zatrzymaj bez zapisywania?",
   "c514b8f9d01cc139": "Szczegóły uruchomienia",
   "b3244829b8a473a6": "Nie udało się wczytać uruchomienia.",
   "673d55913b71fbaf": "Nie można uruchomić ponownie: pliki zostały usunięte.",

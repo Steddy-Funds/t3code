@@ -53,6 +53,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     exceptions: Schema.optionalKey(ComputeCaptureExceptions),
     /** Branches that end at or before it have nothing of the sandbox's own. */
     start: Schema.optionalKey(ComputeCommit),
+    /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */
+    twoPacks: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("restore"),
@@ -191,6 +193,8 @@ export const ComputeWorkerResult = Schema.Union([
     offset: NonNegativeInt,
     base64: Chunk,
     final: Schema.Boolean,
+    /** The size of the whole blob. A worker from before it was added leaves it out. */
+    total: Schema.optionalKey(NonNegativeInt),
   }),
 ]);
 export type ComputeWorkerResult = typeof ComputeWorkerResult.Type;

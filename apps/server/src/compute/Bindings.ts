@@ -90,6 +90,19 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   return atMs === undefined ? null : { atMs, refsLeft: snapshot?.refsLeft };
 });
 
+/** Whether files may have changed since the last save, or it had no room for some branches. */
+export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
+  store: Store,
+  { threadId, target }: Pick<ComputeBinding, "threadId" | "target">,
+  saved: Effect.Success<ReturnType<typeof lastSave>>,
+) {
+  return (
+    Boolean(saved?.refsLeft) ||
+    (yield* store.runs.active(threadId)) !== null ||
+    (yield* store.lastEnded(target.targetId)) > (saved?.atMs ?? 0)
+  );
+});
+
 /** That the thread went on in a new sandbox is news only until its next run has started. */
 const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   store: Store,
@@ -182,9 +195,7 @@ export function bindings(
     const changedSinceSave =
       place !== undefined &&
       (Boolean(saved?.refsLeft) ||
-        (!complete &&
-          ((yield* store.runs.active(threadId)) !== null ||
-            (yield* store.lastEnded(place.targetId)) > (saved?.atMs ?? 0))));
+        (!complete && (yield* hasChanged(store, { threadId, target: place }, saved))));
     const sharedWith = (place ? yield* store.bindings.forTarget(place.targetId) : []).flatMap(
       ({ value }) =>
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],

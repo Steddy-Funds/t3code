@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one Git runner.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
@@ -226,6 +228,25 @@ export async function gitBlobs(
     },
   );
 }
+
+/**
+ * The ids of what a pack outside any repository holds. A large one takes many seconds to go through,
+ * so the index stays beside it, at `indexOf`.
+ */
+export async function packedObjects(pack: string, objectFormat: "sha1" | "sha256") {
+  const options = { cwd: NodePath.dirname(pack) };
+  const format = `--object-format=${objectFormat}`;
+  const index = indexOf(pack);
+  if (!NodeFS.existsSync(index)) {
+    const made = `${pack}.new.idx`;
+    await git(["index-pack", format, "-o", made, pack], options);
+    await NodeFSP.rename(made, index);
+  }
+  const input = NodeFS.createReadStream(index);
+  const listed = await gitText(["show-index", format], { ...options, input });
+  return new Set((listed ?? "").split("\n").map((line) => line.split(" ", 2)[1] ?? ""));
+}
+export const indexOf = (pack: string) => `${pack}.idx`;
 
 /** Writes the objects with these ids to `file` as one pack. */
 export async function packObjects(ids: readonly string[], options: GitOptions, file: string) {

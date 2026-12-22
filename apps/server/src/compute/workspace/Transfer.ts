@@ -4,10 +4,16 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import { failure } from "../Core.ts";
-import { chunkBytes, readChunk, type Blobs } from "./Blobs.ts";
+import { chunkBytes, readChunk, sizeLimit, type Blobs } from "./Blobs.ts";
 import { attempt } from "./Failure.ts";
 
 const concurrency = 4;
+/** Pieces of one blob. One at a time, a distant sandbox gets about 1 MB a second on any line. */
+const pieces = { concurrency: 8, discard: true } as const;
+/** The offsets of all pieces but the last one, which has to come at the end. */
+const before = (last: number, from = 0) =>
+  Array.from({ length: Math.max(0, last - from) }, (_, index) => (from + index) * chunkBytes);
+const lastOf = (size: number) => Math.max(0, Math.ceil(size / chunkBytes) - 1);
 
 /** Sends the file at `path` to the worker's store, unless that has it. */
 export const send = Effect.fn("ComputeTransfer.send")(function* (
@@ -30,16 +36,8 @@ export const send = Effect.fn("ComputeTransfer.send")(function* (
     const base64 = bytes.toString("base64");
     yield* access.request({ kind: "stageBlob", digest, offset, base64, final });
   });
-  const last = Math.max(0, Math.ceil(size / chunkBytes) - 1);
-  // One at a time, a distant sandbox gets about 1 MB a second whatever its bandwidth.
-  yield* Effect.forEach(
-    Array.from({ length: last }, (_, index) => index * chunkBytes),
-    stage,
-    {
-      concurrency: 8,
-      discard: true,
-    },
-  );
+  const last = lastOf(size);
+  yield* Effect.forEach(before(last), stage, pieces);
   yield* stage(last * chunkBytes);
 });
 
@@ -59,17 +57,23 @@ export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: 
           digest,
           Effect.gen(function* () {
             if (yield* attempt(() => blobs.renew(digest))) return;
-            for (let offset = 0; ;) {
+            const fetch = Effect.fnUntraced(function* (offset: number) {
               const chunk = yield* access.request({ kind: "fetchBlob", digest, offset });
               if (chunk.kind !== "blob" || chunk.digest !== digest || chunk.offset !== offset)
                 return yield* failure("snapshot_mismatch", "protocol");
-              const bytes = Buffer.from(chunk.base64, "base64");
-              if (!bytes.length && !chunk.final)
-                return yield* failure("snapshot_mismatch", "protocol");
-              yield* attempt(() => blobs.stage(digest, offset, bytes, chunk.final));
-              offset += bytes.length;
-              if (chunk.final) return;
+              const { base64, final, total } = chunk;
+              const bytes = Buffer.from(base64, "base64");
+              if (!bytes.length && !final) return yield* failure("snapshot_mismatch", "protocol");
+              yield* attempt(() => blobs.stage(digest, offset, bytes, final));
+              return { final, total, end: offset + bytes.length };
+            });
+            let { final, end, total } = yield* fetch(0);
+            if (total !== undefined && total <= sizeLimit && end === chunkBytes) {
+              const last = lastOf(total);
+              yield* Effect.forEach(before(last, 1), fetch, pieces);
+              end = last * chunkBytes;
             }
+            while (!final) ({ final, end } = yield* fetch(end));
           }),
         ),
       { concurrency, discard: true },

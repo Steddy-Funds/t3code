@@ -57,6 +57,7 @@ import {
   checkSize,
   entryBlobs,
   manifestBytes,
+  packsOf,
   readBase,
   readManifest,
   withheldFields,
@@ -114,7 +115,7 @@ const make = Effect.gen(function* () {
       }),
     );
     yield* attempt(async () => checkSize(manifest, bases));
-    const packs = bases.flatMap(({ pack }) => (pack ? [pack.digest] : []));
+    const packs = bases.flatMap(packsOf).map(({ digest }) => digest);
     yield* fetch([...packs, ...entryBlobs(manifest)]);
   });
 
@@ -209,6 +210,7 @@ const make = Effect.gen(function* () {
     const result = yield* access.request({
       kind: "capture",
       revision,
+      twoPacks: true,
       ...(exceptions ? { exceptions } : {}),
       ...(workspace.startCommit && { start: workspace.startCommit }),
     });
@@ -249,15 +251,19 @@ const make = Effect.gen(function* () {
     const inherited = workspace.parentSnapshot
       ? yield* storage(store.snapshots.get(workspace.parentSnapshot))
       : null;
+    const sent = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess) {
+      const result = yield* worker.request({ kind: "commits", start, tip });
+      if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
+      return { ...result, packs: result.pack ? [result.pack] : [], changes: [] };
+    });
     const result =
       "request" in from
-        ? { ...(yield* from.request({ kind: "commits", start, tip })), changes: [] }
+        ? yield* sent(from)
         : yield* attempt(() => savedCommits(from, blobs, inherited?.value.entries));
-    if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
-    const { head, pack } = result;
+    const { head, packs } = result;
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
-    if (pack && "request" in from) yield* download(from, [pack]);
+    if ("request" in from) yield* download(from, packs);
     const received = { ...result, head, changes: uncommitted ? result.changes : [] };
     const found = yield* Effect.scoped(
       fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(

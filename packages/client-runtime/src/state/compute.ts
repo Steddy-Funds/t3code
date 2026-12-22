@@ -851,7 +851,9 @@ export function computeFailureCopy(
     case "snapshot_mismatch":
       return resolve(msg("The snapshot no longer matches the files. Take a new one."));
     case "approval_required":
-      return resolve(msg("This needs your approval first."));
+      return reason === "unsaved"
+        ? resolve(msg("Not stopped: some of the work in that sandbox couldn’t be saved."))
+        : resolve(msg("This needs your approval first."));
     case "busy":
       return reason === "job"
         ? resolve(msg("Something still runs in the sandbox. Stop it first."))
@@ -869,6 +871,10 @@ export function computeFailureCopy(
 
 /** The sandbox reason inside any error, or null when the error is about something else. */
 export const computeFailureOf = (error: unknown) => (carriesComputeFailure(error) ? error : null);
+
+/** The threads whose work kept a sandbox from being stopped, or null for any other error. */
+export const computeUnsavedOf = (error: unknown) =>
+  isComputeFailure(error) && error.unsaved?.length ? error.unsaved : null;
 
 export function computeErrorCopy(error: unknown, resolve: M): string | null {
   return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;

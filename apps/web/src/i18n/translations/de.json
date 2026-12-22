@@ -25902,7 +25902,6 @@
   "ed2a49ba479f0c69": "Jedes Modell startet in einer eigenen Sandbox oder, wenn sein Agent dort nicht laufen kann, in einem eigenen Worktree.",
   "6da7fbd1a94d55d5": "Threads in dieser Sandbox",
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
-  "0a4b085e95686882": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher nach Möglichkeit gespeichert, das kann zwei Minuten dauern.",
   "16d131ad0de999e7": "Sandbox stoppen",
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
   "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
@@ -25939,6 +25938,29 @@
   "4f8dcb3b829c667c": [["provider"], " wird geleert"],
   "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
   "bb4d0c3327ec1af6": "Neue Threads starten auf dem Rechner, während du den Anbieter oben leerst.",
+  "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
+  "31510330c09c50fd": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher gespeichert, das kann bei einem großen Projekt 10 Minuten dauern. Lässt sich etwas nicht speichern, wird die Sandbox nicht gestoppt und du entscheidest.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nicht gestoppt: Die Arbeit von ",
+          ["count"],
+          " Thread konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
+        ],
+        "other": [
+          "Nicht gestoppt: Die Arbeit von ",
+          ["count"],
+          " Threads konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "alles, was er dort gemacht hat",
+  "ab2a77238dcb6be9": ["alles seit ", ["time"]],
+  "65fc0d85916969fc": "Ohne Speichern stoppen",
   "bf8a7a623a901bfd": "Nicht gestartet",
   "41094461f2e04ec7": ["Lauf um ", ["time"]],
   "d97cf755e1188f77": "Der Agent hat ihn nie erhalten.",

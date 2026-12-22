@@ -139,7 +139,7 @@ A thread can also get access to a machine itself, this one or a linked one, with
 
 ## Watch use and cost
 
-Administrators see every sandbox in **Machines**, listed with the machines, with its load, threads, running jobs, reservations, and when it last responded. This includes idle sandboxes and ones that stopped responding. Select one to see its threads, or choose **Stop sandbox** there to end it for all of them. Their files are saved first where possible, which can take two minutes.
+Administrators see every sandbox in **Machines**, listed with the machines, with its load, threads, running jobs, reservations, and when it last responded. This includes idle sandboxes and ones that stopped responding. Select one to see its threads, or choose **Stop sandbox** there to end it for all of them. Their files are saved first, which can take 10 minutes for a large project. If something can't be saved, the sandbox isn't stopped, and you see which threads would lose work and since when. Try again, or choose **Stop without saving**.
 
 Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
 

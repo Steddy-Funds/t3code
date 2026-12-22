@@ -16,6 +16,8 @@ const { digest: _digest, verifiedAtMs: _verifiedAtMs, ...content } = ComputeSnap
 const ManifestContent = Schema.fromJsonString(Schema.Struct(content));
 export type ManifestContent = Omit<ComputeSnapshotManifest, "digest" | "verifiedAtMs">;
 
+const Pack = Schema.Struct({ digest: ComputeDigest, sizeBytes: NonNegativeInt });
+
 /** How one root's base is rebuilt. `treeDigest` in the manifest names this record. */
 export const WorkspaceBase = Schema.Struct({
   git: Schema.Boolean,
@@ -23,7 +25,10 @@ export const WorkspaceBase = Schema.Struct({
   commit: Schema.NullOr(ComputeCommit),
   /** Commits whose parents were left behind. */
   shallow: Schema.Array(ComputeCommit).check(Schema.isMaxLength(4096)),
-  pack: Schema.NullOr(Schema.Struct({ digest: ComputeDigest, sizeBytes: NonNegativeInt })),
+  /** May be from an earlier snapshot. Read both through `packsOf`. */
+  pack: Schema.NullOr(Pack),
+  /** What `pack` lacks. */
+  added: Schema.optionalKey(Pack),
   /** The stashes, and the branches with commits that neither `commit` nor the start has. */
   beside: Schema.optionalKey(
     Schema.Struct({
@@ -46,6 +51,10 @@ export const WorkspaceBase = Schema.Struct({
   ),
 });
 export type WorkspaceBase = typeof WorkspaceBase.Type;
+
+/** Everything that holds a base's commits. None of them works without the others. */
+export const packsOf = ({ pack, added }: Pick<WorkspaceBase, "pack" | "added">) =>
+  [pack, added].filter((one) => one != null);
 const BaseRecord = Schema.fromJsonString(WorkspaceBase);
 
 const encodeManifest = Schema.encodeSync(ManifestContent);
@@ -131,7 +140,7 @@ export function checkSize(
   { entries }: Pick<ManifestContent, "entries">,
   bases: readonly WorkspaceBase[],
 ) {
-  const sizes = new Map(bases.flatMap(({ pack }) => (pack ? [[pack.digest, pack.sizeBytes]] : [])));
+  const sizes = new Map(bases.flatMap(packsOf).map(({ digest, sizeBytes }) => [digest, sizeBytes]));
   for (const { value } of entries)
     if (value.kind === "file") sizes.set(value.digest, value.sizeBytes);
   let total = 0;

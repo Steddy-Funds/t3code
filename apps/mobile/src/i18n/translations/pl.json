@@ -16785,30 +16785,10 @@
       "withheld",
       "plural",
       {
-        "few": [
-          [
-            "withheld"
-          ],
-          " zmienione pliki z danymi logowania zostają w piaskownicy."
-        ],
-        "many": [
-          [
-            "withheld"
-          ],
-          " zmienionych plików z danymi logowania zostaje w piaskownicy."
-        ],
-        "one": [
-          [
-            "withheld"
-          ],
-          " zmieniony plik z danymi logowania zostaje w piaskownicy."
-        ],
-        "other": [
-          [
-            "withheld"
-          ],
-          " zmienionych plików z danymi logowania zostaje w piaskownicy."
-        ]
+        "few": [["withheld"], " zmienione pliki z danymi logowania zostają w piaskownicy."],
+        "many": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."],
+        "one": [["withheld"], " zmieniony plik z danymi logowania zostaje w piaskownicy."],
+        "other": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."]
       }
     ]
   ],

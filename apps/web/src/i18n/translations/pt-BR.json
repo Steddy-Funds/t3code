@@ -25959,18 +25959,8 @@
       "withheld",
       "plural",
       {
-        "one": [
-          [
-            "withheld"
-          ],
-          " arquivo alterado com credenciais fica no sandbox."
-        ],
-        "other": [
-          [
-            "withheld"
-          ],
-          " arquivos alterados com credenciais ficam no sandbox."
-        ]
+        "one": [["withheld"], " arquivo alterado com credenciais fica no sandbox."],
+        "other": [["withheld"], " arquivos alterados com credenciais ficam no sandbox."]
       }
     ]
   ],

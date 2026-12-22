@@ -26069,15 +26069,11 @@
       "plural",
       {
         "one": [
-          [
-            "withheld"
-          ],
+          ["withheld"],
           " fichier modifié contenant des identifiants reste dans le bac à sable."
         ],
         "other": [
-          [
-            "withheld"
-          ],
+          ["withheld"],
           " fichiers modifiés contenant des identifiants restent dans le bac à sable."
         ]
       }

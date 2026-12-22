@@ -15681,18 +15681,8 @@
       "withheld",
       "plural",
       {
-        "one": [
-          [
-            "withheld"
-          ],
-          " geänderte Datei mit Zugangsdaten bleibt in der Sandbox."
-        ],
-        "other": [
-          [
-            "withheld"
-          ],
-          " geänderte Dateien mit Zugangsdaten bleiben in der Sandbox."
-        ]
+        "one": [["withheld"], " geänderte Datei mit Zugangsdaten bleibt in der Sandbox."],
+        "other": [["withheld"], " geänderte Dateien mit Zugangsdaten bleiben in der Sandbox."]
       }
     ]
   ],

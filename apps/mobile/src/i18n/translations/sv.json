@@ -15483,18 +15483,8 @@
       "withheld",
       "plural",
       {
-        "one": [
-          [
-            "withheld"
-          ],
-          " ändrad fil med inloggningsuppgifter stannar i sandlådan."
-        ],
-        "other": [
-          [
-            "withheld"
-          ],
-          " ändrade filer med inloggningsuppgifter stannar i sandlådan."
-        ]
+        "one": [["withheld"], " ändrad fil med inloggningsuppgifter stannar i sandlådan."],
+        "other": [["withheld"], " ändrade filer med inloggningsuppgifter stannar i sandlådan."]
       }
     ]
   ],

@@ -15637,18 +15637,8 @@
       "withheld",
       "plural",
       {
-        "one": [
-          [
-            "withheld"
-          ],
-          " archivo modificado con credenciales se queda en el sandbox."
-        ],
-        "other": [
-          [
-            "withheld"
-          ],
-          " archivos modificados con credenciales se quedan en el sandbox."
-        ]
+        "one": [["withheld"], " archivo modificado con credenciales se queda en el sandbox."],
+        "other": [["withheld"], " archivos modificados con credenciales se quedan en el sandbox."]
       }
     ]
   ],

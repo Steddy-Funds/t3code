@@ -7,7 +7,7 @@ import * as NodeStream from "node:stream";
 
 import { failure } from "../Core.ts";
 import { resolvePath } from "../worker/Files.ts";
-import { importBase } from "./Base.ts";
+import { importBase, refsBeside } from "./Base.ts";
 import { isMissing, type Blobs } from "./Blobs.ts";
 import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
@@ -190,8 +190,13 @@ async function verify(
     comparable(actual.changes) !== comparable(entries)
   )
     throw failure("snapshot_mismatch", "digest");
-  if (!base.commit) return;
   const options: GitOptions = { cwd: tree, user };
+  const names = (refs: NonNullable<WorkspaceBase["beside"]>["refs"]) =>
+    refs.map(({ name, commit }) => `${commit} ${name}`).join("\n");
+  const kept = base.beside?.refs ?? [];
+  if (kept.length && names(await refsBeside(options, base.commit, null)) !== names(kept))
+    throw failure("snapshot_mismatch", "digest");
+  if (!base.commit) return;
   const missing = await git(["cat-file", "--batch-check=%(objectname)"], {
     ...options,
     input:

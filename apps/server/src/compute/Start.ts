@@ -33,11 +33,18 @@ import {
   refused,
   sameTarget,
   START,
+  updateReceipt,
 } from "./Core.ts";
-import { connectionOf, hasEnded } from "./Placement.ts";
+import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
+const AMOUNT = {
+  cpuMillicores: (millicores: number) => millicores / 1000,
+  memoryBytes: toGib,
+  diskBytes: toGib,
+};
+const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {
@@ -69,8 +76,11 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
     if (this.detail) return this.detail;
     const { quota } = this.start.problem ?? {};
     if (quota) {
-      const { inUse, limit } = quota;
-      return `There is no room for another sandbox: ${inUse.cpuMillicores / 1000} of ${limit.cpuMillicores / 1000} CPUs and ${toGib(inUse.memoryBytes)} of ${toGib(limit.memoryBytes)} GB of memory are in use.`;
+      const { asked, inUse, limit } = quota;
+      const missing = dimensions
+        .filter((key) => inUse[key] + asked[key] > limit[key])
+        .map((key) => `${AMOUNT[key](inUse[key])} of ${AMOUNT[key](limit[key])} ${UNIT[key]}`);
+      return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
     return TEXT[this.start.problem?.reason ?? "other"];
   }
@@ -240,6 +250,16 @@ export function starts(
       clientRequestId: operationId(),
     }).pipe(Effect.ignore);
 
+  /** The thread works elsewhere now, so what an unanswered create made is stopped once it turns up. */
+  const giveUp = (threadId: ThreadId) =>
+    store.transaction(
+      Effect.gen(function* () {
+        for (const { operationId, state, target } of yield* startReceipts(threadId))
+          if (!target && state !== "failed")
+            yield* updateReceipt(store, operationId, { state, givenUp: true });
+      }),
+    );
+
   /** What stopped starts still have to end. The thread's next start waits for it, nobody else. */
   const endings = new Map<ThreadId, Fiber.Fiber<void>>();
   const end = Effect.fnUntraced(function* (threadId: ThreadId, ending: Effect.Effect<void>) {
@@ -270,7 +290,7 @@ export function starts(
         firstRefusal ??= no({ reason: "no_answer" });
         continue;
       }
-      const allowed = yield* allowance(store, threadId, found.budget, rate).pipe(
+      const allowed = yield* allowance(store, threadId, found.budget, adapter, rate).pipe(
         Effect.mapError(() => no({ reason: "other" })),
       );
       if ("problem" in allowed) {
@@ -457,6 +477,7 @@ export function starts(
                 cannotStart({ reason: reason === "channel" ? "no_answer" : "copy" }, here),
               ),
             );
+            yield* giveUp(threadId).pipe(Effect.ignore);
             return { ...here, ...filled };
           }),
         ).pipe(Effect.onError(() => end(threadId, discard(threadId, target))));
@@ -474,6 +495,7 @@ export function starts(
         bindingRevision: status.revision,
         clientRequestId: operationId(),
       });
+    yield* giveUp(threadId);
     yield* end(
       threadId,
       latest(threadId).pipe(

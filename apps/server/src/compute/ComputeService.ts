@@ -65,6 +65,7 @@ import type {
   ComputeChildWork,
   ComputeChildWorkInput,
 } from "./ComputePorts.ts";
+import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
@@ -98,6 +99,8 @@ export class ComputeService extends Context.Service<
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
+    /** The same for its agent, with why each comes where it does and what a new one would cost. */
+    readonly advise: Call<ComputeListInput, ComputeAdvice>;
     readonly place: Call<ComputePlaceInput, ComputeHold>;
     readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;
     readonly unbind: Call<ComputeUnbindInput, ComputeBindingStatus>;

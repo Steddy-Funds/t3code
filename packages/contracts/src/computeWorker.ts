@@ -51,6 +51,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     kind: Schema.Literal("capture"),
     revision: PositiveInt,
     exceptions: Schema.optionalKey(ComputeCaptureExceptions),
+    /** Branches that end at or before it have nothing of the sandbox's own. */
+    start: Schema.optionalKey(ComputeCommit),
   }),
   Schema.Struct({
     kind: Schema.Literal("restore"),

@@ -3789,37 +3789,66 @@ it.effect(
   },
 );
 
-it.effect("gives up a sandbox that is being made, for this machine", () => {
-  const making = Deferred.makeUnsafe<void>();
-  const compute = layerStarts(() =>
-    Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never)),
-  );
-  const harness = makeHarness({
-    adapters: [{ ...adapter, computeV1: true }],
-    compute: compute.layer,
-    git: sandboxGit,
-  });
-  return Effect.gen(function* () {
-    const launches = yield* ThreadLaunch.ThreadLaunchService;
-    const { threadId, projection } = yield* launches.launch({
-      ...launchInput({
-        command: "command:launch:give-up",
-        thread: "thread:launch:give-up",
-        message: "First message",
-      }),
+it.effect.each(["nothing", "a message"])(
+  "gives up a sandbox that is being made, for this machine, with %s waiting",
+  (waiting) => {
+    const making = Deferred.makeUnsafe<void>();
+    const compute = layerStarts(() =>
+      Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    const harness = makeHarness({
+      adapters: [{ ...adapter, computeV1: true }],
+      compute: compute.layer,
+      git: sandboxGit,
     });
-    yield* Deferred.await(making);
-    yield* launches.retryPreparation({
-      commandId: CommandId.make("command:launch:give-up:machine"),
-      threadId,
-      runId: projection.runs[0]!.id,
-      place: "machine",
-    });
-    const { runs } = yield* awaitRunStatus(threadId, "starting");
-    assert.isUndefined(runs[0]?.place);
-    expect(compute.dropSandbox).toHaveBeenCalledTimes(1);
-  }).pipe(Effect.provide(harness.layer));
-});
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId, projection } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:give-up",
+          thread: "thread:launch:give-up",
+          message: "First message",
+        }),
+      });
+      yield* Deferred.await(making);
+      if (waiting === "a message") {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        yield* threads.sendToThread({
+          projectId,
+          commandId: CommandId.make("command:launch:give-up:next"),
+          threadId,
+          messageId: MessageId.make("message:launch:give-up:next"),
+          text: "Next message",
+          attachments: [],
+          mode: "auto",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        // The queue learns of the end before the retry gets its turn.
+        yield* tracker.trackWorkspaceRetry(threadId);
+        yield* tracker.cancel(threadId);
+        yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) => event.type === "run.updated" && event.payload.queueHeld === true,
+          ),
+          Stream.runHead,
+        );
+      }
+      yield* launches.retryPreparation({
+        commandId: CommandId.make("command:launch:give-up:machine"),
+        threadId,
+        runId: projection.runs[0]!.id,
+        place: "machine",
+      });
+      const { runs } = yield* awaitRunStatus(threadId, "starting");
+      assert.isUndefined(runs[0]?.place);
+      if (waiting === "a message")
+        assert.deepInclude(runs[1], { status: "queued", queueHeld: false });
+      expect(compute.dropSandbox).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
 
 it.effect("chooses a sandbox only for a thread that can work there", () => {
   let readable = true;

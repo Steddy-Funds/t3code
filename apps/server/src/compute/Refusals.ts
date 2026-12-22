@@ -138,7 +138,7 @@ function explain(failure: Refused) {
           ? forAgent("Other threads still use that sandbox.")
           : reason === "roots"
             ? forAgent(
-                "That sandbox already holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs a new sandbox from create_compute.",
+                "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
               )
             : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":

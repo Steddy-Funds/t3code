@@ -13,8 +13,9 @@ type Capture = ComputeService["Service"]["capture"];
 const lastMinutes = 5 * 60_000;
 
 /**
- * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. `later`
- * means that a new try can go better by itself: it can once the sandbox answers again.
+ * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. `partly`
+ * means that some branches or stashes did not fit, and `later` that a new try can go better by
+ * itself: it can once the sandbox answers again.
  */
 export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(function* (
   capture: Capture,
@@ -24,7 +25,11 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
   const input = { threadId, bindingRevision, clientRequestId };
   return yield* capture({ kind: "thread", threadId }, input).pipe(
     Effect.timeout("10 minutes"),
-    Effect.as("saved" as const),
+    Effect.map((result) =>
+      result.kind === "captured" && result.snapshot.refsLeft
+        ? ("partly" as const)
+        : ("saved" as const),
+    ),
     Effect.catchCause((cause) =>
       Effect.logInfo("Sandbox snapshot skipped", { threadId, cause }).pipe(
         Effect.as(

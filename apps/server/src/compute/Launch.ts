@@ -84,14 +84,17 @@ export const newsText = (context: ComputeSessionContext) =>
 
 function continuedText({ binding, continued }: ComputeSessionContext) {
   if (!continued) return "";
-  const { savedAtMs, withheldCount } = continued;
+  const { savedAtMs, withheldCount, refsLeft } = continued;
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
-      : `This one has its files as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone. They are now in ${binding.roots.join(", ")}, wherever they were before.`;
+      : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone. They are now in ${binding.roots.join(", ")}, wherever they were before.`;
   return [
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
-    "Every command and service has ended. Files that Git ignores, such as node_modules, and other Git branches and stashes did not come along.",
+    "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+    refsLeft
+      ? `Branches or stashes that were too many or too large to save, and are gone: ${refsLeft}.`
+      : "",
     withheldCount
       ? `${withheldCount} files were left out because their names suggest credentials.`
       : "",

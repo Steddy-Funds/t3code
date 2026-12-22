@@ -14424,7 +14424,7 @@
   "1193d16f4eb0caf2": "Przenieś",
   "c93d97f6fb31d9f1": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "86a08e8d5a67fad3": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
-  "08eee758a857280b": "Przenoszona jest tylko bieżąca gałąź z ostatnimi 100 commitami. Inne gałęzie i stashe zostają.",
+  "4382ef22379bd6f1": "Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
   "98b33cb86baa13d8": "Utrać zmiany wprowadzone od tej migawki",
   "d8c3e5c650d93e02": "Najpierw wypchnij",
   "f5be9300a44952d7": "Najpierw pobierz",

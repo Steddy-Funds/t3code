@@ -80,6 +80,8 @@ export const ComputeReceipt = Schema.Struct({
   binding: Schema.optionalKey(ComputeBindingStatus),
   /** An agent's own first move. If it fails, its thread is back on this server. */
   ownMove: Schema.optionalKey(Schema.Boolean),
+  /** Its thread went on without this create's answer. */
+  givenUp: Schema.optionalKey(Schema.Boolean),
   snapshotDigest: Schema.optionalKey(ComputeDigest),
   failure: Schema.optionalKey(ComputeFailure),
 });

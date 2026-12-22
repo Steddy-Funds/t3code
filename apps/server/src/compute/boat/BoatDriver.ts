@@ -25,6 +25,13 @@ const TYPES = {
 } as const;
 const isType = (value: string): value is keyof typeof TYPES => Object.hasOwn(TYPES, value);
 
+/** Boat makes its own sizes, whatever is asked for. */
+export const boatSize = (product: string) => {
+  if (!isType(product)) return null;
+  const { cpuMillicores, memoryBytes } = TYPES[product];
+  return { cpuMillicores, memoryBytes };
+};
+
 const Sandbox = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^bx_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/)),
   name: Schema.optionalKey(Schema.NullOr(Schema.String)),

@@ -29,7 +29,7 @@ const GIB = 1024 ** 3;
 export const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
 export const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
 
-function mapResources(select: (key: keyof ComputeResources) => number): ComputeResources {
+export function mapResources(select: (key: keyof ComputeResources) => number): ComputeResources {
   return {
     cpuMillicores: select("cpuMillicores"),
     memoryBytes: select("memoryBytes"),

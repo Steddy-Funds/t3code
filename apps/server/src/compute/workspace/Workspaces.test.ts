@@ -644,6 +644,76 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
   }).pipe(Effect.scoped),
 );
 
+it.effect("takes other branches and stashes along to a new sandbox, but not to the project", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, start } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const capture = (from: ComputeWorkspaceAccess) =>
+        Effect.map(workspaces.capture(from, input), snapshotOf);
+      git(root, "branch", "nothing-new");
+      git(root, "checkout", "-qb", "topic/other");
+      write(root, "other.md", "only on the other branch\n");
+      write(root, "app/.env", "TOKEN=stays\n");
+      git(root, "add", "--sparse", "-f", "other.md", "app/.env");
+      git(root, "commit", "-qm", "other");
+      const other = git(root, "rev-parse", "HEAD").trim();
+      git(root, "checkout", "-q", "feature/work");
+      write(root, "own.md", "on the thread's branch\n");
+      git(root, "add", "own.md");
+      git(root, "commit", "-qm", "own");
+      const head = git(root, "rev-parse", "HEAD").trim();
+      const plain = yield* capture(access);
+      write(root, "run.sh", "echo stashed\n");
+      write(root, "new.md", "stashed untracked\n");
+      git(root, "stash", "push", "-qum", "first");
+      write(root, "same.txt", "stashed staged\r\n");
+      git(root, "add", "same.txt");
+      git(root, "stash", "push", "-qm", "second");
+      const stashes = () => git(root, "stash", "list", "--format=%H %gs");
+      const before = stashes();
+      const saved = yield* capture(access);
+      assert.notStrictEqual(saved.bases[0]?.treeDigest, plain.bases[0]?.treeDigest);
+      assert.notProperty(saved, "refsLeft");
+
+      NodeFS.renameSync(root, `${root}-lost`);
+      const { access: next } = sandbox(dir, "work-b");
+      yield* store.workspaces.insert(yield* workspaces.restore(next, saved));
+      assert.deepStrictEqual(git(root, "for-each-ref", "--format=%(refname)").trim().split("\n"), [
+        "refs/heads/feature/work",
+        "refs/heads/topic/other",
+        "refs/stash",
+      ]);
+      assert.strictEqual(git(root, "rev-parse", "HEAD", "topic/other"), `${head}\n${other}\n`);
+      assert.strictEqual(stashes(), before);
+      assert.isFalse(exists(root, "other.md"));
+      assert.throws(() => git(root, "show", "topic/other:app/.env"));
+      // An untouched copy is not packed again.
+      assert.deepStrictEqual((yield* capture(next)).bases, saved.bases);
+
+      const wanted = { threadId, bindingRevision: 1, own: "t3/thread", apply: true };
+      const out = yield* workspaces.commits(saved, wanted);
+      assert.deepInclude(out, { head, base: start, applied: true, problems: [] });
+      assert.strictEqual(git(project, "rev-parse", "t3/thread").trim(), head);
+      const [stash = ""] = before.split(" ");
+      for (const id of [other, stash])
+        assert.throws(() => git(project, "cat-file", "-e", id), undefined, id);
+
+      git(root, "stash", "pop", "-q", "--index");
+      assert.strictEqual(git(root, "diff", "--cached", "--name-only"), "same.txt\n");
+      git(root, "stash", "pop", "-q");
+      assert.strictEqual(text(root, "run.sh"), "echo stashed\n");
+      assert.strictEqual(text(root, "new.md"), "stashed untracked\n");
+      git(root, "checkout", "-q", "topic/other", "--", "other.md");
+
+      for (let at = 0; at < 51; at++) git(root, "branch", `many/${at}`, other);
+      assert.strictEqual((yield* capture(next)).refsLeft, 2);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("gives a child's commits to its parent's sandbox, also what it left uncommitted", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

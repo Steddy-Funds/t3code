@@ -10,6 +10,7 @@ import {
   type ComputePlaceInput,
   type ComputeProvision,
   type ComputeReleaseInput,
+  type ComputeResources,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
   type ComputeStopInput,
@@ -29,6 +30,7 @@ import {
   releaseAllocation,
   reserve,
 } from "./Accounting.ts";
+import { productSize } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import {
   failure,
@@ -50,7 +52,7 @@ import {
   written,
 } from "./Core.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
-import { budgetQuote, dimensions, placements } from "./Placement.ts";
+import { budgetQuote, dimensions, mapResources, placements } from "./Placement.ts";
 import {
   getAdapter,
   getTarget,
@@ -334,7 +336,7 @@ export function capacity(
     return target;
   });
 
-  /** Frees the quota and the money of a create that made nothing. Anything else may have run. */
+  /** Frees the quota and the money of a create that made nothing. One that has ended is paid for. */
   const createFailed = Effect.fn("ComputeController.createFailed")(function* (
     { operationId, maxCostMicros }: ComputeProvision,
     error: ComputeFailure,
@@ -343,7 +345,8 @@ export function capacity(
     yield* store.transaction(
       Effect.gen(function* () {
         if (!(yield* waiting(operationId))) return;
-        yield* charge(store, maxCostMicros, "release");
+        const ended = error.code === "not_found" && error.reason === "expired";
+        yield* charge(store, maxCostMicros, ended ? "commit" : "release");
         yield* updateReceipt(store, operationId, { state: "failed", failure: error });
       }),
     );
@@ -390,7 +393,7 @@ export function capacity(
     actor: ComputeActor,
     input: ComputeCreateInput,
   ) {
-    const { threadId, adapterId, product, ttlSeconds, resources } = input;
+    const { threadId, adapterId, product, ttlSeconds } = input;
     const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
@@ -400,6 +403,8 @@ export function capacity(
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);
         const adapter = yield* getAdapter(store, adapterId, "create");
+        const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
+        const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
         const budget = (yield* store.budget.get(1))?.value ?? null;
         if (budget) {
           const { quota: limit } = budget.policy;
@@ -411,7 +416,7 @@ export function capacity(
               quota: { asked: resources, inUse, limit, sandboxes },
             });
         }
-        const quote = budgetQuote(budget, input, receipt.createdAtMs);
+        const quote = budgetQuote(budget, { ...input, resources }, receipt.createdAtMs);
         if (isFailure(quote)) return yield* quote;
         yield* charge(store, quote.reservedMicros, "reserve");
         yield* written(

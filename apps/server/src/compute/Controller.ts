@@ -5,10 +5,11 @@ import * as Stream from "effect/Stream";
 
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
+import { advice } from "./Advice.ts";
 import { abandon, bindings } from "./Bindings.ts";
 import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
-import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
+import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
@@ -27,6 +28,7 @@ export function makeController(ports: ControllerPorts, previews: Previews = new 
   return ComputeService.of({
     ...administration(ports, deliverCancel),
     ...sandboxes,
+    ...advice(ports, sandboxes.list),
     ...bound,
     ...starts(ports, { ...sandboxes, recoverCreate }, { ...bound, leave, startFromParent }),
     ...snapshots(ports),
@@ -81,11 +83,20 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
 export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(function* (
   ports: ControllerPorts,
 ) {
-  const { recoverCreate } = capacity(ports, jobs(ports).notRunning);
+  const { recoverCreate, stop } = capacity(ports, jobs(ports).notRunning);
   const creates = yield* ports.store.operations.provisions(yield* Clock.currentTimeMillis);
   yield* Effect.forEach(
     creates.filter(({ value }) => value.state === "unknown"),
-    ({ value }) => recoverCreate(value.operationId).pipe(Effect.ignore),
+    ({ value: { operationId, threadId } }) =>
+      Effect.gen(function* () {
+        const target = yield* recoverCreate(operationId);
+        const { givenUp } = (yield* ports.store.operations.get(operationId))?.value ?? {};
+        if (!target || !threadId || !givenUp) return;
+        yield* stop(
+          { kind: "thread", threadId },
+          { threadId, target: ref(target), clientRequestId: `given-up:${operationId}` },
+        );
+      }).pipe(Effect.ignore),
     { discard: true, concurrency: 4 },
   );
 }, publicResult);

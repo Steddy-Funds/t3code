@@ -2,7 +2,7 @@ import type { ComputeBindingStatus, ComputeSandboxTarget, ThreadId } from "@t3to
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { allowance, readChoices } from "./Allowance.ts";
+import { nextSandbox } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import { fingerprint, lineage, sameTarget, type Store } from "./Core.ts";
 import { stopReason } from "./Reclaim.ts";
@@ -43,16 +43,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
     creator?.threadId &&
     creator.namespace === fingerprint(["thread", creator.threadId]) &&
     (yield* lineage(store, threadId)).has(creator.threadId);
-  const found = own ? yield* readChoices(store) : null;
-  if (!found || now < found.budget.policy.startsAtMs) return { ended };
-  let first = null;
-  for (const { rate } of found.choices) {
-    const { problem } = {
-      problem: null,
-      ...(yield* allowance(store, threadId, found.budget, rate)),
-    };
-    if (!problem) return { ended, continues: true };
-    first ??= problem;
-  }
-  return first ? { ended, cannotContinue: first } : { ended };
+  const next = own ? yield* nextSandbox(store, threadId) : null;
+  if (!next) return { ended };
+  return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
 });

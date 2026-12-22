@@ -88,6 +88,7 @@ export class WorktreeSetupTracker extends Context.Service<
       never,
       Scope.Scope
     >;
+    readonly retriesWorkspace: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly stopWorkspaceRetries: (threadId: ThreadId) => Effect.Effect<void>;
     /** Asks for a waiting run's sandbox, or without a run for another try of the thread's own. */
     readonly requestSandbox: (request: SandboxRequest) => Effect.Effect<void>;
@@ -419,6 +420,9 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const retriesWorkspace = (threadId: ThreadId) =>
+    Effect.sync(() => workspaceRetries.has(threadId));
+
   const stopWorkspaceRetries = Effect.fn("WorktreeSetupTracker.stopWorkspaceRetries")(function* (
     threadId: ThreadId,
   ) {
@@ -475,6 +479,7 @@ export const make = Effect.gen(function* () {
     failWorkspace,
     workspaceFailure,
     trackWorkspaceRetry,
+    retriesWorkspace,
     stopWorkspaceRetries,
     requestSandbox,
     sandboxRequests: Stream.fromQueue(requests),

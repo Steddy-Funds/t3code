@@ -39,12 +39,11 @@ export function threadInSandbox(
   status: Pick<ComputeBindingStatus, "binding" | "revision"> | null,
   runs: ReadonlyArray<Pick<SetupRun, "startedAt" | "status" | "place">>,
 ): boolean {
-  if (status === null) return runs.some((run) => run.place === "sandbox");
-  if (status.binding !== null) return true;
+  if (status && status.binding !== null) return true;
   const latest = runs.findLast((run) => run.status !== "queued");
   if (latest?.place !== "sandbox") return false;
   // One that returned to its machine has a later revision.
-  return ACTIVE_RUN.has(latest.status) || (latest.startedAt === null && status.revision === 0);
+  return ACTIVE_RUN.has(latest.status) || (latest.startedAt === null && status?.revision === 0);
 }
 
 const SANDBOX_STAGES = (["fetch", "checkout", "agent"] as const).map((id) => ({

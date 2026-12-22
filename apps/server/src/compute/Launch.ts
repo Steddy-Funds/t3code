@@ -3,6 +3,7 @@ import type {
   ComputeLeftOut,
   ComputeOnMachine,
   ComputeSessionContext,
+  ComputeSwitchProblem,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -106,7 +107,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.some(({ access }) => !access)
-      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user, and comes back with return_to_sandbox. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
+      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
       : machines?.length
         ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
         : "",
@@ -242,7 +243,7 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
       ? `The commits made on ${machine} are on ${branches.map((name) => `\`${name}\``).join(" and ")} here. Merge what this work needs.`
       : "",
     uncommitted
-      ? `${files(uncommitted)} in the project's folder on ${machine} stayed there, because they are in no commit. They can be the user's own.`
+      ? `${files(uncommitted)} in the folder this thread used on ${machine} stayed there, because they are in no commit. They can be the user's own.`
       : "",
     commitsLeft
       ? `Commits made on ${machine} may be missing here. They are still there. Tell the user if this work needs them.`
@@ -251,6 +252,10 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
     .filter(Boolean)
     .join(" ");
 }
+
+/** What an agent can do about threads it started that work in the files it wants to leave. */
+export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
+  `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
 
 const switchProblems = {
   unsaved:
@@ -261,12 +266,31 @@ const switchProblems = {
   other: "because T3 could not take it out of the sandbox. Tell the user.",
 };
 
-const switchProblemText = ({ switchProblem }: ComputeSessionContext) =>
-  switchProblem
-    ? `This thread did not switch to the machine, ${switchProblems[switchProblem.reason]} It still works in the sandbox, and nothing was lost.`
-    : "";
+function switchProblemText({ switchProblem }: ComputeSessionContext) {
+  if (!switchProblem) return "";
+  const { reason, children = [] } = switchProblem;
+  return reason === "children"
+    ? `This thread did not switch to the machine and still works in the sandbox. ${childrenProblem(children, "switch_to_machine")}`
+    : `This thread did not switch to the machine, ${switchProblems[reason]} It still works in the sandbox, and nothing was lost.`;
+}
 
-function switchedText({ uncommitted, withheldCount, commitsLeft, reason }: ComputeOnMachine) {
+/** Said once, on the first turn that stays on this machine although it was to go to a sandbox. */
+export const returnProblemText = ({ children = [] }: ComputeSwitchProblem) =>
+  `This thread did not go back to a sandbox and still works on this machine. ${childrenProblem(children, "return_to_sandbox")}`;
+
+/**
+ * A ref to start this thread's worktree from. Git records no base for it, where a branch would
+ * become the target of the worktree's pull request.
+ */
+export const afterSandbox = (branch: string) => `${branch}~0`;
+
+function switchedText(
+  { uncommitted, withheldCount, commitsLeft, reason }: ComputeOnMachine,
+  branch: string | undefined,
+  ownWorktree: boolean,
+) {
+  // Without `startFromOrigin: false`, a setting can start the worktree from an older pushed state.
+  const base = branch ? `, baseRef \`${afterSandbox(branch)}\` and startFromOrigin false` : "";
   return [
     commitsLeft
       ? "Not all of its commits could be brought to this repository. They are saved with the sandbox's files."
@@ -277,8 +301,12 @@ function switchedText({ uncommitted, withheldCount, commitsLeft, reason }: Compu
     withheldCount
       ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out of that save for a name that suggests credentials.`
       : "",
-    "The project's folder can hold the user's own changes: leave those alone, and commit only your own, by name.",
-    reason ? "When what needed this machine is done and work is left, call return_to_sandbox." : "",
+    ownWorktree
+      ? `This is this thread's own worktree: change files here.${branch ? ` The commits from the sandbox are on \`${branch}\`. Merge it if they are not in this worktree yet.` : ""}`
+      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is. Only if the user wants the changes in this folder, make them here, and commit only your own, by name.`,
+    reason
+      ? "Finish the task here. Call return_to_sandbox only when much work is left that needs nothing on this machine, and no thread you started is at work here."
+      : "",
   ];
 }
 
@@ -296,6 +324,7 @@ export const returnedText = (
     readonly switched?: ComputeOnMachine;
   },
   cwd: string | null,
+  ownWorktree: boolean,
 ) => {
   const here = [
     cameAlong?.commits && "the commits, which are on the branch checked out here",
@@ -308,7 +337,7 @@ export const returnedText = (
   return [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
     `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
-    ...(switched ? switchedText(switched) : []),
+    ...(switched ? switchedText(switched, branch, ownWorktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ]
     .filter(Boolean)

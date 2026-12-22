@@ -27363,6 +27363,7 @@
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
   "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
+  "80ced7e823ef8b38": "Wątek nie wrócił do piaskownicy",
   "8df9fc7ec6f9500f": ["Od następnej wiadomości pracuje na ", ["machine"]],
   "c84df3f5749bd1a8": "Najpierw jego piaskownica zostanie zapisana na czas powrotu.",
   "0ce719824c9d0744": "Od następnej wiadomości znów pracuje w piaskownicy",
@@ -27398,6 +27399,11 @@
   "e1112a9ef0314c66": "Nie udało się zapisać wszystkiego z jego piaskownicy, więc w niej zostaje.",
   "dccdd17eefdffb2e": "Jego piaskownica nie odpowiedziała, więc nic nie udało się zapisać.",
   "51c6a0d86077c393": "Jego agent może to zrobić tylko z pełnym dostępem.",
+  "e8ef3e3386fe8a4d": [
+    "Nadal pracują na tych samych plikach: ",
+    ["threads"],
+    ". To, co zmienią po przełączeniu, nie zostanie przeniesione."
+  ],
   "479225b77a549a30": "Pracuje dalej w swojej piaskownicy.",
   "02f2e77507c17fc2": "Dostęp do komputera",
   "034c7e16b16c6e4f": "Ten agent",
@@ -27818,5 +27824,6 @@
   "9ebdff3b117e9934": "Brak ich w migawce, więc też przepadną:",
   "48d0946c736b25b0": "Zapisz też…",
   "75d13466f5e7b20b": "Przenieś mimo to",
+  "04d8cf6f7edd329d": "Przełącz mimo to",
   "c94700b2a9565533": "Wróć do piaskownicy"
 }

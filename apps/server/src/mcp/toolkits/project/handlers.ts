@@ -13,7 +13,6 @@ import {
   type Project as ProjectRecord,
   type RunId,
   type ServerProvider,
-  T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -32,6 +31,7 @@ import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageInt
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
+import { projectFileThreadEnvMode } from "../../../project/threadEnvMode.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
@@ -40,12 +40,8 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import {
-  resolveProjectFileBackedSetting,
-  resolveProjectSettings,
-} from "@t3tools/shared/projectSettings";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
-import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
   refuseAgentModePick,
@@ -138,21 +134,6 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
     message:
       "worktreePath must be one of the project's git worktrees. t3_worktree_list shows them.",
   });
-});
-
-/** The composer falls back to the project's t3.json when no setting picks the mode. */
-const projectFileThreadEnvMode = Effect.fn("mcp.projectFileThreadEnvMode")(function* (
-  workspaceRoot: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const contents = yield* fileSystem
-    .readFileString(`${workspaceRoot}/${T3_PROJECT_FILE_NAME}`)
-    .pipe(Effect.orElseSucceed(() => null));
-  return resolveProjectFileBackedSetting(
-    "defaultThreadEnvMode",
-    null,
-    contents === null ? null : parseT3ProjectFile(contents),
-  ).value;
 });
 
 // Anchored to the fatal line: other diagnostics, such as a dubious-ownership refusal, quote the path.

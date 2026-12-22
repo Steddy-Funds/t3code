@@ -15260,6 +15260,7 @@
   "52a9e566676cab87": ["Executar em ", ["machine"]],
   "09a369936c59b5bf": ["Volte para ", ["machine"], " na web ou no desktop."],
   "4613958e305723c0": ["mais ", ["more"]],
+  "d5cd0a448858056a": "Mudar mesmo assim",
   "4e926eddedd6481b": "Voltar para um sandbox",
   "71b92dfc83a9577d": [["title"], " e mais ", ["others"]],
   "e931ec9567b4b466": "Para continuar, mova ou devolva a thread no T3 Code na web ou no desktop.",
@@ -15469,6 +15470,7 @@
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
   "edda36a31fc90429": ["A thread não mudou para ", ["machine"]],
+  "80ced7e823ef8b38": "A thread não voltou para um sandbox",
   "8df9fc7ec6f9500f": ["Trabalha em ", ["machine"], " a partir da próxima mensagem"],
   "c84df3f5749bd1a8": "Antes disso, o sandbox dela é salvo para quando ela voltar.",
   "0ce719824c9d0744": "Volta a trabalhar em um sandbox a partir da próxima mensagem",
@@ -15500,6 +15502,11 @@
   "e1112a9ef0314c66": "Não foi possível salvar tudo o que há no sandbox dela, então ela fica lá.",
   "dccdd17eefdffb2e": "O sandbox dela não respondeu, então nada pôde ser salvo.",
   "51c6a0d86077c393": "O agente dela só pode fazer isso com acesso total.",
+  "e8ef3e3386fe8a4d": [
+    "Ainda trabalhando nos mesmos arquivos: ",
+    ["threads"],
+    ". O que mudarem depois da troca não vem junto."
+  ],
   "479225b77a549a30": "Ela continua no sandbox dela.",
   "6c0f803ddd9a0880": "Para continuar, mova ou devolva a thread no T3 Code na web ou no desktop.",
   "478c57c99bcac1a1": "Preparação do sandbox",

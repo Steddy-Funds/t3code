@@ -15317,6 +15317,7 @@
   "52a9e566676cab87": ["Auf ", ["machine"], " ausführen"],
   "09a369936c59b5bf": ["Hol den Thread im Web oder auf dem Desktop auf ", ["machine"], " zurück."],
   "4613958e305723c0": [["more"], " weitere"],
+  "d5cd0a448858056a": "Trotzdem wechseln",
   "4e926eddedd6481b": "Zurück in eine Sandbox",
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
   "e931ec9567b4b466": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
@@ -15530,6 +15531,7 @@
   "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
   "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
   "edda36a31fc90429": ["Der Thread hat nicht zu ", ["machine"], " gewechselt"],
+  "80ced7e823ef8b38": "Der Thread ist nicht in eine Sandbox zurückgekehrt",
   "8df9fc7ec6f9500f": ["Arbeitet ab der nächsten Nachricht auf ", ["machine"]],
   "c84df3f5749bd1a8": "Seine Sandbox wird vorher für die Rückkehr gespeichert.",
   "0ce719824c9d0744": "Arbeitet ab der nächsten Nachricht wieder in einer Sandbox",
@@ -15565,6 +15567,11 @@
   "e1112a9ef0314c66": "Nicht alles in seiner Sandbox konnte gespeichert werden, deshalb bleibt er dort.",
   "dccdd17eefdffb2e": "Seine Sandbox hat nicht geantwortet, deshalb konnte nichts gespeichert werden.",
   "51c6a0d86077c393": "Sein Agent kann das nur mit Vollzugriff.",
+  "e8ef3e3386fe8a4d": [
+    "Arbeiten noch in denselben Dateien: ",
+    ["threads"],
+    ". Was sie nach dem Wechsel ändern, kommt nicht mit."
+  ],
   "479225b77a549a30": "Er macht in seiner Sandbox weiter.",
   "6c0f803ddd9a0880": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
   "478c57c99bcac1a1": "Sandbox-Einrichtung",

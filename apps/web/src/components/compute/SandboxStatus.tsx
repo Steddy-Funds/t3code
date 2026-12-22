@@ -341,22 +341,29 @@ export function useSandboxSwitch(
   const allowed = useAtomValue(computeEnvironment.switch.permissionAtom(environmentId));
   const change = useAtomCommand(computeEnvironment.switch, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const switchTo = (to: ComputeSwitchInput["to"], onDone?: () => void) =>
+  const switchTo = (
+    to: ComputeSwitchInput["to"],
+    {
+      onDone,
+      withChildren,
+    }: Pick<ComputeSwitchInput, "withChildren"> & { onDone?: () => void } = {},
+  ) =>
     void send(
-      change({ environmentId, input: { threadId, bindingRevision: revision, to } }),
+      change({
+        environmentId,
+        input: { threadId, bindingRevision: revision, to, ...(withChildren && { withChildren }) },
+      }),
       onDone,
     );
   return { allowed, pending, error, switchTo };
 }
 
 /** Takes a switch back, tries one that failed again, or ends the work on the machine. */
-export function SandboxSwitchActions({
-  threadRef,
-  status,
-}: Pick<BoundProps, "threadRef" | "status">) {
+function SandboxSwitchActions({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
   const { switching, onMachine } = status;
   if (!allowed || (!switching && !onMachine)) return null;
+  const held = switching?.problem?.reason === "children";
   return (
     <>
       {error ? (
@@ -365,8 +372,13 @@ export function SandboxSwitchActions({
         </span>
       ) : null}
       {switching?.problem ? (
-        <Button size="xs" variant="ghost" disabled={pending} onClick={() => switchTo(switching.to)}>
-          <T>Try again</T>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => switchTo(switching.to, held ? { withChildren: true } : {})}
+        >
+          {held ? <T>Switch anyway</T> : <T>Try again</T>}
         </Button>
       ) : null}
       {switching ? (

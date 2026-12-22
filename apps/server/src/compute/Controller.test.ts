@@ -75,7 +75,7 @@ import {
   recoverPreparations,
 } from "./Controller.ts";
 import { failure, fingerprint, publicResult, ref } from "./Core.ts";
-import { newsText } from "./Launch.ts";
+import { newsText, returnedText, returnProblemText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -262,6 +262,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
     inTurn: false,
+    children: [] as string[],
+    committed: true,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
   };
@@ -442,6 +444,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
+      childrenAtWork: () => Effect.sync(() => state.children),
       thisMachine: Effect.succeed("Workshop"),
       machines: ({ runtimeMode }) =>
         Effect.succeed({ mayAsk: runtimeMode === "full-access", machines: [] }),
@@ -519,14 +522,15 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.gen(function* () {
           if ("request" in from)
             yield* from.request({ kind: "commits", start: "a".repeat(40), tip: null });
-          if (apply) state.brought.push(branch);
+          const applied = apply && state.committed;
+          if (applied) state.brought.push(branch);
           return {
             ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
             ...(packed && { pack: "c".repeat(64) }),
             branch,
             base: "a".repeat(40),
-            head: "b".repeat(40),
-            applied: apply,
+            head: (state.committed ? "b" : "a").repeat(40),
+            applied,
             commits: [],
             ciFiles: [],
             uncommitted: 0,
@@ -1251,7 +1255,14 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
 
 it.effect("replaces a sandbox that a person made only when they ask for it", () =>
   Effect.gen(function* () {
-    const { service, state } = yield* bySetting();
+    const { service, state, store, grant } = yield* bySetting();
+    yield* store.grants.insert(
+      grant(docker.targetId, {
+        kind: "sandbox",
+        target: ref(docker),
+        operations: ["bind", "read", "write", "exec", "git"],
+      }),
+    );
     state.targets = [docker];
     yield* service.list(admin, { threadId });
     const { revision: bindingRevision } = yield* service.bind(admin, bind);
@@ -1509,6 +1520,59 @@ it.effect("works on the machine from the next turn, and back in a sandbox with b
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "The commits made on Workshop are on `t3-machine/thread` here");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("works on the machine from its second turn when the first had nothing to bring", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { service, state, status } = made;
+    state.committed = false;
+    yield* switchTo(made, "machine", "there");
+    assert.isNotNull(yield* service.applySwitch(threadId));
+    assert.isEmpty(state.brought);
+    const { onMachine } = yield* status;
+    assert.notProperty(onMachine, "commitsLeft");
+    assert.notProperty(onMachine, "uncommitted");
+    const news = returnedText(yield* service.returned(threadId), "/project", false);
+    assert.include(news, "call t3_worktree_handoff with a new `branch`: you go on");
+    assert.notInclude(news, "baseRef");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["machine", "sandbox"] as const)(
+  "stays where it is while a thread it started works in the same files, on the way to a %s",
+  (to) =>
+    Effect.gen(function* () {
+      const made = yield* movable;
+      const { service, state, status } = made;
+      if (to === "sandbox") {
+        yield* switchTo(made, "machine", "there");
+        yield* service.applySwitch(threadId);
+      }
+      const goes = to === "machine" ? service.applySwitch(threadId) : service.returning(threadId);
+      const problem = Effect.map(status, ({ switching }) => switching?.problem);
+
+      // One that starts after it was asked for counts too.
+      yield* switchTo(made, to, "asked");
+      assert.isUndefined(yield* problem);
+      state.children = ["Parser tests"];
+      assert.isNotOk(yield* goes);
+      assert.deepInclude(yield* problem, { reason: "children", children: ["Parser tests"] });
+      const news =
+        to === "machine"
+          ? newsText((yield* service.session(owner, { threadId }))!)
+          : returnProblemText((yield* service.returned(threadId)).problem!);
+      assert.include(news, '"Parser tests"');
+
+      yield* switchTo(made, to, "again");
+      assert.deepInclude(yield* problem, { reason: "children" });
+      assert.isNotOk(yield* goes);
+
+      const { revision: bindingRevision } = yield* status;
+      const anyway = { threadId, bindingRevision, clientRequestId: "anyway", to };
+      yield* service.switchTo(admin, { ...anyway, withChildren: true });
+      assert.isOk(yield* goes);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("switches while a command writes, and keeps its save when no sandbox takes it back", () =>

@@ -700,11 +700,15 @@ const make = Effect.gen(function* () {
       .pipe(unknownSandbox);
     if (!switching?.onwardTo) return;
     yield* compute.applySwitch(threadId, true).pipe(unknownSandbox);
-    if (yield* compute.bound(threadId).pipe(unknownSandbox))
+    if (yield* compute.bound(threadId).pipe(unknownSandbox)) {
+      const children = yield* compute.childrenAtWork(threadId).pipe(unknownSandbox);
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message: "Not everything in its sandbox could be saved, so it did not leave it.",
+        message: children.length
+          ? `It did not leave its sandbox, because ${children.map((title) => `"${title}"`).join(", ")} still works in its files there.`
+          : "Not everything in its sandbox could be saved, so it did not leave it.",
       });
+    }
     const { switched } = yield* compute.returned(threadId).pipe(unknownSandbox);
     if (switched?.uncommitted || switched?.commitsLeft)
       return yield* new ThreadHandoffError({

@@ -79,16 +79,17 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 ## Work on your machine for a while
 
-Some work needs what only your machine has: a login, a tool, Docker, or a device. The agent of a thread with full access can take its whole thread there by itself, and goes back to a sandbox when that work is done. Name the machine in your message to have it do so, or tell it to stay in its sandbox. It can go to the machine that runs T3 Code, and to a [linked one](./remote-access.md#link-another-environment) whose link gives full access.
+Some work needs what only your machine has: a login, a tool, Docker, or a device. The agent of a thread with full access can take its whole thread there by itself. It finishes the task there, and goes back to a sandbox only when much work is left that doesn't need your machine. Name the machine in your message to have it do so, or tell it to stay in its sandbox. It can go to the machine that runs T3 Code, and to a [linked one](./remote-access.md#link-another-environment) whose link gives full access.
 
 You can do the same: open **Sandbox…** and choose **Switch to** your machine, or use the button above the composer on phones and tablets.
 
 - **It takes effect with the next message**, never in the middle of a turn. When the agent asked for it, T3 Code goes on by itself. Until then you can cancel.
 - **The sandbox is saved first.** Its commits come to a branch in your project. Files in no commit stay in the save, except files Git ignores and files that hold credentials, which are lost when the sandbox stops. If something can't be saved, the thread stays in its sandbox and says why.
-- **On the machine, the agent works in the project's folder** as in any other thread there, beside your own uncommitted changes. The header and the line above the message box name the machine for as long as it works there, and the conversation shows each switch.
-- **Back to a sandbox** ends it with one click. The new sandbox starts with the files of the last one and the commits made on the machine. Changes the agent didn't commit there stay in the project's folder.
+- **On the machine, the agent works in the thread's own worktree,** if it has one. If new threads of the project start in a worktree, it gets a new one with the commits from the sandbox. Otherwise it starts in the project's folder, and moves to a worktree before it changes files, unless you want the work in that folder. Your own uncommitted changes stay as they are. The header and the line above the message box name the machine for as long as it works there, and the conversation shows each switch.
+- **Back to a sandbox** ends it with one click. The new sandbox starts with the files of the last one and the commits made on the machine. Changes the agent didn't commit there stay in the folder it used.
+- **Subagents at work in the same files hold the switch,** both ways, because what they change afterwards doesn't come along. The agent waits for them or cancels them. You can choose **Switch anyway**.
 
-Subagents and other threads that this one started stay where they are. Threads that others started for it, and threads without full access, can't switch by themselves, but you can switch them.
+Threads that this one started earlier stay where they are, and subagents it starts after the switch work where it does. Threads that others started for it, and threads without full access, can't switch by themselves, but you can switch them.
 
 When a thread goes on to a linked machine, only its commits come along. If its sandbox has files in no commit, it stops on this machine and tells you. To bring it back, [continue it here](./remote-access.md#continue-a-thread-on-another-machine) from there.
 

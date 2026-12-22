@@ -627,9 +627,14 @@ export const ComputeMove = Schema.Struct({
 export type ComputeMove = typeof ComputeMove.Type;
 
 const ComputeSwitchProblem = Schema.Struct({
-  /** `unsaved`: the save would have left something out. `denied`: the thread's mode changed. */
-  reason: Schema.Literals(["unsaved", "no_answer", "denied", "other"]),
+  /**
+   * `unsaved`: the save would have left something out. `denied`: the thread's mode changed.
+   * `children`: threads it started still work in the files it would leave.
+   */
+  reason: Schema.Literals(["unsaved", "no_answer", "denied", "children", "other"]),
   atMs: NonNegativeInt,
+  /** The titles of those threads. */
+  children: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ComputeSwitchProblem = typeof ComputeSwitchProblem.Type;
 
@@ -645,6 +650,8 @@ export const ComputeSwitch = Schema.Struct({
   reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
   /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
   onwardTo: Schema.optionalKey(EnvironmentId),
+  /** A person let it go on although threads it started work in the files it leaves. */
+  withChildren: Schema.optionalKey(Schema.Literal(true)),
   /** It failed, and the thread goes on where it was. */
   problem: Schema.optionalKey(ComputeSwitchProblem),
 });

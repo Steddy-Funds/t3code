@@ -811,7 +811,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
             variant="outline"
             size="sm"
             disabled={change.pending}
-            onClick={() => change.switchTo("machine", onClose)}
+            onClick={() => change.switchTo("machine", { onDone: onClose })}
           >
             {gt`Switch to ${{ machine: hostName(environmentId) }}`}
           </Button>

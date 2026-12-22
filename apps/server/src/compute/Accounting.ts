@@ -101,10 +101,6 @@ export const finishAllocation = Effect.fn("ComputeController.finishAllocation")(
 export const reconcileHolds = Effect.fn("ComputeController.reconcileHolds")(function* (
   store: Store,
 ) {
-  for (const row of yield* store.settlements.pending()) {
-    if (row.value.settledAtMs !== null) yield* releaseThread(store, row.value.threadId);
-    yield* written(yield* store.settlements.replace({ ...row.value, pending: false }, row.version));
-  }
   for (const row of yield* store.holds.expired(yield* Clock.currentTimeMillis))
     yield* releaseAllocation(store, row);
 });

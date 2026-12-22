@@ -47,13 +47,13 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
     !child.linkOrigin &&
     !child.delegatedFrom &&
     sandboxScope(authority, current.target, "bind") !== undefined;
+  // They share the workspace, and its worker refuses a revision older than the last one it saw.
   const status: ComputeBindingStatus = {
     threadId: child.id,
-    revision: 1,
+    revision: current.revision,
     binding: {
       ...current,
       threadId: child.id,
-      revision: 1,
       ...(safe
         ? { state: "bound" as const }
         : { state: "blocked" as const, failure: failure("unsupported_surface", "workspace") }),

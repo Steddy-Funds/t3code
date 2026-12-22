@@ -204,6 +204,41 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a subagent starts in its parent's sandbox at the parent's binding revision", () =>
+  Effect.gen(function* () {
+    const { create, store } = yield* family;
+    const scope = {
+      kind: "sandbox" as const,
+      target: ref(target),
+      roots,
+      operations: ["bind" as const],
+    };
+    yield* store.grants.insert({ ...grant, grantId: ComputeGrantId.make("sandbox"), scope });
+    // The worker they share refuses a revision older than the last one it saw.
+    const binding = {
+      threadId: owner,
+      revision: 3,
+      state: "bound" as const,
+      target: ref(target),
+      provider: "sbx" as const,
+      environmentId,
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots,
+      policyRevision: 1,
+      snapshotDigest: null,
+      skillDigest: null,
+    };
+    yield* store.bindings.insert({ threadId: owner, revision: 3, binding });
+    const late = ThreadId.make("late");
+    yield* create(late, owner);
+    assert.deepEqual((yield* store.bindings.get(late))?.value, {
+      threadId: late,
+      revision: 3,
+      binding: { ...binding, threadId: late },
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a parent's ended access or deletion takes nothing from its children", () =>
   Effect.gen(function* () {
     const { access, create, remove, resolve, store } = yield* family;

@@ -32,7 +32,7 @@ export const recordSettlement = Effect.fn("ComputeController.recordSettlement")(
 
 export const applySettlement = Effect.fn("ComputeController.applySettlement")(function* (
   store: Store,
-  { threadId, sequence, settledAtMs }: Omit<ComputeSettlement, "pending">,
+  { threadId, sequence, settledAtMs }: ComputeSettlement,
   deleted = false,
 ) {
   const previous = yield* store.settlements.get(threadId);
@@ -50,7 +50,7 @@ export const applySettlement = Effect.fn("ComputeController.applySettlement")(fu
       );
   }
   if (settledAtMs !== null) yield* releaseThread(store, threadId, deleted);
-  const next: ComputeSettlement = { threadId, sequence, settledAtMs, pending: false };
+  const next: ComputeSettlement = { threadId, sequence, settledAtMs };
   yield* written(
     previous
       ? yield* store.settlements.replace(next, previous.version)

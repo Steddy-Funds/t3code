@@ -87,7 +87,6 @@ export type ComputeReceipt = typeof ComputeReceipt.Type;
 export const ComputeSettlement = Schema.Struct({
   threadId: ThreadId,
   sequence: PositiveInt,
-  pending: Schema.Boolean,
   settledAtMs: Schema.NullOr(NonNegativeInt),
 });
 export type ComputeSettlement = typeof ComputeSettlement.Type;

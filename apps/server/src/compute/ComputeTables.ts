@@ -119,12 +119,9 @@ export const ensureComputeTables = Effect.gen(function* () {
     CREATE TABLE IF NOT EXISTS compute_settlements (
       version INTEGER NOT NULL DEFAULT 1,
       record_json TEXT NOT NULL CHECK (json_valid(record_json)),
-      thread_id TEXT AS (json_extract(record_json, '$.threadId')) NOT NULL UNIQUE,
-      sequence INTEGER AS (json_extract(record_json, '$.sequence')) NOT NULL,
-      pending INTEGER AS (json_extract(record_json, '$.pending')) NOT NULL
+      thread_id TEXT AS (json_extract(record_json, '$.threadId')) NOT NULL UNIQUE
     )
   `;
-  yield* sql`CREATE INDEX IF NOT EXISTS compute_settlements_pending ON compute_settlements (sequence) WHERE pending = 1`;
   yield* sql`
     CREATE TABLE IF NOT EXISTS compute_workspaces (
       version INTEGER NOT NULL DEFAULT 1,

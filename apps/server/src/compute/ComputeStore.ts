@@ -102,9 +102,7 @@ export class ComputeStore extends Context.Service<
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
       };
-    readonly settlements: Mutable<ThreadId, ComputeSettlement> & {
-      readonly pending: () => Rows<ComputeSettlement>;
-    };
+    readonly settlements: Mutable<ThreadId, ComputeSettlement>;
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
     readonly snapshots: Immutable<ComputeDigest, ComputeSnapshotManifest> & {
       readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
@@ -297,10 +295,7 @@ export const make = Effect.gen(function* () {
           SELECT operation_id FROM compute_operations
           WHERE json_extract(record_json, '$.grantId') = ${id})`),
     },
-    settlements: {
-      ...settlements.mutable,
-      pending: () => settlements.select(sql`pending = 1 ORDER BY sequence`),
-    },
+    settlements: settlements.mutable,
     workspaces: workspaces.mutable,
     snapshots: {
       ...snapshots.immutable,

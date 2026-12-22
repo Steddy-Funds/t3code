@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { computeErrorCopy } from "@t3tools/client-runtime/state/compute";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
@@ -29,6 +30,7 @@ export function formatEnvironmentQueryError(
 ): string {
   const error = Cause.squash(cause);
   return (
+    computeErrorCopy(error, resolve) ??
     (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??
     resolve(msg("The environment request failed."))
   );

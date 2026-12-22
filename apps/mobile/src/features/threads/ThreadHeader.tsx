@@ -1,6 +1,7 @@
 import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { changeThreadPromotion } from "./threadPromotion";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -9,6 +10,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { useThreadSandboxed } from "../../state/compute";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -69,6 +71,10 @@ export function ThreadHeader(props: {
     });
   }
   const thread = props.thread;
+  // Files, Git and editors act on this machine's checkout, not on the thread's sandbox.
+  const sandboxed = useThreadSandboxed(
+    thread && !props.draft ? scopeThreadRef(environmentId, thread.id) : null,
+  );
   const promotion = thread
     ? threadPromotionAction(thread, serverConfig?.environment.capabilities.threadPromotion, m)
     : null;
@@ -82,7 +88,7 @@ export function ThreadHeader(props: {
         void changeThreadPromotion({ environmentId, threadId: thread.id }, promotion.id),
     });
   }
-  if (props.hasThreadCwd) {
+  if (props.hasThreadCwd && !sandboxed) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
       icon: "folder",
@@ -92,7 +98,7 @@ export function ThreadHeader(props: {
       onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
     });
   }
-  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
+  if (props.cwd && !sandboxed && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
       accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
       icon: "desktopcomputer",
@@ -112,7 +118,9 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
+  const menus = [sandboxed ? null : gitMenu, terminalMenu].filter(
+    (menu): menu is AppBarMenu => menu !== null,
+  );
 
   return (
     <>

@@ -10,7 +10,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
@@ -31,6 +31,8 @@ import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
+import { useThreadSandboxed } from "../../state/compute";
+import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
 import {
   ThreadDetailsContext,
   ThreadDetailsCost,
@@ -152,11 +154,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : null,
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+  const sandboxed = useThreadSandboxed(
+    props.isServerThread ? scopeThreadRef(props.environmentId, props.threadId) : null,
+  );
   // A task folder's plain project directory can sit inside someone else's repository.
   const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
+  // A sandboxed thread's changes are not in this machine's checkout, which is all git acts on here.
   const offersGit =
+    !sandboxed &&
     props.gitCwd !== null &&
     serverConfig !== undefined &&
     project !== null &&
@@ -359,6 +366,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
 
+              {density === "full" && !props.draftId ? (
+                <ThreadDetailsSandbox
+                  threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+                />
+              ) : null}
               {density === "full" && !props.draftId ? <ThreadDetailsImages /> : null}
               {density === "full" && !props.draftId && visible.sites ? (
                 <ThreadSitesPanel environmentId={props.environmentId} threadId={props.threadId} />

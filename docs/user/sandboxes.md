@@ -1,0 +1,71 @@
+# Sandboxes
+
+Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Threads run on their own machine until you choose otherwise, thread by thread.
+
+Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed and signed in on the machine that runs T3 Code.
+
+## Set up a sandbox
+
+You need administrator access to the environment for this part.
+
+1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the largest sandbox you allow, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
+2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
+3. Give the thread access to the new sandbox. Its folders must be below `/home/t3-job`, such as `/home/t3-job/project`.
+
+If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
+
+```bash
+sbx settings set browser.enabled false
+```
+
+What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
+
+## Move a thread into a sandbox
+
+1. Open **Sandbox…** from the thread's menu or the command palette.
+2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price.
+3. Start from the files already in the sandbox or from a commit, then choose **Use this sandbox**.
+
+A badge in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the badge to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
+
+Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
+
+## What is different in a sandbox
+
+- **Your machine's copy stays as it was.** The Files and Changes panels still show that copy, and Git actions and **Open in** are hidden until the thread returns.
+- **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
+- **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
+- **No rewind.** A thread in a sandbox can't go back to an earlier message.
+
+## Snapshots
+
+T3 Code saves snapshots of the sandbox's files as the thread works. A snapshot is what lets a thread move to another sandbox.
+
+Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Code lists the ones that stay behind. Files Git ignores aren't saved either. Very large new files need your approval first.
+
+Snapshots don't support submodules with content, repositories inside the project, or an unfinished merge.
+
+## Move or go back
+
+- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders.
+- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox, so push or copy what you want to keep first.
+
+Stop anything still running in the sandbox before you return.
+
+## What a thread may do
+
+Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
+
+A thread can also get access to a linked machine itself, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. Threads started by a thread with full access get the same access.
+
+## Watch use and cost
+
+Administrators see every sandbox under its machine in **Machines**, with its load, threads, running jobs, reservations, and when it last responded. This includes idle sandboxes and ones that stopped responding.
+
+A reservation counts toward the spending cap until you release it or it runs out. Settling a thread releases what it no longer uses, and a job that is still running counts until it ends.
+
+## If something doesn't work
+
+- **One of these folders can't be used**: choose folders below `/home/t3-job`.
+- **No running sandbox has room**: stop work in one, or create another. T3 Code never creates or pays for a sandbox by itself.
+- **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

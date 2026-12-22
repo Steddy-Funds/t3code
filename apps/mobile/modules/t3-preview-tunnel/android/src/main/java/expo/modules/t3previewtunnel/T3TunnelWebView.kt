@@ -8,6 +8,7 @@ import android.os.Looper
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.ProfileStore
@@ -18,6 +19,7 @@ import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.io.ByteArrayInputStream
 import kotlin.math.abs
 
 /**
@@ -63,6 +65,14 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
     webView.settings.javaScriptEnabled = true
     webView.settings.domStorageEnabled = true
     webView.webViewClient = object : WebViewClient() {
+      // The proxy takes loopback only, and these addresses name this device too.
+      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+        if (request.url.host in UNSPECIFIED_HOSTS) {
+          WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        } else {
+          null
+        }
+
       override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = report(true)
 
       override fun onPageFinished(view: WebView, url: String?) = report(false)
@@ -199,5 +209,6 @@ class T3TunnelWebView(context: Context, appContext: AppContext) : ExpoView(conte
 
   private companion object {
     const val SCROLL_STEP_DP = 24f
+    val UNSPECIFIED_HOSTS = setOf("0.0.0.0", "[::]", "::")
   }
 }

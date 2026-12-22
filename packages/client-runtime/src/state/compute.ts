@@ -1,0 +1,415 @@
+import {
+  type ComputeBinding,
+  type ComputeBindingStatus,
+  ComputeFailure,
+  ComputeFailureCode,
+  ComputeFailureReason,
+  type ComputeInventory,
+  type ComputeProvider,
+  type ComputeResources,
+  type ComputeReuseCost,
+  type ComputeTargetRef,
+  type EnvironmentId,
+  type ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { type M, msg, part, plural } from "gt-i18n";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import type * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { errorDisplayMessage } from "../errors/translatable.ts";
+import {
+  type EnvironmentRpcInput,
+  type EnvironmentUnaryRpcTag,
+  isLostTransportCause,
+} from "../rpc/client.ts";
+import { createCommandPermissions } from "./commandPermissions.ts";
+import { formatGiB } from "./machineFormat.ts";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  createGuardedEnvironmentRpcQueryAtomFamily,
+} from "./runtime.ts";
+
+const isComputeFailure = Schema.is(ComputeFailure);
+const carriesComputeFailure = Schema.is(
+  Schema.Struct({
+    _tag: Schema.Literals(["ComputeFailure", "TerminalComputeError"]),
+    code: ComputeFailureCode,
+    reason: Schema.optionalKey(ComputeFailureReason),
+  }),
+);
+const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
+
+/** The first attempt may have been applied, so only the same request id is safe to send again. */
+export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
+  if (isLostTransportCause(cause)) return true;
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return (
+    isComputeFailure(error) &&
+    (error.code === "outcome_unknown" || (error.code === "busy" && error.reason === "idempotency"))
+  );
+}
+
+/**
+ * Gives each request its id. One whose outcome is unknown keeps its id, so sending the same input
+ * again asks about the first attempt instead of creating, leasing or binding twice.
+ */
+export function createComputeRequestIds(newId: () => string) {
+  const unsettled = new Map<string, string>();
+  return {
+    idFor(key: string): string {
+      const id = unsettled.get(key) ?? newId();
+      unsettled.set(key, id);
+      return id;
+    },
+    settled(key: string, exit: Exit.Exit<unknown, unknown>) {
+      if (exit._tag === "Success" || !computeOutcomeUnknown(exit.cause)) unsettled.delete(key);
+    },
+  };
+}
+
+type WithoutRequestId<Input> = Input extends unknown ? Omit<Input, "clientRequestId"> : never;
+interface Target<Input> {
+  readonly environmentId: EnvironmentId;
+  readonly input: Input;
+}
+
+export function createComputeEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  options: { readonly newId: () => string },
+) {
+  const requestIds = createComputeRequestIds(options.newId);
+  const scheduler = createAtomCommandScheduler();
+
+  // No stream carries bindings, so an open thread rereads its own: an agent or another device can
+  // change it.
+  const binding = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:binding",
+    tag: WS_METHODS.computeBinding,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 20_000,
+  });
+  const targets = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:targets",
+    tag: WS_METHODS.computeList,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const grants = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:grants",
+    tag: WS_METHODS.computeGrants,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const snapshot = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:snapshot",
+    tag: WS_METHODS.computeSnapshot,
+    idleTtlMs: 0,
+  });
+  // Sandbox-wide data for administrators only, so nothing of it outlives the view.
+  const inventory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "compute:inventory",
+    tag: WS_METHODS.computeSubscribeInventory,
+    idleTtlMs: 0,
+  });
+
+  const command = <
+    TTag extends EnvironmentUnaryRpcTag,
+    Input extends EnvironmentRpcInput<TTag> & { readonly clientRequestId: string },
+  >(
+    tag: TTag,
+  ) => {
+    const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {
+      label: tag,
+      tag,
+      scheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          requestKey(environmentId, "threadId" in input ? input.threadId : tag),
+      },
+      onSettled: ({ environmentId, input }, registry) =>
+        Effect.sync(() => {
+          if (!("threadId" in input)) return;
+          const target = { environmentId, input: { threadId: input.threadId as ThreadId } };
+          registry.refresh(binding(target));
+          registry.refresh(targets(target));
+          if (tag === WS_METHODS.computeGrant || tag === WS_METHODS.computeRevoke)
+            registry.refresh(grants(target));
+        }),
+    });
+    type Request = Target<WithoutRequestId<Input>>;
+    const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
+      Effect.suspend(() => {
+        const key = requestKey(tag, environmentId, input);
+        return base
+          .run(registry, {
+            environmentId,
+            input: { ...input, clientRequestId: requestIds.idFor(key) } as unknown as Input,
+          })
+          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit))));
+      });
+    return { label: base.label, run, permissionAtom: base.permissionAtom };
+  };
+
+  return {
+    binding,
+    targets,
+    grants,
+    snapshot,
+    inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
+    /** Whether this connection administers sandboxes there: the inventory's own scopes. */
+    adminAtom: (environmentId: EnvironmentId | null) =>
+      createCommandPermissions(runtime, WS_METHODS.computeSubscribeInventory).permissionAtom(
+        environmentId,
+      ),
+    bind: command(WS_METHODS.computeBind),
+    unbind: command(WS_METHODS.computeUnbind),
+    replace: command(WS_METHODS.computeReplace),
+    capture: command(WS_METHODS.computeCapture),
+    create: command(WS_METHODS.computeCreate),
+    lease: command(WS_METHODS.computeLease),
+    release: command(WS_METHODS.computeRelease),
+    stop: command(WS_METHODS.computeStop),
+    grant: command(WS_METHODS.computeGrant),
+    revoke: command(WS_METHODS.computeRevoke),
+    setBudget: command(WS_METHODS.computeSetBudget),
+    configureAdapter: command(WS_METHODS.computeConfigureAdapter),
+  };
+}
+
+export const sameComputeTarget = (a: ComputeTargetRef, b: ComputeTargetRef) =>
+  a.targetId === b.targetId && a.generation === b.generation;
+
+export function computeProviderName(provider: ComputeProvider, resolve: M): string {
+  return provider === "sbx"
+    ? resolve(msg({ context: "product name" })`Docker Sandboxes`)
+    : resolve(msg({ context: "product name" })`Boat`);
+}
+
+/** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
+export function formatMicros(micros: number): string {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: micros > 0 && micros < 10_000 ? 6 : 2,
+  }).format(micros / 1_000_000);
+}
+
+/** What `ttlSeconds` costs at an hourly rate, rounded up as the server charges it. */
+export function computeCostMicros(hourlyMicros: number, ttlSeconds: number): number {
+  return Math.ceil((hourlyMicros * ttlSeconds) / 3600);
+}
+
+export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {
+  switch (cost.kind) {
+    case "included":
+      return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
+    case "metered":
+      return resolve(msg`${{ price: formatMicros(cost.hourlyMicros) }} an hour`);
+    case "unknown":
+      return resolve(msg("Cost unknown"));
+  }
+}
+
+export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
+  return resolve(
+    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: formatGiB(resources.memoryBytes) }} GB memory · ${{ disk: formatGiB(resources.diskBytes) }} GB disk`,
+  );
+}
+
+export function computeStateLabel(state: ComputeBinding["state"], resolve: M): string {
+  switch (state) {
+    case "preparing":
+      return resolve(msg({ context: "sandbox state" })`Preparing`);
+    case "bound":
+      return resolve(msg({ context: "sandbox state" })`Ready`);
+    case "blocked":
+      return resolve(msg({ context: "sandbox state" })`Blocked`);
+    case "replacing":
+      return resolve(msg({ context: "sandbox state, moving to another one" })`Moving`);
+    case "draining":
+      return resolve(msg({ context: "sandbox state, finishing its last work" })`Finishing`);
+  }
+}
+
+/** Files a snapshot leaves behind for their credential names. Git status does not miss them. */
+export function computeWithheldLabel(count: number, paths: readonly string[], resolve: M): string {
+  const named = paths.join(", ");
+  const rest = count - paths.length;
+  if (rest > 0)
+    return resolve(
+      msg`${{ count }} files with credentials stay behind: ${{ named }} and ${{ rest }} more`,
+    );
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} file with credentials stays behind: ${{ named }}`,
+        other: part`${{ count }} files with credentials stay behind: ${{ named }}`,
+      },
+    )}`,
+  );
+}
+
+export type ComputeAction = "capture" | "replace" | "unbind";
+
+/** What the server accepts for this binding; anything else is refused there with `stale_binding`. */
+export function computeActions(binding: ComputeBinding): ReadonlySet<ComputeAction> {
+  const actions = new Set<ComputeAction>(["unbind"]);
+  if (binding.state === "bound") actions.add("capture");
+  if ((binding.state === "bound" || binding.state === "blocked") && binding.snapshotDigest !== null)
+    actions.add("replace");
+  return actions;
+}
+
+/** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
+export const awaitBound = <E>(
+  registry: AtomRegistry.AtomRegistry,
+  binding: Atom.Atom<AsyncResult.AsyncResult<ComputeBindingStatus, E>>,
+): Promise<boolean> =>
+  Option.match(AsyncResult.value(registry.get(binding)), {
+    onSome: (known) => Promise.resolve(known.binding !== null),
+    onNone: () =>
+      Effect.runPromise(
+        AtomRegistry.getResult(registry, binding, { suspendOnWaiting: true }).pipe(
+          Effect.map((status) => status.binding !== null),
+          Effect.timeout("10 seconds"),
+        ),
+      ),
+  });
+
+/** Sandboxes an administrator could still approve: running, managed and reporting. */
+export function grantableTargets(
+  inventory: ComputeInventory | null,
+  granted: readonly ComputeTargetRef[],
+) {
+  return (inventory?.items ?? []).filter(
+    ({ target, stale }) =>
+      !stale &&
+      target.managed &&
+      target.status === "running" &&
+      !granted.some((other) => sameComputeTarget(other, target)),
+  );
+}
+
+/** Why a sandbox request failed and what to do next, in the active language. */
+export function computeFailureCopy(
+  { code, reason }: Pick<ComputeFailure, "code" | "reason">,
+  resolve: M,
+): string {
+  switch (code) {
+    case "denied":
+      switch (reason) {
+        case "grant":
+          return resolve(msg("This thread has no access to that sandbox. An admin can grant it."));
+        case "link":
+          return resolve(
+            msg("The link to that machine changed. Link it again in Settings, Connections."),
+          );
+        case "expired":
+          return resolve(msg("The access expired. An admin can grant it again."));
+        case "roots":
+          return resolve(
+            msg(
+              "One of these folders can’t be used. In a sandbox, pick folders below /home/t3-job.",
+            ),
+          );
+        case "generation":
+          return resolve(msg("That sandbox no longer exists."));
+        case "lease":
+          return resolve(msg("Another thread has reserved that sandbox."));
+        // A sandbox could open pages on that machine's desktop, so its server creates none.
+        case "provider":
+          return resolve(
+            msg(
+              "Docker Sandboxes can open a browser on that machine, so nothing was created. Run “sbx settings set browser.enabled false” there and try again.",
+            ),
+          );
+        case "policy":
+          return resolve(
+            msg("The thread is settled or its permissions changed. Reopen it and try again."),
+          );
+        default:
+          return resolve(msg("This connection or this thread isn’t allowed to do that."));
+      }
+    case "no_capacity":
+      switch (reason) {
+        case "stale_sample":
+          return resolve(msg("That sandbox stopped reporting."));
+        case "unknown_cost":
+          return resolve(msg("Nobody has confirmed what that sandbox costs."));
+        case "lease":
+          return resolve(msg("That sandbox has to be reserved first."));
+        case "quota":
+          return resolve(msg("That sandbox has too little CPU, memory or disk free."));
+        case "ttl":
+          return resolve(msg("That sandbox stops before then. Pick a shorter time."));
+        default:
+          return resolve(msg("No running sandbox has room."));
+      }
+    case "unavailable":
+      return reason === "storage"
+        ? resolve(msg("The server couldn’t read its sandbox records."))
+        : resolve(msg("The sandbox can’t be reached."));
+    case "unsupported_surface":
+      return reason === "unsupported_harness" ||
+        reason === "native_tools" ||
+        reason === "startup_reads"
+        ? resolve(msg("This agent can’t run in a sandbox. Switch the thread to Codex or Claude."))
+        : resolve(msg("That doesn’t work in a sandbox."));
+    case "stale_binding":
+      return resolve(msg("The thread’s sandbox changed meanwhile. Check it and try again."));
+    case "request_conflict":
+      return resolve(msg("Someone else changed this meanwhile. Check it and try again."));
+    case "budget_exceeded":
+      switch (reason) {
+        case "rate":
+          return resolve(msg("No price is set for this kind of sandbox."));
+        case "ttl":
+          return resolve(msg("That is longer than the budget allows."));
+        case "quota":
+          return resolve(msg("That is more CPU, memory or disk than the budget allows."));
+        default:
+          return resolve(msg("That would pass the spending cap."));
+      }
+    case "outcome_unknown":
+      return resolve(
+        msg("No answer came back, so it may have worked. Trying again checks the first request."),
+      );
+    case "snapshot_mismatch":
+      return resolve(msg("The snapshot no longer matches the files. Take a new one."));
+    case "approval_required":
+      return resolve(msg("This needs your approval first."));
+    case "busy":
+      return reason === "job"
+        ? resolve(msg("Something still runs in the sandbox. Stop it first."))
+        : reason === "lease"
+          ? resolve(msg("Threads still use that sandbox."))
+          : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+    case "not_found":
+      return resolve(msg("That no longer exists."));
+    case "invalid_request":
+      return resolve(msg("The server refused these values."));
+  }
+}
+
+/** The sandbox reason inside any error, or null when the error is about something else. */
+export function computeErrorCopy(error: unknown, resolve: M): string | null {
+  return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;
+}
+
+export function computeErrorMessage(error: unknown, resolve: M): string {
+  return (
+    computeErrorCopy(error, resolve) ??
+    errorDisplayMessage(error, resolve) ??
+    resolve(msg("The request failed."))
+  );
+}

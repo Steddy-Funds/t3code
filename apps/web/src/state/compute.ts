@@ -1,0 +1,109 @@
+import { useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT } from "gt-react";
+
+import { createThreadDialog } from "../components/chat/threadOverlayRetention";
+import { connectionAtomRuntime } from "../connection/runtime";
+import { randomUUID } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useEnvironmentIdentities } from "./environments";
+import { useLinkedEnvironments } from "./peerLinks";
+import { environmentSummaries } from "./presentation";
+import { useEnvironmentQueryData } from "./query";
+import { serverEnvironment } from "./server";
+
+export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
+  newId: randomUUID,
+});
+
+/** Whether `environmentId` runs threads in sandboxes. No server without it is ever asked. */
+export const computeSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.computeV1 ===
+      true,
+  ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
+);
+
+const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(computeSupportedAtom(environmentId)) &&
+      get(computeEnvironment.bind.permissionAtom(environmentId)),
+  ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
+);
+
+export const readCanUseSandbox = (environmentId: EnvironmentId) =>
+  appAtomRegistry.get(canUseSandboxAtom(environmentId));
+
+/** Whether this connection administers sandboxes there. */
+export const computeAdminAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(computeSupportedAtom(environmentId)) && get(computeEnvironment.adminAtom(environmentId)),
+  ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+);
+
+/** The servers whose sandbox hosts and spending limits this connection may change. */
+export const sandboxSettingsEnvironmentIdsAtom = Atom.make((get) =>
+  get(environmentSummaries.identitiesAtom).flatMap(({ environmentId }) =>
+    get(computeAdminAtom(environmentId)) &&
+    get(computeEnvironment.setBudget.permissionAtom(environmentId))
+      ? [environmentId]
+      : [],
+  ),
+).pipe(Atom.withLabel("compute:settings-environments"));
+
+/** Names the machine a sandbox runs on, which this client need not be connected to. */
+export function useSandboxHostName(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const linked = useLinkedEnvironments(environmentId);
+  const connected = useEnvironmentIdentities();
+  return (host: EnvironmentId) =>
+    connected.find((machine) => machine.environmentId === host)?.label ??
+    linked.get(host) ??
+    gt`Another machine`;
+}
+
+const threadSandboxedAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => {
+    const ref = parseScopedThreadKey(threadKey);
+    if (ref === null || !get(computeSupportedAtom(ref.environmentId))) return false;
+    const status = get(
+      computeEnvironment.binding({
+        environmentId: ref.environmentId,
+        input: { threadId: ref.threadId },
+      }),
+    );
+    // A failed reread keeps the last answer: a dropped connection never puts the thread back here.
+    return Option.exists(AsyncResult.value(status), ({ binding }) => binding !== null);
+  }).pipe(Atom.withLabel(`compute:sandboxed:${threadKey}`)),
+);
+
+/** Whether the thread works in a sandbox, as far as this client has heard. */
+export const readThreadSandboxed = (threadRef: ScopedThreadRef) =>
+  appAtomRegistry.get(threadSandboxedAtom(scopedThreadKey(threadRef)));
+
+/** `readThreadSandboxed`, after the server's first answer. Rejects when none comes. */
+export const confirmThreadSandboxed = async ({ environmentId, threadId }: ScopedThreadRef) =>
+  appAtomRegistry.get(computeSupportedAtom(environmentId)) &&
+  awaitBound(appAtomRegistry, computeEnvironment.binding({ environmentId, input: { threadId } }));
+
+/** `readThreadSandboxed`, kept current. False without a thread. */
+export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
+  useAtomValue(threadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
+
+/** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
+export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
+  const supported = useAtomValue(computeSupportedAtom(environmentId));
+  return useEnvironmentQueryData(
+    supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
+  );
+}
+
+export const sandboxDialog = createThreadDialog("compute:dialog-thread");
+export const openSandboxDialog = sandboxDialog.open;

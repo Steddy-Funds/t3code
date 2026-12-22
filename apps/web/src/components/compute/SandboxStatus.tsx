@@ -1,0 +1,126 @@
+import {
+  computeFailureCopy,
+  computeProviderName,
+  computeStateLabel,
+} from "@t3tools/client-runtime/state/compute";
+import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { BoxIcon } from "lucide-react";
+
+import {
+  openSandboxDialog,
+  useSandboxHostName,
+  useThreadCompute,
+  useThreadSandboxed,
+} from "~/state/compute";
+import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+interface BoundProps {
+  readonly threadRef: ScopedThreadRef;
+  readonly binding: ComputeBinding;
+  readonly name: ComputeBindingStatus["targetName"];
+}
+
+const needsAttention = (binding: ComputeBinding) =>
+  binding.state !== "bound" || binding.failure !== undefined;
+
+/** The header's mark on a thread that runs in a sandbox, and nothing on any other thread. */
+export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const status = useThreadCompute(threadRef);
+  return status?.binding ? (
+    <BoundBadge threadRef={threadRef} binding={status.binding} name={status.targetName} />
+  ) : null;
+}
+
+function BoundBadge({ threadRef, binding, name }: BoundProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
+  const attention = needsAttention(binding);
+  const state = computeStateLabel(binding.state, m);
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Badge
+          variant={attention ? "warning" : "info"}
+          size="sm"
+          render={<button type="button" onClick={() => openSandboxDialog(threadRef)} />}
+        />
+      }
+      label={
+        binding.failure
+          ? computeFailureCopy(binding.failure, m)
+          : gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m) }} on ${{ host }}`
+      }
+    >
+      <BoxIcon aria-hidden className="size-3" />
+      <span className="max-w-32 truncate">{name ?? gt`Sandbox`}</span>
+      {attention ? <span>· {state}</span> : null}
+    </SharedTooltipTrigger>
+  );
+}
+
+/** Above the files and changes of a sandboxed thread, which are read from its own machine. */
+export function SandboxCopyNote({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
+  return useThreadSandboxed(threadRef) ? (
+    <div className="shrink-0 p-2">
+      <Alert size="compact" variant="info">
+        <BoxIcon aria-hidden />
+        <AlertDescription>
+          <T>This is the main machine’s copy. The thread’s changes are in its sandbox.</T>
+        </AlertDescription>
+      </Alert>
+    </div>
+  ) : null;
+}
+
+/** Thread details: where the thread runs. Absent while it runs on its own machine. */
+export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const status = useThreadCompute(threadRef);
+  return status?.binding ? (
+    <SandboxSection threadRef={threadRef} binding={status.binding} name={status.targetName} />
+  ) : null;
+}
+
+function SandboxSection({ threadRef, binding, name }: BoundProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-sandbox-heading"
+      title={gt`Sandbox`}
+      actions={
+        <Button variant="ghost-muted" size="xs" onClick={() => openSandboxDialog(threadRef)}>
+          <T context="verb, change the sandbox">Manage</T>
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-1 px-2.5 text-xs">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium">{name ?? gt`Sandbox`}</span>
+          <Badge variant={needsAttention(binding) ? "warning" : "success"} size="sm">
+            {computeStateLabel(binding.state, m)}
+          </Badge>
+        </span>
+        <span className="text-muted-foreground wrap-anywhere">
+          {computeProviderName(binding.provider, m)} · {host}
+        </span>
+        {binding.roots.map((root) => (
+          <span key={root} className="font-mono text-muted-foreground wrap-anywhere">
+            {root}
+          </span>
+        ))}
+        {binding.failure ? (
+          <p role="status" className="text-error-foreground">
+            {computeFailureCopy(binding.failure, m)}
+          </p>
+        ) : null}
+      </div>
+    </ThreadDetailsSection>
+  );
+}

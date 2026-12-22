@@ -48,6 +48,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "sandbox"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -162,6 +163,8 @@ export interface ThreadActionMenuState {
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
+  /** The server runs threads in sandboxes and this client may read and change where. */
+  readonly canUseSandbox?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Undefined unless the server pauses for load and the lane is on. */
@@ -564,6 +567,7 @@ export function buildSidebarThreadMenuItems(
           },
         ]
       : []),
+    ...(state.canUseSandbox ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")) }] : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
       : []),
@@ -785,6 +789,9 @@ export function buildThreadActionMenuItems(
             disabled: state.isRunning,
           },
         ]
+      : []),
+    ...(state.canUseSandbox
+      ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")), icon: "box" }]
       : []),
     ...(state.canTurnIntoProject
       ? [

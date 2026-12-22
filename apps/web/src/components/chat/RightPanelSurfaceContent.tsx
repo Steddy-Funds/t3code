@@ -34,6 +34,7 @@ import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
+import { SandboxCopyNote } from "../compute/SandboxStatus";
 import { ThreadImagesPanel } from "./imageComments/ThreadImagesPanel";
 import {
   loadIssueDetailPanel,
@@ -150,6 +151,7 @@ export function RightPanelSurfaceContent(props: {
     case "diff":
       return (
         <Suspense fallback={null}>
+          <SandboxCopyNote threadRef={props.serverThreadRef} />
           <DiffPanel
             key={scopedThreadKey(threadRef)}
             mode="embedded"
@@ -350,6 +352,7 @@ export function RightPanelSurfaceContent(props: {
       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
       return (
         <Suspense fallback={null}>
+          {attachment ? null : <SandboxCopyNote threadRef={props.serverThreadRef} />}
           <FilePreviewPanel
             key={`${props.environmentId}:${
               attachment ? `attachment:${attachment.id}` : files.workspaceRoot

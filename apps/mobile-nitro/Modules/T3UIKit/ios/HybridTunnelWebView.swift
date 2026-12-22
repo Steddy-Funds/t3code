@@ -113,7 +113,7 @@ final class TunnelHostView: UIView, WKNavigationDelegate {
     self.environmentId = environmentId
     T3EnvironmentProxy.forEnvironment(environmentId).attach(self) { [weak self] port in
       self?.proxyPort = port
-      self?.attachWebView()
+      T3DeviceLoopback.compileRules { rules in self?.attachWebView(rules) }
     }
   }
 
@@ -125,11 +125,17 @@ final class TunnelHostView: UIView, WKNavigationDelegate {
     onAccessRequest.callAndForget(requestId)
   }
 
-  private func attachWebView() {
+  private func attachWebView(_ rules: WKContentRuleList?) {
     guard webView == nil, let proxyPort, let environmentId else { return }
+    guard let rules else {
+      onLoadError?.callAndForget(
+        TunnelLoadError(code: -1, description: "This webview cannot keep pages away from this device.", url: "", debug: "", cause: ""))
+      return
+    }
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = T3EnvironmentProxy.forEnvironment(environmentId)
       .store(proxyPort: proxyPort)
+    configuration.userContentController.add(rules)
     let webView = WKWebView(frame: bounds, configuration: configuration)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -452,8 +458,12 @@ enum T3Loopback {
   static func isLoopbackHost(_ host: String) -> Bool {
     let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     if host == "localhost" || host.hasSuffix(".localhost") { return true }
-    if let address = IPv4Address(host) { return address.rawValue.first == 127 }
-    if let address = IPv6Address(host) { return address.isLoopback }
+    // The unspecified addresses reach this device's servers just as loopback does.
+    let isLocal = { (address: IPv4Address) in address.rawValue.first == 127 || address == .any }
+    if let address = IPv4Address(host) { return isLocal(address) }
+    if let address = IPv6Address(host) {
+      return address.isLoopback || address == .any || address.asIPv4.map(isLocal) ?? false
+    }
     return false
   }
 

@@ -388,6 +388,13 @@ export function GrantForm({
           </SelectPopup>
         </Select>
       )}
+      {sandbox ? (
+        <p className="text-muted-foreground">
+          <T>
+            Threads in the same sandbox can change each other&apos;s files and running commands.
+          </T>
+        </p>
+      ) : null}
       {machineId === undefined ? null : (
         <>
           <RadioGroup

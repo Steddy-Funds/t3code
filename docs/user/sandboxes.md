@@ -92,6 +92,8 @@ Administrators see every sandbox under its machine in **Machines**, with its loa
 
 Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
 
+They can also read and change each other's files and running commands. Put work that must stay apart in separate sandboxes.
+
 A reservation counts toward the spending cap until you release it or it runs out. Settling a thread releases what it no longer uses, and a job that is still running counts until it ends.
 
 ## If something doesn't work

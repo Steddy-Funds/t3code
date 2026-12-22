@@ -238,6 +238,10 @@ export const ComputeChanges = Schema.Struct({
   truncated: Schema.Boolean,
   /** Changed files whose names can hold credentials. They stay in the sandbox. */
   withheld: NonNegativeInt,
+  /** Files the last save lacks. Whether they changed is not known. */
+  leftOut: Schema.optionalKey(NonNegativeInt),
+  /** The last save has none of the files whose names can hold credentials, and `withheld` is 0. */
+  withheldUnknown: Schema.optionalKey(Schema.Literal(true)),
   ...Seen,
 });
 export type ComputeChanges = typeof ComputeChanges.Type;

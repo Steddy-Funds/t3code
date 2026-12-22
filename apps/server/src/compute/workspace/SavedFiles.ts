@@ -74,6 +74,9 @@ const checked = (path: string) => {
   return path;
 };
 
+// A name may start with a colon.
+const listTree = ["--literal-pathspecs", "ls-tree", "-z", "--full-tree"];
+
 type Kind = ComputeFiles["entries"][number]["kind"];
 
 export async function savedFiles(save: Save, path: string): Promise<ComputeFiles> {
@@ -83,7 +86,7 @@ export async function savedFiles(save: Save, path: string): Promise<ComputeFiles
   const deleted = changed.filter(({ value }) => value.kind === "deleted");
   const tree = await writeTree(save, deleted);
   const found = new Map<string, Kind>();
-  const listed = ["ls-tree", "-z", "--full-tree", tree, ...(prefix ? ["--", prefix] : [])];
+  const listed = [...listTree, tree, ...(prefix ? ["--", prefix] : [])];
   for (const record of await gitRecords(listed, save.repository)) {
     const [, mode, type, name = ""] = /^(\d+) (\w+) \w+\t(.*)$/s.exec(record) ?? [];
     const kind = type !== "blob" ? "directory" : mode === "120000" ? "symlink" : "file";
@@ -117,7 +120,7 @@ async function read({ repository, commit, latest, blobs }: Save, path: string) {
   }
   const [record] =
     commit && !value
-      ? await gitRecords(["ls-tree", "-z", "--full-tree", commit, "--", path], repository)
+      ? await gitRecords([...listTree, commit, "--", path], repository)
       : [];
   const [, mode, id] = /^(\d+) blob (\w+)\t/.exec(record ?? "") ?? [];
   if (!id) throw failure("not_found", "workspace");

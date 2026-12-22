@@ -328,7 +328,14 @@ const make = Effect.gen(function* () {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) {
     const start = (yield* storage(store.workspaces.get(from.workspaceId)))?.value.startCommit;
-    if (!("request" in from)) return yield* fromSave(from, (save) => savedChanges(save, start));
+    if (!("request" in from)) {
+      const found = yield* fromSave(from, (save) => savedChanges(save, start));
+      return {
+        ...found,
+        ...(from.leftOut && { leftOut: from.leftOut.count }),
+        ...(from.withheldCount > 0 && { withheldUnknown: true as const }),
+      };
+    }
     const result = yield* from.request({ kind: "changes", ...(start && { start }) });
     if (result.kind !== "changes") return yield* failure("unavailable", "protocol");
     return result.changes;

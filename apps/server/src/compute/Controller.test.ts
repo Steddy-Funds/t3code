@@ -2435,19 +2435,26 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.notProperty(yield* shown, "savedAtMs");
     state.unknown = true;
     assert.deepInclude(yield* shown, { content: "a/b.ts", savedAtMs: now });
+    const outside = { threadId, bindingRevision, path: "../attachments/a.txt" };
+    assert.equal((yield* service.file(admin, outside).pipe(Effect.flip)).code, "denied");
     assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     // Whoever reads an ended child's work is content with what was saved.
     assert.equal((yield* service.bringCommits(owner, { ...work, orSaved: true })).savedAtMs, now);
     state.unknown = false;
+    // The sandbox runs and says what is wrong, which an old save would hide.
+    state.refuses = failure("unavailable", "workspace");
+    assert.equal((yield* shown.pipe(Effect.flip)).reason, "workspace");
+    state.refuses = null;
+    for (const { value, version } of yield* store.grants.forThread(threadId))
+      if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
+        yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
+    assert.equal((yield* shown).savedAtMs, now);
 
     const old = (yield* store.targets.get(docker.targetId))!;
     const stopped = { ...old.value, status: "stopped" as const };
     yield* store.targets.replace(stopped, old.version);
     state.targets = [stopped, boat];
-    for (const { value, version } of yield* store.grants.forThread(threadId))
-      if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
-        yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     assert.equal((yield* shown).savedAtMs, now);
     state.fail = true;

@@ -7,7 +7,7 @@ import * as NodeStream from "node:stream";
 
 import { failure } from "../Core.ts";
 import { sensitiveName } from "../worker/Files.ts";
-import { git, gitLine, gitRecords, gitUntil, runTo, withIndex, type GitOptions } from "./Git.ts";
+import { git, gitLine, gitUntil, runTo, withIndex, type GitOptions } from "./Git.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 
 const fileLimit = 2000;
@@ -39,14 +39,28 @@ const kinds: Record<string, ComputeChangedFile["change"]> = {
   R: "renamed",
 };
 
+/** One character per byte of a name, since not every name is UTF-8. */
+const readNames = async (args: readonly string[], options: GitOptions) =>
+  ((await git(args, options))?.toString("latin1") ?? "").split("\0").filter((name) => name !== "");
+const readable = (name: string) => Buffer.from(name, "latin1").toString("utf8");
+
+function excluding(name: string) {
+  const path = readable(name);
+  if (Buffer.from(path).toString("latin1") === name) return [`:(top,exclude,literal)${path}`];
+  // An argument is always UTF-8, so only a pattern can stand for the other bytes.
+  const pattern = name.replace(/[*?[\\]/g, "\\$&").replace(/[^ -~]/g, "[! -~]");
+  return [`:(top,exclude,glob)${pattern}`, `:(top,exclude,glob)${pattern}/**`];
+}
+
 /** Reads `--raw --numstat -z`: every file's status first, then every file's lines. */
 function changedFiles(records: readonly string[]) {
   const files: ComputeChangedFile[] = [];
   let at = 0;
   while (records[at]?.startsWith(":")) {
     const change = kinds[records[at++]?.split(" ").at(-1)?.[0] ?? ""] ?? "modified";
-    const first = records[at++] ?? "";
-    const renamed = change === "renamed" && { path: records[at++] ?? "", previousPath: first };
+    const next = () => readable(records[at++] ?? "");
+    const first = next();
+    const renamed = change === "renamed" && { path: next(), previousPath: first };
     files.push({ path: first, ...renamed, change, additions: null, deletions: null });
   }
   return files.map((file) => {
@@ -93,7 +107,7 @@ async function compare(options: GitOptions, start: string, to?: string): Promise
   // Older saves leave it behind once a thread has many commits, and so does what starts from one.
   if (!here) throw failure("not_found", "expired");
   const between = [start, ...(to ? [to] : [])];
-  const names = await gitRecords(
+  const names = await readNames(
     [...diff, "--no-renames", "--name-only", "-z", ...between],
     options,
   );
@@ -110,10 +124,10 @@ async function compare(options: GitOptions, start: string, to?: string): Promise
     ...between,
     "--",
     ":/",
-    ...[...folders].map((path) => `:(top,exclude,literal)${path}`),
+    ...[...folders].flatMap(excluding),
   ];
   const files = changedFiles(
-    await gitRecords([...diff, "--raw", "--numstat", "-z", ...range], options),
+    await readNames([...diff, "--raw", "--numstat", "-z", ...range], options),
   );
   const { patch, truncated } = await readPatch([...diff, "--patch", ...range], options);
   return {
@@ -137,7 +151,7 @@ export async function workspaceChanges(repository: GitOptions, from?: string) {
       allow: [1, 128],
     }));
   if (!start) throw failure("unsupported_surface", "workspace");
-  const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
+  const others = await readNames(["ls-files", "-z", "--others", "--exclude-standard"], options);
   // A folder is another repository.
   const added = others.filter((path) => !path.endsWith("/") && validPath(path));
   if (!added.length) return compare(options, start);
@@ -154,7 +168,10 @@ export async function workspaceChanges(repository: GitOptions, from?: string) {
     await asUser("cp", "--", NodePath.resolve(cwd, own), index);
     const copy = withIndex(options, index);
     const lines = added.slice(0, fileLimit).map((path) => `100644 ${start}\t${path}\0`);
-    await git(["update-index", "-z", "--index-info"], { ...copy, input: lines.join("") });
+    await git(["update-index", "-z", "--index-info"], {
+      ...copy,
+      input: Buffer.from(lines.join(""), "latin1"),
+    });
     const found = await compare(copy, start);
     return { ...found, truncated: found.truncated || added.length > fileLimit };
   } finally {

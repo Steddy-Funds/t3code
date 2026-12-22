@@ -789,7 +789,12 @@ export function computeFilesNote(
 
 /** What the list of changes leaves out, or null when it is complete. */
 export function computeChangesGaps(
-  { truncated, withheld }: Pick<ComputeChanges, "truncated" | "withheld">,
+  {
+    truncated,
+    withheld,
+    leftOut = 0,
+    withheldUnknown,
+  }: Pick<ComputeChanges, "truncated" | "withheld" | "leftOut" | "withheldUnknown">,
   resolve: M,
 ): string | null {
   const gaps = [
@@ -806,6 +811,22 @@ export function computeChangesGaps(
             )}`,
           ),
         ]
+      : []),
+    ...(leftOut > 0
+      ? [
+          resolve(
+            msg`${plural(
+              { leftOut },
+              {
+                one: part`${{ leftOut }} file isn’t in the last save, so it isn’t compared.`,
+                other: part`${{ leftOut }} files aren’t in the last save, so they aren’t compared.`,
+              },
+            )}`,
+          ),
+        ]
+      : []),
+    ...(withheldUnknown
+      ? [resolve(msg("Files with credentials aren’t in the last save, so they aren’t compared."))]
       : []),
   ];
   return gaps.length > 0 ? gaps.join(" ") : null;
@@ -1112,7 +1133,9 @@ export function computeFailureCopy(
           return resolve(msg("No running sandbox has room."));
       }
     case "unavailable":
-      return resolve(msg("The sandbox can’t be reached."));
+      return reason === "workspace"
+        ? resolve(msg("Something went wrong in the sandbox. Try again."))
+        : resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
       return reason === "native_tools" || reason === "startup_reads"

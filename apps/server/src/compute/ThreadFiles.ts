@@ -5,7 +5,25 @@ import * as Effect from "effect/Effect";
 import type { ComputeActor, ComputeWorkspacePort } from "./ComputePorts.ts";
 import { failure, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { validPath } from "./workspace/Policy.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+
+/** Whether the sandbox stays shut to this thread, so that only its last save is left to show. */
+const isShut = ({ code, reason }: ComputeFailure) => {
+  switch (code) {
+    case "unavailable":
+      // The sandbox answered with `workspace`: what went wrong there says more than an old save.
+      return reason !== "storage" && reason !== "workspace";
+    case "denied":
+      return reason === "grant";
+    case "no_capacity":
+      return reason === "lease" || reason === "unknown_cost";
+    case "budget_exceeded":
+      return reason === "rate";
+    default:
+      return false;
+  }
+};
 
 /** Reads of a thread's own files. None of them waits for a save or takes part in one. */
 export function threadFiles(ports: ControllerPorts) {
@@ -33,30 +51,37 @@ export function threadFiles(ports: ControllerPorts) {
       return { ...(yield* read(value, root)), savedAtMs };
     });
     if (bound.state !== "bound" || (yield* isGone(store, bound))) return yield* saved;
-    const binding = yield* checkBound(ports, authority, bindingRevision);
-    const access = workspaceAccess(ports, actor, authority, binding, "read");
-    return yield* read(access, root).pipe(
+    return yield* checkBound(ports, authority, bindingRevision).pipe(
+      Effect.flatMap((binding) =>
+        read(workspaceAccess(ports, actor, authority, binding, "read"), root),
+      ),
+      // Without a save, why the sandbox can't be read says more.
       Effect.catchIf(
-        (error) => error.code === "unavailable" && error.reason !== "storage",
-        // Without a save, why the sandbox can't be read says more.
-        (error) => (bound.snapshotDigest ? saved : Effect.fail(error)),
+        (error) => bound.snapshotDigest !== null && isShut(error),
+        () => saved,
       ),
     );
   });
 
   /** An agent names its files from the sandbox's root. */
-  const within = (root: string, path: string) =>
-    path === root ? "" : (workspaceRelativeFilePath(path, root) ?? path);
+  const within = (root: string, path: string) => {
+    const at = path === root ? "" : (workspaceRelativeFilePath(path, root) ?? path);
+    return at === "" || validPath(at) ? Effect.succeed(at) : failure("denied", "roots");
+  };
 
   return {
     files: Effect.fn("ComputeService.files")(
       (actor: ComputeActor, input: ComputeFilesInput) =>
-        view(actor, input, (from, root) => workspaces.files(from, within(root, input.path))),
+        view(actor, input, (from, root) =>
+          Effect.flatMap(within(root, input.path), (path) => workspaces.files(from, path)),
+        ),
       publicResult,
     ),
     file: Effect.fn("ComputeService.file")(
       (actor: ComputeActor, input: ComputeFilesInput) =>
-        view(actor, input, (from, root) => workspaces.file(from, within(root, input.path))),
+        view(actor, input, (from, root) =>
+          Effect.flatMap(within(root, input.path), (path) => workspaces.file(from, path)),
+        ),
       publicResult,
     ),
     changes: Effect.fn("ComputeService.changes")(

@@ -651,6 +651,7 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
       const workspaces = yield* ComputeWorkspaces;
       write(root, "same.txt", "changed\r\n");
       git(root, "mv", "both.txt", "renamed.txt");
+      write(root, ":odd/name.md", "odd\n");
       commitAll(root, "the agent's own commit");
       NodeFS.rmSync(NodePath.join(root, "folder/only.md"));
       write(root, "new/änderung.md", "one\ntwo\n");
@@ -667,6 +668,7 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
         assert.sameDeepMembers(
           [...files],
           [
+            { path: ":odd/name.md", change: "added", additions: 1, deletions: 0 },
             { path: "folder/only.md", change: "deleted", additions: 0, deletions: 1 },
             { path: "generated.txt", change: "added", additions: 20_000, deletions: 0 },
             { path: "link.md", change: "added", additions: 1, deletions: 0 },
@@ -693,6 +695,8 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
         const top = yield* names("");
         assert.includeMembers(top, ["directory new", "file same.txt", "symlink link.md"]);
         assert.notIncludeMembers(top, ["directory folder", "file both.txt", "file .env"]);
+        assert.deepEqual(yield* names(":odd"), ["file name.md"]);
+        assert.strictEqual((yield* workspaces.file(from, ":odd/name.md")).content, "odd\n");
         const inner = yield* names("new");
         assert.include(inner, "file änderung.md");
         assert.notInclude(inner, "file .env.local");
@@ -705,8 +709,22 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
         assert.strictEqual((yield* read("both.txt").pipe(Effect.flip)).code, "not_found");
       }
       assert.strictEqual((yield* workspaces.changes(access)).withheld, 2);
+      assert.isTrue((yield* workspaces.changes(saved)).withheldUnknown);
       assert.deepStrictEqual((yield* workspaces.files(access, "new/keys")).entries, []);
       assert.strictEqual(status(root), before);
+      // Not every name is UTF-8.
+      const odd = (name: string) => Buffer.from(`${root}/new/${name}`, "latin1");
+      NodeFS.mkdirSync(odd("\xff/.ssh"), { recursive: true });
+      NodeFS.writeFileSync(odd("\xff/.ssh/key"), "stays\n");
+      NodeFS.writeFileSync(odd("\xff/[a]*.md"), "odd\n");
+      const all = yield* workspaces.changes(access);
+      assert.include(
+        all.files.map(({ path }) => path),
+        "new/\ufffd/[a]*.md",
+      );
+      assert.strictEqual(all.withheld, 3);
+      assert.notInclude(all.patch, "stays");
+      NodeFS.renameSync(odd("\xff"), NodePath.join(dir, "odd"));
       NodeFS.symlinkSync("new/.env.local", NodePath.join(root, "trick.md"));
       const trick = yield* workspaces.file(access, "trick.md").pipe(Effect.flip);
       assert.strictEqual(trick.code, "denied");

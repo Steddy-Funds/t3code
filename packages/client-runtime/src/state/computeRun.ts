@@ -251,6 +251,7 @@ function grantLabel(
       return sameComputeTarget(scope.target, own) ? null : resolve(msg("Use another sandbox"));
     case "raw": {
       const machine = scope.target.name;
+      if (scope.deploy) return resolve(msg`Put files on ${{ machine }}`);
       if (scope.operations.includes("exec")) return resolve(msg`Run commands on ${{ machine }}`);
       return scope.operations.includes("write")
         ? resolve(msg`Read and change files on ${{ machine }}`)

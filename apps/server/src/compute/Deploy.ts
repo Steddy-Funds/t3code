@@ -90,7 +90,9 @@ export function deployments(
     if (!named) return yield* failure("not_found", "link");
     const target = yield* policy.machineTarget(named.environmentId);
     if (!target) return yield* failure("not_found", "link");
-    const covering = (covers: (scope: Extract<ComputeGrant["scope"], { kind: "raw" }>) => boolean) =>
+    const covering = (
+      covers: (scope: Extract<ComputeGrant["scope"], { kind: "raw" }>) => boolean,
+    ) =>
       grants.findLast(
         ({ scope }) =>
           scope.kind === "raw" && scope.target.targetId === target.targetId && covers(scope),

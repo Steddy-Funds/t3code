@@ -91,7 +91,7 @@ const makeRoot = (account: JobAccount, roots: readonly string[], path: string) =
     catch: (error) => (isFailure(error) ? error : failure("denied", "roots")),
   });
 
-type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;
+type ProcessCommand = Extract<ComputeWorkerCommand, { kind: "dispatch"; jobId: ComputeJobId }>;
 
 interface Job {
   readonly marker: string;

@@ -170,9 +170,45 @@ function explain(failure: Refused) {
   }
 }
 
+/** A request for a machine. One to deploy there is checked on that machine before the user sees it. */
+function explainAsk(failure: Refused) {
+  switch (`${failure.code} ${failure.reason}`) {
+    case "denied policy":
+      return forAgent(
+        "Only a top-level thread with full access can get a machine. In Auto and Auto-accept edits it can ask for `deploy`, which only puts files there and runs one command. Do the rest in a thread with full access, or tell the user.",
+      );
+    case "invalid_request grant":
+      return forAgent(
+        "This thread needs no permission to put files there. Call compute_deploy. Ask for `deploy` only if a command has to run there after it.",
+      );
+    case "invalid_request roots":
+      return forAgent(
+        "Name the folders as absolute paths. Folders that hold logins, such as .ssh, can't be given. `deploy` takes exactly one folder, by its full path or from ~/, and access `run`. That folder can't be one for settings either, such as .config, or one whose programs start by themselves.",
+      );
+    case "busy roots":
+      return forAgent(
+        "The user was not asked. That folder holds files that compute_deploy did not put there, and T3 does not replace them. Ask for a folder that does not exist yet.",
+      );
+    case "not_found link":
+    case "unavailable storage":
+      return null;
+    default:
+      return explainDeploy(failure);
+  }
+}
+
 /** Two places take part in a delivery, so these say which one it was. */
 function explainDeploy({ code, reason }: Refused) {
   switch (`${code} ${reason}`) {
+    case "approval_required grant":
+      return forAgent(
+        "In this thread's mode the user has to allow each folder first, and nothing was changed. Call request_machine_access with this machine, the folder in `folders`, access `run` and `deploy`. If a program has to be started or restarted after each copy, name that command in `deploy`. Call compute_deploy again once the user has said yes.",
+      );
+    case "outcome_unknown undefined":
+    case "outcome_unknown idempotency":
+      return forAgent(
+        "The files are there, but no answer came back from the command, so it may have run. Call again with the same clientRequestId: that copies nothing, and says what became of it.",
+      );
     case "unsupported_surface protocol":
       return forUser(
         "T3 Code on that machine, or on the one that runs the sandbox, is too old for this. The user has to update it.",
@@ -266,7 +302,12 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
 function message(tool: string, failure: Refused, mode?: Mode) {
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
-  const own = tool === "compute_deploy" ? explainDeploy(failure) : null;
+  const own =
+    tool === "compute_deploy"
+      ? explainDeploy(failure)
+      : tool === "request_machine_access"
+        ? explainAsk(failure)
+        : null;
   const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   if (!stop) return what;
   if (outside.has(tool))
@@ -275,6 +316,12 @@ function message(tool: string, failure: Refused, mode?: Mode) {
     ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;
 }
+
+/** Why the command that was approved with a deploy did not run. */
+export const notStarted = ({ code, reason }: Refused) =>
+  code === "denied"
+    ? "The files are there, but the command did not run: the user's permission has ended. If it still has to run, ask again with request_machine_access, then deploy with a new clientRequestId."
+    : `The files are there, but that machine did not run the command (${code}${reason ? ` ${reason}` : ""}). To try again, deploy with a new clientRequestId.`;
 
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
 export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({

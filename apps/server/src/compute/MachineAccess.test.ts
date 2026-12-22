@@ -326,7 +326,7 @@ const setup = Effect.gen(function* () {
   ) =>
     answerMachine(threads, use, actor, {
       threadId,
-      clientRequestId: `answer ${choice}`,
+      clientRequestId: `answer ${choice} ${turnItemId}`,
       turnItemId,
       answer: choice,
     });
@@ -510,7 +510,14 @@ it.live("deploys for the user's own thread while it has full access, and for no 
     const bindingRevision = yield* enterSandbox;
     const folder = NodePath.join(home, "apps", "notes");
     const deploy = (machine = "workshop", to = folder) =>
-      service.deploy(agent, { threadId, bindingRevision, machine, path: "app.js", folder: to });
+      service.deploy(agent, {
+        threadId,
+        bindingRevision,
+        clientRequestId: "deploy",
+        machine,
+        path: "app.js",
+        folder: to,
+      });
     const refusal = (...input: Parameters<typeof deploy>) =>
       deploy(...input).pipe(
         Effect.flip,
@@ -550,14 +557,14 @@ it.live("deploys for the user's own thread while it has full access, and for no 
         .pipe(Effect.orDie, Effect.asVoid);
     yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(folder, "app.js"), "the last"));
     sending.unpacked = mode("auto");
-    assert.match(yield* refusal(), /^denied /);
+    assert.equal(yield* refusal(), "approval_required grant");
     assert.equal(yield* read(), "the last");
     assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
     sending.unpacked = Effect.void;
     yield* mode("full-access", "again");
     yield* Effect.promise(() => NodeFSP.rm(folder, { recursive: true }));
     sending.first = mode("auto", "again");
-    assert.match(yield* refusal(), /^denied /);
+    assert.equal(yield* refusal(), "approval_required grant");
     assert.isFalse(NodeFS.existsSync(folder));
     sending.first = Effect.void;
     yield* mode("full-access", "at last");
@@ -572,5 +579,140 @@ it.live("deploys for the user's own thread while it has full access, and for no 
     });
     assert.match(yield* refusal(), /^denied /);
     assert.isFalse(NodeFS.existsSync(folder));
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("deploys in Auto to the one folder and with the one command an administrator allowed", () =>
+  Effect.gen(function* () {
+    const { answer, ask, cards, enterSandbox, home, live, service, store, threads, told } =
+      yield* setup;
+    const bindingRevision = yield* enterSandbox;
+    const folder = NodePath.join(home, "apps", "notes");
+    const mode = (runtimeMode: "auto" | "approval-required", time: string) =>
+      threads.dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make(`mode ${time}`),
+        threadId,
+        runtimeMode,
+      });
+    yield* mode("auto", "first");
+    const deploy = (clientRequestId: string, to = "~/apps/notes") =>
+      service.deploy(agent, {
+        threadId,
+        bindingRevision,
+        clientRequestId,
+        machine: "workshop",
+        path: "app.js",
+        folder: to,
+      });
+    const refusal = <A>(effect: Effect.Effect<A, ComputeFailure>) =>
+      effect.pipe(
+        Effect.flip,
+        Effect.map(({ code, reason }) => `${code} ${reason}`),
+      );
+    const allow = (id: string, command: string) =>
+      Effect.gen(function* () {
+        yield* ask(id, { folders: ["~/apps/notes"], deploy: { command } });
+        const card = (yield* cards).at(-1)!;
+        assert.deepEqual(card.request.folders, [folder]);
+        assert.equal((yield* answer(member, card.id, "allow").pipe(Effect.flip)).code, "denied");
+        yield* answer(administrator, card.id, "allow");
+        assert.include((yield* told).at(-1), command);
+        return (yield* live).at(-1)!;
+      });
+    assert.equal(yield* refusal(deploy("early")), "approval_required grant");
+    assert.equal(
+      yield* refusal(ask("hidden", { folders: ["~/.config/app"], deploy: {} })),
+      "invalid_request roots",
+    );
+    yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(home, "own")));
+    yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(home, "own", "file"), "mine"));
+    assert.equal(
+      yield* refusal(ask("taken", { folders: ["~/own"], deploy: {} })),
+      "busy roots",
+    );
+
+    yield* allow("once", "echo run >> ../runs; mkfifo ../ends; cat app.js");
+    const runs = () => NodeFS.readFileSync(NodePath.join(home, "apps", "runs"), "utf8");
+    const first = yield* deploy("one");
+    assert.deepInclude(first, { machine: "Workshop", folder, files: 1 });
+    assert.equal(first.output?.stdout, "built");
+    // The same call again, as after a lost answer.
+    const again = yield* deploy("one");
+    assert.equal(again.job?.jobId, first.job?.jobId);
+    assert.isUndefined(again.files);
+    assert.equal(runs(), "run\n");
+    yield* deploy("two", folder);
+    assert.equal(runs(), "run\nrun\n");
+
+    assert.equal(yield* refusal(deploy("other", "~/apps/other")), "approval_required grant");
+    const target = (yield* service.machines(agent, { threadId }))[0]?.access?.target;
+    assert.isDefined(target);
+    for (const operation of [
+      { kind: "exec" as const, cwd: folder, command: "true" },
+      { kind: "read" as const, path: NodePath.join(folder, "app.js") },
+    ])
+      assert.equal(
+        yield* refusal(
+          service.dispatch(agent, {
+            threadId,
+            bindingRevision,
+            clientRequestId: operation.kind,
+            target,
+            operation,
+          }),
+        ),
+        "denied grant",
+      );
+    yield* mode("approval-required", "supervised");
+    assert.equal(yield* refusal(deploy("supervised")), "denied grant");
+    yield* mode("auto", "back");
+
+    const child = ThreadId.make("thread:child");
+    yield* threads.dispatch({
+      type: "thread.create",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("create child"),
+      threadId: child,
+      projectId: ProjectId.make("project"),
+      title: "Child",
+      modelSelection,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    yield* store.delegations.insert({
+      threadId: child,
+      parentThreadId: threadId,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      inheritedGrantIds: (yield* live).map(({ grantId }) => grantId),
+      createdAtMs: 1,
+    });
+    const { grants } = yield* service.authority({ kind: "t3", threadId: child }, { threadId: child });
+    assert.deepEqual(
+      grants.filter(({ scope }) => scope.kind === "raw"),
+      [],
+    );
+
+    // Another command for the same folder takes the place of the first, and ends with its grant.
+    const { grantId } = yield* allow("long", "exec sleep 600 > ../ends");
+    const running = yield* deploy("three").pipe(Effect.forkScoped);
+    const ended = yield* Effect.promise(() => {
+      const ends = NodePath.join(home, "apps", "ends");
+      return NodeFSP.open(ends, "r").then((file) => ({ closed: file.readFile("utf8") }));
+    });
+    yield* service.revoke(administrator, {
+      threadId,
+      clientRequestId: "revoke",
+      grantId,
+      expectedRevision: 1,
+    });
+    assert.equal(yield* Effect.promise(() => ended.closed), "");
+    const { job } = yield* Fiber.join(running);
+    assert.notEqual(job?.state, "running");
+    assert.equal(runs(), "run\nrun\n");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

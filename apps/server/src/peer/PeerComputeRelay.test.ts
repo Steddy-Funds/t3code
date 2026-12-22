@@ -209,6 +209,24 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
       const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
       const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
       assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
+      // Nor that it holds to the right to fill one folder, which it could take for another one.
+      const deploys: ComputeAuthority = {
+        ...authority,
+        runtimeMode: "auto",
+        grants: authority.grants.map((grant) => ({
+          ...grant,
+          scope: {
+            kind: "raw",
+            target,
+            roots: ["/work"],
+            operations: ["read"],
+            deploy: { command: "make" },
+          },
+        })),
+      };
+      const filling = yield* relay.raw(deploys, target);
+      const refused = yield* filling.request(request).pipe(Effect.flip);
+      assert.equal(`${refused.code} ${refused.reason}`, "unsupported_surface protocol");
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
       const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
         HttpClientRequest.setHeader("authorization", `Bearer ${token}`),

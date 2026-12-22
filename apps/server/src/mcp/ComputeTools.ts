@@ -34,13 +34,16 @@ type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
 const isFull = ({ runtimeMode, interactionMode }: ComputeAuthority) =>
   runtimeMode === "full-access" && interactionMode === "default";
 
+/** Gives more on a machine than to fill one folder there. */
+const isRaw = ({ scope }: ComputeGrant) => scope.kind === "raw" && !scope.deploy;
+
 /** The raw machines an ancestor can use, now or after its user changes its mode back. */
 const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
   service: ComputeService["Service"],
   threadId: ThreadId,
   live: readonly ComputeGrant[],
 ) {
-  const raw = live.filter(({ scope }) => scope.kind === "raw");
+  const raw = live.filter(isRaw);
   if (!raw.length) return raw;
   const authority = yield* service.authority({ kind: "thread", threadId }, { threadId }).pipe(
     Effect.catchIf(
@@ -104,7 +107,7 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     return { compute: grants.length ? "granted" : "restricted" };
   if (!grants.length) return {};
   if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
-  return isFull(authority) && grants.every(({ scope }) => scope.kind !== "raw")
+  return isFull(authority) && !grants.some(isRaw)
     ? { compute: "open" }
     : { compute: "granted" };
 }, publicResult);

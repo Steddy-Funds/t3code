@@ -76,6 +76,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     sandboxName,
     hostName,
     machines,
+    machinesForDeploy,
   } = context;
   const location = {
     provider: binding.provider,
@@ -98,7 +99,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
-      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes. To put what you built on one of them, call compute_deploy: it needs no request."
+      ? machinesForDeploy
+        ? "`machines` below are the user's own, outside this sandbox. In this thread's mode you can only put files on them, and only in a folder the user allows: call request_machine_access with `deploy` for that folder, then compute_deploy once they said yes. Go on with the rest until the answer comes."
+        : "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. If its `access` has `deploy`, you can only fill that one folder, with compute_deploy. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes. To put what you built on one of them, call compute_deploy: it needs no request."
       : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),

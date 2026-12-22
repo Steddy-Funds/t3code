@@ -135,7 +135,11 @@ function GrantRow({
   const level =
     scope.kind !== "raw"
       ? null
-      : scope.operations.includes("exec")
+      : scope.deploy
+        ? scope.deploy.command === undefined
+          ? gt`Puts files in one folder, runs nothing`
+          : gt`Puts files in one folder and runs one command there`
+        : scope.operations.includes("exec")
         ? gt`Runs commands on the whole machine`
         : scope.operations.includes("write")
           ? gt`Reads and changes files, runs nothing`
@@ -171,6 +175,11 @@ function GrantRow({
             {scope.roots.join(", ")}
           </span>
         )}
+        {scope.kind === "raw" && scope.deploy?.command !== undefined ? (
+          <span dir="ltr" className="font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+            {scope.deploy.command}
+          </span>
+        ) : null}
         {scope.kind === "sandbox" && scope.skills ? (
           <span className="text-xs wrap-anywhere">
             {gt`Skills from ${{ repository: scope.skills.repository }} at ${{ commit: scope.skills.commit.slice(0, 10) }}: ${{ skills: scope.skills.selection.join(", ") }}`}

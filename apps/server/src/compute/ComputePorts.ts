@@ -38,7 +38,6 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
-  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";

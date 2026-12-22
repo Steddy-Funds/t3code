@@ -16121,6 +16121,8 @@
   "89fd0463e36ccf8e": "Os comandos e as alterações de arquivos do agente e os terminais desta thread passam para o sandbox. A conversa fica aqui.",
   "6e5a9f37b20607ca": "Pastas",
   "61293d1ce81a6d8c": "Usar este sandbox",
+  "d1801683ffd775f0": "Reconectando ao sandbox. A thread pode mudar assim que ele responder.",
+  "3d8642d7573b6041": "Reconectando ao sandbox. A thread pode mudar assim que ele responder.",
   "151a025ec193075e": ["Tentativa anterior, ", ["time"]],
   "edc384b3e5fab116": [
     "Estes são os arquivos de ",

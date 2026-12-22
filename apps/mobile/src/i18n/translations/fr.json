@@ -16191,6 +16191,8 @@
   "89fd0463e36ccf8e": "Les commandes et modifications de fichiers de l’agent ainsi que les terminaux de ce fil passent dans le bac à sable. La conversation reste ici.",
   "6e5a9f37b20607ca": "Dossiers",
   "61293d1ce81a6d8c": "Utiliser ce bac à sable",
+  "d1801683ffd775f0": "Reconnexion au bac à sable. Le fil pourra changer dès qu’il répondra.",
+  "3d8642d7573b6041": "Reconnexion au bac à sable. Le fil pourra changer dès qu’il répondra.",
   "151a025ec193075e": ["Tentative précédente, ", ["time"]],
   "edc384b3e5fab116": [
     "Voici les fichiers de ",

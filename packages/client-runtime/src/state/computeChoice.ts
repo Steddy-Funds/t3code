@@ -10,6 +10,7 @@ import type {
   ComputeReplaceInput,
   ComputeSandboxTarget,
   ComputeTargetRef,
+  ComputeThreadStart,
   ComputeWorkspaceSource,
   EnvironmentId,
   ReviewDiffPreviewResult,
@@ -125,7 +126,7 @@ export function computeSandboxChoice(
 export function computeMoveChoice(
   binding: ComputeBinding,
   status: Pick<ComputeBindingStatus, "connection" | "leftOut" | "move" | "pickedAdapterId">,
-  inventory: ComputeInventory | null,
+  inventory: ComputeInventory | ComputeThreadStart | null,
   { chosen, hold, gone }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "hold" | "gone">,
   {
     picked,
@@ -182,6 +183,33 @@ export function computeMoveChoice(
   };
 }
 
+/** What an answer to a move is given for. A sandbox that reconnects most often answers again. */
+export const computeMoveState = (
+  { snapshotDigest }: Pick<ComputeBinding, "snapshotDigest">,
+  { connection = "ready" }: Pick<ComputeBindingStatus, "connection">,
+) =>
+  `${connection === "connecting" ? "ready" : connection}:${connection === "unreachable" ? snapshotDigest : ""}`;
+
+/**
+ * What was selected and accepted counts only for the `state` in which it was: another one loses
+ * other work, and may not have the same sandboxes to move to.
+ */
+export function computeMoveAnswer<
+  Choice extends Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "gone">,
+>(
+  state: string,
+  asked: { readonly state: string; readonly accepted: boolean },
+  choice: Choice & { readonly picked: string | null },
+) {
+  const current = asked.state === state;
+  return {
+    current,
+    accepted: current && asked.accepted,
+    picked: current ? choice.picked : "",
+    choice: current ? choice : { ...choice, chosen: undefined },
+  };
+}
+
 /** Said when the chosen sandbox is `gone`. */
 export const COMPUTE_CHOICE_GONE = msg(
   "The sandbox you chose has ended or can’t be used any more. Choose another one.",
@@ -224,7 +252,7 @@ export function computeChoiceRows(
         ),
         ...(size ? [computeSizeLabel({ size }, resolve)] : []),
         computeProviderName(adapter.provider, resolve, adapter.name),
-        hostName(adapter.environmentId),
+        ...(adapter.environmentId ? [hostName(adapter.environmentId)] : []),
       ].join(" · "),
     })),
     ...options.map(({ target, available }) => ({

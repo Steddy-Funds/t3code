@@ -227,7 +227,12 @@ export type ComputeProvision = typeof ComputeProvision.Type;
 // There is no start, wake, arbitrary URL or host command in the adapter protocol.
 export const ComputeAdapterCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment") }),
-  Schema.Struct({ kind: Schema.Literal("inventory") }),
+  Schema.Struct({
+    kind: Schema.Literal("inventory"),
+    /** Those whose work is all saved, only sent to a machine that lends its providers. */
+    saved: Schema.optionalKey(Schema.Array(ComputeTargetRef)),
+  }),
+  Schema.Struct({ kind: Schema.Literal("lent") }),
   Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
@@ -270,6 +275,7 @@ export type ComputePeerRequest = typeof ComputePeerRequest.Type;
 export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment"), adapter: ComputeAdapter }),
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
+  Schema.Struct({ kind: Schema.Literal("lent"), lent: ComputeLentProviders }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
   Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),

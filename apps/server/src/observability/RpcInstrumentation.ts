@@ -141,6 +141,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeSaveProvider]: "compute",
   [WS_METHODS.computeRemoveProvider]: "compute",
   [WS_METHODS.computeOrderProviders]: "compute",
+  [WS_METHODS.computeAllowLink]: "compute",
   [WS_METHODS.computeCreate]: "compute",
   [WS_METHODS.computeLease]: "compute",
   [WS_METHODS.computeRelease]: "compute",

@@ -214,6 +214,8 @@ export const ComputeSaveProviderInput = Schema.Struct({
   /** 0 for a new one. */
   expectedRevision: NonNegativeInt,
   provider: ComputeProvider,
+  /** Of the linked machine, for the kind `machine`. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   enabled: Schema.Boolean,
   /** Absent: unchanged, or the machine's own for a new one. */
@@ -227,7 +229,10 @@ export const ComputeSaveProviderInput = Schema.Struct({
   ).check(Schema.isMaxLength(64)),
   createWithoutAsking: Schema.Boolean,
   capMicros: Schema.optionalKey(NonNegativeInt),
-  /** The limits for everything, needed while there are none. Ignored after that. */
+  /**
+   * The limits for everything, needed for the first provider with a price. Ignored after that. A
+   * linked machine has its own.
+   */
   limits: Schema.optionalKey(
     Schema.Struct({
       capMicros: NonNegativeInt,
@@ -257,6 +262,14 @@ export const ComputeOrderProvidersInput = Schema.Struct({
   strategy: ComputeStrategy,
 });
 export type ComputeOrderProvidersInput = typeof ComputeOrderProvidersInput.Type;
+
+/** Lets a linked machine create sandboxes here, or no longer. What runs goes on to its end. */
+export const ComputeAllowLinkInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  link: TrimmedNonEmptyString,
+  allowed: Schema.Boolean,
+});
+export type ComputeAllowLinkInput = typeof ComputeAllowLinkInput.Type;
 
 export const ComputeThreadStartInput = Schema.Struct({
   projectId: ProjectId,
@@ -367,6 +380,7 @@ export const COMPUTE_WS_METHODS = {
   computeSaveProvider: "compute.saveProvider",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
+  computeAllowLink: "compute.allowLink",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
   computeRelease: "compute.release",
@@ -447,6 +461,11 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeOrderProviders, {
     payload: ComputeOrderProvidersInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeAllowLink, {
+    payload: ComputeAllowLinkInput,
     success: ComputeProviders,
     error,
   }),

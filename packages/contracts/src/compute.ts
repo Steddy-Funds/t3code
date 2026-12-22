@@ -129,6 +129,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
 /** A kind of provider, such as `sbx`. A client that doesn't know one shows the adapter's name. */
 export const ComputeProvider = ProviderSlug;
 export type ComputeProvider = typeof ComputeProvider.Type;
+/** The kind, and the only product, of a linked machine that lends its own providers. */
+export const COMPUTE_MACHINE = "machine";
 /** One account or installation of a kind. The default one is named like its kind. */
 export const ComputeProviderInstanceId = ProviderSlug.pipe(
   Schema.brand("ComputeProviderInstanceId"),
@@ -160,6 +162,7 @@ export const ComputeStartProblem = Schema.Struct({
     "not_running",
     "no_answer",
     "needs_setting",
+    "not_allowed",
     "copy",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
@@ -317,6 +320,8 @@ export const ComputeBudget = Schema.Struct({
   ),
   /** Absent: `order`. */
   strategy: Schema.optionalKey(ComputeStrategy),
+  /** The links whose machines may create here, by their sessions. A link made anew has to ask again. */
+  links: Schema.optionalKey(Schema.Array(Id).check(Schema.isMaxLength(256))),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -345,6 +350,10 @@ export const ComputeSandboxTarget = Schema.Struct({
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   cost: ComputeReuseCost,
+  /** The provider that runs it, where that belongs to a linked machine. */
+  via: Schema.optionalKey(Schema.Struct({ provider: ComputeProvider, name: Id })),
+  /** That machine lends no more or empties the provider, as `draining` does for a whole one. */
+  leaving: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
 
@@ -791,10 +800,33 @@ export const ComputeProviderState = Schema.Literals([
   "not_installed",
   "not_running",
   "needs_setting",
+  "not_allowed",
   "no_answer",
   // An app that doesn't know a later state still shows the provider.
 ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("no_answer" as const)));
 export type ComputeProviderState = typeof ComputeProviderState.Type;
+
+/** What a linked machine lends: no accounts, and no limits but the ones it answers with. */
+export const ComputeLentProviders = Schema.Struct({
+  /** Names this link to the machine's administrator, who allows it. */
+  link: Id,
+  allowed: Schema.Boolean,
+  providers: Schema.Array(
+    Schema.Struct({
+      provider: ComputeProvider,
+      name: Id,
+      enabled: Schema.Boolean,
+      state: ComputeProviderState,
+      /** Of its cheapest size. */
+      hourlyMicros: NonNegativeInt,
+      /** How many more sandboxes fit. */
+      room: NonNegativeInt,
+      /** It runs on that machine itself, which has little to do. */
+      idle: Schema.Boolean,
+    }),
+  ),
+});
+export type ComputeLentProviders = typeof ComputeLentProviders.Type;
 
 export const ComputeProviderEntry = Schema.Struct({
   adapterId: ComputeAdapterId,
@@ -808,6 +840,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
+  /** Of a linked machine that answers. */
+  lent: Schema.optionalKey(ComputeLentProviders),
   /** Only for administrators. */
   setup: Schema.optionalKey(
     Schema.Struct({
@@ -850,6 +884,17 @@ export const ComputeProviders = Schema.Struct({
       budget: Schema.NullOr(ComputeBudget),
       inUse: ComputeResources,
       kinds: Schema.Array(ComputeProviderKind),
+      /** Every machine that is linked to this one. */
+      links: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            link: Id,
+            name: Id,
+            allowed: Schema.Boolean,
+            running: NonNegativeInt,
+          }),
+        ),
+      ),
     }),
   ),
 });

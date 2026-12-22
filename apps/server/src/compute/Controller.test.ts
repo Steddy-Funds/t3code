@@ -2832,8 +2832,9 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     });
     assert.deepEqual([made, used], [["t3/thread", "b".repeat(40)], ["/new"]]);
     assert.isNull((yield* service.binding(owner, { threadId })).binding);
-    assert.deepInclude(yield* service.returned(threadId), {
-      cameAlong: { commits: true, uncommitted: 2 },
+    assert.deepInclude((yield* service.returned(threadId))?.cameAlong, {
+      commits: true,
+      uncommitted: 2,
     });
     // Asked again after an answer that got lost.
     assert.deepInclude(yield* service.returnToMachine(admin, beside, places), {

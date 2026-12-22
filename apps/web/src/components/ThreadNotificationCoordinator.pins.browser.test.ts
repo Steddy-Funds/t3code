@@ -1,10 +1,12 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
   EnvironmentId,
   PLAIN_PIN_TAG_DEFINITION,
   pinTagOf,
   type PinTagDefinition,
+  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -104,6 +106,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
 import { getMessages } from "gt-react";
 
 import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
+import { environmentProjects } from "../state/projects";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
@@ -219,6 +222,18 @@ function threadShell(id: string, options: ThreadOptions = {}) {
   };
 }
 
+const project = (id: string): EnvironmentProject => ({
+  id: ProjectId.make(id),
+  environmentId: EnvironmentId.make("one"),
+  title: id,
+  workspaceRoot: `/repo/${id}`,
+  repositoryIdentity: null,
+  defaultModelSelection: null,
+  createdAt: "2026-09-13T07:00:00.000Z",
+  updatedAt: "2026-09-13T07:00:00.000Z",
+  scripts: [],
+});
+
 const live = (...threads: ReadonlyArray<ReturnType<typeof threadShell>>) => ({
   status: "live",
   snapshot: Option.some({ threads }),
@@ -303,8 +318,14 @@ function setup() {
   vi.clearAllMocks();
   state.sound.mockImplementation(async () => true);
   const stack = new AsyncDisposableStack();
-  const registry = AtomRegistry.make();
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(environmentProjects.projectsAtom, [project("project"), project("other")]),
+    ],
+  });
   stack.defer(() => registry.dispose());
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   state.mode = "notifications";
   state.inApp = false;
   state.settingsListeners.clear();
@@ -889,6 +910,28 @@ describe("the pin reminder", () => {
     owedPinned(app, ping);
     app.start();
     expect(soundCalls()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(soundCalls()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(soundCalls()).toEqual(["input"]);
+  });
+
+  it("follows this tab's project filter: silent outside it, a whole interval after it widens", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    owedPinned(app, ping);
+    app.start();
+    const filter = (...keys: string[]) =>
+      useUiStateStore.setState({ sidebarProjectScopeKeys: keys });
+
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    filter("one:/repo/other");
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(soundCalls()).toEqual([]);
+
+    filter("one:/repo/other", "one:/repo/project");
     await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
     expect(soundCalls()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);

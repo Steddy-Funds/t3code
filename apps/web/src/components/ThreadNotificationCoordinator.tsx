@@ -576,7 +576,7 @@ export function startThreadNotifications(
       const entry = watched.get(ref.environmentId);
       if (entry === undefined || entry.reconnecting) return null;
       const state = entry.previous.get(ref.threadId);
-      if (state === undefined) return null;
+      if (state === undefined || !inProjectScope(ref.environmentId, state.thread)) return null;
       const silenced =
         getClientSettings().sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw);
       return silenced ? null : state.thread;
@@ -610,6 +610,7 @@ export function startThreadNotifications(
     });
     scopedProjectKeys = scope.scopedProjectKeys;
     closeHiddenPending();
+    reminder.schedule();
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
     if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();

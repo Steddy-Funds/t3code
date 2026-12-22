@@ -25304,6 +25304,7 @@
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
   "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
+  "80ced7e823ef8b38": "The thread didn’t go back to a sandbox",
   "8df9fc7ec6f9500f": ["Works on ", ["machine"], " from the next message"],
   "c84df3f5749bd1a8": "Its sandbox is saved first, for when it goes back.",
   "0ce719824c9d0744": "Works in a sandbox again from the next message",
@@ -25335,6 +25336,11 @@
   "e1112a9ef0314c66": "Not everything in its sandbox could be saved, so it stays there.",
   "dccdd17eefdffb2e": "Its sandbox didn’t answer, so nothing could be saved.",
   "51c6a0d86077c393": "Its agent can do that only with full access.",
+  "e8ef3e3386fe8a4d": [
+    "Still at work in the same files: ",
+    ["threads"],
+    ". What they change after the switch doesn’t come along."
+  ],
   "479225b77a549a30": "It goes on in its sandbox.",
   "02f2e77507c17fc2": "Machine access",
   "034c7e16b16c6e4f": "This agent",
@@ -25699,5 +25705,6 @@
   "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
   "48d0946c736b25b0": "Save too…",
   "75d13466f5e7b20b": "Move anyway",
+  "04d8cf6f7edd329d": "Switch anyway",
   "c94700b2a9565533": "Back to a sandbox"
 }

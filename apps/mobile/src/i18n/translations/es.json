@@ -15277,6 +15277,7 @@
   "52a9e566676cab87": ["Ejecutar en ", ["machine"]],
   "09a369936c59b5bf": ["Vuelve a ", ["machine"], " desde la web o el escritorio."],
   "4613958e305723c0": [["more"], " más"],
+  "d5cd0a448858056a": "Cambiar de todos modos",
   "4e926eddedd6481b": "Volver a un sandbox",
   "71b92dfc83a9577d": [["title"], " y ", ["others"], " más"],
   "e931ec9567b4b466": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
@@ -15486,6 +15487,7 @@
   "6520d0d272ea69a0": ["Inactivo ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactivo ", ["hours"], " h"],
   "edda36a31fc90429": ["El hilo no cambió a ", ["machine"]],
+  "80ced7e823ef8b38": "El hilo no volvió a un sandbox",
   "8df9fc7ec6f9500f": ["Trabaja en ", ["machine"], " a partir del siguiente mensaje"],
   "c84df3f5749bd1a8": "Antes se guarda su sandbox, para cuando vuelva.",
   "0ce719824c9d0744": "Vuelve a trabajar en un sandbox a partir del siguiente mensaje",
@@ -15517,6 +15519,11 @@
   "e1112a9ef0314c66": "No se pudo guardar todo lo que hay en su sandbox, así que se queda ahí.",
   "dccdd17eefdffb2e": "Su sandbox no respondió, así que no se pudo guardar nada.",
   "51c6a0d86077c393": "Su agente solo puede hacerlo con acceso completo.",
+  "e8ef3e3386fe8a4d": [
+    "Siguen trabajando en los mismos archivos: ",
+    ["threads"],
+    ". Lo que cambien después del cambio no viene con el hilo."
+  ],
   "479225b77a549a30": "Sigue en su sandbox.",
   "6c0f803ddd9a0880": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
   "478c57c99bcac1a1": "Preparación del sandbox",

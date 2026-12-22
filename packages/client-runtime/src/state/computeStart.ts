@@ -8,6 +8,7 @@ import {
   type ComputeStartPlace,
   type ComputeStartProblem,
   type ComputeThreadStart,
+  type NewThreadPlace,
   type RuntimeMode,
   SANDBOX_SIZES,
   type WorktreeSetupSnapshot,
@@ -124,6 +125,42 @@ export function computePlaceReason(
       return resolve(msg("Not available for this thread"));
   }
 }
+
+/** Beside the sandbox among the places of a new thread: why it can't have one, or the default. */
+export function computePlaceNote(
+  { default: place, setBy, problem }: ComputeThreadStart,
+  runtimeMode: RuntimeMode,
+  resolve: M,
+) {
+  if (problem) return computePlaceReason(problem, runtimeMode, resolve);
+  const sandbox = place === "sandbox";
+  switch (setBy) {
+    case "project":
+      return resolve(
+        sandbox ? msg("Default for this project") : msg("This project starts on the machine"),
+      );
+    case "projects":
+      return resolve(
+        sandbox ? msg("Default for all projects") : msg("All projects start on the machine"),
+      );
+    default:
+      return resolve(
+        sandbox ? msg("Default on this server") : msg("This server starts threads on the machine"),
+      );
+  }
+}
+
+export const NEW_THREAD_PLACE_TITLE = msg("Start new threads");
+export const NEW_THREAD_PLACE_NOTE = msg(
+  "Sandboxes need Create without asking in Settings → Compute. You can pick another place for each thread in the message box.",
+);
+export const newThreadPlaceChoices = (
+  resolve: M,
+): ReadonlyArray<{ readonly value: NewThreadPlace; readonly title: string }> => [
+  { value: "server", title: resolve(msg("Server default")) },
+  { value: "sandbox", title: resolve(msg("In a sandbox")) },
+  { value: "machine", title: resolve(msg("On the machine")) },
+];
 
 /** Said before sending, where a sandbox is the default and this thread can't have one. */
 export const computePlaceBlockedLabel = (

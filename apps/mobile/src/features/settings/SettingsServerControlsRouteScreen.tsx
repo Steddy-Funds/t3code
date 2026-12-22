@@ -44,6 +44,11 @@ import {
   uniformMobileSetting,
   type ScopedMobileSettingsTarget,
 } from "./settings-scoped-server";
+import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import {
@@ -72,6 +77,7 @@ const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
 
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
+    "newThreadPlace",
     "defaultThreadEnvMode",
     "sandboxDocker",
     "sandboxSize",
@@ -378,6 +384,31 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
+                {targets.some(
+                  ({ environment }) =>
+                    environment.serverConfig.environment.capabilities.computeV1 === true,
+                ) ? (
+                  <SettingsSection
+                    title={m(NEW_THREAD_PLACE_TITLE)}
+                    footer={managed("newThreadPlace") ?? m(NEW_THREAD_PLACE_NOTE)}
+                    trailing={
+                      pendingWrites === 0 && isMixed("newThreadPlace") ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null
+                    }
+                  >
+                    {newThreadPlaceChoices(m).map(({ value, title }, index) => (
+                      <SettingsChoiceRow
+                        key={value}
+                        label={title}
+                        selected={uniform("newThreadPlace") === value}
+                        separated={index > 0}
+                        disabled={disabledFor("newThreadPlace")}
+                        onPress={() => write({ newThreadPlace: value })}
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection
                   title={gt`Default workspace`}
                   footer={managed("defaultThreadEnvMode")}

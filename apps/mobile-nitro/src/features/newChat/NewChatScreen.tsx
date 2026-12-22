@@ -8,7 +8,7 @@ import {
 import {
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
-  computePlaceReason,
+  computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
   computeUncommitted,
@@ -546,12 +546,8 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
                 systemImage: "cube",
                 on: inSandbox,
                 group: "",
-                ...(placeOffer.problem
-                  ? {
-                      disabled: true,
-                      subtitle: computePlaceReason(placeOffer.problem, context.runtimeMode, m),
-                    }
-                  : {}),
+                subtitle: computePlaceNote(placeOffer, context.runtimeMode, m),
+                ...(placeOffer.problem ? { disabled: true } : {}),
               },
               {
                 id: "local",

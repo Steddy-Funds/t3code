@@ -1,4 +1,9 @@
 import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
+import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
   projectToolApprovals,
@@ -75,6 +80,7 @@ export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = 
 
 const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
+    "newThreadPlace",
     "defaultThreadEnvMode",
     "sandboxDocker",
     "sandboxSize",
@@ -741,6 +747,18 @@ export function ServerSettingsScreen() {
 
         {page === "threads" ? (
           <>
+            {targets.some(
+              ({ environment }) =>
+                environment.serverConfig.environment.capabilities.computeV1 === true,
+            )
+              ? choices(
+                  "newThreadPlace",
+                  m(NEW_THREAD_PLACE_TITLE),
+                  newThreadPlaceChoices(m),
+                  false,
+                  m(NEW_THREAD_PLACE_NOTE),
+                )
+              : null}
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
             {hasSandboxes ? (
               <>

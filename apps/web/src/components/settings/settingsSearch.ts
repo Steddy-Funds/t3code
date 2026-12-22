@@ -1152,6 +1152,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "new-thread-place",
+    title: msg("Start new threads"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("default sandbox machine place where threads run")],
+  },
+  {
     id: "new-threads",
     title: msg("New threads"),
     to: "/settings/threads",

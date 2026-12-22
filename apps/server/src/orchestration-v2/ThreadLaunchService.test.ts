@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
-import type { ComputeService } from "../compute/ComputeService.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { linkRefusal } from "../compute/Refusals.ts";
@@ -1669,4 +1669,63 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
     readable = false;
     assert.deepEqual(yield* placeOf(thread), { place: "machine", problem: { reason: "other" } });
   }).pipe(Effect.provide(harness.layer));
+});
+
+it.live("starts a thread where its project says, unless it names a place", () => {
+  const compute = layerStarts(() => Effect.succeed({}));
+  const byProject = (newThreadPlace: "server" | "sandbox" | "machine") => ({
+    projectSettingsOverrides: { [projectId]: { newThreadPlace } },
+  });
+  const started = (
+    serverSettings: LaunchFixtureOptions["serverSettings"],
+    byServer: "sandbox" | "machine",
+    place?: "sandbox" | "machine",
+  ) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({ command: "command:launch:place", message: "Start" }),
+        ...(place && { place }),
+      });
+      const offer = yield* launches.threadStart({
+        projectId,
+        providerInstanceId: modelSelection.instanceId,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      const { runs } = yield* threads.getThreadProjection(threadId);
+      return [runs[0]?.place ?? "machine", offer?.setBy];
+    }).pipe(
+      Effect.provide(
+        makeSandboxFixture({
+          adapters: [{ ...codexAdapter, computeV1: true }],
+          compute: Layer.effect(
+            ComputeService,
+            Effect.map(ComputeService, (service) => ({
+              ...service,
+              startPlace: () => Effect.succeed({ default: byServer }),
+            })),
+          ).pipe(Layer.provide(compute.layer)),
+          git: sandboxGit,
+          serverSettings,
+        }).layer,
+      ),
+    );
+  return Effect.gen(function* () {
+    assert.deepEqual(yield* started({}, "sandbox"), ["sandbox", undefined]);
+    assert.deepEqual(yield* started({}, "machine"), ["machine", undefined]);
+    const everywhere = { newThreadPlace: "machine" } as const;
+    assert.deepEqual(yield* started(everywhere, "sandbox"), ["machine", "projects"]);
+    const project = { ...everywhere, ...byProject("sandbox") };
+    assert.deepEqual(yield* started(project, "machine"), ["sandbox", "project"]);
+    assert.deepEqual(yield* started(project, "machine", "machine"), ["machine", "project"]);
+    assert.deepEqual(yield* started(byProject("machine"), "sandbox"), ["machine", "project"]);
+    assert.deepEqual(yield* started(byProject("machine"), "sandbox", "sandbox"), [
+      "sandbox",
+      "project",
+    ]);
+    const asServer = { ...everywhere, ...byProject("server") };
+    assert.deepEqual(yield* started(asServer, "sandbox"), ["sandbox", undefined]);
+  });
 });

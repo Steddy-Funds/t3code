@@ -1,5 +1,6 @@
 import { idleCompactionModeLabel } from "@t3tools/client-runtime/contract-labels";
 import { sandboxSizeChoices } from "@t3tools/client-runtime/state/compute";
+import { newThreadPlaceChoices } from "@t3tools/client-runtime/state/compute-start";
 import {
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
@@ -100,6 +101,11 @@ function formatValue(
       : String(value);
   }
   if (typeof value === "string") {
+    if (key === "newThreadPlace") {
+      return (
+        newThreadPlaceChoices(resolve).find((choice) => choice.value === value)?.title ?? value
+      );
+    }
     if (key === "defaultThreadEnvMode" && (value === "local" || value === "worktree")) {
       return resolveEnvModeLabel(value, resolve);
     }

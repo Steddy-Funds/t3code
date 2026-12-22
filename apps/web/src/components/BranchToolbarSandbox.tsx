@@ -7,7 +7,7 @@ import {
 import {
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
-  computePlaceReason,
+  computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
 import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import type {
@@ -60,10 +60,10 @@ export function useEachModelStarts(draftPlace: DraftPlace | undefined) {
 }
 
 export function SandboxItemContent({
-  problem,
+  offer,
   runtimeMode,
 }: {
-  readonly problem: ComputeStartProblem | undefined;
+  readonly offer: ComputeThreadStart | null;
   readonly runtimeMode: RuntimeMode;
 }) {
   const m = useMessages();
@@ -72,9 +72,9 @@ export function SandboxItemContent({
       <BoxIcon className="mt-1 size-3 shrink-0" />
       <span className="flex min-w-0 flex-col">
         <span>{computeNewSandboxLabel(m)}</span>
-        {problem ? (
+        {offer ? (
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computePlaceReason(problem, runtimeMode, m)}
+            {computePlaceNote(offer, runtimeMode, m)}
           </span>
         ) : null}
       </span>

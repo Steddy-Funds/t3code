@@ -211,8 +211,11 @@ async function verify(
   return lost.length;
 }
 
-export const runAs = (args: readonly [string, ...string[]], cwd: string, user: JobUser | undefined) =>
-  runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
+export const runAs = (
+  args: readonly [string, ...string[]],
+  cwd: string,
+  user: JobUser | undefined,
+) => runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
 
 async function mountPoints() {
   const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8").catch(() => "");

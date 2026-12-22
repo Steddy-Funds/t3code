@@ -306,13 +306,22 @@ export function elsewhere(
       return yield* calls
         .dispatch(
           actor,
-          { threadId, clientRequestId, ...files, target, operation: operation(commandRoot(root, id)) },
+          {
+            threadId,
+            clientRequestId,
+            ...files,
+            target,
+            operation: operation(commandRoot(root, id)),
+          },
           { workspaceId: id, ...(here && { here }) },
         )
         .pipe(Effect.flatMap(sent));
     });
     /** What was made for a command that then doesn't run. Its own error is the one that counts. */
-    const undo = (error: ComputeFailure | ComputeStoreError, effect: Effect.Effect<void, unknown>) =>
+    const undo = (
+      error: ComputeFailure | ComputeStoreError,
+      effect: Effect.Effect<void, unknown>,
+    ) =>
       error._tag === "ComputeFailure" && mayRun(error)
         ? Effect.void
         : effect.pipe(Effect.timeout("15 seconds"), Effect.ignore);

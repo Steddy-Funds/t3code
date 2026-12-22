@@ -141,8 +141,7 @@ export function workspaceAccess(
       return yield* failure("denied", "skill_bundle");
     if (command.kind === "dispatch") {
       const allowed = yield* authorizeOperation(live, target, command.operation);
-      if (allowed.raw || !covers(allowed.roots))
-        return yield* failure("denied", "roots");
+      if (allowed.raw || !covers(allowed.roots)) return yield* failure("denied", "roots");
     }
     yield* verifyAccess(ports, live, target);
     return { connection, atMs: yield* Clock.currentTimeMillis };

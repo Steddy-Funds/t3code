@@ -173,8 +173,8 @@ function ElsewhereDialog({
               {chosen.folder === null ? (
                 <T>
                   It gets a copy of this thread’s files as they are now, except very large ones and
-                  those that may hold credentials. The copy is deleted when the command ends, so only
-                  its output is kept.
+                  those that may hold credentials. The copy is deleted when the command ends, so
+                  only its output is kept.
                 </T>
               ) : (
                 <T>

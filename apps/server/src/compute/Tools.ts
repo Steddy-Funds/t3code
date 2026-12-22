@@ -123,7 +123,7 @@ function outcome({ state, exit }: ComputeJob) {
       return "It succeeded.";
     case "failed":
       return exit?.exitCode == null
-        ? `It failed: it was ended by ${exit?.signal ?? "a signal"}.`
+        ? `It failed: it was ended${exit?.signal ? ` by ${exit.signal}` : ""} before it was done.`
         : `It failed with exit code ${exit.exitCode}.`;
     case "cancelled":
       return "It was cancelled.";

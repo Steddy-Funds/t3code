@@ -25,12 +25,22 @@ export const send = Effect.fn("ComputeTransfer.send")(function* (
     ),
   );
   if (present) return;
-  for (let offset = 0; ; offset += chunkBytes) {
+  const stage = Effect.fnUntraced(function* (offset: number) {
     const { bytes, final } = yield* attempt(() => readChunk(path, size, offset));
     const base64 = bytes.toString("base64");
     yield* access.request({ kind: "stageBlob", digest, offset, base64, final });
-    if (final) return;
-  }
+  });
+  const last = Math.max(0, Math.ceil(size / chunkBytes) - 1);
+  // One at a time, a distant sandbox gets about 1 MB a second whatever its bandwidth.
+  yield* Effect.forEach(
+    Array.from({ length: last }, (_, index) => index * chunkBytes),
+    stage,
+    {
+      concurrency: 8,
+      discard: true,
+    },
+  );
+  yield* stage(last * chunkBytes);
 });
 
 /** Moves content between main's store and a worker's. Both sides verify every digest. */

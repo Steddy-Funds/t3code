@@ -10,7 +10,7 @@ import { View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { useThreadSandboxed } from "../../state/compute";
+import { useOpenThreadSandboxed } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 
 /** Open until the thread's last files or changes screen closes. */
@@ -62,7 +62,7 @@ function HostCopy({
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
-  const sandboxed = useThreadSandboxed(threadRef);
+  const sandboxed = useOpenThreadSandboxed(threadRef);
   const [shown, setShown] = useAtom(hostCopyAtom(scopedThreadKey(threadRef)));
   const machine =
     useAtomValue(environmentIdentitiesAtom).find(

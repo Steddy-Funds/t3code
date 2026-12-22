@@ -10,7 +10,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { useThreadSandboxed } from "../../state/compute";
+import { useOpenThreadSandboxed } from "../../state/compute";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -72,7 +72,7 @@ export function ThreadHeader(props: {
   }
   const thread = props.thread;
   // Files, Git and editors act on this machine's checkout, not on the thread's sandbox.
-  const sandboxed = useThreadSandboxed(
+  const sandboxed = useOpenThreadSandboxed(
     thread && !props.draft ? scopeThreadRef(environmentId, thread.id) : null,
   );
   const promotion = thread

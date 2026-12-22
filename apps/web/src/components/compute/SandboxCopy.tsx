@@ -7,7 +7,7 @@ import { T, useGT } from "gt-react";
 import { BoxIcon } from "lucide-react";
 import { lazy, type ReactNode } from "react";
 
-import { useSandboxHostName, useThreadCompute, useThreadSandboxed } from "~/state/compute";
+import { useSandboxHostName, useThreadCompute, useOpenThreadSandboxed } from "~/state/compute";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "../ui/empty";
@@ -87,7 +87,7 @@ export function SandboxCopyGate({
   readonly threadRef: ScopedThreadRef | null;
   readonly children: ReactNode;
 }) {
-  return useThreadSandboxed(threadRef) && threadRef ? (
+  return useOpenThreadSandboxed(threadRef) && threadRef ? (
     <HostCopy threadRef={threadRef}>{children}</HostCopy>
   ) : (
     children

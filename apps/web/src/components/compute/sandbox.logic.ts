@@ -172,3 +172,6 @@ export function budgetPolicy(
     ...(current?.startInSandbox === undefined ? {} : { startInSandbox: current.startInSandbox }),
   };
 }
+
+/** `github.com`, of a remote given as `host/owner/repository`. */
+export const gitHost = (remote: string) => remote.split("/")[0] || remote;

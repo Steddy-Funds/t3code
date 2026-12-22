@@ -304,6 +304,7 @@ interface MessagesTimelineProps {
   onStartAgain?: ((place?: ComputeStartPlace) => void) | null;
   onOpenWorktreeSetupTerminal?: (terminalId: string) => void;
   isPreparingWorktree?: boolean;
+  sandboxed?: boolean;
   isCompacting?: boolean;
   awaitingUser?: "approval" | "input" | null;
   /** Which request is waiting, so a second one of the same kind is announced too. */
@@ -448,6 +449,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onStartAgain = null,
   onOpenWorktreeSetupTerminal,
   isPreparingWorktree = false,
+  sandboxed = false,
   isCompacting = false,
   awaitingUser = null,
   awaitingRequestId = null,
@@ -1542,6 +1544,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     backgroundWorktreeSetup,
     awaitingUser: awaitingUser !== null,
     isPreparingWorktree,
+    sandboxed,
     providerStartingLabel,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,

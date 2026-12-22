@@ -17,7 +17,7 @@ Links from `t3 pair` or **Settings → Sharing & access** don't give administrat
 
 With administrator access:
 
-1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
+1. In **Settings → Environments → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
@@ -31,7 +31,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 ## Start new threads in a sandbox
 
-Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Connections → Sandboxes**. Two things change for every thread with full access on this T3 Code server:
+Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Environments → Sandboxes**. Two things change for every thread with full access on this T3 Code server:
 
 - **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
 - **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
@@ -88,7 +88,7 @@ Snapshots don't support submodules with content, repositories inside the project
 A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work, or do it yourself on the web or desktop:
 
 1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind.
-2. Choose **Push to origin**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
+2. Choose **Push to …**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
 
 T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run.
 
@@ -130,5 +130,5 @@ A thread that created a sandbox billed by the hour keeps it reserved, even when 
 ## If something doesn't work
 
 - **One of these folders can't be used**: choose folders below `/home/t3-job`.
-- **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Connections → Sandboxes**: they count all sandboxes together.
+- **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Environments → Sandboxes**: they count all sandboxes together.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

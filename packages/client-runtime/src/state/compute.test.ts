@@ -6,6 +6,8 @@ import {
   ComputeFailure,
   ComputeProviderInstanceId,
   EnvironmentId,
+  type OrchestrationV2Run,
+  RunId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -24,6 +26,7 @@ import { vi } from "vite-plus/test";
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
 import {
   awaitBound,
   computeActions,
@@ -34,6 +37,7 @@ import {
   computeStateLabel,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
+  createOpenThreadSandboxedAtom,
   formatMicros,
 } from "./compute.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
@@ -195,6 +199,52 @@ it.effect("asks again whether a thread is in a sandbox after a failed read", () 
     yield* Effect.exit(AtomRegistry.getResult(registry, status, { suspendOnWaiting: true }));
     expect(AsyncResult.isFailure(registry.get(status))).toBe(true);
     expect(yield* Effect.promise(() => awaitBound(registry, status))).toBe(false);
+  }),
+);
+
+it.effect("knows a started thread's sandbox from its first moment, and that it returned", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const threadId = ThreadId.make("thread");
+    let answer: { revision: number; binding: typeof binding | null } = {
+      revision: 0,
+      binding: null,
+    };
+    const { compute, registry } = yield* connect(environmentId, {
+      [WS_METHODS.computeBinding]: () => Effect.sync(() => ({ threadId, ...answer })),
+    });
+    const status = compute.binding({ environmentId, input: { threadId } });
+    const run = { id: RunId.make("run"), place: "sandbox", startedAt: null } as const;
+    type Run = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
+    const runs = Atom.make<ReadonlyArray<Run>>([{ ...run, status: "preparing" }]);
+    const sandboxed = createOpenThreadSandboxedAtom({
+      supported: () => Atom.make(true),
+      binding: () => status,
+      runs: () => runs,
+    })(scopedThreadKey({ environmentId, threadId }));
+    registry.mount(sandboxed);
+    const read = AtomRegistry.getResult(registry, status, { suspendOnWaiting: true });
+    expect(registry.get(sandboxed)).toBe(true);
+    expect((yield* read).binding).toBeNull();
+    expect(registry.get(sandboxed)).toBe(true);
+
+    registry.set(runs, [{ ...run, status: "failed" }]);
+    yield* read;
+    expect(registry.get(sandboxed)).toBe(true);
+    const { place: _, ...onMachine } = { ...run, status: "preparing" as const };
+    registry.set(runs, [onMachine]);
+    yield* read;
+    expect(registry.get(sandboxed)).toBe(false);
+
+    registry.set(runs, [{ ...run, status: "preparing" }]);
+    yield* read;
+    answer = { revision: 1, binding };
+    registry.set(runs, [{ ...run, status: "starting" }]);
+    expect((yield* read).binding).not.toBeNull();
+    answer = { revision: 2, binding: null };
+    registry.set(runs, [{ ...run, status: "failed" }]);
+    yield* read;
+    expect(registry.get(sandboxed)).toBe(false);
   }),
 );
 

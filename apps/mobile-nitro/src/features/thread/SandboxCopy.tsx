@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { useThreadSandboxed } from "../../state/compute.ts";
+import { useOpenThreadSandboxed } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -30,7 +30,7 @@ export function BehindSandbox({
 }) {
   const m = useMessages();
   const theme = useTheme();
-  const sandboxed = useThreadSandboxed(threadRef);
+  const sandboxed = useOpenThreadSandboxed(threadRef);
   const [shown, setShown] = useAtom(hostCopyAtom(scopedThreadKey(threadRef)));
   const machine =
     useAtomValue(environmentPresentations.presentationAtom(threadRef.environmentId))?.entry.target

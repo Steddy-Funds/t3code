@@ -7,7 +7,7 @@ import {
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import { SANDBOX_BROWSER_HINT, usePreviewAvailable } from "~/browser/previewRuntime";
-import { useThreadSandboxed } from "~/state/compute";
+import { useOpenThreadSandboxed } from "~/state/compute";
 import { useEnvironmentScope } from "~/state/session";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./PreviewPanelShell";
@@ -34,7 +34,7 @@ export function PreviewPanel({
   onSendAnnotation,
 }: Props) {
   const available = usePreviewAvailable(threadRef);
-  const sandboxed = useThreadSandboxed(threadRef);
+  const sandboxed = useOpenThreadSandboxed(threadRef);
   const gt = useGT();
   const m = useMessages();
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);

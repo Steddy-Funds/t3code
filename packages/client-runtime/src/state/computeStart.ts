@@ -89,11 +89,18 @@ export function computePlaceReason(
   }
 }
 
-/** CPU and memory, for a line that has room for no more. */
-export const computeSizeLabel = (resources: ComputeResources, resolve: M) =>
-  resolve(
-    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB`,
-  );
+/**
+ * The CPU and memory a sandbox was made with, which is what counts against the limits. It measures
+ * a little less itself.
+ */
+export function computeSizeLabel({ holds, target }: ComputeInventoryItem, resolve: M) {
+  const size = holds.find(({ kind }) => kind === "exclusive")?.resources ?? target.sample?.total;
+  return size === undefined
+    ? null
+    : resolve(
+        msg`${{ cpu: Number((size.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(size.memoryBytes) }} GB`,
+      );
+}
 
 const providerName = ({ provider, adapterName }: ComputeSandboxStart, resolve: M) =>
   provider === undefined
@@ -293,7 +300,8 @@ export function computeActivityLabel(
   resolve: M,
 ): string {
   if (idleSinceMs === undefined) return resolve(msg({ context: "sandbox activity" })`Working`);
-  const minutes = Math.max(1, Math.floor((nowMs - idleSinceMs) / 60_000));
+  const minutes = Math.floor((nowMs - idleSinceMs) / 60_000);
+  if (minutes < 1) return resolve(msg({ context: "sandbox activity" })`Idle`);
   return minutes < 60
     ? resolve(msg`Idle ${{ minutes }} min`)
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);

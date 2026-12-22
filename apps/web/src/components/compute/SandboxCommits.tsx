@@ -48,6 +48,7 @@ import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   COMMIT_PROMPT,
+  gitHost,
   fixCommitsPrompt,
   isTakenBranch,
   pullRequestPrompt,
@@ -330,7 +331,7 @@ export function SandboxCommits({
                 ) : found.pushProblem ? (
                   <T>Try again</T>
                 ) : (
-                  gt`Push to ${{ remote }}`
+                  gt`Push to ${{ git: gitHost(remote) }}`
                 )}
               </Button>
             )}
@@ -366,8 +367,8 @@ export function SandboxCommits({
             font="mono"
             size="sm"
             value={typed ?? found.branch}
-            // A branch that has the thread's commits stays the thread's.
-            readOnly={pending || found.applied || (work?.branchState !== "none" && !taken)}
+            // The thread keeps the branch its first commits came out on.
+            readOnly={pending || found.applied || (work?.named === true && !taken)}
             onChange={(event) => setTyped(event.currentTarget.value)}
           />
         </label>
@@ -476,7 +477,7 @@ function Refusal({
   if (problem) return <ProblemNote problem={problem} found={found} ask={ask} />;
   if (found.pushProblem) {
     const { kind, message } = found.pushProblem;
-    const git = remote ?? "Git";
+    const git = remote === null ? "Git" : gitHost(remote);
     return (
       <Alert variant="warning">
         <AlertTitle>

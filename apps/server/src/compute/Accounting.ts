@@ -1,5 +1,6 @@
 import {
   type ComputeAdapterId,
+  type ComputeBudget,
   ComputeHoldId,
   type ComputeHold,
   type ComputeJob,
@@ -7,6 +8,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -64,44 +66,184 @@ export const observe = Effect.fn("ComputeController.observe")(function* (store: 
     bindings: values(yield* store.bindings.active()),
     holds: values(yield* store.holds.active()),
     jobs: values(yield* store.jobs.active()),
-    budget: (yield* store.budget.get(1))?.value ?? null,
+    budget: (yield* currentBudget(store))?.value ?? null,
     quotaUse: (yield* quotaUse(store, now)).inUse,
   };
   return observation;
 });
 
+/** The month that a moment is in, for spending that starts again every month from then. */
+export const monthAt = (fromMs: number, atMs: number) => {
+  const from = DateTime.makeUnsafe(fromMs);
+  // Always from the first day, so that the 31st comes back after a shorter month.
+  const start = (months: number) => DateTime.toEpochMillis(DateTime.add(from, { months }));
+  const [first, at] = [from, DateTime.makeUnsafe(atMs)].map(DateTime.toPartsUtc);
+  let months = first && at ? (at.year - first.year) * 12 + at.month - first.month : 0;
+  if (start(months) > atMs) months--;
+  return { startsAtMs: start(months), endsAtMs: start(months + 1) };
+};
+
+type Monthly = Pick<ComputeBudget, "monthlyFromMs" | "countsFromMs">;
+
+/** When the month began that has yet to start for this spending, or null. */
+const monthDue = ({ monthlyFromMs, countsFromMs = 0 }: Monthly, now: number) => {
+  if (monthlyFromMs === undefined) return null;
+  const { startsAtMs } = monthAt(monthlyFromMs, now);
+  return startsAtMs > Math.max(monthlyFromMs, countsFromMs) ? startsAtMs : null;
+};
+
+/** What a request costs from when it was sent until then. */
+const costBy = ({ quote, createdAtMs }: ComputeReceipt, atMs: number) =>
+  quote ? costMicros(quote.hourlyMicros, Math.ceil(Math.max(0, atMs - createdAtMs) / 1000)) : 0;
+
+/** The same, at most what was reserved. */
+const costUntil = (receipt: ComputeReceipt, atMs: number) =>
+  Math.min(receipt.quote?.reservedMicros ?? 0, costBy(receipt, atMs));
+
+/** The part that counted in an earlier month. */
+const countedBefore = (receipt: ComputeReceipt, { countsFromMs }: Monthly) =>
+  countsFromMs === undefined ? 0 : costUntil(receipt, countsFromMs);
+
+/** A reservation's money comes from the provider of its sandbox. */
+const providerOf = Effect.fnUntraced(function* (
+  store: Store,
+  { adapterId, target }: ComputeReceipt,
+) {
+  if (adapterId) return adapterId;
+  const row = target ? yield* store.targets.get(target.targetId) : null;
+  return (yield* required(row, "provider")).value.adapterId;
+});
+
+/** Every request whose money is still reserved. */
+const reservations = Effect.fnUntraced(function* (store: Store) {
+  const open = new Map<string, ComputeReceipt>();
+  for (const { value } of yield* store.operations.pending())
+    if (value.verb === "create" && !value.peerSession) open.set(value.operationId, value);
+  for (const { value } of yield* store.operations.unsettled()) open.set(value.operationId, value);
+  for (const { value: hold } of yield* store.holds.active()) {
+    if (hold.reservedMicros === 0) continue;
+    const { value } = yield* required(yield* store.operations.get(hold.operationId), "lease");
+    open.set(value.operationId, value);
+  }
+  return yield* Effect.forEach(open.values(), (receipt) =>
+    Effect.map(providerOf(store, receipt), (adapterId) => ({ receipt, adapterId })),
+  );
+});
+
+/** How much of the reserved money is for the time from then on, or all of it. */
+export const reservedSince = Effect.fnUntraced(function* (store: Store) {
+  const open = yield* reservations(store);
+  return (countsFromMs?: number, adapterId?: ComputeAdapterId) =>
+    open
+      .filter((one) => adapterId === undefined || one.adapterId === adapterId)
+      .reduce(
+        (sum, { receipt }) =>
+          sum +
+          (receipt.quote?.reservedMicros ?? 0) -
+          (countsFromMs === undefined ? 0 : costUntil(receipt, countsFromMs)),
+        0,
+      );
+});
+
+/**
+ * The budget now, and the only way to read what is spent. The first look in a new month starts it,
+ * however long T3 was off: what was spent is gone, and of what is reserved only the time from then on
+ * counts. So a sandbox that runs across the change counts in each month for its time there.
+ */
+export const currentBudget = Effect.fn("ComputeController.currentBudget")(function* (store: Store) {
+  const now = yield* Clock.currentTimeMillis;
+  const isDue = ({ value }: Stored<ComputeBudget>) =>
+    [value, ...(value.providers ?? [])].some((one) => monthDue(one, now) !== null);
+  const found = yield* store.budget.get(1);
+  if (!found || !isDue(found)) return found;
+  return yield* store.transaction(
+    Effect.gen(function* () {
+      const row = yield* required(yield* store.budget.get(1), "cap");
+      if (!isDue(row)) return row;
+      const { value, version } = row;
+      const reservedFrom = yield* reservedSince(store);
+      const start = monthDue(value, now);
+      const next: ComputeBudget = {
+        ...value,
+        ...(start !== null &&
+          value.monthlyFromMs !== undefined && {
+            policy: { ...value.policy, ...monthAt(value.monthlyFromMs, now) },
+            reservedMicros: reservedFrom(start),
+            committedMicros: 0,
+            countsFromMs: start,
+          }),
+        providers: providerBudgets(value, values(yield* store.adapters.all())).map((one) => {
+          const own = one.monthlyFromMs === undefined ? start : monthDue(one, now);
+          return own === null
+            ? one
+            : { ...one, usedMicros: reservedFrom(own, one.adapterId), countsFromMs: own };
+        }),
+      };
+      yield* written(yield* store.budget.replace(next, version));
+      return { value: next, version: version + 1 };
+    }),
+  );
+});
+
+/** Adds to what is reserved, in the total and at a provider, whose months may differ. */
+const addReserved = Effect.fnUntraced(function* (
+  store: Store,
+  { value, version }: Stored<ComputeBudget>,
+  adapterId: ComputeAdapterId,
+  amountIn: (one: Monthly) => number,
+) {
+  const reservedMicros = value.reservedMicros + amountIn(value);
+  const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) =>
+    one.adapterId === adapterId ? { ...one, usedMicros: one.usedMicros + amountIn(one) } : one,
+  );
+  yield* written(yield* store.budget.replace({ ...value, reservedMicros, providers }, version));
+});
+
+/** Reserves what a request may cost at most. */
 export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
   adapterId: ComputeAdapterId,
   amount: number,
-  action: "reserve" | "overrun" | "release" | "commit",
 ) {
   if (amount === 0) return;
-  const { value, version } = yield* required(yield* store.budget.get(1), "cap");
-  const change = { reserve: amount, overrun: amount, release: -amount, commit: 0 }[action];
-  const reservedMicros = value.reservedMicros + (action === "commit" ? -amount : change);
-  const committedMicros = value.committedMicros + (action === "commit" ? amount : 0);
+  const row = yield* required(yield* currentBudget(store), "cap");
+  const used = row.value.reservedMicros + row.value.committedMicros + amount;
   if (
-    reservedMicros < 0 ||
-    !Number.isSafeInteger(reservedMicros + committedMicros) ||
-    (action === "reserve" &&
-      (reservedMicros + committedMicros > value.policy.capMicros ||
-        isOverOwnCap(value, adapterId, amount)))
+    !Number.isSafeInteger(used) ||
+    used > row.value.policy.capMicros ||
+    isOverOwnCap(row.value, adapterId, amount)
   )
     return yield* failure("budget_exceeded", "cap");
-  const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) =>
-    one.adapterId === adapterId
-      ? { ...one, usedMicros: Math.max(0, one.usedMicros + change) }
-      : one,
-  );
+  yield* addReserved(store, row, adapterId, () => amount);
+});
+
+/** Ends what a request reserved: what it spent stays counted, and the rest is given back. */
+export const conclude = Effect.fn("ComputeController.conclude")(function* (
+  store: Store,
+  receipt: ComputeReceipt,
+  spentMicros: number,
+) {
+  const reserved = receipt.quote?.reservedMicros ?? 0;
+  if (reserved === 0) return;
+  const adapterId = yield* providerOf(store, receipt);
+  const { value, version } = yield* required(yield* currentBudget(store), "cap");
+  // The total and the provider's own limit may be in different months.
+  const change = (one: Monthly) => {
+    const before = countedBefore(receipt, one);
+    return { reserved: reserved - before, spent: Math.max(0, spentMicros - before) };
+  };
+  const total = change(value);
+  const reservedMicros = value.reservedMicros - total.reserved;
+  if (reservedMicros < 0) return yield* failure("budget_exceeded", "cap");
+  const committedMicros = value.committedMicros + total.spent;
+  const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) => {
+    if (one.adapterId !== adapterId) return one;
+    const own = change(one);
+    return { ...one, usedMicros: Math.max(0, one.usedMicros - own.reserved + own.spent) };
+  });
   yield* written(
     yield* store.budget.replace({ ...value, reservedMicros, committedMicros, providers }, version),
   );
-});
-
-/** A reservation's money comes from the provider of its sandbox. */
-const providerOf = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
-  return (yield* required(yield* store.targets.get(target.targetId), "provider")).value.adapterId;
 });
 
 /**
@@ -115,14 +257,8 @@ const settle = Effect.fn("ComputeController.settle")(function* (
 ) {
   const { value, version } = yield* required(yield* store.operations.get(operationId), "lease");
   const { unsettled, ...settled } = value;
-  const { quote, target, createdAtMs } = settled;
-  if (!unsettled || !quote || !target) return;
-  const { reservedMicros, hourlyMicros } = quote;
-  const seconds = Math.ceil(Math.max(0, endedAtMs - createdAtMs) / 1000);
-  const spent = Math.min(reservedMicros, costMicros(hourlyMicros, seconds));
-  const adapterId = settled.adapterId ?? (yield* providerOf(store, target));
-  yield* charge(store, adapterId, spent, "commit");
-  yield* charge(store, adapterId, reservedMicros - spent, "release");
+  if (!unsettled) return;
+  yield* conclude(store, settled, costUntil(settled, endedAtMs));
   // Not `updateReceipt`: when it was last updated tells a create from the stop that came after it.
   yield* written(yield* store.operations.replace(settled, version));
 });
@@ -143,19 +279,23 @@ export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(func
   now: number,
 ) {
   for (const { value, version } of yield* store.operations.unsettled()) {
-    const { verb, quote, target, createdAtMs } = value;
+    const { verb, quote, target } = value;
     if (verb !== "create" || !quote || !target || quote.validUntilMs > now) continue;
     const made = (yield* store.targets.get(target.targetId))?.value;
     if (made?.adapterId !== adapterId || !COSTS.has(made.status)) continue;
-    const seconds = Math.ceil((now + NEXT_LOOK_MS - createdAtMs) / 1000);
-    const { value: budget } = yield* required(yield* store.budget.get(1), "cap");
-    const more = Math.min(
-      costMicros(quote.hourlyMicros, seconds) - quote.reservedMicros,
-      budget.policy.capMicros - budget.reservedMicros - budget.committedMicros,
-    );
-    if (more <= 0) continue;
-    yield* charge(store, adapterId, more, "overrun");
-    const next = { ...value, quote: { ...quote, reservedMicros: quote.reservedMicros + more } };
+    const budget = yield* required(yield* currentBudget(store), "cap");
+    const { policy, reservedMicros, committedMicros, countsFromMs = 0 } = budget.value;
+    // What an earlier month has to bear takes nothing from this one, and is not given back in it.
+    const most =
+      Math.max(quote.reservedMicros, costBy(value, countsFromMs)) +
+      (policy.capMicros - reservedMicros - committedMicros);
+    const micros = Math.min(costBy(value, now + NEXT_LOOK_MS), most);
+    if (micros <= quote.reservedMicros) continue;
+    const next = { ...value, quote: { ...quote, reservedMicros: micros } };
+    yield* addReserved(store, budget, adapterId, (one) => {
+      const before = countedBefore(next, one) - countedBefore(value, one);
+      return micros - quote.reservedMicros - before;
+    });
     yield* written(yield* store.operations.replace(next, version));
   }
 });
@@ -194,13 +334,12 @@ export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* 
 /** Gives back the money of a reservation that was never used. That of a used one is settled. */
 const endHold = Effect.fnUntraced(function* (
   store: Store,
-  { target, operationId, reservedMicros }: ComputeHold,
+  { operationId, reservedMicros }: ComputeHold,
   used: boolean,
 ) {
   if (reservedMicros === 0) return;
-  if (!used)
-    return yield* charge(store, yield* providerOf(store, target), reservedMicros, "release");
   const { value, version } = yield* required(yield* store.operations.get(operationId), "lease");
+  if (!used) return yield* conclude(store, value, 0);
   yield* written(yield* store.operations.replace({ ...value, unsettled: true }, version));
 });
 
@@ -292,7 +431,7 @@ export const reserve = Effect.fn("ComputeController.reserve")(function* (
   if (!choice) return yield* rejection;
   const { targetId, generation, adapterId } = choice.eligibility.target;
   const { quote } = choice;
-  yield* charge(store, adapterId, quote.reservedMicros, "reserve");
+  yield* charge(store, adapterId, quote.reservedMicros);
   const hold: ComputeHold = {
     holdId: ComputeHoldId.make(receipt.operationId),
     threadId: request.authority.threadId,

@@ -8,6 +8,7 @@ import {
   type ComputeSignIn,
   computeCapNote,
   computeChosenSizes,
+  computeMonthStart,
   computeNewTotal,
   computeOfferedSizes,
   computeOverdueLabel,
@@ -19,7 +20,7 @@ import {
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import type {
-  ComputeBudgetPolicy,
+  ComputeBudget,
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
@@ -55,6 +56,7 @@ import { Switch } from "../ui/switch";
 import {
   ComputeAmountInput,
   ComputeError,
+  ComputePeriodSelect,
   ComputeProviderIcon,
   ComputeSignInField,
   ComputeSizesField,
@@ -269,7 +271,7 @@ function ProviderEditor({
   const overdue = computeOverdueLabel(entry, useMessages());
   const { pending, error, save, offered } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
-  const limits = compute.setup?.budget?.policy;
+  const limits = compute.setup?.budget;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
   return (
@@ -340,11 +342,11 @@ function ProviderEditor({
       />
       {paid && limits ? (
         <CapRow
-          key={setup.capMicros}
-          capMicros={setup.capMicros ?? null}
+          key={`${setup.capMicros}:${setup.monthlyFromMs}`}
+          setup={setup}
           limits={limits}
           pending={pending}
-          onSave={(capMicros, total) => save({ capMicros, total })}
+          onSave={save}
         />
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
@@ -571,34 +573,49 @@ function AccountRow({
 }
 
 function CapRow({
-  capMicros,
+  setup: { capMicros, monthlyFromMs, renewsAtMs },
   limits,
   pending,
   onSave,
 }: {
-  readonly capMicros: number | null;
-  readonly limits: ComputeBudgetPolicy;
+  readonly setup: Setup;
+  readonly limits: ComputeBudget;
   readonly pending: boolean;
-  readonly onSave: (capMicros: number | null, total: ComputeProviderSave["total"]) => void;
+  readonly onSave: (
+    change: Pick<ComputeProviderSave, "monthlyFromMs"> & {
+      readonly capMicros: number | null;
+      readonly total: ComputeProviderSave["total"];
+    },
+  ) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const saved = capMicros === null ? "" : String(capMicros / COMPUTE_MICROS);
+  const now = useNowMinuteMs();
+  const saved = capMicros === undefined ? "" : String(capMicros / COMPUTE_MICROS);
   const [draft, setDraft] = useState(saved);
+  const savedMonthly = monthlyFromMs !== undefined;
+  const [monthly, setMonthly] = useState(savedMonthly);
   const none = draft.trim() === "";
   const next = none ? null : parseAmount(draft, COMPUTE_MICROS, 0);
   const invalid = !none && next === null;
-  const total = computeNewTotal(limits, next, useNowMinuteMs());
+  const total = computeNewTotal(limits, next, now);
   return (
     <SettingsRow
       title={gt`Spend at most`}
-      status={computeCapNote(limits, total, formatLastDay, m)}
+      status={computeCapNote(limits, total, formatLastDay, m, monthly ? renewsAtMs : undefined)}
       control={
         <form
-          className="flex items-center gap-2 text-sm"
+          className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!invalid && !pending) onSave(next, total);
+            if (!invalid && !pending)
+              onSave({
+                capMicros: next,
+                total,
+                ...(monthly !== savedMonthly && {
+                  monthlyFromMs: monthly ? computeMonthStart(limits, now) : null,
+                }),
+              });
           }}
         >
           $
@@ -609,7 +626,20 @@ function CapRow({
             reason={gt`Type an amount`}
             onChange={setDraft}
           />
-          {draft !== saved ? (
+          {/* Without a month of its own it follows the total, which may be monthly itself. */}
+          {none || (limits.monthlyFromMs !== undefined && !savedMonthly) ? null : (
+            <ComputePeriodSelect
+              once={
+                limits.monthlyFromMs === undefined
+                  ? gt`until ${{ day: formatLastDay((total ?? limits.policy).endsAtMs) }}`
+                  : gt({ context: "how long a limit lasts" })`with everything`
+              }
+              monthly={monthly}
+              disabled={pending}
+              onChange={setMonthly}
+            />
+          )}
+          {draft !== saved || (!none && monthly !== savedMonthly) ? (
             <Button type="submit" size="xs" disabled={invalid || pending}>
               <T context="button, save a changed limit">Save</T>
             </Button>

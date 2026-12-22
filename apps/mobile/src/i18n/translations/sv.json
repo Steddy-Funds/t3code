@@ -15684,6 +15684,7 @@
   "6556a9510af2abd8": ["Stoppas ", ["time"]],
   "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
   "9ce5b65e946b7361": ["till ", ["until"]],
+  "491c4a03e9244b54": ["Sätter gränsen för allt till ", ["cap"], " i månaden"],
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
   "16d131ad0de999e7": "Stoppa sandlådan",
@@ -15899,6 +15900,8 @@
   "c41559fcf7726518": "Lediga Machines först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
   "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
+  "135316d6c3975321": ["Börjar om ", ["day"], ", inom ", ["cap"], " i månaden för allt"],
+  "b4543fa388f7ce11": ["Börjar om ", ["day"], ", inom ", ["cap"], " för allt till ", ["end"]],
   "5b88216163c13914": [
     "Sandlådor på ",
     ["machine"],

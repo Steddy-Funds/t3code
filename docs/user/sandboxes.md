@@ -23,6 +23,8 @@ With administrator access:
 
 The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 4 hours for one sandbox. Change them on the same page. Prices come from the provider.
 
+A spending limit ends on the day you choose. Choose **every month** beside the amount and it starts again every month instead, counted from the day you save it. What is spent by then still counts in the first month. Nothing left over is carried into the next month. A sandbox that runs across the change counts in each month for its time there. A provider's own limit can have a month of its own, and otherwise starts again together with the limit for everything.
+
 A Boat key is kept on the machine that runs T3 Code and isn't shown again. When it expires, the provider's row says **Key expired or revoked**. Choose **Replace key** there.
 
 Turning on Docker Sandboxes also stops sandboxes from opening pages in the browser of that machine, including those you make yourself. If you allow it again later, T3 Code creates nothing. Run this on that machine, then choose **Check again**:

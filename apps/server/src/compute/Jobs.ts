@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { charge, finishAllocation, releaseAllocation, settleEnded } from "./Accounting.ts";
+import { conclude, finishAllocation, releaseAllocation, settleEnded } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -115,11 +115,11 @@ export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* 
 /** The provider's answer never came, and what it was asked for is over. The money may be spent. */
 const closeCreate = Effect.fn("ComputeController.closeCreate")(function* (
   store: Store,
-  { operationId, adapterId }: ComputeReceipt,
+  receipt: ComputeReceipt,
   reservedMicros: number,
 ) {
-  if (adapterId) yield* charge(store, adapterId, reservedMicros, "commit");
-  yield* updateReceipt(store, operationId, {
+  yield* conclude(store, receipt, reservedMicros);
+  yield* updateReceipt(store, receipt.operationId, {
     state: "failed",
     failure: failure("outcome_unknown", "expired"),
   });

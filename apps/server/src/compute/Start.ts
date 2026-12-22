@@ -292,7 +292,7 @@ export function starts(
           ? null
           : { reason: "emptying" };
     const choices = found.choices.flatMap(({ adapter, rate }) => {
-      const plan = longest(found.budget.policy, rate, now);
+      const plan = longest(found.budget, rate, now);
       const resources = productSize(adapter.provider, rate.product) ?? SANDBOX_SIZES[size];
       return plan.ttlSeconds > 0 ? [choiceOf({ adapter, plan: { ...plan, resources } })] : [];
     });

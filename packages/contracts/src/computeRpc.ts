@@ -180,6 +180,11 @@ export const ComputeSetBudgetInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   expectedRevision: NonNegativeInt,
   policy: ComputeBudgetPolicy,
+  /**
+   * From when the spending starts again every month, at most a month ago. The policy's end is then
+   * ignored. Null: it ends when the policy says. Absent: unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
 });
 export type ComputeSetBudgetInput = typeof ComputeSetBudgetInput.Type;
 
@@ -238,6 +243,11 @@ export const ComputeSaveProviderInput = Schema.Struct({
   closeBrowser: Schema.optionalKey(Schema.Literal(true)),
   capMicros: Schema.optionalKey(NonNegativeInt),
   /**
+   * `capMicros` starts again every month from then. Null: with the total for everything. Absent:
+   * unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.
    */
@@ -255,6 +265,8 @@ export const ComputeSaveProviderInput = Schema.Struct({
       endsAtMs: PositiveInt,
       maxTtlSeconds: PositiveInt,
       quota: ComputeResourceRequest,
+      /** As in `ComputeSetBudgetInput`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
     }),
   ),
 });

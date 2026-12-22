@@ -3239,6 +3239,45 @@ it.effect("gives a saved value to the command that names it, and shows it to no 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("reads a file to publish only from the thread's folders and with the right to push", () =>
+  Effect.gen(function* () {
+    const machine = yield* realWorker;
+    const { store, service, state } = yield* fixture([docker], machine);
+    const token = "npm_0123456789abcdef";
+    state.savedValues = [{ name: "NPM_TOKEN", value: token, enabled: true }];
+    yield* service.bind(owner, bind);
+    // More than one answer of the worker holds.
+    const picture = Buffer.alloc(2_000_000, "picture");
+    const at = (name: string) => NodePath.join(machine.root, name);
+    yield* Effect.promise(async () => {
+      await NodeFSP.writeFile(at("shot.png"), picture);
+      await NodeFSP.writeFile(at("key.png"), `picture ${token}`);
+      await NodeFSP.symlink("/etc/hostname", at("link.png"));
+    });
+    const read = (path: string, maxBytes = picture.length) =>
+      service.readToPublish(owner, { threadId, path, maxBytes });
+    const refused = (path: string, maxBytes?: number) =>
+      read(path, maxBytes).pipe(
+        Effect.flip,
+        Effect.map(({ code, reason }) => [code, reason]),
+      );
+    assert.isTrue(picture.equals(yield* read("shot.png")));
+    assert.deepEqual(yield* refused("shot.png", picture.length - 1), ["invalid_request", "quota"]);
+    assert.deepEqual(yield* refused("key.png"), ["denied", "saved_value"]);
+    assert.deepEqual(yield* refused("link.png"), ["denied", "roots"]);
+    assert.deepEqual(yield* refused("../shot.png"), ["denied", "roots"]);
+
+    const [grant] = (yield* store.grants.forThread(threadId)).filter(
+      ({ value }) => value.scope.kind === "sandbox",
+    );
+    if (grant?.value.scope.kind !== "sandbox") return assert.fail("the thread has a sandbox");
+    const { scope } = grant.value;
+    const operations = scope.operations.filter((operation) => operation !== "capture");
+    yield* store.grants.replace({ ...grant.value, scope: { ...scope, operations } }, grant.version);
+    assert.deepEqual(yield* refused("shot.png"), ["denied", "grant"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("limits a job without a reservation to what other threads have not reserved", () =>
   Effect.gen(function* () {
     const { service, requests } = yield* fixture([docker]);

@@ -71,7 +71,7 @@ After a restart or a dropped connection, T3 Code reconnects to a sandbox that st
 
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md), as long as the [preview tunnel](./remote-access.md) is on. In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
 
-Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
+Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. If you or the page go to another site in a tab, the agent can't see the tab until it is back on a page of the sandbox. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
 
 ## Let agents move themselves
 

@@ -653,6 +653,9 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
             tabId: requestContext.tabId,
             tabIdExplicit: input.tabId !== undefined,
             agentSessionId: hostAssignmentKey(input.scope),
+            ...(McpInvocationContext.isComputeBound(input.scope.compute)
+              ? { sandboxed: true }
+              : {}),
             operation: input.operation,
             input: input.input,
             timeoutMs,

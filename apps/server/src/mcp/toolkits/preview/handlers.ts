@@ -213,8 +213,10 @@ const openSandboxPage = Effect.fn("PreviewToolkit.openSandboxPage")(function* (
     return yield* refused(
       "In a sandbox, preview_open shows only what the sandbox serves on localhost. Start it with compute_service and pass its port as `target`.",
     );
-  const { profileId: _profileId, ...page } = normalizePreviewOpenInput(input);
-  const status = yield* invokeTargeted<PreviewAutomationStatus>("open", page);
+  const status = yield* invokeTargeted<PreviewAutomationStatus>(
+    "open",
+    normalizePreviewOpenInput(input),
+  );
   const { downloads: _paths, profiles: _names, defaultProfileId: _default, ...shown } = status;
   return shown;
 });

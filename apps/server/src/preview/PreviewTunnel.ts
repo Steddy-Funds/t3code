@@ -86,6 +86,7 @@ export class PreviewTunnelServiceError extends Schema.TaggedError<PreviewTunnelS
 export class PreviewTunnel extends Context.Service<
   PreviewTunnel,
   {
+    readonly enabled: Effect.Effect<boolean>;
     /** Connects to a loopback port. `servedPort` is the port the request arrived on. */
     readonly connect: (input: {
       readonly port: number;
@@ -231,7 +232,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  return PreviewTunnel.of({ connect, connectService, sandboxProxy, watchTurnedOff });
+  return PreviewTunnel.of({ enabled, connect, connectService, sandboxProxy, watchTurnedOff });
 });
 
 export const layer = Layer.effect(PreviewTunnel, make);

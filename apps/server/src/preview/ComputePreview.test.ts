@@ -59,12 +59,14 @@ const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
 const MIB = 1024 * 1024;
 const PUBLIC_HOST = "public.invalid";
+const AWAY = `http://${PUBLIC_HOST}/signed-in?code=secret`;
 
 /** Serves HTTP and answers a WebSocket like a dev server's HMR socket; logs what it sees. */
 const SERVICE = `
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 const served = "worker " + process.argv[2];
+const AWAY = "${AWAY}";
 const PROBE = \`<script type="module">
   const cookie = document.cookie;
   document.cookie = "seen=SERVED";
@@ -80,6 +82,8 @@ const FLOOD = \`<script>
 const frame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buffer.from(text)]);
 createServer((request, response) => {
   if (request.url.startsWith("/probe")) return response.end(PROBE.replaceAll("SERVED", served));
+  if (request.url === "/away") return response.writeHead(302, { location: AWAY }).end();
+  if (request.url === "/alert") return response.end("<title>asked</title><script>alert('Saved')</script>");
   if (request.url === "/flood") return response.end(FLOOD);
   if (request.url === "/endless") {
     response.writeHead(200, { "content-disposition": "attachment" });
@@ -211,6 +215,7 @@ const setup = Effect.gen(function* () {
       Layer.provideMerge(PreviewTunnel.layer),
       Layer.provideMerge(PreviewManager.layer),
       Layer.provideMerge(EnvironmentAuth.layer),
+      Layer.provideMerge(ServerSettings.layerTest()),
       Layer.provide([
         Layer.succeed(ComputeService, {
           ...compute,
@@ -226,7 +231,6 @@ const setup = Effect.gen(function* () {
               ? Effect.fail(failure("unavailable", "workspace"))
               : compute.bound(id),
         }),
-        ServerSettings.layerTest(),
         ManagedPolicy.layerTest(),
         SqlitePersistence.layerMemory,
         ServerSecretStore.layer,
@@ -327,6 +331,46 @@ const setup = Effect.gen(function* () {
     signIn,
     signOut,
   };
+});
+
+/** The browser tools of an agent that works in the sandbox. */
+const agentSetup = Effect.gen(function* () {
+  const all = yield* setup;
+  const { services, threadId } = all;
+  const browser = yield* Layer.build(serverBrowser).pipe(Effect.provide(services));
+  const standard = yield* PreviewStandardToolkit.pipe(
+    Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerStandard)),
+  );
+  const snapshots = yield* PreviewSnapshotToolkit.pipe(
+    Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerSnapshot)),
+  );
+  const asAgent = <S extends { readonly encodedResult: unknown }, E, R, E2, R2>(
+    call: Effect.Effect<Stream.Stream<S, E, R>, E2, R2>,
+  ) =>
+    Stream.unwrap(call).pipe(
+      Stream.runCollect,
+      Effect.map((results) => Object(results.at(-1)?.encodedResult)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        compute: "bound",
+        environmentId: EnvironmentId.make("compute-preview"),
+        requestNamespace: "agent",
+        thread: {
+          threadId,
+          providerSessionId: "agent",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["preview"] as const),
+        issuedAt: 1,
+      }),
+      Effect.provide(Layer.merge(liveThreadsLayer, Layer.succeedContext(browser))),
+      Effect.timeout("20 seconds"),
+    );
+  const open = (page: Parameters<typeof standard.handle<"preview_open">>[1]) =>
+    asAgent(standard.handle("preview_open", page));
+  const look = (page: Parameters<typeof snapshots.handle<"preview_snapshot">>[1]) =>
+    asAgent(snapshots.handle("preview_snapshot", page));
+  return { ...all, browser, open, look };
 });
 
 it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
@@ -557,8 +601,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
 
   it.effect("lets an agent look at the page its own sandbox serves, and at no other", () =>
     Effect.gen(function* () {
-      const { services, manager, main, threadId, port, bind, startService } = yield* setup;
-      const browser = yield* Layer.build(serverBrowser).pipe(Effect.provide(services));
+      const { manager, main, port, bind, startService, open, look } = yield* agentSetup;
       const other = yield* bind(ThreadId.make("other"));
       const foreign = yield* startService(other.threadId, other.revision);
       const foreignTab = yield* manager.open({
@@ -566,38 +609,6 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         url: `http://localhost:${foreign.service.port}/`,
         runtime: "server",
       });
-      const standard = yield* PreviewStandardToolkit.pipe(
-        Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerStandard)),
-      );
-      const snapshots = yield* PreviewSnapshotToolkit.pipe(
-        Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerSnapshot)),
-      );
-      const asAgent = <S extends { readonly encodedResult: unknown }, E, R, E2, R2>(
-        call: Effect.Effect<Stream.Stream<S, E, R>, E2, R2>,
-      ) =>
-        Stream.unwrap(call).pipe(
-          Stream.runCollect,
-          Effect.map((results) => Object(results.at(-1)?.encodedResult)),
-          Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            compute: "bound",
-            environmentId: EnvironmentId.make("compute-preview"),
-            requestNamespace: "agent",
-            thread: {
-              threadId,
-              providerSessionId: "agent",
-              providerInstanceId: ProviderInstanceId.make("codex"),
-            },
-            client: undefined,
-            capabilities: new Set(["preview"] as const),
-            issuedAt: 1,
-          }),
-          Effect.provide(Layer.merge(liveThreadsLayer, Layer.succeedContext(browser))),
-          Effect.timeout("20 seconds"),
-        );
-      const open = (page: Parameters<typeof standard.handle<"preview_open">>[1]) =>
-        asAgent(standard.handle("preview_open", page));
-      const look = (page: Parameters<typeof snapshots.handle<"preview_snapshot">>[1]) =>
-        asAgent(snapshots.handle("preview_snapshot", page));
       const servedOn = (port: number) => ({ kind: "environment-port" as const, port });
 
       const title = `worker ${port},no cookie`;
@@ -624,6 +635,75 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         assert.include(error.message, reason);
       }
       for (const decoy of [main, foreign.main]) assert.equal(decoy.connections(), 0);
+    }),
+  );
+
+  it.effect("shows an agent no page that its sandbox does not serve, however a tab got there", () =>
+    Effect.gen(function* () {
+      const { services, manager, threadId, port, open, look, browser } = yield* agentSetup;
+      const on = (path: string) => ({ url: `http://localhost:${port}${path}` });
+      const refusal = (attempt: ReturnType<typeof open>) =>
+        attempt.pipe(
+          Effect.asVoid,
+          Effect.flip,
+          Effect.map(({ message }) => message),
+        );
+      const went = `This tab went to ${PUBLIC_HOST}, which`;
+      const openTabs = Effect.map(manager.list({ threadId }), ({ sessions }) => sessions.length);
+
+      assert.include(yield* refusal(open(on("/away"))), went);
+      assert.equal(yield* openTabs, 0);
+
+      // Two tries, since a dialog left open would block the tab for the second.
+      for (const _ of [1, 2]) assert.deepInclude(yield* open(on("/alert")), { title: "asked" });
+      assert.equal(yield* openTabs, 1);
+      const { consoleEntries, title } = yield* look({});
+      assert.equal(title, "asked");
+      assert.deepInclude(consoleEntries[0], { level: "dialog", text: "alert, dismissed: Saved" });
+
+      const mine = (yield* manager.list({ threadId })).sessions[0]!.tabId;
+      const events = yield* manager.subscribeEvents;
+      const arrived = (url: string) =>
+        Stream.fromSubscription(events).pipe(
+          Stream.takeUntil(
+            ({ type, ...event }) =>
+              type === "navigated" &&
+              "snapshot" in event &&
+              event.snapshot.navStatus._tag === "Success" &&
+              event.snapshot.navStatus.url === url,
+          ),
+          Stream.runDrain,
+          Effect.timeout("20 seconds"),
+        );
+      const person = yield* Context.get(browser, ServerBrowser.ServerBrowser).attachViewer({
+        threadId,
+        tabId: mine,
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 50,
+        canOperate: true,
+      });
+      yield* person.input({ type: "takeControl" });
+      yield* person.input({ type: "navigate", url: AWAY });
+      yield* arrived(AWAY);
+      const moved = yield* refusal(look({ includeImage: true }));
+      assert.include(moved, went);
+      assert.notInclude(moved, "secret");
+      const own = yield* manager.open({ threadId, url: AWAY, runtime: "server" });
+      yield* arrived(AWAY);
+      assert.include(yield* refusal(look({ tabId: PreviewTabId.make(own.tabId) })), went);
+
+      yield* person.input({ type: "navigate", url: on("/probe").url });
+      yield* arrived(on("/probe").url);
+      const back = yield* look({ tabId: PreviewTabId.make(mine) });
+      assert.deepInclude(back, on("/probe"));
+      assert.notInclude(JSON.stringify(back), PUBLIC_HOST);
+      const again = yield* open({ ...on("/probe"), reuseExistingTab: false });
+      assert.notInclude(JSON.stringify(again), PUBLIC_HOST);
+
+      const settings = Context.get(services, ServerSettings.ServerSettingsService);
+      yield* settings.updateSettings({ enablePreviewTunnel: false });
+      assert.include(yield* refusal(open(on("/probe"))), "preview tunnel is turned off");
     }),
   );
 

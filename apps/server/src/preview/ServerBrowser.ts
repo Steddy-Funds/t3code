@@ -85,6 +85,7 @@ import type {
   FileChooser,
   Frame,
   Page,
+  Request as PageRequest,
 } from "playwright-core";
 
 import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../attachmentStore.ts";
@@ -1609,8 +1610,9 @@ const make = Effect.gen(function* () {
       isolatedContext,
       desktop: desktop === null ? null : { close: desktop.close },
       desktopMissed:
-        adopted?.opener.desktopMissed ?? (desktopChannel.available && desktop === null),
-      profileId: snapshot.profileId,
+        adopted?.opener.desktopMissed ??
+        (desktopChannel.available && desktop === null && !sandboxed),
+      profileId: sandboxed ? undefined : snapshot.profileId,
       openerTabId: adopted?.opener.tabId,
       sandboxed,
       family: adopted?.opener.family ?? { popups: new Set(), downloading: new Map() },
@@ -1779,12 +1781,24 @@ const make = Effect.gen(function* () {
       // Same-document navigations (SPA routes) fire no load event.
       if (frame === page.mainFrame() && !tab.loading) void reportLoaded(tab);
       if (!desktop) void recordFrameCopies(tab, frame);
+      // An agent reads these entries, and only of its sandbox's pages.
+      if (frame === page.mainFrame() && leftSandbox(tab)) {
+        tab.networkEntries.length = 0;
+        tab.consoleEntries.length = 0;
+      }
     });
+    const sentElsewhere = new WeakSet<PageRequest>();
+    page.on("request", (request) => {
+      if (leftSandbox(tab)) sentElsewhere.add(request);
+    });
+    const recordRequest = (request: PageRequest, entry: PreviewAutomationNetworkEntry) => {
+      if (!sentElsewhere.has(request)) pushBounded(tab.networkEntries, entry);
+    };
     // An adopted popup's frames may have loaded before the tab listened.
     if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
-      pushBounded(tab.networkEntries, {
+      recordRequest(request, {
         url: ServerBrowserPage.withoutDataPayload(request.url()),
         method: request.method(),
         status: null,
@@ -1823,7 +1837,7 @@ const make = Effect.gen(function* () {
       report(tab, { _tag: "LoadFailed", url, title: "", code, description });
     });
     page.on("response", (response) => {
-      pushBounded(tab.networkEntries, {
+      recordRequest(response.request(), {
         url: ServerBrowserPage.withoutDataPayload(response.url()),
         method: response.request().method(),
         status: response.status(),
@@ -1832,6 +1846,7 @@ const make = Effect.gen(function* () {
       });
     });
     page.on("console", (message) => {
+      if (leftSandbox(tab)) return;
       pushBounded(tab.consoleEntries, {
         level: message.type(),
         text: ServerBrowserPage.consoleText(message).slice(0, 2_000),
@@ -1842,6 +1857,18 @@ const make = Effect.gen(function* () {
       // Closing is already decided, so an unsaved-changes guard must not keep the page open.
       if (tab.closing && dialog.type() === "beforeunload") {
         void dialog.accept().catch(constVoid);
+        return;
+      }
+      // An agent in a sandbox has no tool to answer a dialog, which would block its page for good.
+      if (sandboxed && control.agentId !== null && control.controller === null) {
+        const leaving = dialog.type() === "beforeunload";
+        void (leaving ? dialog.accept() : dialog.dismiss()).catch(constVoid);
+        if (!leaving && !leftSandbox(tab))
+          pushBounded(tab.consoleEntries, {
+            level: "dialog",
+            text: `${dialog.type()}, dismissed: ${dialog.message()}`.slice(0, 2_000),
+            timestamp: new Date().toISOString(),
+          });
         return;
       }
       if (tab.dialog?.type === "auth") void tab.dialog.dismiss().catch(constVoid);
@@ -2630,6 +2657,67 @@ const make = Effect.gen(function* () {
     return loadError?.url ?? (url === "about:blank" ? null : url);
   };
 
+  /** Whether a sandboxed thread's tab shows something else than what its sandbox serves. */
+  const leftSandbox = (tab: ServerTab) => {
+    const url = tab.sandboxed ? statusUrlOf(tab) : null;
+    return url !== null && PreviewManager.loopbackUrl(url) === null;
+  };
+
+  const assertMayShow = (request: PreviewAutomationRequest, tab: ServerTab) => {
+    if (!request.sandboxed) return;
+    const refuse = (message: string) => {
+      throw new ServerBrowserPage.ServerBrowserOperationError({
+        tag: "PreviewAutomationExecutionError",
+        message,
+      });
+    };
+    if (!tab.sandboxed)
+      refuse("This tab is not in your sandbox, because the thread moved. Open the page again.");
+    const url = statusUrlOf(tab);
+    // The host alone: the rest of a page that a person signed in to can be a secret.
+    if (leftSandbox(tab))
+      refuse(
+        `This tab went to ${(url && URL.parse(url)?.host) || "another page"}, which your sandbox does not serve, so you can't see it. Open your own page with preview_open.`,
+      );
+    // Whoever opens an empty popup can write into it.
+    if (url === null && tab.openerTabId !== undefined)
+      refuse("This popup has no address of your sandbox, so you can't see it.");
+  };
+
+  /** Reads a tab for the request's agent, unless the page is or was elsewhere meanwhile. */
+  const readFor = async <A>(
+    request: PreviewAutomationRequest,
+    tab: ServerTab,
+    read: () => Promise<A>,
+  ) => {
+    assertMayShow(request, tab);
+    let refusal: unknown;
+    const check = () => {
+      try {
+        assertMayShow(request, tab);
+      } catch (cause) {
+        refusal ??= cause;
+      }
+    };
+    tab.page.on("framenavigated", check);
+    try {
+      const result = await read();
+      check();
+      if (refusal !== undefined) throw refusal;
+      return result;
+    } finally {
+      tab.page.off("framenavigated", check);
+    }
+  };
+
+  const dialogPending = (request: PreviewAutomationRequest) =>
+    new BrowserControlInterrupted({
+      message: request.sandboxed
+        ? "A dialog is open in this tab, and only the user can answer it, in the browser panel."
+        : "A browser dialog is pending. Read preview_status and use preview_dialog first.",
+      reason: "dialogPending",
+    });
+
   const statusWithTitle = async (
     tab: ServerTab | undefined,
     agentSessionId?: string,
@@ -2685,7 +2773,7 @@ const make = Effect.gen(function* () {
         .filter((candidate) => candidate.threadId === tab.threadId)
         .map((candidate) => ({
           tabId: candidate.tabId,
-          url: statusUrlOf(candidate),
+          url: leftSandbox(candidate) ? null : statusUrlOf(candidate),
           ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
           owner: tabOwner(candidate),
           ownedByCaller: candidate.control.agentId === agentSessionId,
@@ -3207,6 +3295,12 @@ const make = Effect.gen(function* () {
           throw new BrowserControlInterrupted({
             message: "The agent session is missing. Reconnect the provider.",
           });
+        if (request.sandboxed && !(await runPromise(tunnel.enabled)))
+          throw new ServerBrowserPage.ServerBrowserOperationError({
+            tag: "PreviewAutomationExecutionError",
+            message:
+              "The preview tunnel is turned off on this T3 Code server, so no page of a sandbox opens. Tell the user: it is a setting, which a managed policy can lock.",
+          });
         const open = input as PreviewAutomationOpenInput;
         const url = open.url === undefined ? undefined : normalizePreviewUrl(open.url);
         const reuse = open.reuseExistingTab ?? true;
@@ -3257,10 +3351,13 @@ const make = Effect.gen(function* () {
           owned && url && !request.tabIdExplicit && (await unreachableOnBrowserRun(owned, url))
             ? undefined
             : owned;
+        if (existing && request.sandboxed && !existing.sandboxed) assertMayShow(request, existing);
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         // A hosted browser holds no profile's logins, so the tab it takes has no profile.
         const profileId =
-          existing || (open.profileId === undefined && (await opensOnBrowserRun(url)))
+          existing ||
+          request.sandboxed ||
+          (open.profileId === undefined && (await opensOnBrowserRun(url)))
             ? undefined
             : resolveOpenProfile(open.profileId);
         if (!existing) closeIdleAgentTabs();
@@ -3275,26 +3372,18 @@ const make = Effect.gen(function* () {
                 runtime: "server",
                 reveal: false,
                 automationOwner: request.agentSessionId,
+                ...(request.sandboxed ? { sandboxed: true } : {}),
               },
               { reclaimIdleSlot: true },
             ),
           ));
-        if (existing?.dialog)
-          throw new BrowserControlInterrupted({
-            message:
-              "A browser dialog is pending. Read preview_status and use preview_dialog first.",
-            reason: "dialogPending",
-          });
+        if (existing?.dialog) throw dialogPending(request);
         return tab.control.agent(
           request.agentSessionId,
           async () => {
             // A new tab's first page may already be asking for sign-in; report it.
             if (tab.dialog && (existing || tab.dialog.type !== "auth"))
-              throw new BrowserControlInterrupted({
-                message:
-                  "A browser dialog is pending. Read preview_status and use preview_dialog first.",
-                reason: "dialogPending",
-              });
+              throw dialogPending(request);
             if (existing) {
               if (url) await navigate(tab, url, "load", navigationTimeout);
             } else {
@@ -3307,6 +3396,7 @@ const make = Effect.gen(function* () {
                     ).catch(constVoid);
                   }
                   assertNavigationSucceeded(tab);
+                  assertMayShow(request, tab);
                 })
                 .catch(async (cause: unknown) => {
                   // Playwright rejects downloads too; their tab must survive to save the file.
@@ -3342,7 +3432,7 @@ const make = Effect.gen(function* () {
                 ).then(constVoid);
             }
             await shown;
-            return statusWithTitle(tab, request.agentSessionId);
+            return readFor(request, tab, () => statusWithTitle(tab, request.agentSessionId));
           },
           deadlineMs,
         );
@@ -3422,22 +3512,19 @@ const make = Effect.gen(function* () {
     if (READ_OPERATIONS.has(request.operation) && !tab.control.agentCanActNow(agentSessionId)) {
       return tab.control.observe(async () => {
         if (tab.dialog)
-          throw new BrowserControlInterrupted({
-            message: "A browser dialog is pending. Read preview_status.",
-            reason: "dialogPending",
-          });
+          throw request.sandboxed
+            ? dialogPending(request)
+            : new BrowserControlInterrupted({
+                message: "A browser dialog is pending. Read preview_status.",
+                reason: "dialogPending",
+              });
         return executeTabOperation(tab, request, deadlineMs);
       });
     }
     return tab.control.agent(
       agentSessionId,
       async () => {
-        if (tab.dialog)
-          throw new BrowserControlInterrupted({
-            message:
-              "A browser dialog is pending. Read preview_status and use preview_dialog first.",
-            reason: "dialogPending",
-          });
+        if (tab.dialog) throw dialogPending(request);
         const generation = tab.control.generation;
         tab.agentOperating = !READ_OPERATIONS.has(request.operation);
         updateFileChooserInterception(tab);
@@ -3557,13 +3644,15 @@ const make = Effect.gen(function* () {
           renderScale: tab.desktop ? "display" : RENDER_SCALE,
           fullScreenshot: snapshotInput?.fullScreenshot,
         } as const;
-        const snapshot = await withScreencastsPaused(tab, () =>
-          snapshotInput?.pixelsRequired === false
-            ? ServerBrowserPage.snapshotMetadata(rendering)
-            : ServerBrowserPage.snapshot(rendering),
-        );
-        const loadError = loadErrorOf(tab);
-        return loadError ? { ...snapshot, url: loadError.url, loadError } : snapshot;
+        return readFor(request, tab, async () => {
+          const snapshot = await withScreencastsPaused(tab, () =>
+            snapshotInput?.pixelsRequired === false
+              ? ServerBrowserPage.snapshotMetadata(rendering)
+              : ServerBrowserPage.snapshot(rendering),
+          );
+          const loadError = loadErrorOf(tab);
+          return loadError ? { ...snapshot, url: loadError.url, loadError } : snapshot;
+        });
       }
       case "click": {
         // Time spent queued behind other work on this tab counts against the broker's deadline.

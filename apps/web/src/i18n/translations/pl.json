@@ -27301,6 +27301,16 @@
   "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
   "54cb42617a374258": [["provider"], ": wylogowano"],
   "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Ostatnie dzisiejsze uruchomienia ",
+    ["provider"],
+    " są zachowane dla Twoich własnych wątków"
+  ],
+  "9871e7e2c4466030": [
+    "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " nie działa"],
   "7c9f325323cb5878": ["Uruchom to na ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " nie odpowiada"],
@@ -27762,6 +27772,8 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["w tempie z ostatniej doby skończą się około ", ["day"]],
+  "86d4ed6b56d243be": ["wystarczy do ", ["day"], ", gdy dojdą nowe"],
   "b28af8797e3e77da": ["Cena ", ["size"], " za godzinę w dolarach"],
   "d4e24aeac2602b89": "Jak zainstalować",
   "c29443cf02d905d6": "Zdobądź klucz",

@@ -15522,6 +15522,16 @@
   "fa579b66cc044a65": ["Elles ont expiré le ", ["day"], "."],
   "54cb42617a374258": [["provider"], " est déconnecté"],
   "ccf58550e32a948e": ["Connectez-vous à ", ["provider"], " sur ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Les derniers démarrages du jour de ",
+    ["provider"],
+    " sont gardés pour vos propres fils"
+  ],
+  "9871e7e2c4466030": [
+    "Les tâches, même planifiées, pourront redémarrer à ",
+    ["time"],
+    " au plus tard."
+  ],
   "025a19ff3bac49c1": [["provider"], " n’est pas en cours d’exécution"],
   "7c9f325323cb5878": ["Démarrez-le sur ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " n’a pas répondu"],
@@ -15766,6 +15776,28 @@
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " démarrage restant aujourd’hui"],
+        "other": [["startsLeft"], " démarrages restants aujourd’hui"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure restante"],
+        "other": [["hours"], " heures restantes"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["épuisées vers le ", ["day"], " au rythme du dernier jour"],
+  "86d4ed6b56d243be": ["suffisant jusqu’aux nouvelles du ", ["day"]],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",

@@ -25649,6 +25649,16 @@
   "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
   "54cb42617a374258": [["provider"], " ist abgemeldet"],
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
+  "18df38bcaa1e2e2a": [
+    "Die letzten Starts von ",
+    ["provider"],
+    " heute sind für deine eigenen Threads reserviert"
+  ],
+  "9871e7e2c4466030": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten."
+  ],
   "025a19ff3bac49c1": [["provider"], " läuft nicht"],
   "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " hat nicht geantwortet"],
@@ -26072,6 +26082,8 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["beim Tempo des letzten Tages um den ", ["day"], " aufgebraucht"],
+  "86d4ed6b56d243be": ["reicht, bis am ", ["day"], " neue dazukommen"],
   "b28af8797e3e77da": ["Preis von ", ["size"], " pro Stunde in Dollar"],
   "d4e24aeac2602b89": "So installierst du es",
   "c29443cf02d905d6": "Schlüssel holen",

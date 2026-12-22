@@ -16594,6 +16594,16 @@
   "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
   "54cb42617a374258": [["provider"], ": wylogowano"],
   "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Ostatnie dzisiejsze uruchomienia ",
+    ["provider"],
+    " są zachowane dla Twoich własnych wątków"
+  ],
+  "9871e7e2c4466030": [
+    "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " nie działa"],
   "7c9f325323cb5878": ["Uruchom to na ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " nie odpowiada"],
@@ -16864,6 +16874,32 @@
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Dziś pozostało ", ["startsLeft"], " uruchomienie"],
+        "few": ["Dziś pozostały ", ["startsLeft"], " uruchomienia"],
+        "many": ["Dziś pozostało ", ["startsLeft"], " uruchomień"],
+        "other": ["Dziś pozostało ", ["startsLeft"], " uruchomienia"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Pozostała ", ["hours"], " godzina"],
+        "few": ["Pozostały ", ["hours"], " godziny"],
+        "many": ["Pozostało ", ["hours"], " godzin"],
+        "other": ["Pozostało ", ["hours"], " godziny"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["w tempie z ostatniej doby skończą się około ", ["day"]],
+  "86d4ed6b56d243be": ["wystarczy do ", ["day"], ", gdy dojdą nowe"],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",

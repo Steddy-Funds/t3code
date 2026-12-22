@@ -25396,6 +25396,8 @@
   "fa579b66cc044a65": ["De gick ut ", ["day"], "."],
   "54cb42617a374258": [["provider"], " är utloggad"],
   "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
+  "18df38bcaa1e2e2a": ["Dagens sista starter hos ", ["provider"], " sparas till dina egna trådar"],
+  "9871e7e2c4466030": ["Uppgifter, även schemalagda, kan starta igen senast ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " körs inte"],
   "7c9f325323cb5878": ["Starta det på ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " svarade inte"],
@@ -25819,6 +25821,8 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["slut omkring ", ["day"], " i det senaste dygnets takt"],
+  "86d4ed6b56d243be": ["räcker tills nya kommer ", ["day"]],
   "b28af8797e3e77da": ["Pris för ", ["size"], " per timme i dollar"],
   "d4e24aeac2602b89": "Så installerar du",
   "c29443cf02d905d6": "Skaffa en nyckel",

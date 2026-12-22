@@ -1106,16 +1106,18 @@ const byBoth = Effect.fn("compute.byBoth")(function* () {
 it.effect.each([
   ["a person", "sbx"],
   ["an agent", "boat"],
-] as const)("starts what %s asks for at %s when only a plan's kept starts are left", ([by, provider]) =>
-  Effect.gen(function* () {
-    const { service, state } = yield* byBoth();
-    state.keeps = "sbx";
-    const source = { commit: "a".repeat(40) };
-    const onProgress = () => Effect.void;
-    const byPerson = by === "a person";
-    const started = yield* service.startSandbox({ threadId, source, onProgress, byPerson });
-    assert.equal(started.provider, provider);
-  }).pipe(Effect.provide(layer)),
+] as const)(
+  "starts what %s asks for at %s when only a plan's kept starts are left",
+  ([by, provider]) =>
+    Effect.gen(function* () {
+      const { service, state } = yield* byBoth();
+      state.keeps = "sbx";
+      const source = { commit: "a".repeat(40) };
+      const onProgress = () => Effect.void;
+      const byPerson = by === "a person";
+      const started = yield* service.startSandbox({ threadId, source, onProgress, byPerson });
+      assert.equal(started.provider, provider);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("starts with the next provider when the first doesn't answer", () =>

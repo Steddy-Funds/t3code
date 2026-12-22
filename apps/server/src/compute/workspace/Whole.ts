@@ -79,7 +79,7 @@ async function checkCommits(
     "-z",
     "--format=",
     "--name-only",
-    "-m",
+    "-c",
     "--no-renames",
     "--diff-filter=d",
   ];

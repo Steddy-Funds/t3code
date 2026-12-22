@@ -88,7 +88,7 @@ const makeRoot = (account: JobAccount, roots: readonly string[], path: string) =
         await exec(file, args);
       }
     },
-    catch: () => failure("denied", "roots"),
+    catch: (error) => (isFailure(error) ? error : failure("denied", "roots")),
   });
 
 type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;

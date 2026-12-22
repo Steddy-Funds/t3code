@@ -367,6 +367,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           yield* pay({ extraStart: { micros } }, false);
           yield* state.whileWaiting;
           yield* pay({ extraStart: { micros } }, true);
+          calls.push(`paid for ${input.product}`);
         }
         if (state.unknown || state.silent === provider)
           return yield* failure("unavailable", "provider");
@@ -4524,6 +4525,84 @@ it.effect("uses every included start before one that costs money, and says what 
     assert.equal(yield* made, 1);
     assert.isAtLeast(yield* reserved, 30_000);
     assert.isBelow(yield* reserved, 60_000);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("takes any size without a paid start first, and pays once for what was asked for", () =>
+  Effect.gen(function* () {
+    const { service, store, state, added, calls } = yield* byBoth();
+    added.accounts.set(boat.adapterId, "work");
+    added.used.set("work", now + 60_000);
+    added.prices.set("work", 30_000);
+    const setQuota = Effect.fnUntraced(function* (cpus: number) {
+      const { value, version } = (yield* store.budget.get(1))!;
+      const quota = {
+        cpuMillicores: cpus * 1000,
+        memoryBytes: cpus * 2 * GIB,
+        diskBytes: 100 * GIB,
+      };
+      const rate = { adapterId: boat.adapterId, hourlyMicros: 1 };
+      const rates = [
+        { ...rate, adapterId: docker.adapterId, product: "small" },
+        { ...rate, product: "small" },
+        { ...rate, product: "default", hourlyMicros: 2 },
+      ];
+      const next = {
+        ...value,
+        policy: { ...value.policy, capMicros: 1_000_000, quota, rates },
+        providers: [
+          {
+            usedMicros: 0,
+            ...value.providers?.find((one) => one.adapterId === boat.adapterId),
+            adapterId: boat.adapterId,
+            extraStarts: { maxMicros: 50_000, capMicros: 100_000 },
+          },
+          { adapterId: docker.adapterId, usedMicros: 0 },
+        ],
+      };
+      yield* store.budget.replace(next, version);
+    });
+    const start = (id: ThreadId) =>
+      service.startSandbox({
+        threadId: id,
+        source: { commit: "a".repeat(40) },
+        onProgress: () => Effect.void,
+      });
+    const sizes = Effect.map(store.operations.provisions(now), (rows) =>
+      rows.map(({ value }) => (value.quote?.resources.cpuMillicores ?? 0) / 1000),
+    );
+    const asks = () => calls.splice(0).filter((call) => /create|paid/.test(call));
+    // The full size leaves no room for another, so both providers come down to the smaller one.
+    yield* setQuota(5);
+    assert.equal((yield* start(threadId)).provider, "sbx");
+    assert.deepEqual(yield* sizes, [2]);
+    assert.deepEqual(asks(), ["create", "create"]);
+
+    // One without an answer keeps its place.
+    yield* setQuota(7);
+    Object.assign(state, { silent: "sbx", createdName: "paid" });
+    const third = yield* start(thirdId);
+    assert.equal(third.provider, "boat");
+    // Once without paying at each, then once more where it can be paid for.
+    assert.deepEqual(asks(), ["create", "create", "create", "paid for small"]);
+    assert.equal(
+      (yield* store.operations.paidStarts(boat.adapterId, 0)).length,
+      1,
+    );
+
+    yield* setQuota(40);
+    const asked = { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 10 * GIB };
+    const next = Effect.map(
+      service.advise(owner, { threadId, resources: asked }),
+      (advice) => advice.new,
+    );
+    assert.deepInclude(yield* next, { provider: "sbx", resources: asked });
+    added.used.set("machine", now + 60_000);
+    assert.deepInclude(yield* next, {
+      provider: "boat",
+      product: "default",
+      maxStartMicros: 30_000,
+    });
   }).pipe(Effect.provide(layer)),
 );
 

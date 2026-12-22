@@ -1883,7 +1883,10 @@ it.effect("moves a thread that never had a sandbox into one once its agent asks"
     yield* service.startSandbox({ threadId, source: base!, onProgress: () => Effect.void });
     const moved = yield* status;
     assert.notProperty(moved, "switching");
-    assert.deepInclude(moved.cameBack, { machine: "Workshop", started: base! });
+    assert.deepInclude(moved.cameBack, {
+      machine: "Workshop",
+      started: { ...base!, uncommitted: "stayed" },
+    });
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "moved from the user's machine Workshop into a sandbox");
   }).pipe(Effect.provide(layer)),

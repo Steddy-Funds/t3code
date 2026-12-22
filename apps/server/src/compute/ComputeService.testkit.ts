@@ -25,6 +25,7 @@ const untouched: ComputeService["Service"] = {
   machines: unexpected,
   machineRequest: unexpected,
   session: unexpected,
+  returned: unexpected,
   attach: unexpected,
   list: unexpected,
   advise: unexpected,

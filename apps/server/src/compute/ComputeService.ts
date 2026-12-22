@@ -96,6 +96,10 @@ export class ComputeService extends Context.Service<
       },
       ComputeSessionContext | null
     >;
+    /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
+    readonly returned: (
+      threadId: ThreadId,
+    ) => Effect.Effect<{ readonly machine: string; readonly branch?: string }, ComputeFailure>;
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;

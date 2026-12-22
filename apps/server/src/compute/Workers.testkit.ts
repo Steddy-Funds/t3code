@@ -207,6 +207,7 @@ export const makeWorkers = Effect.gen(function* () {
               grants: state.revoked ? [] : grants.map((grant) => ({ ...grant, threadId: id })),
             }),
       grantScope: denied,
+      thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
       authorize: (authority) =>
         authority.grants.length

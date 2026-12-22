@@ -109,7 +109,7 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import { launchBinding } from "../compute/Launch.ts";
+import { launchBinding, returnedText } from "../compute/Launch.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -2105,7 +2105,26 @@ export const layer: Layer.Layer<
                   Effect.provideService(FileSystem.FileSystem, fileSystem),
                 ),
             });
+      const leftSandboxNote = Effect.gen(function* () {
+        if (computeBinding || slashCommandMessageIds.has(run.userMessageId)) return "";
+        // The last turn that could tell the agent where it works. A slash command carries no notes.
+        const told = (prior: OrchestrationV2Run) =>
+          projection.attempts.findLast(
+            ({ id, runId }) => runId === prior.id && deliveredAttemptIds.has(id),
+          );
+        const last = projection.runs.findLast(
+          (prior) =>
+            prior.ordinal <= run.ordinal &&
+            prior.status !== "rolled_back" &&
+            !slashCommandMessageIds.has(prior.userMessageId) &&
+            told(prior) !== undefined,
+        );
+        const attempt = last && told(last);
+        if (!attempt || !(yield* computeStore.runs.get(attempt.id))) return "";
+        return returnedText(yield* compute.returned(threadId), resolvedRuntimePolicy.cwd);
+      });
       const restartNote = [
+        yield* leftSandboxNote,
         earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })

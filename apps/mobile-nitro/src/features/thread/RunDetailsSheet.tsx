@@ -201,7 +201,6 @@ function RunFile({
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the download when the sheet closes
   useEffect(() => () => request.current?.abort(), []);
   const open = async () => {
     const download = new AbortController();

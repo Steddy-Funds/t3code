@@ -93,11 +93,8 @@ it("runs again with the run's own permissions, and only while its files are kept
   };
   const { threadId, runId } = attempt;
   expect(computeRunAgain(threadId, attempt, run)).toBeNull();
-  const kept = Schema.decodeSync(ComputeRunAttempt)({
-    ...Schema.encodeSync(ComputeRunAttempt)(attempt),
-    files: { kind: "commit", commit },
-  });
-  expect(computeRunAgain(threadId, kept, run)).toMatchObject({
+  const files = { kind: "commit" as const, commit, withheld: [], withheldCount: 0 };
+  expect(computeRunAgain(threadId, { ...attempt, files }, run)).toMatchObject({
     prompt: "Fix the build",
     runtimeMode: "full-access",
     fromRun: { threadId, runId, files: { commit } },

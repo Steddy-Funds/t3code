@@ -522,15 +522,18 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
           <Line color={theme.muted}>{m(msg({ context: "noun, a Git branch" })`Branch`)}</Line>
           <View
             style={{ background: theme.groupedCard, cornerRadius: 12 }}
-            layout={{ paddingLeft: 12, paddingRight: 12 }}
+            layout={{ paddingLeft: 12, paddingRight: 12, minHeight: 44, justifyContent: "center" }}
           >
-            <TextInput
-              key={found.branch}
-              defaultValue={typed ?? found.branch}
-              editable={!pending && !fixed}
-              onTextChanged={({ text }) => setTyped(text)}
-              layout={{ height: 44 }}
-            />
+            {fixed || pending ? (
+              <Line>{branch}</Line>
+            ) : (
+              <TextInput
+                key={found.branch}
+                defaultValue={typed ?? found.branch}
+                onTextChanged={({ text }) => setTyped(text)}
+                layout={{ height: 44 }}
+              />
+            )}
           </View>
         </View>
       )}

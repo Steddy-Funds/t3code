@@ -17,7 +17,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { vi } from "vite-plus/test";
 
 import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
@@ -30,16 +29,7 @@ import {
   createComputeRequestIds,
   formatMicros,
 } from "./compute.ts";
-
-vi.mock("./session.ts", () => ({
-  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: () => administrator }),
-}));
-const administrator = Atom.make(
-  AsyncResult.success({
-    authenticated: true,
-    permissions: AuthAdministrativeClientScopes,
-  } as unknown as AuthSessionState),
-);
+import { createEnvironmentSessionAtoms } from "./session.ts";
 
 const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
   Exit.fail(new ComputeFailure({ code, ...(reason ? { reason } : {}) }));
@@ -108,7 +98,18 @@ it.effect("shows a setting this client changed without waiting for the next inve
           Stream.provideService(stream, EnvironmentSupervisor, supervisor),
       } as EnvironmentRegistry["Service"]),
     );
-    const registry = AtomRegistry.make();
+    const administrator = {
+      authenticated: true,
+      permissions: AuthAdministrativeClientScopes,
+    } as unknown as AuthSessionState;
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          createEnvironmentSessionAtoms(runtime).sessionStateAtom(environmentId),
+          AsyncResult.success(administrator),
+        ],
+      ],
+    });
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
     const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
     const inventory = compute.inventory(environmentId);
@@ -122,12 +123,10 @@ it.effect("shows a setting this client changed without waiting for the next inve
         Stream.runHead,
       );
     yield* shown(false);
-    yield* Effect.promise(() =>
-      compute.configureAdapter.run(registry, {
-        environmentId,
-        input: { expectedRevision: 0, environmentId, provider: "sbx", enabled: true },
-      }),
-    );
+    yield* compute.configureAdapter.run(registry, {
+      environmentId,
+      input: { expectedRevision: 0, environmentId, provider: "sbx", enabled: true },
+    });
     yield* shown(true);
   }),
 );

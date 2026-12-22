@@ -25591,6 +25591,12 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "2d58747db8497334": "Tråden kan byta när sandlådan svarar. Hittills är inga av dess filer sparade.",
+  "059cf059e2bd03ad": [
+    "Tråden kan byta när sandlådan svarar. Dess filer är sparade fram till ",
+    ["time"],
+    ", senare ändringar är det inte."
+  ],
   "e62ff54c9be8630a": ["Nästa meddelande körs på ", ["machine"], "."],
   "edda36a31fc90429": ["Tråden bytte inte till ", ["machine"]],
   "80ced7e823ef8b38": "Tråden gick inte tillbaka till en sandlåda",

@@ -15652,6 +15652,12 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "2d58747db8497334": "A thread pode mudar assim que o sandbox responder. Por enquanto, nenhum dos arquivos dele está salvo.",
+  "059cf059e2bd03ad": [
+    "A thread pode mudar assim que o sandbox responder. Os arquivos dele estão salvos até ",
+    ["time"],
+    "; as alterações posteriores, não."
+  ],
   "e62ff54c9be8630a": ["A próxima mensagem é executada em ", ["machine"], "."],
   "23829f350745ecd0": [
     "A próxima mensagem é executada em ",

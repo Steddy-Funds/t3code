@@ -25434,6 +25434,12 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "2d58747db8497334": "The thread can switch once the sandbox answers. None of its files are saved so far.",
+  "059cf059e2bd03ad": [
+    "The thread can switch once the sandbox answers. Its files are saved up to ",
+    ["time"],
+    ", later changes aren’t."
+  ],
   "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
   "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
   "80ced7e823ef8b38": "The thread didn’t go back to a sandbox",

@@ -25899,6 +25899,12 @@
   "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
+  "2d58747db8497334": "Le fil pourra changer dès que le bac à sable répondra. Aucun de ses fichiers n’est enregistré pour l’instant.",
+  "059cf059e2bd03ad": [
+    "Le fil pourra changer dès que le bac à sable répondra. Ses fichiers sont enregistrés jusqu’à ",
+    ["time"],
+    ", pas les modifications suivantes."
+  ],
   "e62ff54c9be8630a": ["Le prochain message s’exécute sur ", ["machine"], "."],
   "edda36a31fc90429": ["Le fil n’est pas passé sur ", ["machine"]],
   "80ced7e823ef8b38": "Le fil n’est pas revenu dans un bac à sable",

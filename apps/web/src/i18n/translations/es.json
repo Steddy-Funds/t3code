@@ -25778,6 +25778,12 @@
   "933b66a83d91e2cc": "Inactivo",
   "6520d0d272ea69a0": ["Inactivo ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactivo ", ["hours"], " h"],
+  "2d58747db8497334": "El hilo puede cambiar cuando el sandbox responda. Por ahora no se ha guardado ninguno de sus archivos.",
+  "059cf059e2bd03ad": [
+    "El hilo puede cambiar cuando el sandbox responda. Sus archivos están guardados hasta ",
+    ["time"],
+    "; los cambios posteriores, no."
+  ],
   "e62ff54c9be8630a": ["El siguiente mensaje se ejecuta en ", ["machine"], "."],
   "edda36a31fc90429": ["El hilo no cambió a ", ["machine"]],
   "80ced7e823ef8b38": "El hilo no volvió a un sandbox",

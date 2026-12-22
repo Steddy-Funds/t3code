@@ -18,6 +18,8 @@ import {
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  computeAdministratorLabel,
+  computeLimited,
   computeMoveNote,
   computeNextLabel,
   computeSwitchCost,
@@ -440,6 +442,7 @@ function Happened({
   const gt = useGT();
   const m = useMessages();
   const admin = useAtomValue(computeAdminAtom(environmentId));
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const formatTime = useSandboxTime();
   const note = computeConnectionNote(binding, status, formatTime, m);
   const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
@@ -453,7 +456,7 @@ function Happened({
   const next = computeNextLabel(status, m);
   const provider =
     blocked === "emptying" || blocked === "provider_off" || blocked === "provider_asks";
-  const limited = blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
+  const limited = computeLimited(status);
   return (
     <div className="flex flex-col items-start gap-2">
       <div className="flex w-full flex-col items-start gap-2">
@@ -464,6 +467,7 @@ function Happened({
           {reason ? <span>{reason}</span> : null}
           <span>{note.detail}</span>
           {next ? <span>{next}</span> : null}
+          {limited && !admin ? <span>{computeAdministratorLabel(machine, m)}</span> : null}
         </div>
         {status.connection === "unreachable" ? (
           <AskAgain threadRef={threadRef} />

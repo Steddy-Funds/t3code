@@ -187,11 +187,15 @@ it("counts how long a sandbox is idle in whole minutes", () => {
   expect(idle(60_000)).toBe("Idle 1 min");
 });
 
-it("says before a switch what an ended sandbox takes with it", () => {
+it("says before a switch what becomes of the sandbox's files", () => {
   const cost = (status: Parameters<typeof computeSwitchCost>[0]) =>
     computeSwitchCost(status, "Workshop", String, mSource);
   expect(cost({ connection: "ready", changedSinceSave: true })).toBe(
     "The next message runs on Workshop. The sandbox is saved for when the thread goes back.",
+  );
+  // It stays in a sandbox that can't be saved.
+  expect(cost({ connection: "unreachable", savedAtMs: 7 })).toBe(
+    "The thread can switch once the sandbox answers. Its files are saved up to 7, later changes aren’t.",
   );
   expect(cost({ connection: "stopped", changedSinceSave: true })).toBe(
     "The next message runs on Workshop. Its sandbox ended before anything was saved, so its files are lost.",

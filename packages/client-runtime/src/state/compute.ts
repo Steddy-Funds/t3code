@@ -981,7 +981,7 @@ export function createThreadSandboxAtoms(options: {
   );
 
   /** Whether this connection administers sandboxes there. */
-  const adminAtom = Atom.family((environmentId: EnvironmentId) =>
+  const adminAtom = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),

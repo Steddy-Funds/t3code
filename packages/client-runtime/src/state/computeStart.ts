@@ -565,6 +565,12 @@ function moveProblem(
   }
 }
 
+/** Whether the thread's next sandbox waits for higher limits, which an administrator can set. */
+export const computeLimited = ({ cannotContinue }: Pick<ComputeBindingStatus, "cannotContinue">) =>
+  cannotContinue?.reason === "limits_ended" ||
+  cannotContinue?.reason === "spending_cap" ||
+  cannotContinue?.reason === "no_room";
+
 /** What a person who tries a failed move again gives up: the files it just named, if it did. */
 export const computeMoveWithout = ({
   move,
@@ -691,6 +697,13 @@ export function computeSwitchCost(
   resolve: M,
 ): string {
   const loses = connection === "stopped" && changedSinceSave;
+  // The server saves a sandbox before the thread leaves it, and keeps the thread there if it can't.
+  const waits =
+    savedAtMs === undefined
+      ? msg("The thread can switch once the sandbox answers. None of its files are saved so far.")
+      : msg`The thread can switch once the sandbox answers. Its files are saved up to ${{ time: formatTime(savedAtMs) }}, later changes aren’t.`;
+  if (connection === "unreachable")
+    return [resolve(waits), oneWay ? resolve(NO_WAY_BACK) : null].filter(Boolean).join(" ");
   return [
     loses
       ? resolve(msg`The next message runs on ${{ machine }}.`)

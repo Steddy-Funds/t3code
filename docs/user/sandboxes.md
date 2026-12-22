@@ -45,7 +45,7 @@ An agent on the machine can give a child its own copy of the project. That copy 
 
 An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.
 
-If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself.
+If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents sent to the thread wait in its queue until you send one yourself or let them through.
 
 Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 

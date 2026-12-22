@@ -10,6 +10,7 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  ComputeFailure,
   type ComputeStartPlace,
   type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
@@ -3012,6 +3013,9 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.provideMerge(ServerSettings.layerTest()),
       );
       let problem: ComputeStartProblem | undefined;
+      let startReadable = true;
+      let scheduled: ScheduledTask | undefined;
+      const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
@@ -3029,7 +3033,9 @@ describe("OrchestratorMcpService provider resolution", () => {
           layerOnMachine({
             isNonGitProject: () => Effect.succeed(false),
             threadStart: () =>
-              Effect.sync(() => ({ default: "sandbox", ...(problem && { problem }) })),
+              startReadable
+                ? Effect.sync(() => ({ default: "sandbox", ...(problem && { problem }) }))
+                : Effect.fail(new ComputeFailure({ code: "unavailable" })),
             placeOf: ({ place, initialMessage }) =>
               Effect.sync(() => {
                 if (place) return { place };
@@ -3059,7 +3065,10 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              list: () => Effect.succeed({ tasks: scheduled ? [scheduled] : [] }),
+              delete: (task) => Effect.succeed(task),
+            }),
           ),
         ),
       );
@@ -3166,10 +3175,62 @@ describe("OrchestratorMcpService provider resolution", () => {
         const send = (caller: McpInvocationScope, threadId: ThreadId, clientRequestId: string) =>
           service.sendToThread(caller, { threadId, message: "Hello.", clientRequestId });
         yield* send(sandboxed, inside.threadId, "to-sandbox");
+        yield* send(sandboxed, inside.threadId, "behind-another");
+        const returned = yield* create(sandboxed, { prompt });
         const other = ThreadId.make("thread:mcp-place-other");
         yield* open(other);
-        const unasked = yield* send(sandboxed, other, "unasked").pipe(Effect.flip);
-        assert.include(unasked.message, "request_machine_access");
+        // The first has left its sandbox since, the second never got one.
+        for (const change of [
+          { type: "prepared-run.release", threadId: returned.threadId, runId: returned.runId! },
+          {
+            type: "prepared-run.fail",
+            threadId: byDefault.threadId,
+            runId: byDefault.runId!,
+            failure: {
+              class: "validation_error",
+              message: "No room",
+              code: null,
+              retryable: false,
+            },
+          },
+        ] as const)
+          yield* orchestrator.dispatch({
+            ...change,
+            commandId: CommandId.make(`place:${change.type}`),
+          });
+        assert.equal((yield* lastRun(returned.threadId))?.place, "sandbox");
+        for (const threadId of [other, returned.threadId, byDefault.threadId]) {
+          const unasked = yield* send(sandboxed, threadId, `unasked:${threadId}`).pipe(Effect.flip);
+          assert.include(unasked.message, "request_machine_access");
+        }
+        yield* send(allowed, returned.threadId, "with-access");
+        // The user's tasks on the machine are not its to change or end either.
+        const own = { threadId: null, place: "sandbox" } as const;
+        for (const [task, caller, mayEnd] of [
+          [{ threadId: null }, sandboxed, false],
+          [{ threadId: returned.threadId }, sandboxed, false],
+          [own, sandboxed, true],
+          [{ threadId: null }, allowed, true],
+        ] as const) {
+          scheduled = {
+            ...task,
+            id: scheduledTaskId,
+            projectId,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as unknown as ScheduledTask;
+          const ended = service.deleteScheduledTask(caller, { scheduledTaskId });
+          if (mayEnd) {
+            assert.isTrue((yield* ended).deleted);
+            continue;
+          }
+          const move = { scheduledTaskId, place: "sandbox", bindToCurrentThread: false } as const;
+          for (const refused of [
+            yield* Effect.flip(ended),
+            yield* Effect.flip(service.updateScheduledTask(caller, move)),
+          ])
+            assert.include(refused.message, "request_machine_access");
+        }
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "agent",
@@ -3188,6 +3249,12 @@ describe("OrchestratorMcpService provider resolution", () => {
         const instead = yield* create(scope, { prompt });
         assert.equal(instead.place, "machine");
         assert.include(instead.placeReason, "submodules");
+        problem = { reason: "other" };
+        startReadable = false;
+        const unread = yield* create(scope, { prompt });
+        assert.include(unread.placeReason, "sandbox");
+        startReadable = true;
+        problem = { reason: "submodules" };
         const impossible = yield* create(scope, { prompt, place: "sandbox" }).pipe(Effect.flip);
         assert.include(impossible.message, "submodules");
         const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);

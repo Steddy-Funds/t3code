@@ -14927,17 +14927,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
       },
     });
+    const queued = projection.runs.filter((run) => run.status === "queued");
+    // Other agents wrote to a thread in a sandbox. On the machine, a person lets those through.
+    const { messages } =
+      earlierPlace === "sandbox" && place !== "sandbox" && queued.length > 0
+        ? yield* loadProjectionForCommand(command, ["messages"], {
+            messageIds: queued.map((run) => run.userMessageId),
+          })
+        : { messages: [] };
+    const fromOthers = new Set(
+      messages
+        .filter(
+          ({ createdBy, senderThreadId }) =>
+            createdBy === "agent" &&
+            senderThreadId !== undefined &&
+            senderThreadId !== command.threadId,
+        )
+        .map((message) => message.id),
+    );
     // Messages held by this preparation follow the run again. A later run's hold stays in place.
     const preparationOwnsQueue = latestExecutedRun(projection.runs)?.id === state.run.id;
-    for (const run of projection.runs) {
-      if (!preparationOwnsQueue || run.status !== "queued" || run.queueHeld !== true) continue;
+    for (const run of queued) {
+      const held = run.queueHeld === true;
+      const queueHeld = fromOthers.has(run.userMessageId) || (held && !preparationOwnsQueue);
+      if (queueHeld === held) continue;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: { ...run, queueHeld: false },
+        payload: { ...run, queueHeld },
       });
     }
   });

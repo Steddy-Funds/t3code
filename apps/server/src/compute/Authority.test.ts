@@ -308,6 +308,10 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       machines: [environmentId],
     });
     assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
+    // One that may only read a machine's files may start nothing there.
+    const readOnly = { ...grant.scope, operations: ["read" as const] };
+    yield* store.grants.replace({ ...grant, scope: readOnly, revision: 2 }, 1);
+    assert.deepEqual(yield* boundaryOf(owner, 3), { compute: "bound_root", machines: [] });
     const elsewhere = yield* start("elsewhere", { lineage, worktreePath: "/other" });
     assert.equal(elsewhere.status?.binding?.state, "blocked");
     // The sandbox was the source's to share.

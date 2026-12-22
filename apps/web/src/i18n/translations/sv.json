@@ -18298,8 +18298,8 @@
   "e466d65f3252de93": ["Kunde inte uppdatera ", ["provider"]],
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
-  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den T3 Code-version som den här miljön kör.",
   "1e152e52e1854268": "Miljön stöder inte den här inställningen. Uppdatera T3 Code där.",
+  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den T3 Code-version som den här miljön kör.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
   "e2b388715f77b641": "Leverantören togs bort, men hanterade filer finns kvar",
@@ -23618,11 +23618,11 @@
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
   "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
-  "1774ab1bf4f8947d": "Delad panelbredd",
-  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
   "b782e83d7a9d58a7": "Använd samma bredd för högerpanelen i varje tråd. När avstängt behåller varje tråd sin egen bredd.",
   "73002d07c97d5cdf": "Återställ delad panelbredd till standard",
   "7617d40445b3d64c": "Använd samma bredd för högerpanelen i varje tråd",
+  "1774ab1bf4f8947d": "Delad panelbredd",
+  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
   "ecc1823f3b7b99dc": [["label"], "-konto för ", ["owner"], " på ", ["host"]],
   "371d90deafc56de4": [["label"], "-konto för ", ["repository"], " på ", ["host"]],
   "54603e12d94d2b7d": [["label"], "-konto · ", ["environment"]],
@@ -25042,6 +25042,7 @@
   "7d88f241238273b2": "Den sandlådan har för lite ledig CPU, minne eller disk.",
   "8eb23ae337df4f44": "Den sandlådan stoppas före dess. Välj en kortare tid.",
   "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
+  "6589c488037af854": "Git kunde inte ändra trådens worktree. En del av arbetet kan redan finnas där.",
   "14ed568fe04bc717": "Sandlådan går inte att nå.",
   "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
   "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
@@ -25419,7 +25420,7 @@
     ]
   ],
   "6c9406b241807a97": ["och ", ["rest"], " till"],
-  "b14fb1a63ab7cb81": "Nya filer över 32 MB och filer vars namn tyder på inloggningsuppgifter stannar här.",
+  "9874524ff8e97104": "Det här stannar här: nya filer över 32 MB, filer vars namn tyder på inloggningsuppgifter, hårda länkar, länkar ut ur projektet och Git-repon inuti det.",
   "7b3629da2f6dd16d": "Committa dem för att få med dem.",
   "12a2866108b77a09": "Avslutad",
   "929a1ae45397cfb5": "Ansluter",
@@ -25625,6 +25626,21 @@
       }
     ]
   ],
+  "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
+  "e6b7152efc124781": "Hur mycket det är går inte att säga.",
+  "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
+  "482710c129d4d1c9": "Om du återvänder utan dem går det här förlorat när sandlådan stoppas",
+  "2c316ae29d4972f5": "Dess commits. Hur många går inte att säga.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -25635,6 +25651,11 @@
       }
     ]
   ],
+  "71f59fa4b99e3b03": ["”", ["title"], "” arbetar i trådens worktree"],
+  "1df3b42363f35c4f": ["git ", ["command"], " är inte slutfört i trådens worktree"],
+  "c448ad1f7e2b56a0": ["Trådens worktree är inte på någon gren nu. Den var på ", ["before"], "."],
+  "2fdb706bc4adc1f5": ["Trådens worktree är på ", ["now"], " nu. Den var inte på någon gren."],
+  "cbfadc34725ac43a": ["Trådens worktree är på ", ["now"], " nu. Den var på ", ["before"], "."],
   "20bf98d0d72fad93": "Commits från sandlådan",
   "515e2f0c2463f4c6": [
     [
@@ -25952,6 +25973,7 @@
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
   "8399de6a2107ddae": ["Inte sparat: ", ["files"]],
+  "286ab4766c2af1ea": ["Stannade på ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "En stor fil sparas även när den ändras senare. Alla andra filer sparas bara som de är nu.",
   "58f04cd10c2f65f4": "Inte sparat",
   "fa7a39a18dfb8a18": "Inget är sparat än.",

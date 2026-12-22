@@ -7737,6 +7737,7 @@
   "7d88f241238273b2": "In dieser Sandbox ist zu wenig CPU, Arbeitsspeicher oder Speicherplatz frei.",
   "8eb23ae337df4f44": "Diese Sandbox endet vorher. Wähle eine kürzere Zeit.",
   "e9126b5898ae73a6": "In keiner laufenden Sandbox ist Platz.",
+  "6589c488037af854": "Git konnte den Worktree des Threads nicht ändern. Ein Teil der Arbeit ist möglicherweise schon darin.",
   "14ed568fe04bc717": "Die Sandbox ist nicht erreichbar.",
   "4ebc9c1e94089f19": "Dieser Agent kann nicht in einer Sandbox laufen. Wechsle im Thread zu Codex oder Claude.",
   "98fb5afec156ce31": "Das funktioniert in einer Sandbox nicht.",
@@ -15419,7 +15420,7 @@
     ]
   ],
   "6c9406b241807a97": ["und ", ["rest"], " weitere"],
-  "b14fb1a63ab7cb81": "Neue Dateien über 32 MB und Dateien, deren Name auf Zugangsdaten hindeutet, bleiben hier.",
+  "9874524ff8e97104": "Hier bleiben: neue Dateien über 32 MB, Dateien, deren Name auf Zugangsdaten hindeutet, Hardlinks, Links aus dem Projekt heraus und Git-Repositorys darin.",
   "7b3629da2f6dd16d": "Committe sie, damit sie mitkommen.",
   "12a2866108b77a09": "Beendet",
   "929a1ae45397cfb5": "Verbindet",
@@ -15622,6 +15623,165 @@
   ],
   "a1d53aa8aae62cfd": "Ein Teil der Arbeit ist in keinem Commit, und der Thread könnte nicht dorthin zurück, solange „Ohne Nachfrage erstellen“ deaktiviert ist.",
   "479225b77a549a30": "Er macht in seiner Sandbox weiter.",
+  "0b9ef2fedfa06934": [["branch"], " pushen…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit holen…"],
+        "other": [["count"], " Commits holen…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit pushen…"],
+        "other": [["count"], " Commits pushen…"]
+      }
+    ]
+  ],
+  "2367d8339a984e15": "Wenn du ohne die Arbeit der Sandbox zurückkehrst, geht sie verloren",
+  "e6b7152efc124781": "Wie viel das ist, ist nicht bekannt.",
+  "ff839a68d278b15b": "Die Sandbox hat keine Commits oder geänderten Dateien, die verloren gehen könnten",
+  "482710c129d4d1c9": "Wenn du ohne sie zurückkehrst, geht das hier verloren, sobald die Sandbox stoppt",
+  "2c316ae29d4972f5": "Ihre Commits. Wie viele, ist nicht bekannt.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit"],
+        "other": [["count"], " Commits"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei"],
+        "other": [["count"], " nicht committete Dateien"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["„", ["title"], "“ arbeitet im Worktree des Threads"],
+  "1df3b42363f35c4f": ["git ", ["command"], " ist im Worktree des Threads nicht abgeschlossen"],
+  "c448ad1f7e2b56a0": [
+    "Der Worktree des Threads ist jetzt auf keinem Branch. Vorher war er auf ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Der Worktree des Threads ist jetzt auf ",
+    ["now"],
+    ". Vorher war er auf keinem Branch."
+  ],
+  "cbfadc34725ac43a": [
+    "Der Worktree des Threads ist jetzt auf ",
+    ["now"],
+    ". Vorher war er auf ",
+    ["before"],
+    "."
+  ],
+  "794ff79e07ca8623": "Der Worktree des Threads hat Commits, die der Sandbox fehlen",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei im Worktree des Threads ist im Weg"],
+        "other": [["count"], " Dateien im Worktree des Threads sind im Weg"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit kommt mit in den Worktree des Threads."],
+        "other": [["count"], " Commits kommen mit in den Worktree des Threads."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Der Thread macht in seinem Worktree auf ", ["machine"], " weiter."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit kommt als ", ["branch"], " mit, in einem neuen Worktree."],
+        "other": [["count"], " Commits kommen als ", ["branch"], " mit, in einem neuen Worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Der Thread macht auf ", ["branch"], " weiter, in einem neuen Worktree."],
+  "96fba5956b3c8f0a": ["Der Thread macht auf ", ["machine"], " weiter."],
+  "ed358f58864443b7": ["Der Thread macht mit seinen Dateien auf ", ["machine"], " weiter."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei ist in der Sandbox geblieben"],
+        "other": [["count"], " Dateien sind in der Sandbox geblieben"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei mit Zugangsdaten"],
+        "other": [["count"], " Dateien mit Zugangsdaten"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " hat den Push abgelehnt"],
+  "67033087f8728b3e": [["machine"], " kann sich bei ", ["git"], " nicht anmelden"],
+  "0341be39c8ae60a0": [["machine"], " kann ", ["git"], " nicht erreichen"],
+  "0bfb7a6de9751845": ["Der Branch ist auf ", ["machine"], "."],
+  "b74b9d4e24645978": "Diese Commits ersetzen bereits geholte",
+  "deca23a29e5f35ef": "Der Branch des Threads ist ausgecheckt",
+  "fc54f84ccdcf7155": [
+    "Der frühere Branch bleibt, wie er ist. Diese Commits gehen nach ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Eine Datei",
+  "0b16064d86bd94d8": [["branch"], " hat andere Commits"],
+  "f81f53bc93592045": "Wähle einen anderen Namen.",
+  "38bb5aaf837a0719": [["branch"], " ist ausgecheckt"],
+  "3fcd0106ae7013c0": "Mehr als 100 Commits",
+  "832bb49782821898": [["count"], " Commits"],
+  "e78f15ca1f099ae8": "Höchstens 100 gehen auf einmal.",
+  "ae35d955f05b7424": "Agent bitten, sie zusammenzufassen",
+  "421195a8ef8c5cf3": "Submodul-Änderungen können nicht geholt werden",
+  "009ec8347c5e1e51": "Agent bitten, das rückgängig zu machen",
+  "e12208045c0e9010": "Neue LFS-Dateien können nicht geholt werden",
+  "43930697f52876b0": "Diese Commits können nicht geholt werden",
+  "4c93797b1f24ef99": "Sie bauen nicht mehr auf dem Commit auf, mit dem die Sandbox begann.",
+  "f6627b01b1ddb97f": "Die Prüfung von Git lehnt sie ab.",
+  "4528bd231a5c0cee": "Agent bitten, sie neu zu erstellen",
+  "1d942e60f0d7ba72": [["file"], " kann die Sandbox nicht verlassen"],
+  "4f6a209486e62341": ["Sie steckt in Commit ", ["commit"], "."],
+  "8c7776a79b30ed03": "Agent bitten, sie zu entfernen",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Und ", ["count"], " weiteres Problem dieser Art."],
+        "other": ["Und ", ["count"], " weitere Probleme dieser Art."]
+      }
+    ]
+  ],
   "6c0f803ddd9a0880": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
   "19df0160cfbbce63": "Wird gestartet",
@@ -15801,6 +15961,7 @@
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
+  "286ab4766c2af1ea": ["Auf ", ["machine"], " geblieben: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",
   "58f04cd10c2f65f4": "Nicht gesichert",
   "fa7a39a18dfb8a18": "Bisher ist nichts gesichert.",

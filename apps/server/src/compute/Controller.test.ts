@@ -58,6 +58,7 @@ import { follow } from "../orchestration-v2/SandboxTurnStop.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { effectiveAuthority } from "./Authority.ts";
+import { switchRequestId } from "./SwitchMessage.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
@@ -1590,7 +1591,9 @@ it.effect.each(["unsaved", "no_answer", "denied"] as const)(
       const again = switchTo(made, "machine", "first");
       if (reason === "denied") return assert.equal((yield* again.pipe(Effect.flip)).code, "denied");
       state.whileSaving = Effect.void;
-      yield* again;
+      yield* TestClock.adjust("1 second");
+      const asked = (yield* again).switching!;
+      assert.notEqual(switchRequestId(asked), switchRequestId(stayed.switching!));
       assert.isNotNull(yield* service.applySwitch(threadId));
       assert.isNull((yield* status).binding);
     }).pipe(Effect.provide(layer)),

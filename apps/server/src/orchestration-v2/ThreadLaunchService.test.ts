@@ -1,6 +1,7 @@
 import { assert, expect, it, vi } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
+  AuthSessionId,
   CommandId,
   type ComputeDigest,
   EventId,
@@ -32,7 +33,7 @@ import type { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
-import { nextMessageIds } from "../compute/SwitchMessage.ts";
+import { nextMessageIds, switchAs, switchRequestId } from "../compute/SwitchMessage.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -1505,6 +1506,42 @@ it.effect.each([
     const run = yield* second(state.goesBack ? "starting" : "failed");
     assert.equal(run.place, state.goesBack ? "sandbox" : undefined);
     assert.deepEqual([asked, state.made], state.goesBack ? [1, 1] : [2, 0]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("takes back what an agent would go on with, along with its switch", () => {
+  const waits = Deferred.makeUnsafe<void>();
+  const { layer, threadId, say, launch } = makeSwitchedFixture(
+    { commit: "a".repeat(40) },
+    {
+      git: {
+        ...sandboxGit,
+        createWorktree: () => Deferred.succeed(waits, undefined).pipe(Effect.andThen(Effect.never)),
+      },
+    },
+  );
+  const asked = { clientRequestId: "asked", requestedAtMs: 5, to: "sandbox", byAgent: true } as const;
+  const status = { threadId, revision: 1, binding: null };
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    yield* launch;
+    yield* say("user", "Go on");
+    yield* Deferred.await(waits);
+    yield* say("agent", switchRequestId(asked));
+    const statuses = Effect.map(threads.getThreadProjection(threadId), ({ runs }) =>
+      runs.map((run) => run.status),
+    );
+    assert.deepEqual(yield* statuses, ["preparing", "queued"]);
+    yield* switchAs(
+      threads,
+      {
+        binding: () => Effect.succeed({ ...status, switching: asked }),
+        switchTo: () => Effect.succeed(status),
+      },
+      { kind: "client", sessionId: AuthSessionId.make("person"), scopes: [] },
+      { threadId, bindingRevision: 1, clientRequestId: "no", to: null },
+    );
+    assert.deepEqual(yield* statuses, ["preparing", "cancelled"]);
   }).pipe(Effect.provide(layer));
 });
 

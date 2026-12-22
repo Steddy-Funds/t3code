@@ -73,6 +73,14 @@ export const ComputeReceipt = Schema.Struct({
   unsettled: Schema.optionalKey(Schema.Literal(true)),
   peerSession: Schema.optionalKey(ComputeDigest),
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
+  /** Of a create that came over a link. */
+  lentTo: Schema.optionalKey(
+    Schema.Struct({
+      machine: Schema.String,
+      adapterId: ComputeAdapterId,
+      validUntilMs: NonNegativeInt,
+    }),
+  ),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   product: Schema.optionalKey(TrimmedNonEmptyString),
   target: Schema.optionalKey(ComputeTargetRef),

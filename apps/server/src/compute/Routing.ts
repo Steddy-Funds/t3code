@@ -169,7 +169,8 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   );
 });
 
-const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
+/** Answers whether the provider said what it runs. */
+export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   ports: ControllerPorts,
   adapter: ComputeAdapter,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
@@ -183,10 +184,10 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
       Effect.orElseSucceed(() => null),
     );
   const receivedAtMs = yield* Clock.currentTimeMillis;
-  yield* store.transaction(
+  return yield* store.transaction(
     Effect.gen(function* () {
       const current = (yield* store.adapters.get(adapter.adapterId))?.value;
-      if (!current?.enabled || current.revision !== adapter.revision) return;
+      if (!current?.enabled || current.revision !== adapter.revision) return false;
       const found = new Set<string>();
       for (const target of incoming ?? []) {
         if (found.has(target.targetId)) return yield* failure("unavailable", "protocol");
@@ -211,6 +212,7 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
             };
         if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
+      return incoming !== null;
     }),
   );
 });

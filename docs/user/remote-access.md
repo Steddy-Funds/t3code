@@ -164,7 +164,8 @@ The server's machine needs Tailscale signed in with MagicDNS on. The site
 appears under **Sites** in the thread's details, where you can copy its URL or
 stop it. It goes away by itself when the server's processes exit. Stop ends the
 server's processes and their children; a daemon that detached from them keeps
-running.
+running. An agent in a [sandbox](./sandboxes.md#open-a-page-on-another-device)
+can do the same with a server it runs there.
 
 Public URLs, reachable off the tailnet, need a hook command you provide. Set
 `servedSites.publicExposeCommand` in the server's `settings.json` to the

@@ -23,7 +23,7 @@ const shared = {
 const SitePublishTool = Tool.make("t3_site_publish", {
   ...shared,
   description:
-    "Publish a server you started at an HTTPS tailnet URL. It is removed when all its `pids` exit; they default to the port's owner, so pass them for a server no thread started. `visibility: \"public\"` needs this server's public URL hook. `stopCommand` runs with sh in the project when the user stops the site.",
+    "Publish a server you started at an HTTPS tailnet URL. It is removed when all its `pids` exit; they default to the port's owner, so pass them for a server no thread started. `visibility: \"public\"` needs this server's public URL hook. `stopCommand` runs with sh in the project when the user stops the site. In a sandbox, give only the port of a server you started with compute_service.",
   parameters: Schema.Struct({
     port: PortSchema,
     pids: Schema.optionalKey(Schema.Array(PositiveInt)),

@@ -316,9 +316,12 @@ const ownThread = new Set([
   "list_scheduled_tasks",
   "delete_scheduled_task",
 ]);
+/** There they publish a service of the sandbox, which takes the right to have started it. */
+const ownSites = new Set(["t3_site_publish", "t3_site_list", "t3_site_stop"]);
 /** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */
 export const isBoundTool = (name: string, own: boolean) =>
   isComputeTool(name) ||
   isDelegationTool(name) ||
   isOwnBranchTool(name) ||
+  ownSites.has(name) ||
   (own && ownThread.has(name));

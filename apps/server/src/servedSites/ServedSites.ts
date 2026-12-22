@@ -26,6 +26,7 @@ import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -66,6 +67,14 @@ export const STOPPED_WHILE_PUBLISHING = "The site was stopped while publishing."
 
 export const STOP_COMMAND_LEFT_PIDS = "Stop command ran, but the server is still running.";
 
+/** A server in a sandbox. This machine sees none of its processes, so it says itself when it ends. */
+export interface SandboxServer {
+  /** Its port on this machine's loopback, while the scope is open. */
+  readonly listen: Effect.Effect<number, ServedSiteError, Scope.Scope>;
+  readonly ended: Effect.Effect<void>;
+  readonly stop: Effect.Effect<void, ServedSiteError>;
+}
+
 export interface PublishInput {
   readonly threadId: ThreadId;
   readonly projectCwd: string;
@@ -74,6 +83,8 @@ export interface PublishInput {
   readonly name?: string | undefined;
   readonly visibility: ServedSiteVisibility;
   readonly stopCommand?: string | undefined;
+  /** Where `port` is. Without it, this machine. */
+  readonly server?: SandboxServer | undefined;
 }
 
 export class ServedSites extends Context.Service<
@@ -113,6 +124,11 @@ const make = Effect.gen(function* () {
   const tearingDown = new Set<ServedSiteId>();
   /** What `lastError` becomes once a retried teardown removes the site. Lost on restart. */
   const pendingErrors = new Map<ServedSiteId, string | null>();
+  /** The active sites whose server is in a sandbox. Such a server ends with this process. */
+  const sandboxed = new Map<
+    ServedSiteId,
+    { readonly server: SandboxServer; readonly scope: Scope.Closeable }
+  >();
   // A newer stop for a site (Force stop) interrupts the one still running.
   const stopRuns = yield* FiberMap.make<ServedSiteId>();
   const exposing = yield* FiberMap.make<ServedSiteId, Host.HookRun>();
@@ -143,6 +159,14 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+
+  /** Not awaited: the fiber that calls it may be the one watching the server, in that scope. */
+  const letGo = (siteId: ServedSiteId) =>
+    Effect.suspend(() => {
+      const held = sandboxed.get(siteId);
+      sandboxed.delete(siteId);
+      return held ? Effect.forkIn(Scope.close(held.scope, Exit.void), scope) : Effect.void;
+    });
 
   const removeRecord = (siteId: ServedSiteId) =>
     repository.remove(siteId).pipe(
@@ -233,6 +257,7 @@ const make = Effect.gen(function* () {
         removedAt,
         lastError: finalError,
       }));
+      yield* letGo(site.id);
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
@@ -261,7 +286,9 @@ const make = Effect.gen(function* () {
   const removeExited = Effect.fn("ServedSites.removeExited")(function* () {
     const watched = (yield* SubscriptionRef.get(sites)).filter(
       (site) =>
-        (site.status === "live" || site.status === "stopping") && !isServedSiteTearingDown(site),
+        (site.status === "live" || site.status === "stopping") &&
+        !isServedSiteTearingDown(site) &&
+        !sandboxed.has(site.id),
     );
     if (watched.length === 0) return;
     // An unreadable table never reads as every process having exited.
@@ -292,8 +319,8 @@ const make = Effect.gen(function* () {
   const detached = <A, E>(effect: Effect.Effect<A, E>) =>
     Effect.forkIn(effect, scope).pipe(Effect.flatMap(Fiber.join));
 
-  const publishNow = Effect.fn("ServedSites.publish")(function* (input: PublishInput) {
-    const prefix = yield* hookPrefix;
+  /** The processes that must live for the site to stay up. */
+  const pinProcesses = Effect.fn("ServedSites.pinProcesses")(function* (input: PublishInput) {
     if (!(yield* processes.isListening(input.port))) {
       return yield* invalid(
         `Nothing is listening on 127.0.0.1:${input.port}. Start the server first, bound to localhost or all interfaces.`,
@@ -335,11 +362,20 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    return { pinned, processName: owner?.processName };
+  });
+
+  const publishNow = Effect.fn("ServedSites.publish")(function* (input: PublishInput) {
+    const prefix = yield* hookPrefix;
+    const { server } = input;
+    const { pinned, processName } = server
+      ? { pinned: [], processName: undefined }
+      : yield* pinProcesses(input);
     const id = ServedSiteId.make(`site_${yield* random.uuidV4()}`);
     const createdAt = yield* nowIso;
     const siteName = (active: ReadonlyArray<ServedSite>) =>
       dedupeSiteName(
-        slugSiteName(input.name ?? owner?.processName ?? `site-${input.port}`),
+        slugSiteName(input.name ?? processName ?? `site-${input.port}`),
         new Set(active.map((each) => each.name)),
       );
     const draft = {
@@ -384,8 +420,15 @@ const make = Effect.gen(function* () {
           new Set([...routePorts, ...active.flatMap((each) => each.servePort ?? [])]),
         );
         if (servePort === null) return yield* invalid("No free Tailscale Serve port is left.");
+        let localPort = input.port;
+        if (server) {
+          const held = yield* Scope.fork(scope);
+          localPort = yield* server.listen.pipe(Scope.provide(held));
+          sandboxed.set(id, { server, scope: held });
+        }
         return yield* saveUnlocked({
           ...draft,
+          localPort,
           name: siteName(active),
           tailnetUrl: buildTailscaleHttpsBaseUrl({ magicDnsName, servePort }).replace(/\/$/, ""),
           servePort,
@@ -409,16 +452,8 @@ const make = Effect.gen(function* () {
       return yield* served.failure;
     }
 
-    // Stop means the server too, as for a live site; a refused signal stays on the record.
     const stopped = Effect.fnUntraced(function* () {
-      const signalError = yield* alivePids(site).pipe(
-        Effect.flatMap((alive) => processes.stopProcessTrees(alive)),
-        Effect.match({ onFailure: (error) => error.detail, onSuccess: () => undefined }),
-      );
-      yield* teardown(site, "stopped", {
-        exposed: site.visibility === "public",
-        ...(signalError === undefined ? {} : { lastError: signalError }),
-      });
+      yield* stopWithServer(site);
       return yield* new ServedSiteError({ reason: "failed", detail: STOPPED_WHILE_PUBLISHING });
     });
 
@@ -450,6 +485,8 @@ const make = Effect.gen(function* () {
       current.status === "publishing" ? { ...current, status: "live", publicUrl } : current,
     );
     if (live?.status === "stopping") return yield* stopped();
+    const held = sandboxed.get(site.id);
+    if (held) yield* Effect.forkIn(removeEnded(site, held.server), held.scope);
     return live ?? site;
   });
 
@@ -472,7 +509,28 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /** Takes the site down whatever its server answers; a refused signal stays on the record. */
+  const stopWithServer = Effect.fn("ServedSites.stopWithServer")(function* (site: ServedSite) {
+    const stop =
+      sandboxed.get(site.id)?.server.stop ??
+      alivePids(site).pipe(Effect.flatMap((alive) => processes.stopProcessTrees(alive)));
+    const signalError = yield* stop.pipe(
+      Effect.match({ onFailure: (error) => error.detail, onSuccess: () => undefined }),
+    );
+    yield* teardown(site, "stopped", signalError === undefined ? {} : { lastError: signalError });
+  });
+
+  const removeEnded = Effect.fn("ServedSites.removeEnded")(function* (
+    site: ServedSite,
+    server: SandboxServer,
+  ) {
+    yield* server.ended;
+    const current = yield* find(site.id);
+    if (current && isActive(current)) yield* teardown(current, removedReasonFor(current));
+  });
+
   const signalStop = Effect.fn("ServedSites.signalStop")(function* (site: ServedSite) {
+    if (sandboxed.has(site.id)) return yield* stopWithServer(site);
     const alive = yield* alivePids(site);
     yield* processes.stopProcessTrees(alive);
     yield* removeExited();
@@ -561,6 +619,7 @@ const make = Effect.gen(function* () {
             return yield* invalid("Stop the site before dismissing it.");
           }
           pendingErrors.delete(site.id);
+          yield* letGo(site.id);
           yield* removeRecord(site.id);
         }),
       );
@@ -599,10 +658,13 @@ const make = Effect.gen(function* () {
             lastError: "The T3 server restarted while publishing.",
           });
         }
-        const exited = Option.match(isAlive, {
-          onNone: () => false,
-          onSome: (alive) => !site.pids.some((pinned) => alive(pinned.pid, pinned.startTimeMs)),
-        });
+        // One without processes was in a sandbox, whose servers ended with the last T3 server.
+        const exited =
+          site.pids.length === 0 ||
+          Option.match(isAlive, {
+            onNone: () => false,
+            onSome: (alive) => !site.pids.some((pinned) => alive(pinned.pid, pinned.startTimeMs)),
+          });
         if (exited) return yield* teardown(site, removedReasonFor(site));
         // Re-serving would take over a route someone added while this server was down.
         if (routeTaken(site)) {

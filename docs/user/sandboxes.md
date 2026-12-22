@@ -71,6 +71,12 @@ After a restart or a dropped connection, T3 Code reconnects to a sandbox that st
 
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md), as long as the [preview tunnel](./remote-access.md) is on. In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
 
+### Open a page on another device
+
+Ask the agent for a link to a page it serves in the sandbox, for example to open it on your phone. T3 Code publishes the page at an HTTPS address on your tailnet, through the Tailscale of the machine T3 Code runs on. The sandbox itself doesn't join your tailnet. The link appears under **Sites** in the thread's details, as for [a server on your machine](./remote-access.md#share-a-server-an-agent-started), and **Stop** there ends the page and its server.
+
+This needs a thread with **Full access**. The page also goes away when its server or the sandbox ends, when the thread leaves the sandbox or Full access, and when T3 Code restarts. An open page keeps the sandbox running, but a link that nobody uses doesn't.
+
 ## Let agents move themselves
 
 With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.

@@ -69,5 +69,5 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   if (asked || rule === "folder") return { place };
   if (problem) return { place, placeReason: why(problem) };
   const byDefault = obstacle && (yield* threadStart)?.default;
-  return { place, ...(byDefault === "sandbox" && { placeReason: obstacle }) };
+  return { place, ...(obstacle && byDefault === "sandbox" && { placeReason: obstacle }) };
 });

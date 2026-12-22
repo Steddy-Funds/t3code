@@ -147,8 +147,7 @@ export function advice(
       threadId,
       able,
       null,
-      (adapter) =>
-        startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
+      (adapter) => startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
       needed,
     );
     if (!next) return { sandboxes };

@@ -106,15 +106,14 @@ export class ArtifactFolder extends Context.Service<
     }) => Effect.Effect<Option.Option<string>, ArtifactFolderError>;
     readonly remove: (threadId: ThreadId) => Effect.Effect<void, ArtifactFolderError>;
     /**
-     * Adds the folder's history to Cloudflare's. A plain push, which Git refuses when it would
-     * drop anything. A copy there that is not `savedCommit` is newer than this database, as after
-     * a restore from a backup: both histories are joined, and the newer copy comes back.
-     * `announce` stores a commit before it is sent, so a push nobody could record is known as ours.
+     * A plain push, which Git refuses when it would drop anything. A copy there that this database
+     * does not know is newer, as after a restore: both histories are joined, and it comes back.
+     * `announce` stores what is sent next, and what turned out to have arrived before.
      */
     readonly push: <E>(
       input: Pick<ThreadArtifact, "threadId" | "writtenCommit" | "savedCommit" | "pushingCommit">,
       remote: ArtifactsRemote,
-      announce: (commit: string) => Effect.Effect<void, E>,
+      announce: (commit: string, arrived: string | null) => Effect.Effect<void, E>,
     ) => Effect.Effect<PushResult, ArtifactFolderError | E>;
   }
 >()("t3/threadRecords/ArtifactFolder") {}
@@ -348,8 +347,8 @@ const make = Effect.gen(function* () {
     yield* unlock(folder);
     const resolve = (name: string) =>
       mustGit("push", folder, ["rev-parse", name]).pipe(Effect.map((text) => text.trim()));
-    const add = Effect.gen(function* () {
-      yield* announce(yield* resolve("HEAD"));
+    const add = Effect.fnUntraced(function* (arrived: string | null) {
+      yield* announce(yield* resolve("HEAD"), arrived);
       const args = ["push", "--quiet", remote.url, "HEAD:refs/heads/main"];
       return yield* git("push", folder, args, { remote });
     });
@@ -379,15 +378,15 @@ const make = Effect.gen(function* () {
     const head = yield* resolve("HEAD");
     const isOurs = head === writtenCommit || head === pushingCommit;
     const lastPush = yield* git("push", folder, ["rev-parse", "--verify", "--quiet", PUSHED_REF]);
-    const agrees = isKnown(lastPush.ok ? lastPush.stdout.trim() : null);
-    if (isOurs && agrees && (yield* add).ok) return yield* pushed();
+    const pushedBefore = lastPush.ok ? lastPush.stdout.trim() : null;
+    if (isOurs && isKnown(pushedBefore) && (yield* add(pushedBefore)).ok) return yield* pushed();
 
     const heads = yield* mustGit("fetch", folder, ["ls-remote", "--heads", remote.url, "main"], {
       remote,
     });
     if (heads.trim() === "") {
       // Someone deleted the repo there, so it is new and empty.
-      if (isOurs && (yield* add).ok) return yield* pushed();
+      if (isOurs && (yield* add(null)).ok) return yield* pushed();
       return yield* new ArtifactFolderError({ operation: "push" });
     }
     yield* mustGit("fetch", folder, ["fetch", "--quiet", remote.url, "main"], { remote });
@@ -397,7 +396,7 @@ const make = Effect.gen(function* () {
         isKnown(copy) || (yield* resolve("HEAD^{tree}")) === (yield* resolve(`${copy}^{tree}`));
       if (same) {
         if (!(yield* contains(folder, copy))) yield* join("HEAD", copy);
-        if ((yield* add).ok) return yield* pushed();
+        if ((yield* add(copy)).ok) return yield* pushed();
         return yield* new ArtifactFolderError({ operation: "push" });
       }
     }

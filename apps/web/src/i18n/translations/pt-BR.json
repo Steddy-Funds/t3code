@@ -20768,7 +20768,7 @@
   "edfb141ca677f953": "Remover o registro de uma thread",
   "2d62a91fce7f716d": "Os agentes podem ler versões anteriores de um registro. Se algo privado foi parar em um, cole o link da thread para excluir o registro e o histórico para sempre.",
   "f471d18a902162d5": "Não foi possível remover o registro. Verifique se a thread tem um e se a Cloudflare ainda está conectada e tente de novo.",
-  "957b5de1c5b1e27b": "Removido aqui, mas outra conta da Cloudflare ainda tem uma cópia. Informe acima o ID e o token dessa conta e remova o registro de novo.",
+  "90e150407589d176": "Removido aqui, mas uma conta da Cloudflare que não está conectada ainda tem uma cópia. Informe acima o ID e o token dela e remova o registro de novo.",
   "f38d103b7e6e9ab1": "Registro removido.",
   "e809d1363ba12a5d": "Cole o link de uma thread desta máquina.",
   "41db5e5c2d7aa34e": "Link da thread",

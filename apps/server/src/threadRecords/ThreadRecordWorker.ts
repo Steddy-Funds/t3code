@@ -116,6 +116,20 @@ const ASYNC_ANSWER = "async-answer:";
 
 type Question = Extract<History["turnItems"][number], { readonly type: "user_input_request" }>;
 
+/** Who answered. One nobody is named for was probably the user, but cannot drop an ask for them. */
+const answeredBy = (
+  question: Question | undefined,
+  message?: OrchestrationV2ConversationMessage,
+) => {
+  const by = question?.questionAnswer?.answeredBy;
+  if (by === "user") return "user answered";
+  const isOther =
+    by !== undefined ||
+    (message !== undefined && message.createdBy !== "user") ||
+    message?.context?.guest !== undefined;
+  return isOther ? "other agent" : "answered";
+};
+
 const formatAnswers = ({ questions, questionAnswer }: Question) =>
   questions
     .map(({ id, question }) => {
@@ -170,7 +184,7 @@ function readEntries(
       const question = questionById.get(requestId);
       // Its own text mixes the agent's question with the answer, so none of it may be quoted.
       return [
-        "user answered",
+        answeredBy(question, message),
         question === undefined
           ? `Q: ${message.text.replace(/\s+/gu, " ")}`
           : formatAnswers(question),
@@ -241,7 +255,7 @@ function readEntries(
       const at = iso(item.completedAt ?? item.updatedAt);
       add(
         { type: "inTurn", id, runOrdinal: run.ordinal },
-        "user answered",
+        answeredBy(item),
         at < endedAt ? at : endedAt,
         formatAnswers(item),
         USER_CHARS,
@@ -524,17 +538,22 @@ const make = Effect.gen(function* () {
     if (Option.isNone(account)) return;
     const saved = { account: account.value, repo: yield* repoOf(artifact) };
     // Noted before the repository exists, so removal always finds it.
-    if (!savedRepos.some((other) => isSameRepo(other, saved))) {
-      yield* artifacts.savingTo(threadId, [...savedRepos, saved]);
-    }
+    const isNew = !savedRepos.some((other) => isSameRepo(other, saved));
+    if (isNew) yield* artifacts.savingTo(threadId, [...savedRepos, saved]);
     const thread = yield* projections.findThread(threadId);
-    const remote = yield* cloudflare.remote({
-      ...saved,
-      description: titleOf(thread).slice(0, 200),
-    });
+    const remote = yield* cloudflare
+      .remote({ ...saved, description: titleOf(thread).slice(0, 200) })
+      .pipe(
+        // A mistyped account or a refused token leaves nothing there to remove later.
+        Effect.tapError((error) =>
+          isNew && !CloudflareArtifacts.mayHaveCreated(error)
+            ? artifacts.savingTo(threadId, savedRepos)
+            : Effect.void,
+        ),
+      );
     if (Option.isNone(remote)) return;
-    const result = yield* folder.push(artifact, remote.value, (commit) =>
-      artifacts.pushing(threadId, commit),
+    const result = yield* folder.push(artifact, remote.value, (commit, arrived) =>
+      artifacts.pushing(threadId, commit, arrived),
     );
     if (result._tag === "Pushed") {
       // The folder holds what was last written, which may be behind the database by now.
@@ -633,9 +652,6 @@ const make = Effect.gen(function* () {
       }
       const { savedRepos, generation } = artifact.value;
       const account = yield* cloudflare.account;
-      if (Option.isNone(account) && savedRepos.length > 0) {
-        return yield* new ThreadRecordRemoveError({ reason: "notConnected" });
-      }
       const elsewhere = savedRepos.filter((saved) => saved.account !== Option.getOrNull(account));
       if (Option.isSome(account)) {
         // A database restored from a backup may not know it saved there.
@@ -682,7 +698,7 @@ const make = Effect.gen(function* () {
         },
       });
       if (elsewhere.length > 0) {
-        return yield* new ThreadRecordRemoveError({ reason: "otherAccount" });
+        return yield* new ThreadRecordRemoveError({ reason: "copyLeft" });
       }
     },
     Effect.mapError((cause) =>

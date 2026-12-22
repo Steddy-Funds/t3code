@@ -165,9 +165,11 @@ export class ThreadArtifacts extends Context.Service<
       threadId: ThreadId,
       savedRepos: ReadonlyArray<SavedRepo>,
     ) => Effect.Effect<void, ThreadArtifactsError>;
+    /** `arrived` is a commit an earlier push did deliver, though nothing could record it then. */
     readonly pushing: (
       threadId: ThreadId,
       commit: string,
+      arrived: string | null,
     ) => Effect.Effect<void, ThreadArtifactsError>;
     readonly saved: (input: {
       readonly threadId: ThreadId;
@@ -556,9 +558,11 @@ const make = Effect.gen(function* () {
       Effect.mapError(toError("ThreadArtifacts.savingTo")),
     ),
     pushing: Effect.fn("ThreadArtifacts.pushing")(
-      function* (threadId, commit) {
+      function* (threadId, commit, arrived) {
         yield* sql`
-          UPDATE thread_artifacts SET pushing_commit = ${commit} WHERE thread_id = ${threadId}
+          UPDATE thread_artifacts
+          SET pushing_commit = ${commit}, saved_commit = COALESCE(${arrived}, saved_commit)
+          WHERE thread_id = ${threadId}
         `;
       },
       Effect.mapError(toError("ThreadArtifacts.pushing")),

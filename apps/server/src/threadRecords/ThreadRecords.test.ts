@@ -280,7 +280,11 @@ const cloudflareIn = Effect.fnUntraced(function* (directory: string) {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const processes = yield* ProcessRunner.ProcessRunner;
-  const state = { account: "a", removed: Array<string>() };
+  const state = {
+    account: "a",
+    fault: null as null | "refused" | "unreachable",
+    removed: Array<string>(),
+  };
   const git = (...args: ReadonlyArray<string>) =>
     processes
       .run({ command: "git", args, cwd: directory })
@@ -290,10 +294,20 @@ const cloudflareIn = Effect.fnUntraced(function* (directory: string) {
   const service = CloudflareArtifacts.CloudflareArtifacts.of({
     account: Effect.sync(() => Option.some(state.account)),
     remote: Effect.fnUntraced(function* (input) {
+      if (state.fault === "refused") {
+        return yield* new CloudflareArtifacts.CloudflareArtifactsError({
+          operation: "getRepo",
+          status: 403,
+        });
+      }
+      if (state.fault === "unreachable") {
+        return Option.some({ url: path.join(directory, "nowhere"), token: "push-token" });
+      }
       const url = urlOf(input);
-      if (!(yield* fileSystem.exists(url))) yield* git("init", "--bare", "-b", "main", url);
+      const exists = yield* Effect.orDie(fileSystem.exists(url));
+      if (!exists) yield* Effect.orDie(git("init", "--bare", "-b", "main", url));
       return Option.some({ url, token: "push-token" });
-    }, Effect.orDie),
+    }),
     remove: (input) => Effect.sync(() => void state.removed.push(`${input.account}/${input.repo}`)),
   });
   return { state, git, urlOf, service };
@@ -585,9 +599,15 @@ it.effect(
           creationSource: "server",
         }),
       );
+      yield* thread.says(3, 14, "Drop the sidebar too", {
+        id: MessageId.make("async-answer:request-2"),
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
       yield* update;
       assert.include(seen[2], "Held back");
-      assert.include(seen[2], "user answered, 2026-11-12T10:13\nQ: Drop the owner tabs?");
+      assert.include(seen[2], "] answered, 2026-11-12T10:13\nQ: Drop the owner tabs?");
+      assert.include(seen[2], "] other agent, 2026-11-12T10:14");
       assert.lengthOf(seen, 3);
     }).pipe(Effect.provide(testLayer())),
 );
@@ -803,6 +823,7 @@ it.effect("never takes its own older copy for a newer one, whatever was cut shor
     // Pushed, but the server stopped before it could say so. Then a note goes away.
     yield* sql`
       CREATE TRIGGER stopped BEFORE UPDATE OF saved_commit ON thread_artifacts
+      WHEN NEW.saved_commit IS NOT OLD.saved_commit
       BEGIN SELECT RAISE(ABORT, 'stopped'); END
     `;
     yield* note("a", "One, changed");
@@ -810,11 +831,17 @@ it.effect("never takes its own older copy for a newer one, whatever was cut shor
     yield* sql`DROP TRIGGER stopped`;
     yield* TestClock.adjust("11 minutes");
     yield* note("b", "");
+    // The next push does not get through either.
+    state.fault = "unreachable";
+    yield* worker.saveChanged();
+    state.fault = null;
+    yield* TestClock.adjust("11 minutes");
+    yield* note("d", "Later");
     // And a killed Git process left its lock.
     yield* fileSystem.writeFileString(path.join(local, ".git/refs/heads/main.lock"), "");
     yield* worker.saveChanged();
     const names = artifacts.notes(threadId).pipe(Effect.map((notes) => notes.map((n) => n.name)));
-    assert.deepEqual(yield* names, ["a"]);
+    assert.deepEqual(yield* names, ["a", "d"]);
     const saved = Option.getOrThrow(yield* artifacts.get(threadId));
     assert.equal(saved.savedRevision, saved.revision);
     assert.equal(saved.savedCommit, saved.writtenCommit);
@@ -825,19 +852,40 @@ it.effect("never takes its own older copy for a newer one, whatever was cut shor
     yield* note("c", "Three");
     yield* worker.saveChanged();
     assert.includeMembers(yield* summaries, ["note a changed", "note b deleted", "note c added"]);
-    assert.deepEqual(yield* names, ["a", "c"]);
+    assert.deepEqual(yield* names, ["a", "c", "d"]);
 
     // Another account gets the record too; removing it there says a copy is left.
     state.account = "b";
     yield* note("c", "Four");
     yield* worker.saveChanged();
     const error = yield* Effect.flip(worker.remove(threadId));
-    assert.equal(error.reason, "otherAccount");
+    assert.equal(error.reason, "copyLeft");
     state.account = "a";
     yield* worker.remove(threadId);
     const repo = yield* folder.repoName(threadId);
     assert.includeMembers(state.removed, [`a/${repo}`, `b/${repo}`]);
     assert.deepEqual(yield* names, []);
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("removes a record although its Cloudflare account never worked", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+    const cloudflare = yield* cloudflareIn(yield* fileSystem.makeTempDirectoryScoped());
+    yield* threadDriver();
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(workerWith(echo([]), cloudflare.service)),
+    );
+    const now = "2026-11-12T10:00:00.000Z";
+    cloudflare.state.fault = "refused";
+    yield* artifacts.setNote({ threadId, name: "design", text: "Tabs", now });
+    yield* worker.saveChanged();
+    const failed = Option.getOrThrow(yield* artifacts.get(threadId));
+    assert.equal(failed.saveError, "Cloudflare refused the account ID or token.");
+    cloudflare.state.account = "corrected";
+    yield* worker.remove(threadId);
+    assert.deepEqual(yield* artifacts.notes(threadId), []);
   }).pipe(Effect.provide(testLayer())),
 );
 

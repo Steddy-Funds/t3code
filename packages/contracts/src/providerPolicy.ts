@@ -106,5 +106,7 @@ export const UserInputAttachmentAnswerPayload = Schema.Struct({
   questionTextById: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   answers: ProviderUserInputAnswers,
   attachmentsByQuestionId: UserInputAttachments,
+  /** An agent can answer for the user. Absent when the responder is unknown. */
+  answeredBy: Schema.optional(Schema.Literals(["user", "agent", "system"])),
 });
 export type UserInputAttachmentAnswerPayload = typeof UserInputAttachmentAnswerPayload.Type;

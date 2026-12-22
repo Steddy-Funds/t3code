@@ -13526,6 +13526,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   questionAnswer: {
                     requestId: command.requestId,
                     answers,
+                    ...(command.createdBy === undefined ? {} : { answeredBy: command.createdBy }),
                     attachmentsByQuestionId: command.attachmentsByQuestionId ?? {},
                     questionTextById: Object.fromEntries(
                       approvalTurnItem.questions.map((question) => [

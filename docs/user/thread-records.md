@@ -69,9 +69,9 @@ paste it under **Remove a thread's record**, and select **Remove**. This deletes
 and from Cloudflare, which can take a while to finish, and cannot be undone. A new record starts from that moment. The messages in the
 thread itself stay.
 
-Agents have no tool for this. If the record was saved to Cloudflare, its account ID and token must
-still be set. If you saved it to more than one account, T3 Code tells you when a copy is left: enter
-that account's ID and token, then remove the record again.
+Agents have no tool for this. If the record was saved to a Cloudflare account that is no longer
+connected, T3 Code removes it from the machine and tells you that a copy is left. Enter that
+account's ID and token, then remove the record again.
 
 ## Turn records off
 

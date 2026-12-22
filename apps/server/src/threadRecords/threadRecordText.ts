@@ -13,6 +13,7 @@ export interface RecordEntry {
   readonly kind:
     | "user"
     | "user answered"
+    | "answered"
     | "page comments"
     | "guest"
     | "brief"
@@ -53,7 +54,7 @@ const written = (text: string) =>
 
 /** What the user said in an entry, without the agent's question or anything else not theirs. */
 const spoken = ({ kind, text }: RecordEntry) =>
-  ownWords(kind === "user answered" ? text.replace(/^Q: .*$/gmu, "") : text);
+  ownWords(kind.endsWith("answered") ? text.replace(/^Q: .*$/gmu, "") : text);
 
 /** `quote` when one of `entries` holds it word for word, else null: a model may invent one. */
 const checkedQuote = (quote: string | null, entries: ReadonlyArray<RecordEntry>) => {
@@ -82,7 +83,7 @@ export function applyRecordChanges(
   const at = (label: string | null) =>
     entries.find((_, index) => messageLabel(index) === label)?.at ?? lastAt;
   const quotable = entries.filter(
-    ({ kind }) => isUser(kind) || kind === "brief" || kind === "page comments",
+    ({ kind }) => isUser(kind) || ["answered", "brief", "page comments"].includes(kind),
   );
   const fromUser = entries.filter(({ kind }) => isUser(kind));
 

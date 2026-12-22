@@ -20639,7 +20639,7 @@
   "edfb141ca677f953": "Ta bort en tråds register",
   "2d62a91fce7f716d": "Agenter kan läsa tidigare versioner av ett register. Om något privat hamnat där klistrar du in trådens länk för att ta bort registret och historiken för gott.",
   "f471d18a902162d5": "Registret kunde inte tas bort. Kontrollera att tråden har ett och att Cloudflare fortfarande är anslutet och försök igen.",
-  "957b5de1c5b1e27b": "Borttaget här, men ett annat Cloudflare-konto har fortfarande en kopia. Ange det kontots ID och token ovan och ta sedan bort registret igen.",
+  "90e150407589d176": "Borttaget här, men ett Cloudflare-konto som inte är anslutet har fortfarande en kopia. Ange dess ID och token ovan och ta sedan bort registret igen.",
   "f38d103b7e6e9ab1": "Registret har tagits bort.",
   "e809d1363ba12a5d": "Klistra in länken till en tråd på den här datorn.",
   "41db5e5c2d7aa34e": "Trådlänk",

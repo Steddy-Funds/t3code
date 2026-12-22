@@ -36,6 +36,10 @@ export class CloudflareArtifactsError extends Schema.TaggedError<CloudflareArtif
   }
 }
 
+/** Whether the repository may exist although asking for it failed. */
+export const mayHaveCreated = ({ operation, status }: CloudflareArtifactsError) =>
+  operation === "createToken" || (operation === "createRepo" && (status === null || status >= 500));
+
 export interface ArtifactsRemote {
   readonly url: string;
   readonly token: string;

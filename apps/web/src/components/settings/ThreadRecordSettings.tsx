@@ -134,7 +134,7 @@ function ThreadRecordForm({ environmentId }: { readonly environmentId: Environme
   );
 }
 
-type Removal = "idle" | "removing" | "removed" | "otherAccount" | "failed";
+type Removal = "idle" | "removing" | "removed" | "copyLeft" | "failed";
 
 const isRemoveError = Schema.is(ThreadRecordRemoveError);
 
@@ -169,8 +169,8 @@ function RemoveThreadRecord({ environmentId }: { readonly environmentId: Environ
       return;
     }
     const error = squashAtomCommandFailure(result);
-    const isElsewhere = isRemoveError(error) && error.reason === "otherAccount";
-    setRemoval(isElsewhere ? "otherAccount" : "failed");
+    const isElsewhere = isRemoveError(error) && error.reason === "copyLeft";
+    setRemoval(isElsewhere ? "copyLeft" : "failed");
   };
 
   return (
@@ -183,9 +183,9 @@ function RemoveThreadRecord({ environmentId }: { readonly environmentId: Environ
           <span role="alert" className="text-destructive">
             {gt`Could not remove the record. Check that the thread has one and that Cloudflare is still connected, then try again.`}
           </span>
-        ) : removal === "otherAccount" ? (
+        ) : removal === "copyLeft" ? (
           <span role="alert" className="text-destructive">
-            {gt`Removed here, but another Cloudflare account still has a copy. Enter that account's ID and token above, then remove the record again.`}
+            {gt`Removed here, but a Cloudflare account that is not connected still has a copy. Enter its ID and token above, then remove the record again.`}
           </span>
         ) : removal === "removed" ? (
           <span role="status">{gt`Record removed.`}</span>

@@ -20858,7 +20858,7 @@
   "edfb141ca677f953": "Retirer le registre d’un fil",
   "2d62a91fce7f716d": "Les agents peuvent lire les versions précédentes d’un registre. Si une information privée s’y trouve, collez le lien du fil pour supprimer définitivement son registre et son historique.",
   "f471d18a902162d5": "Impossible de retirer le registre. Vérifiez que le fil en a un et que Cloudflare est toujours connecté, puis réessayez.",
-  "957b5de1c5b1e27b": "Retiré ici, mais un autre compte Cloudflare en a encore une copie. Saisissez ci-dessus l’ID et le jeton de ce compte, puis retirez à nouveau le registre.",
+  "90e150407589d176": "Retiré ici, mais un compte Cloudflare non connecté en a encore une copie. Saisissez ci-dessus son ID et son jeton, puis retirez à nouveau le registre.",
   "f38d103b7e6e9ab1": "Registre retiré.",
   "e809d1363ba12a5d": "Collez le lien d’un fil de cette machine.",
   "41db5e5c2d7aa34e": "Lien du fil",

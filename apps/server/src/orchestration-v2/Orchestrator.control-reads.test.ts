@@ -3475,6 +3475,7 @@ it.effect("keeps a live question's answer after the provider reports it resolved
     assert.equal(item?.type, "user_input_request");
     if (item?.type === "user_input_request") {
       assert.deepEqual(item.questionAnswer?.answers, answers);
+      assert.equal(item.questionAnswer?.answeredBy, "user");
     }
   }).pipe(Effect.provide(layerTest)),
 );

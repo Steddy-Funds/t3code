@@ -11,7 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox } from "./Allowance.ts";
+import { nextSandbox, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { publicResult, readBinding, ref, sameTarget } from "./Core.ts";
@@ -104,7 +104,9 @@ export function advice(
     });
     const { grants } = yield* policy.resolve(actor, threadId);
     const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
-    const next = yield* nextSandbox(ports, threadId, rights);
+    const next = yield* nextSandbox(ports, threadId, rights, (adapter) =>
+      startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
+    );
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };

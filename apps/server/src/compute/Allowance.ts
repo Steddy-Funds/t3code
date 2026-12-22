@@ -12,9 +12,9 @@ import * as Effect from "effect/Effect";
 
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
-import { taskParent, type Store } from "./Core.ts";
+import { failure, taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
-import { takesNew, type ControllerPorts } from "./Routing.ts";
+import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
@@ -23,6 +23,11 @@ const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
+
+/** How many of a plan's starts of the day only people's own threads may use. */
+const KEPT_STARTS = 100;
+export const keptStarts = (policy: ControllerPorts["policy"], threadId: ThreadId) =>
+  Effect.map(policy.isPersons(threadId), (persons) => (persons ? 0 : KEPT_STARTS));
 
 /** What a sandbox of this product has whatever is asked for, where its provider fixes the size. */
 export const productSize = (provider: ComputeProvider, product: string) =>
@@ -130,11 +135,39 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   return { plan: { resources, ttlSeconds, maxCostMicros } };
 });
 
+/**
+ * What the provider's plan has against a start for the thread now, null if nothing. Fails when that
+ * can't be told, as for Boat on a linked machine, which only says so when asked for a start.
+ */
+export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
+  function* (
+    ports: ControllerPorts,
+    threadId: ThreadId,
+    { adapterId, environmentId, provider }: ComputeAdapter,
+  ) {
+    if (environmentId !== ports.environmentId) {
+      if (provider !== "sbx") return yield* failure("unavailable", "provider");
+      yield* transport(ports, environmentId).enrolled(environmentId, adapterId);
+      return null;
+    }
+    const keep = yield* keptStarts(ports.policy, threadId);
+    const none = yield* ports.providers.noStarts(adapterId, keep);
+    const problem: ComputeStartProblem | null = none && { reason: "no_starts", ...none };
+    return problem;
+  },
+  Effect.timeoutOrElse({
+    duration: "5 seconds",
+    orElse: () => Effect.fail(failure("unavailable", "provider")),
+  }),
+);
+
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   ports: Pick<ControllerPorts, "store" | "providers">,
   threadId: ThreadId,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+  /** Asks the provider, which takes a moment. Without it, a plan that has no start is not seen. */
+  against?: (adapter: ComputeAdapter) => Effect.Effect<ComputeStartProblem | null>,
 ) {
   const found = yield* readChoices(ports, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
@@ -142,8 +175,9 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
     const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
-    if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
-    first ??= allowed.problem;
+    const problem = "plan" in allowed ? against && (yield* against(adapter)) : allowed.problem;
+    if ("plan" in allowed && !problem) return { adapter, rate, plan: allowed.plan };
+    first ??= problem ?? null;
   }
   return first && { problem: first };
 });

@@ -289,12 +289,14 @@ export function sandboxStartCopy(
       });
     case "no_starts": {
       const { startsAgainAtMs, startsKept } = problem;
-      if (!startsKept || startsAgainAtMs === undefined)
-        return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
+      if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
       return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
-        line: resolve(
-          msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}.`,
-        ),
+        line:
+          startsAgainAtMs === undefined
+            ? resolve(msg`${{ provider }} doesn’t say when there are more.`)
+            : resolve(
+                msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}.`,
+              ),
       });
     }
     case "not_running":

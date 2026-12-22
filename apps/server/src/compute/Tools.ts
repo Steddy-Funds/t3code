@@ -176,7 +176,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Create a new sandbox within the approved budget, when list_compute shows none with room or the user asked for a new one. This can incur charges. Pass the values that list_compute gives for \`new\`. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room or the user asked for a new one. This can incur charges. Pass the values that list_compute gives for \`new\`. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no other way, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),

@@ -223,6 +223,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
   yield* TestClock.setTime(now);
   const store = yield* ComputeStore.ComputeStore;
   for (const provider of ["sbx", "boat"] as const) yield* store.adapters.insert(adapter(provider));
+  const added = testProviders(environmentId);
   const calls: string[] = [];
   const requests: ComputeWorkerRequest[] = [];
   const state = {
@@ -245,8 +246,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     fail: false,
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
-    /** Who has only the starts left that are kept for a person's own threads. */
-    keeps: null as ComputeProvider | null,
+    persons: true,
     allowCreate: true,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
@@ -317,7 +317,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
         const { validUntilMs, policyRevision, keepStarts } = input;
-        if (keepStarts && state.keeps === provider)
+        if (keepStarts && added.kept.has(adapter(provider).adapterId))
           return yield* new ComputeFailure({ code: "busy", reason: "rate", startsKept: true });
         const { hourlyMicros } = state;
         const created: ComputeSandboxTarget = {
@@ -389,7 +389,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
   yield* store.grants.insert(
     grant("new", { kind: "create", adapterId: docker.adapterId, products: ["small"] }),
   );
-  const added = testProviders(environmentId);
   const ports: ControllerPorts = {
     environmentId,
     store,
@@ -441,6 +440,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
+      isPersons: () => Effect.sync(() => state.persons),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -1104,20 +1104,17 @@ const byBoth = Effect.fn("compute.byBoth")(function* () {
 });
 
 it.effect.each([
-  ["a person", "sbx"],
-  ["an agent", "boat"],
-] as const)(
-  "starts what %s asks for at %s when only a plan's kept starts are left",
-  ([by, provider]) =>
-    Effect.gen(function* () {
-      const { service, state } = yield* byBoth();
-      state.keeps = "sbx";
-      const source = { commit: "a".repeat(40) };
-      const onProgress = () => Effect.void;
-      const byPerson = by === "a person";
-      const started = yield* service.startSandbox({ threadId, source, onProgress, byPerson });
-      assert.equal(started.provider, provider);
-    }).pipe(Effect.provide(layer)),
+  ["a person's thread", "sbx"],
+  ["a task", "boat"],
+] as const)("%s starts at %s when only a plan's kept starts are left", ([whose, provider]) =>
+  Effect.gen(function* () {
+    const { service, start, state, added } = yield* byBoth();
+    state.persons = whose !== "a task";
+    added.kept.add(docker.adapterId);
+    const advised = yield* service.advise(owner, { threadId });
+    assert.deepInclude(advised.new, { provider });
+    assert.equal((yield* start).provider, provider);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("starts with the next provider when the first doesn't answer", () =>
@@ -1558,6 +1555,11 @@ it.effect("makes room for a new thread by stopping one that has been quiet for a
         assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "spending_cap");
         assert.equal(yield* old, "running");
         yield* store.budget.replace(value, version + 1);
+        for (const { adapterId } of [docker, boat]) made.added.kept.add(adapterId);
+        made.state.persons = false;
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
+        made.state.persons = true;
         assert.equal((yield* start).targetName, "next");
         assert.equal(yield* old, "stopping");
         assert.equal(yield* next, "running");

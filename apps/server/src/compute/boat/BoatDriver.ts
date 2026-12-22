@@ -20,6 +20,7 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
 import {
   isInstalled,
+  type NoStarts,
   sandboxName,
   type SandboxProvider,
   type SandboxRow,
@@ -62,43 +63,39 @@ const Listing = Schema.Struct({
     Schema.Struct({ nextCursor: Schema.NullOr(Schema.String), hasMore: Schema.Boolean }),
   ),
 });
+/**
+ * What is only shown, or only keeps some starts back. Boat's wire can change, and a start must not
+ * fail on that, so one that can't be read counts as missing.
+ */
+const shown = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(
+    Schema.NullOr(schema).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
+  );
+/** Strict only where a start could cost more than its quote. */
 const Limits = Schema.Struct({
   /** Null when nothing can start now, whatever `canStart` says. */
   nextStartDollars: Schema.NullOr(Schema.Number),
   startWindowFull: Schema.optionalKey(
-    Schema.NullOr(Schema.Struct({ freesAt: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+    Schema.NullOr(Schema.Struct({ freesAt: shown(Schema.String) })),
   ),
-  starts: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        unlimited: Schema.optionalKey(Schema.Boolean),
-        day: Schema.optionalKey(
-          Schema.NullOr(
-            Schema.Struct({
-              limit: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
-              remaining: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
-            }),
-          ),
-        ),
-      }),
-    ),
+  starts: shown(
+    Schema.Struct({
+      unlimited: shown(Schema.Boolean),
+      day: shown(Schema.Struct({ limit: shown(NonNegativeInt), remaining: shown(NonNegativeInt) })),
+    }),
   ),
-  canStart: Schema.optionalKey(Schema.Boolean),
-  activeSandboxes: Schema.optionalKey(Schema.Number),
-  maxActiveSandboxes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-  machineTypes: Schema.optionalKey(
+  canStart: shown(Schema.Boolean),
+  activeSandboxes: shown(Schema.Finite),
+  maxActiveSandboxes: shown(Schema.Finite),
+  machineTypes: shown(
     Schema.Array(Schema.Struct({ type: Schema.String, available: Schema.Boolean })),
   ),
-  planIncluded: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        vmHoursRemaining: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-        periodEnd: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      }),
-    ),
+  planIncluded: shown(
+    Schema.Struct({ vmHoursRemaining: shown(Schema.Finite), periodEnd: shown(Schema.String) }),
   ),
+  subscriptionCancelAtPeriodEnd: shown(Schema.Boolean),
   /** Counts a larger machine as more hours, as the plan does. */
-  last24hUsageSeconds: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  last24hUsageSeconds: shown(Schema.Finite),
 });
 const Status = Schema.Struct({
   account: Schema.Struct({
@@ -164,38 +161,58 @@ const startsMissing = ({ starts }: typeof Limits.Type, keep: number) => {
 
 /**
  * The latest that so many starts are back, each a day after it was used. Boat says so only once all
- * are used, and its listing lacks some, which can only make it sooner.
+ * are used, and its listing lacks some, which can only make it sooner. Null: it lacks too many.
  */
 const startsBackAtMs = (rows: ReadonlyArray<SandboxRow>, missing: number, now: number) => {
   const used = rows
     .map(({ createdAt }) => readTime(createdAt) ?? 0)
     .filter((at) => at > now - DAY_MS)
     .toSorted((a, b) => a - b);
-  return (used[missing - 1] ?? now) + DAY_MS;
+  const last = used[missing - 1];
+  return last === undefined ? null : last + DAY_MS;
+};
+
+/** What the plan has against one more start that leaves `keep` of the day's, null if nothing. */
+const noStartsOf = (
+  plan: typeof Limits.Type,
+  rows: ReadonlyArray<SandboxRow>,
+  keep: number,
+  now: number,
+): NoStarts | null => {
+  const againAtMs = startsAgainAtMs(plan);
+  const missing = keep ? startsMissing(plan, keep) : 0;
+  // Boat refuses, and says neither why nor for how long.
+  if (againAtMs === null) return {};
+  if (missing === 0) return againAtMs === undefined ? null : { startsAgainAtMs: againAtMs };
+  const backAtMs = startsBackAtMs(rows, missing, now);
+  return {
+    startsKept: true,
+    ...(backAtMs !== null && { startsAgainAtMs: Math.max(backAtMs, againAtMs ?? 0) }),
+  };
 };
 
 /** How long the plan's hours last at the pace of the last day. */
 const hoursLast = (
-  { planIncluded, last24hUsageSeconds: used }: typeof Limits.Type,
+  {
+    planIncluded,
+    last24hUsageSeconds: used,
+    subscriptionCancelAtPeriodEnd: ends,
+  }: typeof Limits.Type,
   now: number,
 ): Pick<ComputeProviderCheck, "hoursRunOutAtMs" | "hoursRenewAtMs"> => {
   const hours = planIncluded?.vmHoursRemaining;
-  if (typeof hours !== "number") return {};
-  const renewAtMs = readTime(planIncluded?.periodEnd);
-  const days = used ? (Math.max(0, hours) * 3600) / used : Infinity;
+  if (typeof hours !== "number" || hours <= 0) return {};
+  const periodEndMs = readTime(planIncluded?.periodEnd);
+  const renewAtMs = periodEndMs !== null && periodEndMs > now ? periodEndMs : null;
+  const days = used ? (hours * 3600) / used : Infinity;
   const runOutAtMs = now + days * DAY_MS;
   if (runOutAtMs < (renewAtMs ?? now + 365 * DAY_MS))
     return { hoursRunOutAtMs: Math.floor(runOutAtMs) };
-  return renewAtMs === null ? {} : { hoursRenewAtMs: renewAtMs };
+  return renewAtMs === null || ends ? {} : { hoursRenewAtMs: renewAtMs };
 };
 
-const noStarts = (againAtMs: number | null, startsKept = false) =>
-  new ComputeFailure({
-    code: "busy",
-    reason: "rate",
-    ...(againAtMs !== null && { startsAgainAtMs: againAtMs }),
-    ...(startsKept && { startsKept }),
-  });
+const noStarts = (when: NoStarts) =>
+  new ComputeFailure({ code: "busy", reason: "rate", ...when });
 
 const protocol = () => failure("unavailable", "protocol");
 
@@ -258,7 +275,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       { concurrency: 2 },
     );
     if (!account.signedIn) return yield* failure("unavailable", "signed_out");
-    const { maxActiveSandboxes: most, activeSandboxes = 0 } = plan;
+    const { maxActiveSandboxes: most } = plan;
     const offered = new Map(plan.machineTypes?.map(({ type, available }) => [type, available]));
     const againAtMs = startsAgainAtMs(plan);
     const startsLeft = plan.starts?.unlimited ? null : plan.starts?.day?.remaining;
@@ -268,7 +285,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
         plan.canStart === false || againAtMs !== undefined
           ? 0
           : typeof most === "number"
-            ? Math.max(0, Math.floor(most - activeSandboxes))
+            ? Math.max(0, Math.floor(most - (plan.activeSandboxes ?? 0)))
             : null,
       ...(againAtMs !== undefined && { startsAgainAtMs: againAtMs }),
       ...(typeof startsLeft === "number" && { startsLeft }),
@@ -289,6 +306,14 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     check,
     room: (checked) => (checked ? (checked.canStart ?? Infinity) : 0),
     list,
+    noStarts: Effect.fnUntraced(function* (keep) {
+      const [rows, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
+      const none = noStartsOf(plan, rows, keep, yield* Clock.currentTimeMillis);
+      const { maxActiveSandboxes: most, activeSandboxes } = plan;
+      const full = typeof most === "number" && (activeSandboxes ?? 0) >= most;
+      if (!none && (full || plan.canStart === false)) return yield* failure("unavailable", "quota");
+      return none;
+    }),
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, ttlSeconds, maxCostMicros, policyRevision } = input;
       if (!isType(product)) return yield* failure("unsupported_surface", "provider");
@@ -310,14 +335,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       const isOurs = (row: SandboxRow) => row.claim === operationId;
       const [before, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
       if (before.some(isOurs)) return yield* failure("request_conflict", "idempotency");
-      const againAtMs = startsAgainAtMs(plan);
-      if (againAtMs !== undefined) return yield* noStarts(againAtMs);
-      const missing = keepStarts ? startsMissing(plan, keepStarts) : 0;
-      if (missing > 0)
-        return yield* noStarts(
-          startsBackAtMs(before, missing, yield* Clock.currentTimeMillis),
-          true,
-        );
+      const now = yield* Clock.currentTimeMillis;
+      const none = noStartsOf(plan, before, keepStarts ?? 0, now);
+      if (none) return yield* noStarts(none);
       yield* claim(operationId);
       const answer = yield* runner
         .run({
@@ -348,7 +368,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       if (Option.isSome(refusal)) {
         const { status = 0, code } = refusal.value;
         if (status === 401) return yield* failure("unavailable", "signed_out");
-        if (status === 429 || code === "rate_limited") return yield* noStarts(null);
+        if (status === 429 || code === "rate_limited") return yield* noStarts({});
         if (status >= 400 && status < 500 && status !== 408 && status !== 409)
           return yield* failure("unavailable", "quota");
       }

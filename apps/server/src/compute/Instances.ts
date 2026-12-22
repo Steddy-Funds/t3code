@@ -158,6 +158,18 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
       Effect.orElseSucceed(() => 0),
     ),
 
+    /** Null only when a start there is known to be possible for one that leaves `keepStarts`. */
+    noStarts: Effect.fn("ComputeInstances.noStarts")(function* (
+      adapterId: ComputeAdapterId,
+      keepStarts: number,
+    ) {
+      const instance = yield* get(adapterId);
+      const { driver } = instance;
+      if (!driver.noStarts) return yield* Effect.as(checkOf(instance), null);
+      if (!(yield* driver.available)) return yield* unsupported();
+      return yield* driver.noStarts(keepStarts);
+    }),
+
     /** Tries an account before it is saved. */
     test: Effect.fn("ComputeInstances.test")(function* (
       provider: ComputeProvider,

@@ -358,6 +358,18 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       );
       assert.equal((yield* failed(drivers.check(adapterId))).code, "unsupported_surface");
 
+      const hours = Effect.fn(function* (vmHoursRemaining: number, more: Record<string, unknown>) {
+        const periodEnd = "2100-01-01T00:00:00Z";
+        const planIncluded = { vmHoursRemaining, periodEnd, ...more };
+        yield* write("limits.json", { nextStartDollars: 0, planIncluded, ...more });
+        const { hoursRunOutAtMs, hoursRenewAtMs } = yield* drivers.check(boatId);
+        return hoursRunOutAtMs ?? hoursRenewAtMs;
+      });
+      assert.equal(yield* hours(12, {}), Date.UTC(2100, 0, 1));
+      assert.isUndefined(yield* hours(12, { subscriptionCancelAtPeriodEnd: true }));
+      assert.isUndefined(yield* hours(12, { periodEnd: "2020-01-01T00:00:00Z" }));
+      assert.isUndefined(yield* hours(0, { last24hUsageSeconds: 3600 }));
+
       yield* drivers.use(id, "boat", { by: "key", key: KEY });
       const accounts = Effect.promise(async () =>
         (await NodeFSP.readFile(NodePath.join(folder, "accounts"), "utf8")).trim().split("\n"),
@@ -864,11 +876,16 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         createdAt: DateTime.formatIso(DateTime.makeUnsafe(madeAt(hours))),
       }));
       const attempt = Effect.fn(function* (
-        day: { readonly limit: number; readonly remaining: number },
+        day: { readonly limit: number; readonly remaining: unknown },
         changes: Partial<ComputeProvision> = { keepStarts: 100 },
+        plan: Record<string, unknown> = {},
       ) {
         const { start, write } = yield* host();
-        yield* write("limits.json", { nextStartDollars: 0, starts: { unlimited: false, day } });
+        yield* write("limits.json", {
+          nextStartDollars: 0,
+          starts: { unlimited: false, day },
+          ...plan,
+        });
         yield* write("boat.json", { sandboxes, pageInfo: lastPage });
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
@@ -883,9 +900,26 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const kept = (startsAgainAtMs: number) => ({ ...refused, startsAgainAtMs });
       const day = 24 * 3_600_000;
       assert.deepEqual(yield* attempt({ limit: 1408, remaining: 99 }), kept(madeAt(5) + day));
+      const unknown = { ...refused, startsAgainAtMs: undefined };
+      assert.deepEqual(yield* attempt({ limit: 1408, remaining: 90 }), unknown);
+      // Boat names the first start that comes back, which is not one for a task.
+      const used = (freesAt: number) => ({
+        nextStartDollars: null,
+        startWindowFull: { freesAt: DateTime.formatIso(DateTime.makeUnsafe(freesAt)) },
+      });
+      assert.deepEqual(yield* attempt({ limit: 4, remaining: 0 }, undefined, used(now)), {
+        ...refused,
+        startsAgainAtMs: madeAt(1) + day,
+      });
+      assert.deepEqual(
+        yield* attempt({ limit: 1408, remaining: 0 }, undefined, used(now)),
+        unknown,
+      );
       assert.deepEqual(yield* attempt({ limit: 40, remaining: 20 }), kept(madeAt(23) + day));
       assert.equal(yield* attempt({ limit: 1408, remaining: 101 }), "made");
       assert.equal(yield* attempt({ limit: 1408, remaining: 1 }, {}), "made");
+      const changed = { planIncluded: "none", last24hUsageSeconds: "1", canStart: "yes" };
+      assert.equal(yield* attempt({ limit: 1408, remaining: "many" }, undefined, changed), "made");
     }),
   );
 

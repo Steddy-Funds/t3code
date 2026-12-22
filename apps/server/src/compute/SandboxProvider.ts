@@ -8,6 +8,7 @@ import type {
   ComputeReuseCost,
   ComputeSandboxTarget,
   ComputeSize,
+  ComputeStartProblem,
 } from "@t3tools/contracts";
 import { CommandResolutionCache, isCommandAvailable } from "@t3tools/shared/shell";
 import * as Duration from "effect/Duration";
@@ -37,6 +38,9 @@ export interface SandboxRow {
   readonly claim: string | null;
 }
 
+/** When the plan has a start again, if that is known. */
+export type NoStarts = Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">;
+
 export interface SandboxProvider {
   readonly label: string;
   /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
@@ -51,6 +55,8 @@ export interface SandboxProvider {
   readonly room: (check: ComputeProviderCheck | null) => number;
   /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */
   readonly list: Effect.Effect<ReadonlyArray<SandboxRow>, ComputeFailure>;
+  /** What `create` would say of the plan's starts now. Fails if it would fail for another reason. */
+  readonly noStarts?: (keepStarts: number) => Effect.Effect<NoStarts | null, ComputeFailure>;
   /** Checks product, size and price before anything is sent. */
   readonly quote: (
     input: ComputeProvision,

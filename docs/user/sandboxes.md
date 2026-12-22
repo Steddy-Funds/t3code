@@ -27,7 +27,7 @@ A Boat key is kept on the machine that runs T3 Code and isn't shown again. When 
 
 A Boat plan includes a number of starts a day and hours a month. The provider's row shows what is left, and when the hours will be used up if you go on as in the last 24 hours. An hour of a small sandbox counts as half an hour of the plan, and an hour of a large one as two.
 
-When 100 starts of the day are left, T3 Code keeps them for threads you start yourself. Agents' tasks and schedules use the next provider in your list, or say when they can start again. On a plan with fewer than 200 starts a day, half of them are kept.
+When 100 starts of the day are left, T3 Code keeps them for threads you start yourself, also when the agent goes on or creates a sandbox there. Agents' tasks, threads that agents or schedules start and threads of linked machines use the next provider in your list. If none has a start, they fail with the reason, and with the time of the next start where the provider tells. Write in such a thread and it starts again, with one of the kept starts. On a plan with fewer than 200 starts a day, half of them are kept.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then choose **Check again**:
 
@@ -42,7 +42,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread with full access on this T3 Code server:
 
 - **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
-- **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
+- **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If it is known beforehand that one can't have a sandbox, it runs on the machine and the result says why. If its sandbox then can't be made, for example because no plan has a start left, its run fails with the reason. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
 - **Threads can create more sandboxes** in the sizes you chose for the provider and work in them, and so can the threads they start.
 
 With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first** or **Most room first**.

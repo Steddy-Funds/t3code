@@ -69,6 +69,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { sentByPerson } from "../compute/Authority.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -1522,6 +1523,19 @@ const make = Effect.gen(function* () {
       return next;
     });
 
+  /** What a person wrote while the start was refused may use a start that is kept for people. */
+  const startForPerson = Effect.fn("ThreadLaunchService.startForPerson")(function* (
+    threadId: ThreadId,
+  ) {
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      runStatuses: ["queued"],
+    });
+    const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
+      messageIds: runs.map((run) => run.userMessageId),
+    });
+    if (messages.some(sentByPerson)) yield* setupTracker.requestSandbox({ threadId });
+  });
+
   const schedulePreparation = Effect.fn("ThreadLaunchService.schedulePreparation")(function* (
     input: PreparationInput,
     threadId: ThreadId,
@@ -1587,8 +1601,14 @@ const make = Effect.gen(function* () {
               ),
         ),
       ),
-      Effect.ignoreCause,
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
+      Effect.catchCause((cause) =>
+        inSandbox &&
+        SandboxThreadStart.startFailureOf(Cause.squash(cause)).start.problem?.startsKept
+          ? startForPerson(threadId)
+          : Effect.void,
+      ),
+      Effect.ignoreCause,
       Effect.forkIn(preparationScope),
     );
   });

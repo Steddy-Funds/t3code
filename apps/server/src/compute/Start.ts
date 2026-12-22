@@ -22,7 +22,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { allowance, capProblem, readChoices } from "./Allowance.ts";
+import { allowance, capProblem, readChoices, startProblem } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -69,7 +69,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
-  no_starts: "The sandbox provider's plan has no starts left for now.",
+  no_starts: "The sandbox provider's plan allows no start right now.",
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   needs_setting: "The sandbox provider needs a setting.",
@@ -81,11 +81,13 @@ export const noStartsText = ({
   startsAgainAtMs,
   startsKept,
 }: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">) => {
-  if (startsAgainAtMs === undefined) return TEXT.no_starts;
-  const time = DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
-  return startsKept
-    ? `The sandbox provider's plan has few starts left today, and those are kept for threads a person starts. By ${time} there are more.`
-    : `The sandbox provider's plan has no starts left until ${time}.`;
+  const time =
+    startsAgainAtMs === undefined
+      ? null
+      : DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
+  if (startsKept)
+    return `The sandbox provider's plan keeps its last starts of the day for threads a person starts, and no other is left. ${time ? `By ${time} there are more.` : "The provider doesn't say when there are more."}`;
+  return time ? `The sandbox provider's plan has no starts left until ${time}.` : TEXT.no_starts;
 };
 
 export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>()(
@@ -154,8 +156,6 @@ export interface ComputeStartInput {
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
-  /** A person asked for it, so it may use the starts that are kept for them. */
-  readonly byPerson?: boolean;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -202,7 +202,7 @@ const createProblem = (
   return { reason: refused(error) && code !== "not_found" ? "other" : "no_answer" };
 };
 
-type MakeInput = Pick<ComputeStartInput, "threadId" | "byPerson" | "onProgress"> & {
+type MakeInput = Pick<ComputeStartInput, "threadId" | "onProgress"> & {
   /** Only at this provider. */
   readonly only?: ComputeAdapterId;
 };
@@ -314,7 +314,7 @@ export function starts(
     end(threadId, discard(threadId, target));
 
   const make = Effect.fn("ComputeStart.make")(function* (
-    { threadId, byPerson = false, onProgress, only }: MakeInput,
+    { threadId, onProgress, only }: MakeInput,
     start: ComputeSandboxStart,
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
@@ -327,6 +327,7 @@ export function starts(
       return yield* cannotStart({ reason: found ? "emptying" : "other" }, start);
     let firstRefusal: ComputeStartFailure | null = null;
     let full: ComputeQuotaUse | undefined;
+    const fullFor: ComputeAdapter[] = [];
     const tryAll = Effect.gen(function* () {
       for (const { adapter, rate } of found.choices) {
         if (stopped()) return null;
@@ -344,6 +345,7 @@ export function starts(
         );
         if ("problem" in allowed) {
           full ??= allowed.problem.quota;
+          if (allowed.problem.quota) fullFor.push(adapter);
           firstRefusal ??= no(allowed.problem);
           continue;
         }
@@ -360,17 +362,13 @@ export function starts(
               orElse: () => Effect.fail(failure("unavailable", "link")),
             }),
             Effect.andThen(
-              create(
-                actorOf(threadId),
-                {
-                  threadId,
-                  clientRequestId: `${START}${earlier.length}`,
-                  adapterId,
-                  product: rate.product,
-                  ...plan,
-                },
-                byPerson,
-              ),
+              create(actorOf(threadId), {
+                threadId,
+                clientRequestId: `${START}${earlier.length}`,
+                adapterId,
+                product: rate.product,
+                ...plan,
+              }),
             ),
             logged(threadId, "create"),
             Effect.result,
@@ -378,13 +376,25 @@ export function starts(
         if (Result.isSuccess(made)) return { target: made.success, start: here };
         // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
         full ??= made.failure.quota;
+        if (made.failure.quota) fullFor.push(adapter);
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
       return null;
     });
     const made = yield* tryAll;
     if (made) return made;
-    if (full && !stopped() && (yield* makeRoom(threadId, full))) {
+    // No thread loses its sandbox for a start that its provider would then refuse.
+    const possible = Effect.findFirst(fullFor, (adapter) =>
+      startProblem(ports, threadId, adapter).pipe(
+        Effect.match({ onFailure: () => false, onSuccess: (problem) => problem === null }),
+      ),
+    );
+    if (
+      full &&
+      !stopped() &&
+      Option.isSome(yield* possible) &&
+      (yield* makeRoom(threadId, full))
+    ) {
       firstRefusal = null;
       const again = yield* tryAll;
       if (again) return again;
@@ -566,7 +576,7 @@ export function starts(
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const { target } = yield* obtain(
-          { threadId, byPerson: true, onProgress: () => Effect.void, only: adapterId },
+          { threadId, onProgress: () => Effect.void, only: adapterId },
           {},
           restore,
           (made) => made.adapterId === adapterId && !sameTarget(made, current),

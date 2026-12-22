@@ -9,7 +9,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type RunId,
-  ScheduledTaskId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -28,6 +27,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import { isPersons } from "../compute/Authority.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
@@ -53,6 +53,7 @@ import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -1046,36 +1047,67 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("tells a sandbox that a person asked for from an agent's or a schedule's", () => {
-  const asked: Array<boolean | undefined> = [];
-  const compute = layerStarts(({ byPerson }) => {
-    asked.push(byPerson);
-    return Effect.succeed({ adapterName: "Docker Sandboxes" });
-  });
+it.effect("starts anew for a person who writes behind a run that got none of the kept starts", () => {
+  const asking = [Deferred.makeUnsafe<void>(), Deferred.makeUnsafe<void>()];
+  const written = Deferred.makeUnsafe<void>();
+  let store: ProjectionStore.ProjectionStoreV2["Service"] | null = null;
+  const asked: boolean[] = [];
+  const compute = layerStarts(({ threadId }) =>
+    Effect.gen(function* () {
+      const persons = yield* isPersons(store!, threadId, true).pipe(Effect.orDie);
+      asked.push(persons);
+      if (persons) return { adapterName: "Boat" };
+      // The second one is refused only after the person has written.
+      const [now, ...later] = asking;
+      if (now) yield* Deferred.succeed(now, undefined);
+      asking.splice(0, asking.length, ...later);
+      if (asking.length === 0) yield* Deferred.await(written);
+      return yield* cannotStart({ reason: "no_starts", startsKept: true });
+    }),
+  );
+  const second = asking[1]!;
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],
     compute: compute.layer,
     git: sandboxGit,
   });
   return Effect.gen(function* () {
+    store = yield* ProjectionStore.ProjectionStoreV2;
     const launches = yield* ThreadLaunch.ThreadLaunchService;
-    const input = (command: string) => launchInput({ command, message: "Build it" });
-    const scheduled = input("command:asked:schedule");
-    for (const launch of [
-      input("command:asked:person"),
-      byOtherAgent(input("command:asked:agent")),
-      {
-        ...scheduled,
-        initialMessage: {
-          ...scheduled.initialMessage!,
-          scheduledTaskId: ScheduledTaskId.make("task"),
-        },
-      },
-    ]) {
-      const { threadId } = yield* launches.launch({ ...launch, place: "sandbox" });
-      yield* awaitRunStatus(threadId, "starting");
-    }
-    assert.deepEqual(asked, [true, false, false]);
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launch = (name: string) =>
+      launches.launch(
+        byOtherAgent(
+          launchInput({
+            command: `command:kept:${name}`,
+            thread: `thread:kept:${name}`,
+            message: "Build it",
+          }),
+        ),
+      );
+    const write = (threadId: ThreadId) =>
+      threads.sendToThread({
+        createdBy: "user",
+        creationSource: "web",
+        projectId,
+        commandId: CommandId.make(`command:kept:write:${threadId}`),
+        threadId,
+        messageId: MessageId.make(`message:kept:write:${threadId}`),
+        text: "Go on",
+        attachments: [],
+        mode: "auto",
+      });
+    const after = yield* launch("after");
+    yield* awaitRunStatus(after.threadId, "failed");
+    yield* write(after.threadId);
+    yield* awaitRunStatus(after.threadId, "starting");
+
+    const during = yield* launch("during");
+    yield* Deferred.await(second);
+    yield* write(during.threadId);
+    yield* Deferred.succeed(written, undefined);
+    yield* awaitRunStatus(during.threadId, "starting");
+    assert.deepEqual(asked, [false, true, false, true]);
   }).pipe(Effect.provide(harness.layer));
 });
 

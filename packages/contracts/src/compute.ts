@@ -164,7 +164,7 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
-  /** Then some starts are left, for what a person starts. */
+  /** Then the last starts of the day are kept for threads a person starts. */
   startsKept: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message(): string {
@@ -223,7 +223,7 @@ export const ComputeStartProblem = Schema.Struct({
   limitsEndAtMs: Schema.optionalKey(PositiveInt),
   /** `no_starts`, if the provider says when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
-  /** `no_starts`: some are left, for what a person starts. */
+  /** `no_starts`: the last ones of the day are kept for threads a person starts. */
   startsKept: Schema.optionalKey(Schema.Boolean),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),

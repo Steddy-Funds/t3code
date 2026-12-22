@@ -37,7 +37,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { delegation, effectiveAuthority } from "./Authority.ts";
+import { delegation, effectiveAuthority, isPersons } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
@@ -73,6 +73,43 @@ const grant: ComputeGrant = {
   revokedAtMs: null,
   scope: { kind: "raw", target, roots, operations: ["exec", "read", "write"] },
 };
+
+const by = {
+  person: { createdBy: "user" },
+  agent: { createdBy: "agent" },
+  schedule: { createdBy: "user", scheduledTaskId: "task" },
+} as const;
+type Sent = readonly [status: string, by: keyof typeof by];
+
+it.effect.each<[boolean, string, "user" | "agent", boolean, ReadonlyArray<Sent>]>([
+  [true, "a person's thread", "user", true, [["preparing", "person"]]],
+  [true, "one that goes on by itself", "user", true, [["completed", "person"], ["running", "agent"]]],
+  [false, "one that an agent started", "agent", true, [["preparing", "agent"]]],
+  [true, "a person who writes in that one", "agent", true, [["failed", "agent"], ["queued", "person"]]],
+  [false, "what its agent then does", "agent", true, [["completed", "person"], ["running", "agent"]]],
+  [false, "a schedule's thread", "user", true, [["preparing", "schedule"]]],
+  [false, "one that goes on after it", "user", true, [["completed", "schedule"], ["running", "agent"]]],
+  [false, "a schedule in a person's thread", "user", true, [["completed", "person"], ["running", "schedule"]]],
+  [true, "a schedule that waits there", "user", true, [["completed", "person"], ["running", "agent"], ["queued", "schedule"]]],
+  [false, "a task or a linked machine's thread", "user", false, [["preparing", "agent"]]],
+])("%s: a plan's kept starts are for %s", ([expected, , createdBy, own, sent]) =>
+  Effect.gen(function* () {
+    const messages = sent.map(([, sender], at) => ({ id: `m${at}`, ...by[sender] }));
+    const runs = sent.map(([status], at) => ({ status, ordinal: at + 1, userMessageId: `m${at}` }));
+    const getThreadRecords = (
+      _: ThreadId,
+      __: unknown,
+      filter?: { readonly messageIds?: ReadonlyArray<string> },
+    ) =>
+      Effect.succeed({
+        thread: { createdBy },
+        runs,
+        messages: messages.filter(({ id }) => filter?.messageIds?.includes(id)),
+      });
+    const threads = { getThreadRecords } as unknown as Parameters<typeof isPersons>[0];
+    assert.equal(yield* isPersons(threads, owner, own), expected);
+  }),
+);
 
 const family = Effect.gen(function* () {
   yield* TestClock.setTime(1_000);

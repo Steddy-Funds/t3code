@@ -30,7 +30,7 @@ import {
   releaseAllocation,
   reserve,
 } from "./Accounting.ts";
-import { productSize } from "./Allowance.ts";
+import { keptStarts, productSize } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import {
   failure,
@@ -83,9 +83,6 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "replace",
   "stop",
 ];
-
-/** How many of a plan's starts of the day only a person's own threads may use. */
-const KEPT_STARTS = 100;
 
 /** Ends a stop that failed or whose answer was lost. The next listing says what became of it. */
 export const notStopping = Effect.fn("ComputeController.notStopping")(function* (
@@ -396,7 +393,6 @@ export function capacity(
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
-    byPerson = actor.kind === "client",
   ) {
     const { threadId, adapterId, product, ttlSeconds } = input;
     const dispatch = store.transaction(
@@ -434,6 +430,7 @@ export function capacity(
           }),
         );
         const { operationId } = receipt;
+        const keepStarts = yield* keptStarts(policy, threadId);
         const provision: ComputeProvision = {
           operationId,
           adapterId,
@@ -443,7 +440,7 @@ export function capacity(
           maxCostMicros: quote.reservedMicros,
           validUntilMs: quote.validUntilMs,
           policyRevision: quote.policyRevision,
-          ...(!byPerson && { keepStarts: KEPT_STARTS }),
+          ...(keepStarts > 0 && { keepStarts }),
         };
         return { route: route(adapter, authority, operationId), provision } as const;
       }),

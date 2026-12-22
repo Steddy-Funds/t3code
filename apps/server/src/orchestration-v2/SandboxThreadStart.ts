@@ -58,9 +58,6 @@ export interface SandboxPreparation {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
-  /** Set when an agent asked for this run. */
-  readonly askedByAgent?: object;
-  readonly initialMessage?: ThreadLaunchInput["initialMessage"];
 }
 
 interface SandboxPlace {
@@ -298,8 +295,6 @@ export const make = Effect.gen(function* () {
       commandId,
       projectId,
       workspaceStrategy: strategy,
-      askedByAgent,
-      initialMessage,
     }: SandboxPreparation,
     threadId: ThreadId,
     runId: RunId,
@@ -360,7 +355,6 @@ export const make = Effect.gen(function* () {
             binding?.state === "bound"
             ? null
             : yield* fromRun ?? fromCommit,
-        byPerson: !askedByAgent && initialMessage?.scheduledTaskId === undefined,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

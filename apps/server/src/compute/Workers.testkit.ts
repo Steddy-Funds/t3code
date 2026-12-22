@@ -64,6 +64,8 @@ export const testProviders = (environmentId: EnvironmentId) => {
   const room = new Map<string, number>();
   /** Accounts whose plan has no more starts, and until when. */
   const used = new Map<string, number>();
+  /** Providers with only the starts left that are kept for people's own threads. */
+  const kept = new Set<string>();
   const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
   const kinds = [
     { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
@@ -94,6 +96,12 @@ export const testProviders = (environmentId: EnvironmentId) => {
     check: (id) => checkOf(accounts.get(id) ?? "machine"),
     test: (_, account) => checkOf(named(account)),
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
+    noStarts: (id, keepStarts) =>
+      Effect.sync(() => {
+        const startsAgainAtMs = used.get(accounts.get(id) ?? "machine");
+        if (startsAgainAtMs !== undefined) return { startsAgainAtMs };
+        return keepStarts && kept.has(id) ? { startsKept: true } : null;
+      }),
     use: (id, _, account) =>
       Effect.sync(() => {
         accounts.set(newAdapterId(id, environmentId), named(account));
@@ -103,7 +111,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room, used };
+  return { providers, accounts, room, used, kept };
 };
 
 const pipe = Effect.gen(function* () {
@@ -258,6 +266,7 @@ export const makeWorkers = Effect.gen(function* () {
             }),
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
+      isPersons: () => Effect.succeed(true),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },

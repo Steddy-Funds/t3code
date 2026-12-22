@@ -199,7 +199,14 @@ const setup = Effect.gen(function* () {
   const guest = yield* makeSupervisor({
     target: null,
     environment: {},
-    accounts: () => Effect.succeed({ account, files: () => Effect.die("unexpected file") }),
+    accounts: () =>
+      Effect.succeed({
+        account,
+        helper: {
+          request: () => Effect.die("unexpected file"),
+          tunnel: () => Stream.die("unexpected connection"),
+        },
+      }),
   });
   const archive = NodePath.join(home, "built.tar");
   const service = makeController({

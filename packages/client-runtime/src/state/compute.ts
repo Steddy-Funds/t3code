@@ -191,6 +191,11 @@ export function createComputeEnvironmentAtoms<R, E>(
       },
     },
   });
+  const commitChanges = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:commit-changes",
+    tag: WS_METHODS.computeCommitChanges,
+    idleTtlMs: 0,
+  });
   /**
    * The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. `top`
    * has the oldest `savedAtMs` of them all.
@@ -353,6 +358,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     folders,
     file,
     changes,
+    commitChanges,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     rows: (environmentId: EnvironmentId) => rows({ environmentId, input: {} }),
     rowsPermissionAtom: (environmentId: EnvironmentId) =>
@@ -1409,6 +1415,10 @@ export function computeFailureCopy(
         : resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
+      if (reason === "outdated")
+        return resolve(
+          msg("This sandbox started before an update and can’t show what a single commit changed."),
+        );
       return reason === "native_tools" || reason === "startup_reads"
         ? resolve(msg("This agent can’t run in a sandbox. Switch the thread to Codex or Claude."))
         : resolve(msg("That doesn’t work in a sandbox."));
@@ -1464,7 +1474,13 @@ export function computeFailureCopy(
               "The changes can’t be listed: the commit this thread began at was not saved with its files.",
             ),
           )
-        : resolve(msg("That no longer exists."));
+        : reason === "storage"
+          ? resolve(
+              msg(
+                "What this commit changed can’t be shown, because the commit before it is missing.",
+              ),
+            )
+          : resolve(msg("That no longer exists."));
     case "invalid_request":
       return resolve(msg("The server refused these values."));
   }

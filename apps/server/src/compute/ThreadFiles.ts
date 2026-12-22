@@ -2,6 +2,7 @@ import type {
   ComputeChanges,
   ComputeChangesInput,
   ComputeChangesRequest,
+  ComputeCommitChangesInput,
   ComputeFailure,
   ComputeFilesInput,
 } from "@t3tools/contracts";
@@ -31,6 +32,10 @@ export const isShut = ({ code, reason }: ComputeFailure) => {
       return false;
   }
 };
+
+/** The sandbox started before an update that this read needs. */
+const isOlder = ({ code, reason }: ComputeFailure) =>
+  code === "unsupported_surface" && reason === "outdated";
 
 /** Reads of a thread's own files. None of them waits for a save or takes part in one. */
 export function threadFiles(ports: ControllerPorts) {
@@ -65,8 +70,8 @@ export function threadFiles(ports: ControllerPorts) {
       ),
       // Without a save, why the sandbox can't be read says more.
       Effect.catchIf(
-        (error) => bound.snapshotDigest !== null && isShut(error),
-        () => saved,
+        (error) => bound.snapshotDigest !== null && (isShut(error) || isOlder(error)),
+        (error) => (isOlder(error) ? Effect.mapError(saved, () => error) : saved),
       ),
     );
   });
@@ -108,5 +113,10 @@ export function threadFiles(ports: ControllerPorts) {
       const same = known === digest && { files: [], patch: "", unchanged: true as const };
       return { ...found, ...same, digest, ...(savedAtMs !== undefined && { savedAtMs }) };
     }, publicResult),
+    commitChanges: Effect.fn("ComputeService.commitChanges")(
+      (actor: ComputeActor, input: ComputeCommitChangesInput) =>
+        view(actor, input, (from) => workspaces.commitChanges(from, input.commit)),
+      publicResult,
+    ),
   };
 }

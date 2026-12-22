@@ -48,7 +48,7 @@ export function rawHost(
       fingerprint(original.context) === fingerprint(request.context) &&
       raw({ ...message, request });
     const channel: ComputeWorkerChannel = {
-      request: (request) => {
+      request: Effect.fn("RawHost.request")((request) => {
         if (!allows(request)) return Effect.fail(failure("denied", "grant"));
         const { context, command } = request;
         const [folder] = context.roots;
@@ -67,7 +67,7 @@ export function rawHost(
             Effect.fail(failure("unsupported_surface", "workspace"))
           );
         return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
-      },
+      }),
       events: (request) =>
         allows(request) && exec && request.command.kind === "events"
           ? exec.events(request)

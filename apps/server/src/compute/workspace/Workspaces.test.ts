@@ -1629,7 +1629,11 @@ describe("a delivery to a machine", () => {
       const folder = NodePath.join(home, "notes");
       write(home, "secret/key", "private");
       type Entry = Pick<Tar.HeaderData, "path" | "type" | "linkpath">;
-      const deliver = Effect.fn(function* (entries: readonly Entry[], to = folder, granted = folder) {
+      const deliver = Effect.fn(function* (
+        entries: readonly Entry[],
+        to = folder,
+        granted = folder,
+      ) {
         const request = yield* machine(dir, granted);
         const content = Buffer.from("planted");
         const bytes = Buffer.concat([

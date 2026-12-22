@@ -107,10 +107,11 @@ export const computeChosenSizes = (
 /** A new provider, as the server takes it. The first one brings the limits for everything. */
 export function computeNewProvider(
   kind: Pick<Kind, "provider" | "accounts">,
-  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking" | "total"> & {
+  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking"> & {
     readonly sizes: readonly ComputeSizeChoice[];
     readonly signIn: ComputeSignIn;
     readonly capMicros: number | null;
+    readonly total?: ComputeProviderSave["total"] | undefined;
   },
   hasLimits: boolean,
   nowMs: number,

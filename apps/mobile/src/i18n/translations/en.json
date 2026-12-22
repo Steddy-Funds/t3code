@@ -15427,5 +15427,8 @@
     ". Commands and terminals in the old one ended."
   ],
   "d442b19b5b1051d0": ["It would leave behind ", ["files"], "."],
-  "03026405cab70e81": "Everything is saved now. You can try again."
+  "03026405cab70e81": "Everything is saved now. You can try again.",
+  "2a81854c89809f34": "Saving failed because Git had unresolved conflicts.",
+  "8875ca394a0d201d": "Saving failed because the project has a submodule.",
+  "ccdcbb046f939243": "Saving failed because more than 2 GB had changed."
 }

@@ -15739,5 +15739,8 @@
     ". Befehle und Terminals in der alten Sandbox wurden beendet."
   ],
   "d442b19b5b1051d0": ["Zurück bliebe: ", ["files"], "."],
-  "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen."
+  "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen.",
+  "2a81854c89809f34": "Das Sichern schlug fehl, weil Git ungelöste Konflikte hatte.",
+  "8875ca394a0d201d": "Das Sichern schlug fehl, weil das Projekt ein Submodul hat.",
+  "ccdcbb046f939243": "Das Sichern schlug fehl, weil sich mehr als 2 GB geändert hatten."
 }

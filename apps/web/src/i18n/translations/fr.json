@@ -26127,5 +26127,8 @@
   "a64356a7bd1f1a4d": "Non enregistrés, ceux-ci ne suivent donc pas non plus :",
   "9ebdff3b117e9934": "Absents de l’instantané, ceux-ci sont donc aussi perdus :",
   "48d0946c736b25b0": "Enregistrer aussi…",
-  "75d13466f5e7b20b": "Déplacer quand même"
+  "75d13466f5e7b20b": "Déplacer quand même",
+  "2a81854c89809f34": "L’enregistrement a échoué, car Git avait des conflits non résolus.",
+  "8875ca394a0d201d": "L’enregistrement a échoué, car le projet contient un sous-module.",
+  "ccdcbb046f939243": "L’enregistrement a échoué, car plus de 2 Go avaient changé."
 }

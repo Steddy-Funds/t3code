@@ -26072,5 +26072,8 @@
   "a64356a7bd1f1a4d": "Nicht gesichert, daher kommen auch diese nicht mit:",
   "9ebdff3b117e9934": "Nicht im Snapshot, daher gehen auch diese verloren:",
   "48d0946c736b25b0": "Auch sichern…",
-  "75d13466f5e7b20b": "Trotzdem umziehen"
+  "75d13466f5e7b20b": "Trotzdem umziehen",
+  "2a81854c89809f34": "Das Sichern schlug fehl, weil Git ungelöste Konflikte hatte.",
+  "8875ca394a0d201d": "Das Sichern schlug fehl, weil das Projekt ein Submodul hat.",
+  "ccdcbb046f939243": "Das Sichern schlug fehl, weil sich mehr als 2 GB geändert hatten."
 }

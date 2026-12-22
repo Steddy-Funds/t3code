@@ -26015,5 +26015,8 @@
   "a64356a7bd1f1a4d": "Sin guardar, así que estos tampoco se trasladan:",
   "9ebdff3b117e9934": "No están en la instantánea, así que también se pierden:",
   "48d0946c736b25b0": "Guardar también…",
-  "75d13466f5e7b20b": "Mover de todos modos"
+  "75d13466f5e7b20b": "Mover de todos modos",
+  "2a81854c89809f34": "No se pudo guardar porque Git tenía conflictos sin resolver.",
+  "8875ca394a0d201d": "No se pudo guardar porque el proyecto tiene un submódulo.",
+  "ccdcbb046f939243": "No se pudo guardar porque habían cambiado más de 2 GB."
 }

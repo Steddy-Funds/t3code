@@ -15695,5 +15695,8 @@
     ". Los comandos y terminales del anterior terminaron."
   ],
   "d442b19b5b1051d0": ["Se quedaría atrás: ", ["files"], "."],
-  "03026405cab70e81": "Ahora está todo guardado. Puedes volver a intentarlo."
+  "03026405cab70e81": "Ahora está todo guardado. Puedes volver a intentarlo.",
+  "2a81854c89809f34": "No se pudo guardar porque Git tenía conflictos sin resolver.",
+  "8875ca394a0d201d": "No se pudo guardar porque el proyecto tiene un submódulo.",
+  "ccdcbb046f939243": "No se pudo guardar porque habían cambiado más de 2 GB."
 }

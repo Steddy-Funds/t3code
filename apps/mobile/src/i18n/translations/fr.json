@@ -3955,6 +3955,7 @@
   "b24ac369bafb3a7e": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
   "9791b1b2b9a47c2d": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
   "64e0bdb81f3a158b": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
+  "cbf8b077b6e37534": "Un autre bac à sable est réservé pour ce fil. Pour continuer plutôt là-bas, déplacez-le sur le web ou l’ordinateur.",
   "7fe1f1465058661e": "Démarrer un nouveau bac à sable",
   "abb04a985c76807e": "Fermer",
   "222755476f7e0bc8": [["branch"], " poussée"],
@@ -15838,6 +15839,7 @@
   "163a524159ca36fa": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
   "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
   "334c7e4f8021db21": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
+  "c3a9dd0735a46898": "Un autre bac à sable est réservé pour ce fil. Pour continuer plutôt là-bas, déplacez-le sur le web ou l’ordinateur.",
   "d909cc1335ca7bb0": "Branche",
   "232f6f5fc157165f": "Les hooks Git ne s’exécutent pas.",
   "48c8ad7a92b2ad76": "Déplacer quand même",
@@ -15860,6 +15862,7 @@
   "f59da688682937ad": "Le projet contient un sous-module.",
   "6ccebdb1e3937eaf": "Plus de 2 Go ont changé.",
   "3a553710af340ba5": "L’enregistrement échoue à chaque fois.",
+  "f154d53a81b76a58": "Sur le web ou l’ordinateur, le fil peut continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
   "c8d4315ff2c615c6": [
     [
       "count",

@@ -3911,6 +3911,7 @@
   "b24ac369bafb3a7e": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
   "9791b1b2b9a47c2d": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "64e0bdb81f3a158b": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "cbf8b077b6e37534": "Den här tråden har en annan sandlåda reserverad. Flytta den på webben eller datorn om du vill fortsätta där i stället.",
   "7fe1f1465058661e": "Starta ny sandlåda",
   "abb04a985c76807e": "Stäng",
   "222755476f7e0bc8": [["branch"], " pushad"],
@@ -15627,6 +15628,7 @@
   "163a524159ca36fa": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "c3a9dd0735a46898": "Den här tråden har en annan sandlåda reserverad. Flytta den på webben eller datorn om du vill fortsätta där i stället.",
   "d909cc1335ca7bb0": "Gren",
   "232f6f5fc157165f": "Git-hookar körs inte.",
   "48c8ad7a92b2ad76": "Flytta ändå",
@@ -15649,6 +15651,7 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
+  "f154d53a81b76a58": "På webben eller datorn kan tråden fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
   "c8d4315ff2c615c6": [
     [
       "count",

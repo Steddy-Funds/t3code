@@ -3936,6 +3936,7 @@
   "b24ac369bafb3a7e": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
   "9791b1b2b9a47c2d": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
   "64e0bdb81f3a158b": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Eles se perdem quando este sandbox para depois da mudança.",
+  "cbf8b077b6e37534": "Esta thread tem outro sandbox reservado. Para continuar nele, mova-a na web ou no desktop.",
   "7fe1f1465058661e": "Iniciar novo sandbox",
   "abb04a985c76807e": "Fechar",
   "222755476f7e0bc8": ["Push de ", ["branch"], " feito"],
@@ -15764,6 +15765,7 @@
   "163a524159ca36fa": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
   "3f569994b3adf505": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
   "334c7e4f8021db21": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Eles se perdem quando este sandbox para depois da mudança.",
+  "c3a9dd0735a46898": "Esta thread tem outro sandbox reservado. Para continuar nele, mova-a na web ou no desktop.",
   "d909cc1335ca7bb0": "Branch",
   "232f6f5fc157165f": "Os hooks do Git não são executados.",
   "48c8ad7a92b2ad76": "Mover mesmo assim",
@@ -15786,6 +15788,7 @@
   "f59da688682937ad": "O projeto tem um submódulo.",
   "6ccebdb1e3937eaf": "Mais de 2 GB foram alterados.",
   "3a553710af340ba5": "O salvamento continua falhando.",
+  "f154d53a81b76a58": "Na web ou no desktop, a thread pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível.",
   "c8d4315ff2c615c6": [
     [
       "count",

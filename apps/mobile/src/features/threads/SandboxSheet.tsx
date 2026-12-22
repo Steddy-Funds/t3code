@@ -409,10 +409,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
       setRefused(result.value);
       const refusal = computeCommitsNotice(result.value, remote, machine, m);
       if (refusal)
-        tellIfClosed(
-          [refusal.output, ...refusal.lines].filter(Boolean).join("\n"),
-          refusal.title,
-        );
+        tellIfClosed([refusal.output, ...refusal.lines].filter(Boolean).join("\n"), refusal.title);
     } else {
       setDone({ branch: result.value.branch, push });
       tellIfClosed(doneLabel(result.value.branch, push));

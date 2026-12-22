@@ -3876,6 +3876,7 @@
   "b24ac369bafb3a7e": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
   "9791b1b2b9a47c2d": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "64e0bdb81f3a158b": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
+  "cbf8b077b6e37534": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
   "7fe1f1465058661e": "Start new sandbox",
   "abb04a985c76807e": "Close",
   "222755476f7e0bc8": ["Pushed ", ["branch"]],
@@ -15509,6 +15510,7 @@
   "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
+  "c3a9dd0735a46898": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
   "d909cc1335ca7bb0": "Branch",
   "232f6f5fc157165f": "Git hooks don’t run.",
   "48c8ad7a92b2ad76": "Move anyway",
@@ -15531,6 +15533,7 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
+  "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "c8d4315ff2c615c6": [
     [
       "count",

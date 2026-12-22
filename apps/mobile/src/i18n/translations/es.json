@@ -3938,6 +3938,7 @@
   "b24ac369bafb3a7e": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
   "9791b1b2b9a47c2d": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "64e0bdb81f3a158b": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "cbf8b077b6e37534": "Este hilo tiene reservado otro sandbox. Para continuar allí, muévelo en la web o el escritorio.",
   "7fe1f1465058661e": "Iniciar nuevo sandbox",
   "abb04a985c76807e": "Cerrar",
   "222755476f7e0bc8": ["Push de ", ["branch"], " hecho"],
@@ -15781,6 +15782,7 @@
   "163a524159ca36fa": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "c3a9dd0735a46898": "Este hilo tiene reservado otro sandbox. Para continuar allí, muévelo en la web o el escritorio.",
   "d909cc1335ca7bb0": "Rama",
   "232f6f5fc157165f": "Los hooks de Git no se ejecutan.",
   "48c8ad7a92b2ad76": "Mover de todos modos",
@@ -15803,6 +15805,7 @@
   "f59da688682937ad": "El proyecto tiene un submódulo.",
   "6ccebdb1e3937eaf": "Han cambiado más de 2 GB.",
   "3a553710af340ba5": "El guardado sigue fallando.",
+  "f154d53a81b76a58": "En la web o el escritorio, el hilo puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
   "c8d4315ff2c615c6": [
     [
       "count",

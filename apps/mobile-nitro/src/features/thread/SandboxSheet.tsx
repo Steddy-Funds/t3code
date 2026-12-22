@@ -442,9 +442,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
     onClose();
   };
   const doneLabel = (name: string, push: boolean) =>
-    push
-      ? m(msg`Pushed ${{ branch: name }}`)
-      : m(msg`${{ branch: name }} is on ${{ machine }}`);
+    push ? m(msg`Pushed ${{ branch: name }}`) : m(msg`${{ branch: name }} is on ${{ machine }}`);
   const bring = async (push: boolean) => {
     if (found === null) return;
     const brought = await send(

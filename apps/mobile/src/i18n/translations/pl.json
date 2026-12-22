@@ -4063,6 +4063,7 @@
   "b24ac369bafb3a7e": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
   "9791b1b2b9a47c2d": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "64e0bdb81f3a158b": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "cbf8b077b6e37534": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
   "7fe1f1465058661e": "Uruchom nową piaskownicę",
   "abb04a985c76807e": "Zamknij",
   "222755476f7e0bc8": ["Wypchnięto ", ["branch"]],
@@ -16943,6 +16944,7 @@
   "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
   "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "c3a9dd0735a46898": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
   "d909cc1335ca7bb0": "Gałąź",
   "232f6f5fc157165f": "Hooki Gita nie są uruchamiane.",
   "48c8ad7a92b2ad76": "Przenieś mimo to",
@@ -16965,6 +16967,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [
       "count",

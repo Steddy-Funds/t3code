@@ -185,6 +185,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
     allowCreate: true,
+    whileCreating: Effect.void,
     stops: false,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
@@ -236,6 +237,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     create: (_, input) =>
       Effect.gen(function* () {
         calls.push("create");
+        yield* state.whileCreating;
         if (state.unknown) return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
         return { ...target("created"), expiresAtMs: input.validUntilMs };
@@ -344,7 +346,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           : Effect.succeed({
               workspaceId: access.workspaceId,
               target: access.target,
-              roots,
+              roots: access.roots,
               revision: 1,
               snapshotDigest: null,
             }),
@@ -543,6 +545,13 @@ const budget = {
   },
 };
 
+const revokeCreate = Effect.fn(function* (store: ComputeStore.ComputeStore["Service"]) {
+  const row = yield* store.grants.get(ComputeGrantId.make("new"));
+  assert.isTrue(
+    row !== null && (yield* store.grants.replace({ ...row.value, revokedAtMs: now }, row.version)),
+  );
+}, Effect.orDie);
+
 it.effect("requires a grant and priced budget, rounds up, and replays one explicit creation", () =>
   Effect.gen(function* () {
     const { service, calls, state, store } = yield* fixture([]);
@@ -553,6 +562,32 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
     state.allowCreate = true;
     const first = yield* service.create(owner, create);
     assert.deepEqual(yield* service.create(owner, create), first);
+    const [access, ...extra] = (yield* service.grants(admin, { threadId })).filter(
+      ({ scope }) => scope.kind === "sandbox",
+    );
+    assert.lengthOf(extra, 0);
+    assert.equal(access?.issuer, fingerprint(["admin"]));
+    assert.equal(access?.expiresAtMs, first.expiresAtMs);
+    assert.deepEqual(access?.scope, {
+      kind: "sandbox",
+      target: ref(first),
+      roots: ["/home/t3-job/project"],
+      operations: [
+        "bind",
+        "read",
+        "write",
+        "git",
+        "exec",
+        "terminal",
+        "service",
+        "preview",
+        "capture",
+        "offload",
+        "replace",
+        "stop",
+      ],
+    });
+    assert.isNull((yield* service.binding(owner, { threadId })).binding);
     assert.equal(
       (yield* service.create(owner, { ...create, clientRequestId: "another" }).pipe(Effect.flip))
         .reason,
@@ -560,6 +595,10 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
     );
     assert.equal((yield* store.budget.get(1))?.value.committedMicros, 1);
     assert.deepEqual(calls, ["create"]);
+    yield* revokeCreate(store);
+    state.targets = [first];
+    const bound = yield* service.bind(owner, { ...bind, target: ref(first) });
+    assert.equal(bound.binding?.state, "bound");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -575,6 +614,7 @@ it.effect("retains ambiguous create exposure across retries without a second pro
       );
     assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 1);
     assert.equal((yield* store.operations.pending())[0]?.value.state, "unknown");
+    assert.lengthOf(yield* store.grants.forThread(threadId), 1);
     assert.deepEqual(calls, ["create"]);
   }).pipe(Effect.provide(layer)),
 );
@@ -598,7 +638,9 @@ it.effect("keeps a provider's refusal and gives back what was reserved for it", 
     assert.lengthOf(yield* store.operations.pending(), 0);
     assert.equal((yield* store.targets.get(docker.targetId))?.value.status, "running");
     state.providerRefuses = null;
+    state.whileCreating = revokeCreate(store);
     yield* service.create(owner, { ...create, clientRequestId: "again" });
+    assert.lengthOf(yield* store.grants.forThread(threadId), 2);
     yield* service.stop(admin, { ...stop, clientRequestId: "stop again" });
   }).pipe(Effect.provide(layer)),
 );

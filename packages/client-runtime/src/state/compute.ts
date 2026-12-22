@@ -150,7 +150,11 @@ export function createComputeEnvironmentAtoms<R, E>(
           const target = { environmentId, input: { threadId: input.threadId as ThreadId } };
           registry.refresh(binding(target));
           registry.refresh(targets(target));
-          if (tag === WS_METHODS.computeGrant || tag === WS_METHODS.computeRevoke)
+          if (
+            tag === WS_METHODS.computeGrant ||
+            tag === WS_METHODS.computeRevoke ||
+            tag === WS_METHODS.computeCreate
+          )
             registry.refresh(grants(target));
         }),
     });

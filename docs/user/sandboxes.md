@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the largest sandbox you allow, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. Give the thread access to the new sandbox. Its folders must be below `/home/t3-job`, such as `/home/t3-job/project`.
+3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. For one billed by the hour, also let it reserve the sandbox. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 

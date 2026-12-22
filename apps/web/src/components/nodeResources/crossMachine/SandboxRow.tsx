@@ -15,6 +15,7 @@ import { BoxIcon } from "lucide-react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { useSandboxHostName } from "~/state/compute";
+import { useThreadShell } from "~/state/entities";
 import { useThreadsBurnRate } from "~/state/tokenBurnRates";
 import { formatUpcomingTimestamp } from "~/timestampFormat";
 
@@ -71,6 +72,8 @@ export function SandboxRow({ sandbox }: { readonly sandbox: FleetSandbox }) {
     ({ id, loadPaused }) => !loadPaused && threadIds.includes(id),
   ).length;
   const burn = useThreadsBurnRate(environmentId, threadIds);
+  const [threadId] = threadIds;
+  const thread = useThreadShell(threadId ? { environmentId, threadId } : null);
   const held = fleetSandboxHeld(sandbox, time, m);
   return (
     <FleetRow
@@ -107,8 +110,8 @@ export function SandboxRow({ sandbox }: { readonly sandbox: FleetSandbox }) {
       memory={memoryPool(totals)}
       vram={null}
       consumer={
-        <span className="truncate text-muted-foreground tabular-nums">
-          {fleetSandboxUse(sandbox, m)}
+        <span dir="auto" className="line-clamp-2 text-muted-foreground tabular-nums">
+          {fleetSandboxUse(sandbox, m, thread?.title)}
         </span>
       }
       burn={

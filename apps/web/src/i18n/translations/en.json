@@ -25613,6 +25613,7 @@
   "48ef92be50724f15": "Hide",
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "9fa2c77d640bbcc3": "Run again in a new sandbox…",
+  "cf90ee426e291357": "Open Machines",
   "be85f674c63b8fd6": ["Lost: ", ["files"]],
   "aeb62cf21902c7d7": ["Its files are saved up to ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hard link)"],

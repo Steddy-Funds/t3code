@@ -1,9 +1,9 @@
 import type {
   ComputeBindingStatus,
   ComputeInventory,
-  ComputeInventoryItem,
   ComputeLeftOut,
   ComputeResources,
+  ComputeSandboxes,
   ComputeSandboxStart,
   ComputeStartPlace,
   ComputeStartProblem,
@@ -15,7 +15,14 @@ import type {
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
-import { computeGiB, computeLeftOutNames, computeProviderName, formatMicros } from "./compute.ts";
+import {
+  computeGiB,
+  computeLeftOutNames,
+  computeProviderName,
+  computeSandboxItems,
+  type ComputeSandboxItem,
+  formatMicros,
+} from "./compute.ts";
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
@@ -125,8 +132,8 @@ export const computePlaceBlockedLabel = (
  * The CPU and memory a sandbox was made with, which is what counts against the limits. It measures
  * a little less itself.
  */
-export function computeSizeLabel({ holds, target }: ComputeInventoryItem, resolve: M) {
-  const size = holds.find(({ kind }) => kind === "exclusive")?.resources ?? target.sample?.total;
+export function computeSizeLabel({ holds, target }: ComputeSandboxItem, resolve: M) {
+  const size = holds?.find(({ kind }) => kind === "exclusive")?.resources ?? target.sample?.total;
   return size === undefined
     ? null
     : resolve(
@@ -416,7 +423,7 @@ export const computeMoveWithout = ({
 export const computeAdministratorLabel = (machine: string, resolve: M) =>
   resolve(msg`An administrator of ${{ machine }} can change this.`);
 
-/** For everyone who may not see whose sandboxes take the room. */
+/** Where the sandboxes that take the room can’t be listed. */
 export const computeUsedUpLabel = (sandboxes: number, resolve: M) =>
   resolve(
     msg`${plural(
@@ -429,8 +436,10 @@ export const computeUsedUpLabel = (sandboxes: number, resolve: M) =>
   );
 
 /** The sandboxes that take up the room, longest idle first and the working ones last. */
-export const computeRoomTakers = ({ items }: ComputeInventory): readonly ComputeInventoryItem[] =>
-  items
+export const computeRoomTakers = (
+  seen: ComputeInventory | ComputeSandboxes,
+): readonly ComputeSandboxItem[] =>
+  computeSandboxItems(seen)
     .filter(({ target }) => !["stopped", "deleted"].includes(target.status))
     .sort(
       (a, b) =>
@@ -439,7 +448,7 @@ export const computeRoomTakers = ({ items }: ComputeInventory): readonly Compute
 
 /** "Working", or how long nothing has run there. */
 export function computeActivityLabel(
-  { idleSinceMs }: Pick<ComputeInventoryItem, "idleSinceMs">,
+  { idleSinceMs }: Pick<ComputeSandboxItem, "idleSinceMs">,
   nowMs: number,
   resolve: M,
 ): string {

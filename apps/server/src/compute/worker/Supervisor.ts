@@ -80,7 +80,7 @@ const MAKE_ROOT = '[ "$(realpath -m -- "$0")" = "$0" ] && mkdir -p -- "$0"';
 const makeRoot = (account: JobAccount, roots: readonly string[], path: string) =>
   Effect.tryPromise({
     try: async () => {
-      const absolute = resolvePath(roots, path);
+      const absolute = resolvePath(roots, path, true);
       for (const root of roots.filter((candidate) => inside(candidate, absolute))) {
         if (await NodeFSP.lstat(root).catch(() => null)) continue;
         // Jobs can swap the folders above it at any time, so this has only a job's rights.
@@ -595,7 +595,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             return yield* (
               options.files?.(message) ??
               files(context.roots, operation, {
-                hardLinks: true,
+                jobRights: true,
                 attachments: attachmentsDirectory,
               })
             );

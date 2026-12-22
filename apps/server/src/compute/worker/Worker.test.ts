@@ -234,6 +234,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.notInclude(output?.stdout ?? "", "host-only");
       // The unreadable name stands for any file that goes away or can't be opened.
       yield* exec("mkdir -p s/gone; echo find me > s/a; ln s/a s/b; echo find me > 's/c\\d'");
+      yield* exec("cp s/a s/credentials.ts; cp s/a s/.env");
       const search = yield* channel.request(
         message({
           kind: "dispatch",
@@ -243,14 +244,14 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert(search.kind === "matches");
       assert.sameMembers(
         search.matches.map(({ path }) => path),
-        [`${root}/s/a`, `${root}/s/b`],
+        [`${root}/s/a`, `${root}/s/b`, `${root}/s/credentials.ts`],
       );
       assert.isTrue(search.truncated);
       // A linked machine's own files have no job account to protect them.
-      const raw = yield* files([root], { kind: "read", path: `${root}/s/a`, offset: 0 }).pipe(
-        Effect.flip,
-      );
-      assert.equal(raw.code, "denied");
+      const raw = (name: string) =>
+        Effect.flip(files([root], { kind: "read", path: `${root}/s/${name}`, offset: 0 }));
+      assert.equal((yield* raw("a")).reason, "roots");
+      assert.equal((yield* raw("credentials.ts")).reason, "withheld");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
     }),

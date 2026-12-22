@@ -61,7 +61,7 @@ import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/Cont
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { refusal } from "../../apps/server/src/compute/Refusals.ts";
-import { parentUnsaved } from "../../apps/server/src/compute/Start.ts";
+import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
 import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
@@ -597,9 +597,11 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
   input_schema: tool.inputSchema,
 }));
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
+const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 /**
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. A task
- * summary `{"$parentUnsaved": ["path"]}` says that these files of its parent need approval.
+ * summary `{"$parentUnsaved": ["path"]}` says that these files of its parent need approval, and
+ * `{"$noRoom": <quota>}` that no other sandbox fits.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -616,7 +618,13 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
       ? { mock, failed: JSON.stringify(refusal(name, failure.value)) }
       : { mock };
   }
-  if (!isRecord(mock.summary) || !Array.isArray(mock.summary.$parentUnsaved)) return { mock };
+  if (!isRecord(mock.summary)) return { mock };
+  const quota = decodeComputeQuota(mock.summary.$noRoom);
+  if (Option.isSome(quota)) {
+    const start = cannotStart({ reason: "no_room", quota: quota.value });
+    return { mock: { ...mock, summary: withShared(start).message } };
+  }
+  if (!Array.isArray(mock.summary.$parentUnsaved)) return { mock };
   const paths = mock.summary.$parentUnsaved.map(valueText);
   const { message } = parentUnsaved(failure("approval_required", "workspace"), paths);
   return { mock: { ...mock, summary: message } };

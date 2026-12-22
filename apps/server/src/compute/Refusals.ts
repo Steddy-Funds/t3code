@@ -64,7 +64,7 @@ function explain(failure: Refused) {
           return forAgent("That path is outside the folders this thread may use.");
         case "withheld":
           return forAgent(
-            "T3 keeps files with names that logins and keys often have, such as .env or credentials.ts, out of a sandbox's file tools, whatever they hold. Use another name. If it has to be this one, tell the user which file you need and why.",
+            "T3 keeps files with names that logins and keys often have, such as .env or credentials.json, out of the file tools, whatever they hold. Use another name. If it has to be this one, tell the user which file you need and why.",
           );
         case "generation":
           return forAgent("That sandbox no longer exists. list_compute names those that do.");

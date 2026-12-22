@@ -1,14 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share synchronous path rules.
 import * as NodePath from "node:path";
 
-import { sensitiveName } from "../worker/Files.ts";
+import { reviewable, sensitiveName } from "../worker/Files.ts";
 
 /** `withheld` never leaves its host. `exception` leaves only when a user approves that exact content. */
 export type PathPolicy = "policy" | "exception" | "withheld";
 
-// Credential-shaped names that usually hold documentation or source.
-const reviewable =
-  /^(?:\.env\.(?:example|sample|template|dist|defaults)|credentials\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|mdx?|html|css))$/i;
 const largeFile = 32 * 1024 * 1024;
 
 export const validPath = (path: string) =>

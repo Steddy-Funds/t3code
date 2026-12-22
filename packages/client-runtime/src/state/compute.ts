@@ -572,6 +572,10 @@ function cannotExtendDetail({ reason }: ComputeStartProblem, resolve: M): string
       return resolve(msg("It can’t run longer because the spending limit is reached."));
     case "limits_ended":
       return resolve(msg("It can’t run longer because the spending limits end then."));
+    case "time_limit":
+      return resolve(
+        msg("It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on."),
+      );
     case "signed_out":
       return resolve(msg("It can’t run longer because its provider is signed out."));
     default:

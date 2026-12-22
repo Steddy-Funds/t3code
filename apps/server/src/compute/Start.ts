@@ -67,6 +67,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   repositories: "A sandbox gets one repository, and this project has several.",
   subfolder: "Only a repository's top folder can go into a sandbox yet.",
   emptying: "The sandbox provider is being emptied and takes no new sandboxes.",
+  time_limit: "The sandbox has reached the time limit in the settings.",
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",

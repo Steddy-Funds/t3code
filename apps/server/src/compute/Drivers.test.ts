@@ -92,7 +92,9 @@ const host = Effect.fn(function* () {
   yield* script(
     "boat",
     `case "$3" in
-      list) cat boat.json ;;
+      list)
+        [ -e signedOut ] && cat signedOut && exit 1
+        cat boat.json ;;
       limits)
         [ -e signedOut ] && cat signedOut && exit 1
         cat limits.json ;;
@@ -748,6 +750,11 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         reason: "quota",
       });
       const [listed] = yield* drivers.inventory(route);
+      yield* write("signedOut", `{"event":"error","status":401}`);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, untilMs + 1000)), {
+        code: "unavailable",
+        reason: "signed_out",
+      });
       assert.deepInclude(listed, { expiresAtMs: untilMs });
       assert.deepInclude(listed?.cost, { validUntilMs: untilMs });
     }),

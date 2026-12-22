@@ -17,12 +17,11 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
+import { LASTS } from "./Limits.ts";
 import { fits, LEAST, placements } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
-/** One that ends sooner takes no new thread, which would soon have to go on in another. */
-const LASTS_MS = 60 * 60_000;
 /** What a thread that waits for its next message keeps of its room. */
 const IDLE_SHARE = 1 / 4;
 const GIB = 1024 ** 3;
@@ -128,7 +127,7 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
         failed.some((other) => sameTarget(other, target)) ||
         !create?.threadId ||
         !create.clientRequestId.startsWith(START) ||
-        (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS_MS) ||
+        (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS) ||
         !fits(LEAST, target.sample.available) ||
         target.sample.available.diskBytes < copyBytes + SPARE_DISK ||
         observation.holds.some((hold) => here(hold) && hold.operationId !== create.operationId) ||

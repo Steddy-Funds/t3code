@@ -2314,8 +2314,8 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
         });
         const run = runOf(threadId, { endedAtMs: now + 10 * minute, outcome: "succeeded" });
         yield* store.runs.insert({ ...run, target: ref(created) });
-        assert.isFalse(yield* at(4));
-        assert.isFalse(yield* at(16));
+        assert.isFalse(yield* at(14));
+        if (price === "task") return assert.isTrue(yield* at(17));
         if (price === "joined") {
           const { binding } = yield* service.binding(owner, { threadId });
           if (!binding) return assert.fail("the task must have its sandbox");
@@ -2415,6 +2415,8 @@ it.effect.each([
   "over the cap",
   "refused",
   "without an answer",
+  "unreachable",
+  "settled",
   "quiet",
 ] as const)("gives a sandbox in use more time, up to a week and within the limits: %s", (how) =>
   Effect.gen(function* () {
@@ -2436,11 +2438,21 @@ it.effect.each([
         quota: { cpuMillicores: 20_000, memoryBytes: 40 * GIB, diskBytes: 100 * GIB },
       },
     });
+    const raise = Effect.fnUntraced(function* (change: Partial<ComputeBudget["policy"]>) {
+      const { value } = (yield* store.budget.get(1))!;
+      const { revision } = value.policy;
+      yield* service.setBudget(admin, {
+        clientRequestId: `limits ${revision + 1}`,
+        expectedRevision: revision,
+        policy: { ...value.policy, ...change, revision: revision + 1 },
+      });
+    });
     state.hourlyMicros = 1;
     yield* start(threadId);
     const { binding, revision: bindingRevision } = yield* service.binding(owner, { threadId });
     const { target } = binding!;
     const at = Effect.fnUntraced(function* (hours: number) {
+      if (how !== "unreachable") yield* answersAt(store, now + hours * hour);
       yield* TestClock.setTime(now + hours * hour);
       const { value } = (yield* store.targets.get(target.targetId))!;
       const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
@@ -2462,14 +2474,22 @@ it.effect.each([
       assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + longest * hour });
     });
     if (how !== "quiet") yield* work("first");
+    if (how === "settled") {
+      const settled = { threadId, sequence: 1, settledAtMs: now };
+      yield* store.transaction(applySettlement(store, settled));
+    }
     const refusals: Refusals = new Map();
-    yield* reclaim(
-      ports,
-      new Map(),
-      new Map(),
-      () => Effect.fail(failure("unavailable", "channel")),
-      refusals,
-    ).stopUnused.pipe(Effect.forkScoped);
+    const looking = Effect.suspend(
+      () =>
+        reclaim(
+          ports,
+          new Map(),
+          new Map(),
+          () => Effect.fail(failure("unavailable", "channel")),
+          refusals,
+        ).stopUnused,
+    ).pipe(Effect.forkScoped);
+    yield* looking;
     const told = makeController(ports, undefined, refusals).binding(owner, { threadId });
     const asked = () => calls.filter((call) => call.startsWith("extend"));
 
@@ -2478,14 +2498,25 @@ it.effect.each([
     if (how === "refused") state.providerRefuses = failure("unavailable", "quota");
     if (how === "without an answer") state.unknown = true;
     const after = yield* at(2.05);
+    // A restart forgets how long nobody has used it.
+    if (how === "quiet") yield* looking;
     const { cannotExtend } = yield* told;
     const paid = how === "paid" || how === "allowed a day";
-    if (how === "quiet" || paid) assert.isUndefined(cannotExtend);
+    const unused = how === "quiet" || how === "settled" || how === "unreachable";
+    if (unused || paid) assert.isUndefined(cannotExtend);
     else assert.equal(cannotExtend?.reason, how === "over the cap" ? "spending_cap" : "other");
-    if (how === "quiet" || how === "over the cap") {
+    if (unused) {
       assert.deepEqual(after, [4, 8, 0]);
-      assert.deepEqual(yield* at(3.5), [4, 8, 0]);
+      assert.deepEqual(yield* at(2.5), [4, 8, 0]);
       assert.lengthOf(asked(), 0);
+      return;
+    }
+    if (how === "over the cap") {
+      assert.deepEqual(after, [4, 8, 0]);
+      // The next look counts, without a wait.
+      yield* raise({ capMicros: 1000 });
+      assert.deepEqual(yield* at(2.06), [5, 10, 0]);
+      assert.notProperty(yield* told, "cannotExtend");
       return;
     }
     if (how === "refused") {
@@ -2505,6 +2536,15 @@ it.effect.each([
     yield* work("after its first end");
     assert.deepEqual(yield* at(longest - 0.1), [longest, 2 * longest, 0]);
     assert.equal(asked().at(-1), `extend ${longest}`);
+    assert.equal(
+      (yield* told).cannotExtend?.reason,
+      how === "allowed a day" ? "time_limit" : "other",
+    );
+    if (how !== "allowed a day") return;
+    // It was made under the earlier limit.
+    yield* raise({ maxTtlSeconds: 240 * 3600 });
+    assert.deepEqual(yield* at(24 - 0.05), [25, 50, 0]);
+    assert.notProperty(yield* told, "cannotExtend");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -3316,6 +3356,11 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     assert.equal(yield* at(expiresAtMs - 9 * 60_000), 4);
     assert.equal(yield* at(expiresAtMs - 4 * 60_000), 5);
     assert.equal(yield* at(expiresAtMs - 3 * 60_000), 6);
+    // It got another hour, so its end comes once more.
+    const { value, version } = (yield* store.targets.get(docker.targetId))!;
+    yield* store.targets.replace({ ...value, expiresAtMs: expiresAtMs + 3_600_000 }, version);
+    assert.equal(yield* at(expiresAtMs + 40 * 60_000), 6);
+    assert.equal(yield* at(expiresAtMs + 50 * 60_000), 7);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

@@ -112,6 +112,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         const left = expiresAtMs === null ? Infinity : expiresAtMs - now;
         // The longest save has to be done in time too. The ones after it only add what is new.
         const first = `${threadId} ${binding.target.targetId}`;
+        if (left > longestSave) early.delete(first);
         const starts = left <= longestSave && !early.has(first);
         if (running.has(threadId) || (left > lastMinutes && !starts && saved.has(threadId))) return;
         if (starts) early.add(first);

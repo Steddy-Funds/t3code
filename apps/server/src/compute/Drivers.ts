@@ -776,7 +776,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       const driver = yield* supported(route, "create");
       const before = yield* own(route, target);
       if (validUntilMs <= before.expiresAtMs) return;
-      const row = yield* find(before).pipe(Effect.mapError(() => failure("unavailable", "quota")));
+      const refusal = (error: ComputeFailure) =>
+        error.reason === "signed_out" ? error : failure("unavailable", "quota");
+      const row = yield* find(before).pipe(Effect.mapError(refusal));
       if (!row || ENDED.has(row.status)) return yield* failure("not_found", "provider");
       const now = yield* Clock.currentTimeMillis;
       // Whatever became of the answer, T3 stops the sandbox at the time it has on record.
@@ -784,9 +786,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         yield* driver
           .extend(row, Math.floor((validUntilMs - now) / 1000))
           .pipe(
-            Effect.mapError((error) =>
-              error.reason === "signed_out" ? error : failure("unavailable", "quota"),
-            ),
+            Effect.mapError((error) => (error.code === "outcome_unknown" ? error : refusal(error))),
           );
       if (before.expiresAtMs <= (yield* Clock.currentTimeMillis))
         return yield* failure("budget_exceeded", "expired");

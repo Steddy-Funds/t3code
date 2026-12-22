@@ -12,12 +12,12 @@ import * as Effect from "effect/Effect";
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import type { Store } from "./Core.ts";
+import { FIRST_TTL_SECONDS } from "./Limits.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
 export const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
-const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
 
@@ -77,7 +77,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   const no = (problem: ComputeStartProblem) => ({ problem });
   const now = yield* Clock.currentTimeMillis;
   const ttlSeconds = Math.min(
-    MAX_TTL_SECONDS,
+    FIRST_TTL_SECONDS,
     limits.maxTtlSeconds,
     Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
   );

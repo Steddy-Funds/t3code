@@ -189,6 +189,7 @@ export const ComputeStartProblem = Schema.Struct({
     "no_answer",
     "needs_setting",
     "copy",
+    "time_limit",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),

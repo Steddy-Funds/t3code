@@ -251,6 +251,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     savedValues: [] as ComputeSavedValue[],
     foreign: false,
     orphaned: false,
+    pushFails: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     file: null as string | null,
@@ -594,6 +595,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       push: (_threadId, { branch }) =>
         Effect.sync(() => {
+          if (state.pushFails) {
+            state.pushed = state.pushed.filter((name) => name !== branch);
+            return { pushed: false };
+          }
           state.pushed.push(branch);
           return { pushed: true };
         }),
@@ -2955,7 +2960,7 @@ it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] a
       let reachable = true;
       let partly = false;
       let tries = 0;
-      yield* reclaim(ports, previews, (actor, input) => {
+      const capture: typeof service.capture = (actor, input) => {
         tries++;
         if (!reachable) return Effect.fail(failure("unavailable", "channel"));
         return Effect.map(service.capture(actor, input), (result) =>
@@ -2963,7 +2968,10 @@ it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] a
             ? { ...result, snapshot: { ...result.snapshot, refsLeft: 1 } }
             : result,
         );
-      }).stopUnused.pipe(Effect.forkScoped);
+      };
+      let lost = price === "hourly" ? [threadId] : [];
+      const keepAll = () => Effect.sync(() => lost);
+      yield* reclaim(ports, previews, capture, keepAll).stopUnused.pipe(Effect.forkScoped);
       const at = Effect.fnUntraced(function* (minutes: number) {
         for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
           const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
@@ -3056,7 +3064,13 @@ it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] a
         else assert.isFalse(yield* at(206));
         assert.equal((yield* last).digest === digest, price === "started");
       }
-      assert.equal(yield* at(price === "started" ? 218 : held ? 158 : 146), price !== "free");
+      if (price === "hourly") {
+        // Files that a job left there can't be saved.
+        assert.isFalse(yield* at(146));
+        lost = [];
+      }
+      const ends = { started: 218, told: 158, hourly: 152, free: 146 }[price];
+      assert.equal(yield* at(ends), price !== "free");
       if (price === "free") {
         // A fork that still works here keeps it, from its source's agent too.
         const edge = {
@@ -3851,6 +3865,47 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
       withheldCount: 5000,
     });
     assert.lengthOf(used, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent works in layers on branches the thread made", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const bound = { threadId, bindingRevision };
+    const work = Effect.map(service.binding(owner, { threadId }), (status) => status.work);
+    const push = (layer?: string) =>
+      Effect.map(
+        service.bringCommits(owner, { ...bound, ...(layer && { layer }), push: true }),
+        ({ branch }) => branch,
+      );
+    assert.equal(yield* push(), "t3/thread");
+    assert.equal(yield* push("retries"), "t3/retries");
+    const layers = { branch: "t3/retries", earlier: ["t3/thread"], named: true as const };
+    assert.deepInclude(yield* work, layers);
+
+    // The newest layer stays the thread's branch, so work on top never lands in a lower one.
+    for (const [layer, branch] of [
+      ["t3/thread", "t3/thread"],
+      [undefined, "t3/retries"],
+    ] as const)
+      assert.equal(yield* push(layer), branch);
+    yield* service.capture(owner, { ...bound, clientRequestId: "turn" });
+    assert.deepInclude(yield* work, layers);
+
+    // Only the exact name of a branch the thread made means that one.
+    assert.equal(yield* push("thread-2"), "t3/thread-2");
+    assert.equal(yield* push("main"), "t3/main");
+    assert.deepInclude(yield* work, { earlier: ["t3/thread", "t3/retries", "t3/thread-2"] });
+
+    // A lower layer's failed push stays in sight until it went out.
+    state.pushFails = true;
+    yield* push("t3/retries");
+    yield* service.capture(owner, { ...bound, clientRequestId: "later" });
+    assert.deepInclude(yield* work, { branch: "t3/main", pushFailed: ["t3/retries"] });
+    state.pushFails = false;
+    yield* push("t3/retries");
+    assert.notProperty(yield* work, "pushFailed");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -4894,6 +4949,64 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
     state.whileSaving = Effect.fail(failure("not_found", "roots"));
     assert.equal((yield* bring(oldest).pipe(Effect.flip)).reason, "roots");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["runs", "ended"] as const)(
+  "loses nothing of a job that %s where its thread began, once the thread's own sandbox is gone",
+  (job) =>
+    Effect.gen(function* () {
+      const { service, start, state, store, grant, binding, status, old } = yield* movable;
+      const first = binding.target;
+      const left = { threadId, bindingRevision: (yield* status).revision };
+      yield* service.unbind(admin, { ...left, clientRequestId: "leave" });
+      const { roots } = binding;
+      const operations = ["bind", "capture", "offload", "replace"] as const;
+      yield* store.grants.insert(
+        grant("boat", { kind: "sandbox", target: ref(boat), operations, roots }),
+      );
+      state.targets = [...state.targets, boat];
+      yield* service.list(owner, { threadId });
+      const { revision: bindingRevision } = yield* service.bind(owner, {
+        ...bind,
+        expectedRevision: (yield* status).revision,
+        clientRequestId: "elsewhere",
+        target: ref(boat),
+      });
+      const bound = { threadId, bindingRevision };
+      const captured = yield* service.capture(owner, { ...bound, clientRequestId: "files" });
+      if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
+      const { digest: snapshotDigest } = captured.snapshot;
+      const sent = yield* service.offload(owner, {
+        ...bound,
+        clientRequestId: "job",
+        target: first,
+        snapshotDigest,
+        operation: { kind: "test", cwd: ".", command: "test" },
+      });
+      if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
+      const { jobId, workspaceId } = sent.job;
+      state.targets = state.targets.filter(({ targetId }) => targetId !== boat.targetId);
+      yield* service.list(owner, { threadId });
+      if (job === "runs") {
+        assert.equal((yield* start).targetName, "next");
+        assert.equal((yield* store.jobs.get(jobId))?.value.state, "running");
+        assert.equal(yield* old, "running");
+        return;
+      }
+      yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+      state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
+      yield* service.dropSandbox(threadId);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(yield* old, "running");
+      const stop = { target: first, clientRequestId: "stop" };
+      const refused = yield* service.stopSandbox(admin, stop).pipe(Effect.flip);
+      assert.deepEqual(refused.unsaved, [{ threadId }]);
+      state.whileSaving = Effect.void;
+      yield* service.dropSandbox(threadId);
+      yield* eventually(Effect.map(old, (is) => is !== "running"));
+      const kept = (yield* store.workspaces.get(workspaceId))?.value.snapshotDigest;
+      assert.isTrue(kept !== null && kept !== snapshotDigest);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["sandbox", "raw"] as const)(

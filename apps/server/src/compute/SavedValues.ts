@@ -202,9 +202,13 @@ export function hideSavedValues(values: Values) {
       ...(found.brought && { brought: found.brought.map(row) }),
       ciFiles: found.ciFiles.map((path) => hide(path)),
       ...(uncommittedFiles && { uncommittedFiles: uncommittedFiles.map((path) => hide(path)) }),
-      problems: found.problems.map((problem) =>
-        problem.path ? { ...problem, path: hide(problem.path) } : problem,
-      ),
+      problems: found.problems.map((problem) => ({
+        ...problem,
+        ...(problem.path && { path: hide(problem.path) }),
+        ...(problem.layer && {
+          layer: { ...problem.layer, branch: hide(problem.layer.branch) },
+        }),
+      })),
       ...(instead && { instead: { ...instead, branch: hide(instead.branch) } }),
       ...(undone && {
         undone: {

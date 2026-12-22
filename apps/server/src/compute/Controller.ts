@@ -32,19 +32,20 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const files = jobFiles(ports, running.settle);
-  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
+  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, files.keepAll);
   const { leave, left, mayLeave, startFromParent, moveTo, ...bound } = bindings(
     ports,
     notRunning,
     files,
   );
   const saved = snapshots(ports, access, files);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
+  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture, files.keepAll);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
+    files,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
@@ -55,11 +56,11 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running,
     saved.capture,
   );
-  const administered = administration(ports, deliverCancel, saved.capture);
+  const administered = administration(ports, deliverCancel, saved.capture, files.keepAll);
   const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administered,
-    ...providers(ports, administered.stopSandbox, saved.capture),
+    ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll),
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,
@@ -130,7 +131,8 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
 export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(function* (
   ports: ControllerPorts,
 ) {
-  const { recoverCreate, discard } = capacity(ports, jobs(ports).notRunning);
+  const { notRunning, settle } = jobs(ports);
+  const { recoverCreate, discard } = capacity(ports, notRunning, jobFiles(ports, settle).keepAll);
   const creates = yield* ports.store.operations.provisions(yield* Clock.currentTimeMillis);
   yield* Effect.forEach(
     creates.filter(({ value }) => value.state === "unknown"),

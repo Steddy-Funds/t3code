@@ -172,6 +172,16 @@ export const ComputeCommitProblem = Schema.Struct({
   /** For `withheld_file`: the saved value in it, where its name is not the problem. */
   savedValue: Schema.optionalKey(TrimmedNonEmptyString),
   savedValueRetired: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Another branch of the thread, if it works in layers. `above`: HEAD has its commits too, and they
+   * don't belong on this one. `below`: the new commits may belong there.
+   */
+  layer: Schema.optionalKey(
+    Schema.Struct({
+      branch: TrimmedNonEmptyString,
+      is: Schema.Literals(["above", "below"]),
+    }),
+  ),
 });
 export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
 

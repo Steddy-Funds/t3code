@@ -28,6 +28,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
@@ -219,12 +220,14 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
 
 /**
  * Gives up sandboxes that no thread needs now. A thread goes on in a new one, so first comes a last
- * snapshot of every workspace in them. One that can't be saved runs on to its deadline.
+ * snapshot of every workspace in them, and of what jobs left there. One that can't be saved runs on
+ * to its deadline.
  */
 export function reclaim(
   ports: ControllerPorts,
   previews: Previews,
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
 ) {
   const { store } = ports;
   const lastUsed = new Map<string, number>();
@@ -285,6 +288,7 @@ export function reclaim(
           complete.add(workspaceId);
       }
       if (!unsaved.every(({ workspaceId }) => complete.has(workspaceId))) return false;
+      if ((yield* keepAll(target)).length > 0) return false;
       return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {

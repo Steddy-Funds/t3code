@@ -38,6 +38,7 @@ import {
 } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
@@ -54,6 +55,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
@@ -249,6 +251,7 @@ export function starts(
     leave,
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
   { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
+  { keepAll }: Pick<ReturnType<typeof jobFiles>, "keepAll">,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -300,7 +303,10 @@ export function starts(
    */
   const latest = Effect.fn("ComputeStart.latest")(function* (
     threadId: ThreadId,
-    usable: (target: ComputeSandboxTarget, size: ComputeResources) => boolean = () => true,
+    usable: (
+      target: ComputeSandboxTarget,
+      size: ComputeResources,
+    ) => Effect.Effect<boolean, ComputeFailure | ComputeStoreError> = () => Effect.succeed(true),
   ) {
     const silent = new Set<ComputeAdapterId>();
     let target: ComputeSandboxTarget | null = null;
@@ -315,8 +321,8 @@ export function starts(
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        (!quote || usable(made.value, quote.resources)) &&
-        !(yield* isTaken(store, threadId, made.value, [CREATED_ROOT]))
+        !(yield* isTaken(store, threadId, made.value, [CREATED_ROOT])) &&
+        (!quote || (yield* usable(made.value, quote.resources)))
       )
         target = made.value;
     }
@@ -485,9 +491,15 @@ export function starts(
         ((made.docker === true) === docker &&
           (!least ||
             (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
-      return yield* latest(
-        threadId,
-        (made, has) => (usable?.(made) ?? true) && asWanted(made, has),
+      // The thread's own files would take the place of what its jobs do or left there.
+      const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
+        if (binding && sameTarget(binding.target, made)) return true;
+        const jobs = yield* store.jobs.forThread(threadId);
+        if (jobs.some(({ value }) => sameTarget(value.target, made))) return false;
+        return !(yield* keepAll(ref(made))).includes(threadId);
+      });
+      return yield* latest(threadId, (made, has) =>
+        (usable?.(made) ?? true) && asWanted(made, has) ? isFree(made) : Effect.succeed(false),
       );
     });
     const { target, silent } = yield* restore(find).pipe(

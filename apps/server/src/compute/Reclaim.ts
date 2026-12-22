@@ -41,8 +41,8 @@ const drainIdleAfter = 60_000;
 const retryAfter = 5 * 60_000;
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
-  runtimeMode: "approval-required",
-  interactionMode: "plan",
+  runtimeMode: "full-access",
+  interactionMode: "default",
 } as const;
 
 /** How many connections a preview has open, and when it last had one. */

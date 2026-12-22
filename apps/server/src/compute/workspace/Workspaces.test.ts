@@ -518,7 +518,7 @@ describe("ComputeWorkspaces context", () => {
           id: "thread-a-report",
           name: "Report.docx",
           mimeType: "application/octet-stream",
-          sizeBytes: 500_000,
+          sizeBytes: 900_000,
         };
         const file = "thread-a-report.docx";
         const content = Buffer.alloc(attachment.sizeBytes, "report");
@@ -530,7 +530,9 @@ describe("ComputeWorkspaces context", () => {
         state.fail = (command) => {
           if (command.kind !== "stageBlob" || !command.offset || lost) return false;
           lost = true;
-          NodeFS.rmSync(NodePath.join(stateDir, "workspaces"), { recursive: true });
+          const sent = NodeFS.readdirSync(stateDir, { recursive: true, encoding: "utf8" });
+          for (const name of sent.filter((name) => name.endsWith(".part")))
+            NodeFS.rmSync(NodePath.join(stateDir, name));
           return false;
         };
         yield* workspaces.attach(access, attachment);

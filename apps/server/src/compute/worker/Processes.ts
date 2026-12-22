@@ -215,6 +215,7 @@ export async function imageNode(path: string): Promise<string | undefined> {
     const { stdout } = await exec(file, args, {
       cwd: "/",
       timeout: 5_000,
+      killSignal: "SIGKILL",
     });
     return /^v(\d+\.\d+\.\d+)\s*$/.exec(stdout)?.[1];
   } catch {

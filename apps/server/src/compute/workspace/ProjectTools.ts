@@ -73,12 +73,14 @@ export const readProjectTools = Effect.fn("ComputeWorkspaces.readProjectTools")(
   );
 });
 
-function hasNode(here: string, asked: string) {
-  const parts = asked.replace(/^[v=]+/i, "").split(".");
-  if (!parts.every((part) => /^(\d+|[x*])$/i.test(part))) return satisfiesSemverRange(here, asked);
-  const own = here.split(".");
-  return parts.every((part, index) => /^[x*]$/i.test(part) || part === own[index]);
-}
+const hasNode = (here: string, asked: string) =>
+  asked.split("||").some((version) => {
+    const parts = version.trim().replace(/^[v=]+/i, "").split(".");
+    if (!parts.every((part) => /^(\d+|[x*])$/i.test(part)))
+      return satisfiesSemverRange(here, version);
+    const own = here.split(".");
+    return parts.every((part, index) => /^[x*]$/i.test(part) || part === own[index]);
+  });
 
 const packageOf = ({ name, version }: { readonly name: string; readonly version: string }) =>
   name === "yarn" && !version.startsWith("1.")

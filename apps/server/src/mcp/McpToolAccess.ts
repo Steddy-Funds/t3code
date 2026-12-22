@@ -493,6 +493,8 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
     // Reading there marks a result as seen, no more.
     const readsOnly =
       name === "t3_thread_read" || Context.get(tool.annotations, Tool.Readonly) === true;
+    // A sandbox whose agent has no machine learns nothing of that machine's agents either.
+    const usesMachine = !readsOnly || name === "orchestrator_capabilities";
     const here = handlers[name] as (
       params: object,
     ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
@@ -506,7 +508,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (McpInvocationContext.isComputeBound(scope.compute) && isOwnBranchTool(name))
           return yield* PeerForwarding.boundToThisMachine;
         yield* (remote as RemoteCheck<typeof params>)(params);
-        if (!readsOnly && !mayUseMachine(scope, target)) return yield* machineRefused("That work");
+        if (usesMachine && !mayUseMachine(scope, target)) return yield* machineRefused("That work");
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         // RemoteDelegation stamps delegatedFrom on its own forward; an agent's never carries one.
         const { delegatedFrom: _delegatedFrom, ...sent } = params as {

@@ -554,7 +554,12 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.equal(count(all, `sbx --no-input stop ${target.name} --json`), 1);
       }).pipe(
         Effect.provideService(Clock.Clock, {
-          ...clock,
+          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+          currentTimeMillis: clock.currentTimeMillis,
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
           sleep: (duration) =>
             Duration.toMillis(duration) === 500 ? pause : clock.sleep(duration),
         }),

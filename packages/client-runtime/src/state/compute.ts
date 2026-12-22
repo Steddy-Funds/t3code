@@ -971,7 +971,7 @@ export const RETURN_FROM_SANDBOX_FIRST = msg(
 );
 
 /** The providers that take nothing new because an administrator is emptying them. */
-export const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
+const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
   new Set(adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])));
 
 /** A sandbox as either stream shows it: only administrators hear what it costs and reserves. */

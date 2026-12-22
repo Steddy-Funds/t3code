@@ -664,7 +664,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         extraRoots: ["/repos/api"],
       },
       attachmentsDir: "/attachments",
-      stateDir: "/attachments",
       settings: {
         ...AUTO_COMPACT_CLAUDE_SETTINGS,
         launchArgs:
@@ -11320,9 +11319,14 @@ describe("ClaudeAdapter sandbox threads", () => {
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       runtimePolicy,
     };
-    const stateDir = home;
     return {
-      ...{ runtime, input, session, sessionScope, opened, offered, stateDir },
+      runtime,
+      input,
+      session,
+      sessionScope,
+      opened,
+      offered,
+      stateDir: home,
       closed: () => closed,
     };
   });

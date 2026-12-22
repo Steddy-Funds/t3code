@@ -64,6 +64,7 @@ import {
   useSandboxSnapshot,
   useSaveProblem,
 } from "./SandboxStatus";
+import { SandboxTailnet } from "./SandboxTailnet";
 import { SandboxTargets } from "./SandboxTargets";
 import { Fact, SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
@@ -770,6 +771,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           </Fact>
         ) : null}
       </dl>
+      <SandboxTailnet threadRef={threadRef} tailnet={status.tailnet} />
       <Reservations threadRef={threadRef} status={status} />
       {allowed && retry ? <TryAgain threadRef={threadRef} binding={binding} /> : null}
       {allowed ? (

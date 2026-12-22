@@ -32,6 +32,7 @@ import { useLinkedEnvironments } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Amount } from "../compute/SandboxSpend";
+import { TailnetClientForm } from "../compute/SandboxTailnet";
 import { DurationField } from "../compute/SandboxView";
 import { budgetDraft, budgetPolicy, takesNew } from "../compute/sandbox.logic";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
@@ -133,6 +134,7 @@ function AdministeredSandboxes({
             adapters={inventory.adapters}
             policy={budget?.policy ?? null}
           />
+          <TailnetClientForm environmentId={environmentId} />
         </>
       ) : (
         <div className="px-3 py-2.5 text-sm sm:px-4">

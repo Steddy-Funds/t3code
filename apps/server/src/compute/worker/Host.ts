@@ -55,6 +55,7 @@ export const frameStream = Effect.gen(function* () {
 /** Waits for the guest's handshake, then multiplexes calls. The pipe lives as long as the scope. */
 export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe: WorkerPipe) {
   const { send, target } = pipe;
+  const scope = yield* Effect.scope;
   const operations = new Map<string, Queue.Queue<Reply, ComputeFailure>>();
   const ready = yield* Deferred.make<void, ComputeFailure>();
   const closed = yield* Deferred.make<void>();
@@ -107,12 +108,13 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         operations.delete(request.operationId);
+        // A pipe that hangs must not hold up the caller that gave up on it.
         if (!finished && open)
           yield* send({
             kind: "failure",
             ...correlation(request),
             failure: failure("unavailable", "channel"),
-          }).pipe(Effect.ignore);
+          }).pipe(Effect.ignore, Effect.forkIn(scope));
       }),
     );
     yield* send({ kind: "request", ...request });

@@ -1,5 +1,5 @@
-// What the sbx and Boat drivers have in common. Nothing here can start a stopped sandbox: a
-// provider lists, creates and stops, and `shell` is used only while a create is under way.
+// What the sbx and Boat drivers have in common. A provider lists, creates and stops. Only `shell`
+// could start a stopped sandbox, which is why it is used through the drivers' `enter` alone.
 import type {
   ComputeFailure,
   ComputeProvision,

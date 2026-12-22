@@ -202,6 +202,7 @@ export const ComputeSandboxTarget = Schema.Struct({
     "deleted",
   ]),
   channelReady: Schema.Boolean,
+  connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   managed: Schema.Boolean,
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),

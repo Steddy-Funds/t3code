@@ -218,6 +218,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     title: "thread",
     brought: [] as string[],
     pushed: [] as string[],
+    received: [] as string[],
     unlisted: false,
     revoked: false,
     fail: false,
@@ -438,13 +439,19 @@ const fixture = Effect.fn("compute.fixture")(function* (
           state.pushed.push(branch);
           return { pushed: true };
         }),
-      commits: (from, { apply, own, branch = own }) =>
+      receive: (access, { branch }) =>
+        Effect.sync(() => {
+          state.received.push(`${access.threadId}: ${branch}`);
+          return branch;
+        }),
+      commits: (from, { apply, packed, own, branch = own }) =>
         Effect.gen(function* () {
           if ("request" in from)
             yield* from.request({ kind: "commits", start: "a".repeat(40), tip: null });
           if (apply) state.brought.push(branch);
           return {
             ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
+            ...(packed && { pack: "c".repeat(64) }),
             branch,
             base: "a".repeat(40),
             head: "b".repeat(40),
@@ -1607,6 +1614,49 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
       target: ref(boat),
     });
     assert.deepInclude(again.binding, { state: "bound", target: ref(boat) });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("brings a child's work to where its parent works", () =>
+  Effect.gen(function* () {
+    const { service, state, store, requests } = yield* fixture([docker, boat]);
+    const childThreadId = otherId;
+    const work = { threadId, childThreadId };
+    const bring = (uncommitted = false) => service.bringChildWork(owner, { ...work, uncommitted });
+    assert.isNull(yield* bring());
+    yield* service.bind(other, { ...bind, threadId: childThreadId, target: ref(boat) });
+    assert.equal((yield* bring().pipe(Effect.flip)).code, "not_found");
+    yield* store.delegations.insert({
+      threadId: childThreadId,
+      parentThreadId: threadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [],
+      createdAtMs: now,
+    });
+    // The parent works on this machine, so the project itself gets the branch.
+    assert.deepEqual(yield* bring(), { branch: "t3/thread" });
+    assert.deepEqual([state.brought, state.received], [["t3/thread"], []]);
+
+    yield* service.bind(owner, bind);
+    const received = `${threadId}: t3-child/thread`;
+    assert.deepEqual(yield* bring(), { branch: "t3-child/thread" });
+    assert.deepEqual([state.brought, state.received], [["t3/thread"], [received]]);
+    const saved = Effect.map(service.binding(other, { threadId: childThreadId }), (status) =>
+      Boolean(status.binding?.snapshotDigest),
+    );
+    assert.isFalse(yield* saved);
+    yield* bring(true);
+    assert.isTrue(yield* saved);
+
+    const old = (yield* store.targets.get(boat.targetId))!;
+    yield* store.targets.replace({ ...old.value, status: "stopped" }, old.version);
+    requests.length = 0;
+    yield* bring(true);
+    assert.deepEqual([requests, state.received.length], [[], 3]);
+    // Never the other way round.
+    const back = { threadId: childThreadId, childThreadId: threadId };
+    assert.equal((yield* service.bringChildWork(other, back).pipe(Effect.flip)).code, "not_found");
   }).pipe(Effect.provide(layer)),
 );
 

@@ -196,7 +196,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
           authority: () =>
             Effect.succeed({
               threadId,
-              namespace: "thread",
+              namespace: "a".repeat(64),
               runtimeMode: "full-access",
               interactionMode: "default",
               policyRevision: binding.policyRevision,

@@ -22,7 +22,7 @@ import {
   TrimmedNonEmptyString,
   type ComputeCommits,
   type ComputeFailure,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -225,6 +225,21 @@ export const computeTools = [
       name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
     }),
     (s, a, i) => s.bringCommits(a, { ...i, push: true }).pipe(Effect.map(broughtOut)),
+  ),
+  tool(
+    "bring_child_work",
+    "Get the commits of a child thread that has its own sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
+    Schema.Struct({
+      childThreadId: ThreadId,
+      uncommitted: Schema.optionalKey(Schema.Boolean),
+    }),
+    (s, a, i) =>
+      s.bringChildWork(a, i).pipe(
+        Effect.map((work) => {
+          if (!work) return { problem: "That child has no sandbox of its own to bring work from." };
+          return work.branch || work.problem ? work : { ...work, commits: "none" };
+        }),
+      ),
   ),
   tool(
     "read_compute_snapshot",

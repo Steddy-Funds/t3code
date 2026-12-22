@@ -171,15 +171,34 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly expectedHead?: string;
   /** What was saved last will do when the sandbox is out of reach. For a person it always does. */
   readonly orSaved?: boolean;
+  /** With what the last snapshot has uncommitted, as one more commit. */
+  readonly uncommitted?: boolean;
+  /** Adds the checked commits as a pack. */
+  readonly packed?: boolean;
 }
 
 export interface ComputeBringRequest
   extends
-    Pick<ComputeCommitsRequest, "orSaved">,
+    Pick<ComputeCommitsRequest, "orSaved" | "uncommitted">,
     Omit<ComputeBringCommitsInput, "clientRequestId" | "expectedHead" | "branch">,
     Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
   /** What an agent calls its work. It names the thread's branch unless that has one. */
   readonly name?: string;
+}
+
+export interface ComputeChildWorkInput {
+  readonly threadId: ThreadId;
+  readonly childThreadId: ThreadId;
+  /** Also brings what the child has not committed, as one more commit. */
+  readonly uncommitted?: boolean;
+}
+
+/** What a child with its own sandbox leaves. Without a branch it committed nothing new. */
+export interface ComputeChildWork {
+  readonly branch?: string;
+  /** Changed files that are not on the branch. */
+  readonly uncommitted?: number;
+  readonly problem?: string;
 }
 
 export interface ComputeWorkspacePort {
@@ -198,9 +217,14 @@ export interface ComputeWorkspacePort {
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
-  ) => Result<ComputeCommits>;
+  ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
+  /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
+  readonly receive: (
+    access: ComputeWorkspaceAccess,
+    commits: { readonly branch: string; readonly head: string; readonly pack: ComputeDigest },
+  ) => Result<string | null>;
   /** A free branch name from `name` or the thread's title. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (

@@ -20,9 +20,9 @@ const stagingName = ".t3-restore-";
 
 const byDepth = (a: Entry, b: Entry) => b.path.length - a.path.length;
 
-async function applyIndex(
+export async function applyIndex(
   options: GitOptions,
-  { commit }: WorkspaceBase,
+  { commit }: Pick<WorkspaceBase, "commit">,
   entries: readonly Entry[],
   blobs: Blobs,
 ) {

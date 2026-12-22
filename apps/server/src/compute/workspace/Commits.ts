@@ -3,8 +3,10 @@ import type {
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
+  ComputeSnapshotEntry,
   ComputeSnapshotManifest,
   ComputeWorkerResult,
+  ComputeWorkspaceCommand,
 } from "@t3tools/contracts";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -22,8 +24,10 @@ import {
   objectSizes,
   type GitOptions,
 } from "./Git.ts";
-import { readBase } from "./Manifest.ts";
+import { readAuthor } from "./Import.ts";
+import { readBase, sortEntries } from "./Manifest.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
+import { applyIndex } from "./Restore.ts";
 import { headEntries } from "./Tree.ts";
 
 const commitLimit = 100;
@@ -161,6 +165,8 @@ export interface CommitImport {
   /** Where the branch is now. */
   readonly tip: string | null;
   readonly apply: boolean;
+  /** Returns the checked commits as a pack. */
+  readonly packed?: boolean | undefined;
   readonly received: {
     readonly head: string;
     readonly uncommitted: number;
@@ -168,19 +174,26 @@ export interface CommitImport {
     readonly pack: ComputeDigest | null;
     /** The pack may lack older commits. */
     readonly cut?: boolean;
+    /** Uncommitted changes to bring as one more commit. */
+    readonly changes: readonly ComputeSnapshotEntry[];
   };
 }
 
-export async function branchTip(cwd: string, branch: string) {
+export async function branchTip(options: GitOptions, branch: string) {
   const ref = `refs/heads/${branch}`;
-  if (!(await git(["check-ref-format", ref], { cwd, allow: [1] })))
+  if (!(await git(["check-ref-format", ref], { ...options, allow: [1] })))
     throw failure("invalid_request", "workspace");
   const tip = await gitLine(["rev-parse", "-q", "--verify", `${ref}^{commit}`], {
-    cwd,
+    ...options,
     allow: [1],
   });
   return tip || null;
 }
+
+const isCheckedOut = async (options: GitOptions, branch: string) =>
+  Boolean(
+    await gitLine(["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`], options),
+  );
 
 /** What a snapshot says of the commits. Its pack also holds the ones before the start. */
 export async function savedCommits({ bases, entries }: ComputeSnapshotManifest, blobs: Blobs) {
@@ -189,7 +202,58 @@ export async function savedCommits({ bases, entries }: ComputeSnapshotManifest, 
   const { commit: head, pack, shallow } = readBase(await blobs.read(saved.treeDigest));
   const uncommitted = new Set(entries.map(({ path }) => path)).size;
   const cut = shallow.length > 0;
-  return { kind: "commits" as const, head, uncommitted, ahead: 0, pack: pack?.digest ?? null, cut };
+  const found = { head, uncommitted, ahead: 0, pack: pack?.digest ?? null, cut };
+  return { kind: "commits" as const, ...found, changes: entries };
+}
+
+/** Commits what a snapshot has beside `head`, staged or not. */
+async function commitChanges(
+  repository: GitOptions,
+  head: string,
+  entries: readonly ComputeSnapshotEntry[],
+  author: Awaited<ReturnType<typeof readAuthor>>,
+  blobs: Blobs,
+) {
+  // Of a file with both layers, the worktree's comes last and is what the file has now.
+  const latest = new Map(sortEntries(entries).map((entry) => [entry.path, entry]));
+  await applyIndex(repository, { commit: head }, [...latest.values()], blobs);
+  const tree = await gitLine(["write-tree", "--missing-ok"], repository);
+  if (!tree || tree === (await gitLine(["rev-parse", `${head}^{tree}`], repository))) return head;
+  const { name = "T3 Code", email = "t3-code@localhost" } = author;
+  const who = ["-c", `user.name=${name}`, "-c", `user.email=${email}`];
+  const message = "Uncommitted changes";
+  const commit = ["commit-tree", tree, "-p", head, "-m", message];
+  return (await gitLine([...who, ...commit], repository)) ?? head;
+}
+
+/** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
+export async function receiveCommits(
+  options: GitOptions,
+  {
+    branch,
+    head,
+    pack,
+  }: Pick<Extract<ComputeWorkspaceCommand, { kind: "receive" }>, "branch" | "head" | "pack">,
+  blobs: Blobs,
+) {
+  await blobs.verify(pack);
+  const input = NodeFS.createReadStream(blobs.path(pack));
+  await git(["index-pack", "--stdin"], { ...options, input });
+  if (await descends("HEAD", head, options)) return null;
+  for (let at = 1; at < 100; at++) {
+    const name = at === 1 ? branch : `${branch}-${at}`;
+    const tip = await branchTip(options, name);
+    if (tip === head) return name;
+    if (tip && (!(await descends(head, tip, options)) || (await isCheckedOut(options, name))))
+      continue;
+    const from = tip ?? "0".repeat(head.length);
+    if (
+      await git(["update-ref", `refs/heads/${name}`, head, from], { ...options, allow: [1, 128] })
+    )
+      return name;
+    throw failure("busy", "workspace");
+  }
+  throw failure("busy", "workspace");
 }
 
 /**
@@ -197,9 +261,13 @@ export async function savedCommits({ bases, entries }: ComputeSnapshotManifest, 
  * pass and `apply` is set does the project get their objects and its branch the new commit. No file
  * is checked out and no hook runs.
  */
-export async function importCommits(input: CommitImport, blobs: Blobs): Promise<ComputeCommits> {
-  const { cwd, scratch, start, branch, tip, apply, received } = input;
-  const { head, uncommitted, ahead, pack, cut } = received;
+export async function importCommits(
+  input: CommitImport,
+  blobs: Blobs,
+): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
+  const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
+  const { uncommitted, ahead, pack, cut, changes } = received;
+  let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
   const outcome = {
@@ -246,6 +314,15 @@ export async function importCommits(input: CommitImport, blobs: Blobs): Promise<
   if (!(await descends(head, start, view)))
     return cut ? refuse("too_many") : refuse("history", start);
   if (tip && !(await descends(head, tip, view))) return refuse("diverged", tip);
+  const sizes = await objectSizes(["--batch-all-objects"], sent);
+  if (changes.length) {
+    const before = head;
+    head = await commitChanges(view, before, changes, await readAuthor(cwd), blobs);
+    const made = await gitText(["rev-list", "--objects", head, `^${before}`], view);
+    const ids = (made ?? "").replace(/ .*$/gm, "");
+    for (const [id, size] of await objectSizes([], { ...view, input: ids })) sizes.set(id, size);
+    Object.assign(outcome, { head, uncommitted: 0, applied: tip === head });
+  }
   const range = [head, `^${start}`, ...(tip ? [`^${tip}`] : [])];
   const total = await count(range, view);
   if (total > commitLimit) return refuse("too_many", head, total);
@@ -274,7 +351,6 @@ export async function importCommits(input: CommitImport, blobs: Blobs): Promise<
   for (const { commit } of files ?? []) changed.set(commit, (changed.get(commit) ?? 0) + 1);
   outcome.commits = commits.map((commit) => ({ ...commit, files: changed.get(commit.id) ?? 0 }));
   if (!files) return refuse("missing_content");
-  const sizes = await objectSizes(["--batch-all-objects"], sent);
   const report = (rule: ComputeCommitProblem["rule"], { commit, path }: Introduced) =>
     problems.push({ rule, commit, ...(path ? { path } : {}) });
   const small = new Map<string, Introduced[]>();
@@ -294,7 +370,7 @@ export async function importCommits(input: CommitImport, blobs: Blobs): Promise<
     }
   }
   let known: Set<string> | null = null;
-  await gitBlobs([...small.keys()], sent, async (id, _size, content) => {
+  await gitBlobs([...small.keys()], view, async (id, _size, content) => {
     const chunks: Buffer[] = [];
     for await (const bytes of content) chunks.push(bytes);
     const text = Buffer.concat(chunks).toString("utf8");
@@ -330,16 +406,21 @@ export async function importCommits(input: CommitImport, blobs: Blobs): Promise<
       allow: [1, 128],
     });
   if (!(await index(await open("check", [objects])))) return refuse("invalid_object");
-  const ref = `refs/heads/${branch}`;
-  if (await gitLine(["for-each-ref", "--format=%(worktreepath)", ref], project))
-    return refuse("checked_out");
+  if (packed) {
+    const { digest } = await blobs.create((path) => NodeFSP.copyFile(clean, path));
+    return { ...outcome, pack: digest };
+  }
+  if (await isCheckedOut(project, branch)) return refuse("checked_out");
   if (!apply) return outcome;
   if (!(await index(project))) throw failure("unavailable", "storage");
   // Fails if the branch moved since it was read.
-  const moved = await git(["update-ref", ref, head, tip ?? "0".repeat(head.length)], {
-    ...project,
-    allow: [1, 128],
-  });
+  const moved = await git(
+    ["update-ref", `refs/heads/${branch}`, head, tip ?? "0".repeat(head.length)],
+    {
+      ...project,
+      allow: [1, 128],
+    },
+  );
   if (!moved) throw failure("busy", "workspace");
   return { ...outcome, applied: true };
 }

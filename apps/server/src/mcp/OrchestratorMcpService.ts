@@ -1,5 +1,4 @@
 import {
-  type ComputeFailure,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -128,7 +127,6 @@ import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTit
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { refusal } from "../compute/Refusals.ts";
-import { problemText } from "../compute/workspace/Commits.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -2151,32 +2149,13 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Brings the commits of an ended child that had its own sandbox to a branch here. */
-  const childWork = Effect.fn("OrchestratorMcpService.childWork")(
-    function* (
-      parentThreadId: ThreadId,
-      threadId: ThreadId,
-    ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult["work"], ComputeFailure> {
-      if (!(yield* compute.bound(threadId))) return undefined;
-      const status = (id: ThreadId) =>
-        compute.binding({ kind: "thread", threadId: id }, { threadId: id });
-      const child = yield* status(threadId);
-      const parent = yield* status(parentThreadId);
-      if (!child.binding || child.binding.workspaceId === parent.binding?.workspaceId)
-        return undefined;
-      const found = yield* compute.bringCommits(
-        { kind: "thread", threadId },
-        { threadId, bindingRevision: child.revision, push: false, orSaved: true },
-      );
-      const [problem] = found.problems;
-      return {
-        ...(found.applied && { branch: found.branch }),
-        ...(found.uncommitted > 0 && { uncommitted: found.uncommitted }),
-        ...(problem && { problem: problemText(problem, found) }),
-      };
-    },
-    Effect.catch((error) => Effect.succeed({ problem: refusal("task_status", error).message })),
-  );
+  const childWork = (threadId: ThreadId, childThreadId: ThreadId) =>
+    compute.bringChildWork({ kind: "thread", threadId }, { threadId, childThreadId }).pipe(
+      Effect.map((work) => work ?? undefined),
+      Effect.catch((error) =>
+        Effect.succeed({ problem: refusal("bring_child_work", error).message }),
+      ),
+    );
 
   const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
     scope: McpThreadInvocationScope,

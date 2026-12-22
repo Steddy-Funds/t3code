@@ -55,6 +55,7 @@ import type * as Stream from "effect/Stream";
 import type { ComputeSavedValue } from "./SavedValues.ts";
 import type { UndoneChanges } from "./workspace/Commits.ts";
 import type { JobUser } from "./workspace/Git.ts";
+import type { PayStart } from "./SandboxProvider.ts";
 
 type Result<A> = Effect.Effect<A, ComputeFailure>;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
@@ -168,10 +169,16 @@ export interface ComputeTransport {
     adapterId: ComputeAdapterId,
   ) => Result<ComputeAdapter>;
   readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
-  readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
+  /** Only a provider of this machine asks `pay`. A linked one starts nothing that costs extra. */
+  readonly create: (
+    route: ComputeRoute,
+    input: ComputeProvision,
+    pay?: PayStart,
+  ) => Result<ComputeSandboxTarget>;
   /**
    * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
-   * `provider` says that there is none, and one that still turns up is then stopped.
+   * `provider` says that there is none, and one that still turns up is then stopped. With `storage`
+   * it was never asked for.
    */
   readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;

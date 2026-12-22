@@ -5,6 +5,7 @@ import {
   type ComputeBudget,
   type ComputeCreateGrant,
   type ComputeDigest,
+  type ComputeExtraStart,
   type ComputeFailure,
   ComputeGrantId,
   type ComputeQuotaUse,
@@ -32,8 +33,10 @@ import {
   choiceOf,
   longest,
   mayStart,
+  mostForStart,
   otherChoices,
   pickedProblem,
+  priceOf,
   productSize,
   readChoices,
   sizesFor,
@@ -111,12 +114,36 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   other: "The sandbox wasn't created.",
 };
 
+const usd = (micros: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 6,
+  }).format(micros / 1_000_000);
+
+const extraStartText = ({ micros, limit }: ComputeExtraStart) => {
+  const costs = `The sandbox provider's plan has no included start left, and the next one costs ${usd(micros)}`;
+  if (!limit) return `${costs}, which this request doesn't accept.`;
+  const [most, used] = [usd(limit.limitMicros), usd(limit.usedMicros)];
+  switch (limit.kind) {
+    case "price":
+      return `${costs}. The user allows at most ${most} for one start.`;
+    case "month":
+      return `${costs}. The user allows ${most} a month for such starts, and ${used} of that is used.`;
+    case "spending":
+      return `${costs}. That would pass the user's spending limit: ${used} of ${most} is spent or reserved.`;
+  }
+};
+
 export const noStartsText = ({
   startsAgainAtMs,
   startsKept,
-}: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">) => {
+  extraStart,
+}: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept" | "extraStart">) => {
   const time =
     startsAgainAtMs === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
+  if (extraStart)
+    return `${extraStartText(extraStart)}${time ? ` By ${time} the plan has included ones again.` : ""}`;
   if (startsKept)
     return `The sandbox provider's plan keeps its last starts of the day for threads a person starts, and no other is left. ${time ? `By ${time} there are more.` : "The provider doesn't say when there are more."}`;
   return time ? `The sandbox provider's plan has no starts left until ${time}.` : TEXT.no_starts;
@@ -251,7 +278,7 @@ const createProblem = (
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
-  const { code, reason, quota, startsAgainAtMs, startsKept } = error;
+  const { code, reason, quota, startsAgainAtMs, startsKept, extraStart } = error;
   if (quota) return { reason: "no_room", quota };
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
@@ -266,6 +293,7 @@ const createProblem = (
       reason: "no_starts",
       ...(startsAgainAtMs !== undefined && { startsAgainAtMs }),
       ...(startsKept && { startsKept }),
+      ...(extraStart && { extraStart }),
     };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
@@ -315,9 +343,10 @@ export function starts(
     const choices: ComputeStartChoice[] = [];
     for (const choice of found.choices) {
       const { adapter, steps } = choice;
+      const maxStartMicros = mostForStart(found.budget, adapter.adapterId);
       const allowed = yield* allowance(store, wanted, found.budget, choice);
       if ("plan" in allowed) {
-        choices.push(choiceOf({ adapter, plan: allowed.plan }));
+        choices.push(choiceOf({ adapter, plan: allowed.plan, maxStartMicros }));
         continue;
       }
       // What is in the way now can be gone when the thread starts.
@@ -325,7 +354,7 @@ export function starts(
       const plan = last && longest(found.budget, last.rate, now);
       if (!plan || plan.ttlSeconds <= 0) continue;
       const resources = productSize(adapter.provider, last.rate.product) ?? last.size;
-      choices.push(choiceOf({ adapter, plan: { ...plan, resources } }));
+      choices.push(choiceOf({ adapter, plan: { ...plan, resources }, maxStartMicros }));
     }
     const place: ComputeThreadStart = {
       default: startInSandbox === false ? "machine" : "sandbox",
@@ -443,11 +472,14 @@ export function starts(
     let firstRefusal: ComputeStartFailure | null = null;
     let full: ComputeQuotaUse | undefined;
     const fullFor: ComputeAdapter[] = [];
-    const tryAll = Effect.gen(function* () {
+    /** Those without an included start whose next one may be paid for. */
+    const payable = new Set<ComputeAdapterId>();
+    const tryAll = Effect.fnUntraced(function* (paying: boolean) {
       for (const choice of choices) {
         if (stopped()) return null;
         const { adapter } = choice;
         const { provider, name: adapterName, adapterId } = adapter;
+        if (paying && !payable.has(adapterId)) continue;
         const here = { ...start, provider, adapterName };
         yield* onProgress("create", here);
         const no = (problem: ComputeStartProblem) => cannotStart(problem, here);
@@ -465,6 +497,7 @@ export function starts(
           continue;
         }
         const { rate, plan } = allowed;
+        const maxStartMicros = paying ? mostForStart(found.budget, adapterId) : undefined;
         const earlier = yield* startReceipts(threadId).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
@@ -476,6 +509,10 @@ export function starts(
               duration: "5 seconds",
               orElse: () => Effect.fail(failure("unavailable", "link")),
             }),
+            Effect.filterOrFail(
+              () => !stopped(),
+              () => failure("busy", "provider"),
+            ),
             Effect.andThen(
               create(actorOf(threadId), {
                 threadId,
@@ -484,6 +521,7 @@ export function starts(
                 product: rate.product,
                 ...(wanted.docker && { docker: true }),
                 ...plan,
+                ...(maxStartMicros !== undefined && { maxStartMicros }),
               }),
             ),
             logged(threadId, "create"),
@@ -496,18 +534,24 @@ export function starts(
           full ??= made.failure.quota;
           if (made.failure.quota) fullFor.push(adapter);
         }
+        if (priceOf(made.failure) !== undefined) payable.add(adapterId);
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
       return null;
     });
-    const made = yield* tryAll;
+    const made = yield* tryAll(false);
     if (made) return made;
     // No thread loses its sandbox for a start that is known to be refused.
     const possible = Effect.findFirst(fullFor, (adapter) => mayStart(ports, threadId, adapter));
     if (full && !stopped() && Option.isSome(yield* possible) && (yield* makeRoom(threadId, full))) {
       firstRefusal = null;
-      const again = yield* tryAll;
+      const again = yield* tryAll(false);
       if (again) return again;
+    }
+    if (payable.size > 0 && !stopped()) {
+      firstRefusal = null;
+      const paid = yield* tryAll(true);
+      if (paid) return paid;
     }
     return yield* firstRefusal ?? cannotStart({ reason: "other" }, start);
   });
@@ -525,11 +569,17 @@ export function starts(
     return yield* restore(Fiber.join(making)).pipe(
       Effect.onInterrupt(() => {
         stopped = true;
-        return end(
-          threadId,
-          Fiber.join(making).pipe(
-            Effect.flatMap(({ target }) => discard(threadId, target)),
-            Effect.ignore,
+        // First, so that one still waiting for its turn doesn't pay for its start.
+        return giveUp(threadId).pipe(
+          Effect.ignore,
+          Effect.andThen(
+            end(
+              threadId,
+              Fiber.join(making).pipe(
+                Effect.flatMap(({ target }) => discard(threadId, target)),
+                Effect.ignore,
+              ),
+            ),
           ),
         );
       }),

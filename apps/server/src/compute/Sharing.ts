@@ -31,8 +31,16 @@ import {
   threadRoot,
 } from "./Core.ts";
 import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, OWN_SIZE, SPARE_DISK } from "./Limits.ts";
-import { dimensions, hasEnded, isFresh, placements, roomIn } from "./Placement.ts";
-import type { ControllerPorts } from "./Routing.ts";
+import {
+  connectionOf,
+  dimensions,
+  hasEnded,
+  isFresh,
+  placements,
+  roomIn,
+  type Observation,
+} from "./Placement.ts";
+import { awaitConnection, CONNECTION_WAIT_MS, type ControllerPorts } from "./Routing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 const GIB = 1024 ** 3;
@@ -107,6 +115,24 @@ const shortage = (
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
 type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "least" | "docker">;
+
+/** As if those T3 is still connecting to were back, with the room they had when last measured. */
+const onceConnected = (observation: Observation): Observation => {
+  const { now, targets } = observation;
+  return {
+    ...observation,
+    targets: targets.map((target) =>
+      target.sample && connectionOf(target, target, now) === "connecting"
+        ? {
+            ...target,
+            channelReady: true,
+            lastPingAtMs: now,
+            sample: { ...target.sample, receivedAtMs: now },
+          }
+        : target,
+    ),
+  };
+};
 
 /** Finds the sandbox a new thread shares with others of its project, each in an account of its own. */
 export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
@@ -280,7 +306,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
 
   /**
    * A task goes to one of its parent's if that has room, any other thread to the fullest, so that few
-   * run, and a job that is sent away for more room, `besides` where its thread is, to the emptiest.
+   * run, and a job that is sent away for more room to the emptiest. None goes to one that `failed`.
    */
   const findRoom = Effect.fn("ComputeSharing.findRoom")(function* (
     threadId: ThreadId,
@@ -289,15 +315,16 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     wanted: Wanted,
     copyBytes: number,
     failed: ReadonlyArray<ComputeTargetRef>,
-    besides?: ReadonlyArray<ComputeTargetRef>,
+    { connecting, forJob }: { readonly connecting: boolean; readonly forJob: boolean },
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
-    const parents = besides ? [] : yield* parentsOf(authority);
+    const parents = forJob ? [] : yield* parentsOf(authority);
     const joined = [...parents, ...(yield* startedFor(authority, project))];
     if (!joined.length) return null;
     const holders = yield* lineage(store, threadId);
     const now = yield* Clock.currentTimeMillis;
-    const observation = yield* observe(store);
+    const observed = yield* observe(store);
+    const observation = connecting ? onceConnected(observed) : observed;
     const { candidates } = placements(observation, {
       authority,
       holders,
@@ -312,7 +339,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       const here = (row: { readonly target: ComputeTargetRef }) => sameTarget(row.target, target);
       if (
         !joined.some((other) => sameTarget(other, target)) ||
-        [...failed, ...(besides ?? [])].some((other) => sameTarget(other, target)) ||
+        failed.some((other) => sameTarget(other, target)) ||
         !(yield* suits(target, wanted, only)) ||
         (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS) ||
         observation.holds.some((hold) => here(hold) && !admits(hold, holders, authority.grants)) ||
@@ -327,11 +354,34 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       if (shortage(target, threads, copyBytes)) continue;
       const place = parents.findIndex((home) => sameTarget(home, target));
       const room = roomFor(target.sample.total, target.provider) - threads;
-      const rank = place >= 0 ? place - parents.length : besides ? -room : room;
+      const rank = place >= 0 ? place - parents.length : forJob ? -room : room;
       if (!best || rank < best.rank) best = { target: ref(target), rank };
     }
     return best?.target ?? null;
   });
+
+  /**
+   * While no sandbox has room, waits for those that `find` would name once they are connected, as
+   * after a restart of T3. Together they get the time that a thread in one of them gives it.
+   */
+  const awaitRoom = Effect.fn("ComputeSharing.awaitRoom")(function* <E>(
+    threadId: ThreadId,
+    find: (
+      besides: ReadonlyArray<ComputeTargetRef>,
+      connecting: boolean,
+    ) => Effect.Effect<ComputeTargetRef | null, E>,
+  ) {
+    const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
+    while (!(yield* find([], false))) {
+      const coming: ComputeTargetRef[] = [];
+      for (let next = yield* find(coming, true); next; next = yield* find(coming, true))
+        coming.push(next);
+      if (!coming.length) return;
+      yield* Effect.raceAllFirst(
+        coming.map((target) => awaitConnection(ports, authority, target).pipe(Effect.ignore)),
+      );
+    }
+  }, Effect.timeoutOption(CONNECTION_WAIT_MS));
 
   /**
    * Where the thread goes, or null when it has to make a sandbox. Threads that start together wait
@@ -349,12 +399,17 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const project = yield* policy.projectOf(threadId);
     const wanted = yield* wantedFor(ports, threadId);
     const copyBytes = looks ? yield* copySize(threadId) : 0;
+    const find = (others: ReadonlyArray<ComputeTargetRef>, connecting: boolean) =>
+      findRoom(threadId, project, only, wanted, copyBytes, [...others, ...(besides ?? [])], {
+        connecting,
+        forJob: besides !== undefined,
+      });
+    // Once for each start, so that one that stays away holds it up no second time.
+    if (!failed.length) yield* awaitRoom(threadId, find);
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = looks
-            ? yield* findRoom(threadId, project, only, wanted, copyBytes, failed, besides)
-            : null;
+          const target = looks ? yield* find(failed, false) : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };

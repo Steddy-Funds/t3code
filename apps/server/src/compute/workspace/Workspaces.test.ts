@@ -22,6 +22,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -41,6 +42,7 @@ import * as ComputeStore from "../ComputeStore.ts";
 import { failure, newReceipt } from "../Core.ts";
 import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
+import { CopyMoved } from "../WorkspaceAccess.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
@@ -117,6 +119,9 @@ function sandbox(
   };
   return { access, root, state, stateDir };
 }
+
+const bytesSent = ({ sent }: { readonly sent: readonly Command[] }) =>
+  sent.reduce((sum, one) => sum + (one.kind === "stageBlob" ? one.base64.length : 0), 0);
 
 const codexProvider: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -524,7 +529,7 @@ const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
   yield* addThread(project);
   const workspaces = yield* ComputeWorkspaces;
   const store = yield* ComputeStore.ComputeStore;
-  const { access, root, state } = sandbox(dir, "work-a");
+  const { access, root, state, stateDir } = sandbox(dir, "work-a");
   const workspace = yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
   yield* store.workspaces.insert(workspace);
   const start = git(project, "rev-parse", "HEAD").trim();
@@ -538,7 +543,7 @@ const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
       ...(expectedHead ? { expectedHead } : {}),
       ...(branch ? { branch } : {}),
     });
-  return { access, project, root, start, state, bring, workspace };
+  return { access, project, root, start, state, stateDir, bring, workspace };
 });
 const lfsPointer = "version https://git-lfs.github.com/spec/v1\n";
 const commitAll = (root: string, message: string) => {
@@ -855,6 +860,122 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
   }).pipe(Effect.scoped),
 );
 
+it.effect.each([
+  "same commit",
+  "newer commit",
+  "other project",
+  "not in the repository",
+  "older server",
+] as const)("sends a thread that joins only what the sandbox lacks: %s", (how) =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const first = yield* startedFrom(dir, noise(1));
+      const { project, workspace } = first;
+      const store = yield* ComputeStore.ComputeStore;
+      const workspaces = yield* ComputeWorkspaces;
+      const { snapshotDigest } = workspace;
+      const binding = bindingOf(threadId, { snapshotDigest });
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      let source = project;
+      if (how === "other project") {
+        source = NodePath.join(dir, "copy");
+        git(dir, "clone", "-q", project, source);
+      }
+      if (how === "newer commit") {
+        write(project, "same.txt", "newer\r\n");
+        commitAll(project, "newer");
+      }
+      if (how === "not in the repository") {
+        git(project, "reset", "-q", "--hard", "HEAD~1");
+        git(project, "reflog", "expire", "--expire=now", "--all");
+        git(project, "gc", "-q", "--prune=now");
+      }
+      yield* addThread(source, again, how === "other project" ? "copy" : "project");
+      const joining = sandbox(dir, "work-b", {
+        root: NodePath.join(dir, "joined"),
+        joined: { threadId: again, stateDir: first.stateDir },
+      });
+      if (how === "older server") joining.state.fail = ({ kind }) => kind === "reuseBlob";
+      yield* workspaces.prepare(joining.access, { kind: "revision", commit: "HEAD" });
+      const head = git(source, "rev-parse", "HEAD");
+      assert.strictEqual(git(joining.root, "rev-parse", "HEAD"), head);
+      assert.strictEqual(git(joining.root, "status", "--porcelain"), "");
+      git(joining.root, "fsck", "--connectivity-only");
+      const sent = bytesSent(joining.state);
+      if (how.endsWith("commit")) assert.isBelow(sent, 10_000);
+      else if (how === "not in the repository") assert.isAbove(sent, 0);
+      else assert.isAbove(sent, 400_000);
+      const held = git(joining.root, "cat-file", "--batch-all-objects", "--batch-check");
+      assert.strictEqual(held.includes(first.start), how !== "not in the repository");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["project", "parent's files"] as const)(
+  "sends threads that start together in a new sandbox one pack between them: %s",
+  (from) =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      yield* Effect.gen(function* () {
+        const { project, workspace } = yield* startedFrom(dir, noise(1));
+        const store = yield* ComputeStore.ComputeStore;
+        const workspaces = yield* ComputeWorkspaces;
+        const saved = (yield* store.snapshots.get(workspace.snapshotDigest ?? ""))?.value;
+        if (!saved) return assert.fail("expected the first snapshot");
+        // Also those with another commit take what is there.
+        write(project, "same.txt", "newer\r\n");
+        commitAll(project, "newer");
+        const stateDir = NodePath.join(dir, "new");
+        // Accounts keep real threads apart while they unpack. These have none.
+        const unpacking = Semaphore.makeUnsafe(1);
+        const start = Effect.fnUntraced(function* (name: string) {
+          const id = ThreadId.make(name);
+          yield* addThread(project, id);
+          const root = NodePath.join(dir, name);
+          const { access, state } = sandbox(dir, name, {
+            root,
+            joined: { threadId: id, stateDir },
+          });
+          let moved = 0;
+          let waited: number | null = null;
+          const request: ComputeWorkspaceAccess["request"] = (command) => {
+            waited ??= moved;
+            const answer = access.request(command);
+            return (command.kind === "restore" ? unpacking.withPermit(answer) : answer).pipe(
+              Effect.tap(() => Effect.flatten(CopyMoved)),
+            );
+          };
+          const own = { ...access, request };
+          yield* (
+            from === "project"
+              ? workspaces.prepare(own, {
+                  kind: "revision",
+                  commit: name === "two" ? "HEAD~1" : "HEAD",
+                })
+              : workspaces.restore(own, saved)
+          ).pipe(
+            Effect.provideService(
+              CopyMoved,
+              Effect.sync(() => void moved++),
+            ),
+          );
+          assert.strictEqual(git(root, "status", "--porcelain"), "");
+          return { sent: bytesSent(state), waited: waited ?? 0 };
+        });
+        const started = yield* Effect.forEach(["one", "two", "three"], start, {
+          concurrency: "unbounded",
+        });
+        const [least, less, most] = started.toSorted((a, b) => a.sent - b.sent);
+        assert.isBelow((least?.sent ?? Infinity) + (less?.sent ?? Infinity), 20_000);
+        assert.isAbove(most?.sent ?? 0, 400_000);
+        // One that waits is not stuck while another's copy moves.
+        assert.isAbove(least?.waited ?? 0, 0);
+        assert.isAbove(less?.waited ?? 0, 0);
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+);
+
 it.effect("sends after a commit only what the last full save lacks, and keeps that one", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;
@@ -926,10 +1047,8 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
       const again = yield* packs(yield* capture(next));
       assert.deepStrictEqual([again[0], again.length], [full, 2]);
       const kept = NodeFS.readdirSync(guestDir, { recursive: true, encoding: "utf8" });
-      assert.lengthOf(
-        kept.filter((name) => name.endsWith(".idx")),
-        1,
-      );
+      const beside = kept.flatMap((name) => /(\w+)\.id[sx]$/.exec(name)?.[1] ?? []);
+      assert.sameMembers([...new Set(beside)], again);
       // A main that can't read two gets all of it in one.
       const revision = saved.revision + 1;
       yield* next.request({ kind: "capture", revision, start });

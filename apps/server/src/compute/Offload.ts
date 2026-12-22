@@ -20,7 +20,13 @@ import type { starts } from "./Start.ts";
 import { checkBound } from "./WorkspaceAccess.ts";
 
 /** Why there is no other sandbox for a job, as the tools say it. */
-function noSandbox({ reason, quota, startsAgainAtMs }: ComputeStartProblem) {
+function noSandbox({
+  reason,
+  quota,
+  startsAgainAtMs,
+  startsKept,
+  extraStart,
+}: ComputeStartProblem) {
   switch (reason) {
     case "no_room":
       return new ComputeFailure({
@@ -39,6 +45,8 @@ function noSandbox({ reason, quota, startsAgainAtMs }: ComputeStartProblem) {
         code: "busy",
         reason: "rate",
         ...(startsAgainAtMs !== undefined && { startsAgainAtMs }),
+        ...(startsKept && { startsKept }),
+        ...(extraStart && { extraStart }),
       });
     case "needs_setting":
       return failure("denied", "provider");

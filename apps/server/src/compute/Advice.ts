@@ -73,6 +73,10 @@ export interface ComputeAdvice {
         readonly ttlSeconds: number;
         readonly hourlyUsd: number;
         readonly maxCostMicros: number;
+        /** The start itself costs money, besides `maxCostMicros`. */
+        readonly startUsd?: number;
+        readonly maxStartMicros?: number;
+        readonly note?: string;
         /** Its project has Docker in the sandboxes T3 makes. */
         readonly docker?: true;
       };
@@ -192,6 +196,11 @@ export function advice(
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
         ...(docker && { docker: true as const }),
+        ...(next.startMicros !== undefined && {
+          startUsd: usd(next.startMicros),
+          maxStartMicros: next.startMicros,
+          note: "The provider's plan has no included start left, so starting this one costs `startUsd` beyond its hours. The user allows that, and `maxStartMicros` in create_compute accepts it. Where a sandbox above has room, use it instead.",
+        }),
       },
     };
   }, publicResult);

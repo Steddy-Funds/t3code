@@ -240,9 +240,22 @@ describe("ComputeWorkspaces", () => {
         );
         const before = status(first.root);
 
+        // Who commits is not part of what was captured.
+        git(first.root, "config", "user.name", "Someone Else");
+        const same = yield* workspaces.capture(first.access, { ...input, exceptions: asked });
+        assert.strictEqual(snapshotOf(same).digest, snapshot.digest);
+
         // The worker and everything it kept are gone.
         NodeFS.rmSync(first.stateDir, { recursive: true });
         NodeFS.renameSync(first.root, `${first.root}-lost`);
+        const project = NodePath.join(dir, "project");
+        git(dir, "init", "-q", project);
+        git(project, "config", "user.name", "Ada Example");
+        git(project, "config", "user.email", "ada@example.test");
+        git(project, "config", "user.signingKey", "stays-home");
+        git(project, "config", "credential.helper", "stays-home");
+        git(project, "remote", "add", "origin", "https://example.test/stays-home.git");
+        yield* addThread(project);
         const second = sandbox(dir, "work-b");
         let staged = 0;
         second.state.fail = ({ kind }) => kind === "stageBlob" && ++staged > 3;
@@ -256,6 +269,9 @@ describe("ComputeWorkspaces", () => {
         const restored = yield* workspaces.restore(second.access, snapshot);
         assert.strictEqual(restored.snapshotDigest, snapshot.digest);
         assert.strictEqual(status(second.root), before);
+        const config = text(second.root, ".git/config");
+        assert.include(config, "name = Ada Example\n\temail = ada@example.test\n");
+        assert.notInclude(config, "stays-home");
         assert.isFalse(exists(second.root, "gone.txt"));
         assert.strictEqual(text(second.root, ".env.example"), "TOKEN=\n");
 

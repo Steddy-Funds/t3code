@@ -16,6 +16,8 @@ export interface GitOptions {
   readonly user?: JobUser | undefined;
   readonly input?: string | Uint8Array | NodeStream.Readable;
   readonly gitDir?: string;
+  /** Replaces the empty environment. Only for asking a user's own Git about their settings. */
+  readonly env?: NodeJS.ProcessEnv;
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
 }
@@ -35,17 +37,17 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "allow">;
+type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow">;
 
 export async function runTo(
   command: string,
   args: readonly string[],
-  { cwd, user, input, allow = [] }: RunOptions,
+  { cwd, user, input, env = environment, allow = [] }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
   const child = NodeChildProcess.spawn(command, args, {
     cwd,
-    env: environment,
+    env,
     stdio: ["pipe", "pipe", "ignore"],
     timeout: 10 * 60_000,
     ...(user ? { uid: user.uid, gid: user.gid } : {}),

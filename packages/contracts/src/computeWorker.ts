@@ -43,6 +43,7 @@ export const COMPUTE_WORKER_VERSION = 1;
 export const COMPUTE_CHUNK_MAX_BASE64 = 256 * 1024;
 const Chunk = Schema.String.check(Schema.isMaxLength(COMPUTE_CHUNK_MAX_BASE64), Schema.isBase64());
 const Version = Schema.Literal(COMPUTE_WORKER_VERSION);
+const Author = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
 
 // Only the controller can send workspace and skill installation commands.
 export const ComputeWorkspaceCommand = Schema.Union([
@@ -55,6 +56,10 @@ export const ComputeWorkspaceCommand = Schema.Union([
     kind: Schema.Literal("restore"),
     revision: PositiveInt,
     manifest: ComputeDigest,
+    // Beside the manifest, so who commits never changes a snapshot's digest.
+    author: Schema.optionalKey(
+      Schema.Struct({ name: Schema.optionalKey(Author), email: Schema.optionalKey(Author) }),
+    ),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   Schema.Struct({

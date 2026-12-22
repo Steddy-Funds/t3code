@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Restores build beside the root and publish with rename.
-import type { ComputeSnapshotEntry } from "@t3tools/contracts";
+import type { ComputeSnapshotEntry, ComputeWorkspaceCommand } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -120,7 +120,15 @@ async function applyWorktree(tree: string, entries: readonly Entry[], blobs: Blo
   }
 }
 
-async function build(tree: string, base: WorkspaceBase, entries: readonly Entry[], blobs: Blobs) {
+type Author = Extract<ComputeWorkspaceCommand, { kind: "restore" }>["author"];
+
+async function build(
+  tree: string,
+  base: WorkspaceBase,
+  entries: readonly Entry[],
+  blobs: Blobs,
+  author: Author,
+) {
   const index = entries.filter(({ layer }) => layer === "index");
   const worktree = entries.filter(({ layer }) => layer === "worktree");
   if (!base.git) {
@@ -130,6 +138,8 @@ async function build(tree: string, base: WorkspaceBase, entries: readonly Entry[
   }
   const options: GitOptions = { cwd: tree };
   await importBase(tree, base, blobs);
+  if (author?.name) await git(["config", "user.name", author.name], options);
+  if (author?.email) await git(["config", "user.email", author.email], options);
   await applyIndex(options, base, index, blobs);
   await skipWithheld(options, index);
   // Tracked attributes can rewrite line endings on checkout. The snapshot holds exact bytes.
@@ -227,6 +237,7 @@ export async function stageRoot(
   entries: readonly Entry[],
   blobs: Blobs,
   user: JobUser | undefined,
+  author: Author,
 ): Promise<StagedRoot> {
   const parent = NodePath.dirname(resolvePath([root], root));
   const name = NodePath.basename(root);
@@ -242,7 +253,7 @@ export async function stageRoot(
   try {
     const tree = NodePath.join(built, name);
     await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
-    await build(tree, base, sorted, blobs);
+    await build(tree, base, sorted, blobs, author);
     await run(["mkdir", "-p", "--", parent], "/", user);
     if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
     await run(["mkdir", "-m", "700", "--", staging], "/", user);

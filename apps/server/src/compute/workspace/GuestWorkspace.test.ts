@@ -147,6 +147,7 @@ describe("GuestWorkspace", () => {
           .filter((line) => !line.includes(".env") && line !== "? config/")
           .join("\n");
       assert.strictEqual(clean(status(root)), clean(before));
+      assert.notInclude(text(root, ".git/config"), "[user]");
       assert.deepStrictEqual(NodeFS.readdirSync(notes), ["plan.md"]);
       assert.strictEqual(text(notes, "plan.md"), "no repository here\n");
       assert.strictEqual(git(root, "diff", "--cached", "--raw", "--no-abbrev"), stagedDiff);

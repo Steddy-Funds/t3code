@@ -257,10 +257,8 @@ export function providers(
     const { account: given, provider, name, enabled, capMicros, limits } = input;
     const namespace = yield* administrator(ports, actor);
     // The key stays out of the record of the request, its digest too.
-    const receipt = yield* newReceipt(namespace, "saveProvider", {
-      ...input,
-      account: given && { by: given.by },
-    });
+    const request = { ...input, account: given && { by: given.by } };
+    const receipt = yield* newReceipt(namespace, "saveProvider", request);
     if (yield* replay(store, receipt)) return yield* read(true);
     const kind = (yield* local.kinds).find((one) => one.provider === provider);
     if (!kind) return yield* failure("unsupported_surface", "provider");

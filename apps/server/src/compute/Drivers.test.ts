@@ -7,6 +7,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { assert, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
@@ -39,7 +40,9 @@ import { send as sendBlob } from "./workspace/Transfer.ts";
 const environmentId = EnvironmentId.make("host");
 const KEY = "boat_secret_value";
 const GIB = 1024 ** 3;
-const live = ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
+const live = ProcessRunner.layer.pipe(
+  Layer.provideMerge(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto)),
+);
 
 const boatRow = (id: string, state: string) => ({
   id: `bx_${id}`,

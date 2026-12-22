@@ -190,7 +190,7 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
         .set(secretName(instanceId), new TextEncoder().encode(account.key))
         .pipe(Effect.mapError(notKept));
       instances.set(idOf(instanceId), yield* boatFor(instanceId, folder, account.key));
-    }),
+    }, Effect.asVoid),
 
     forget: Effect.fn("ComputeInstances.forget")(function* (instanceId: ComputeProviderInstanceId) {
       yield* dropAccount(instanceId);

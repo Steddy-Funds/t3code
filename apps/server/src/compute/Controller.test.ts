@@ -1594,7 +1594,12 @@ it.effect("uses providers in the user's order, each within its own spending limi
     assert.equal(yield* first, "sbx");
     assert.equal(
       (yield* service
-        .create(owner, { ...create, adapterId: boat.adapterId, maxCostMicros: 100 })
+        .create(owner, {
+          ...create,
+          adapterId: boat.adapterId,
+          ttlSeconds: 300,
+          maxCostMicros: 100,
+        })
         .pipe(Effect.flip)).reason,
       "cap",
     );

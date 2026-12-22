@@ -70,7 +70,18 @@ const pipe = Effect.gen(function* () {
 
 const makeWorker = Effect.fn("compute.testWorker")(function* (name: string) {
   const target = { targetId: ComputeTargetId.make(name), generation: 1 };
-  const supervisor = yield* makeSupervisor({ target, environment: process.env });
+  const supervisor = yield* makeSupervisor({
+    target,
+    environment: process.env,
+    workspace: ({ command, context }) =>
+      command.kind === "empty"
+        ? Effect.promise(async () => {
+            for (const root of context.roots)
+              await NodeFSP.rm(root, { recursive: true, force: true });
+            return { kind: "ack" };
+          })
+        : Effect.fail(failure("unsupported_surface", "workspace")),
+  });
   const toGuest = yield* pipe;
   const toHost = yield* pipe;
   yield* serveWorker({
@@ -92,12 +103,14 @@ const makeWorker = Effect.fn("compute.testWorker")(function* (name: string) {
  * machine and one workspace folder, so `commands` shows which worker each call reached.
  */
 export const makeWorkers = Effect.gen(function* () {
-  const root = yield* Effect.acquireRelease(
+  const home = yield* Effect.acquireRelease(
     Effect.promise(async () =>
       NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-"))),
     ),
     (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
   );
+  const root = NodePath.join(home, "project");
+  yield* Effect.promise(() => NodeFSP.mkdir(root));
   const store = Context.get(yield* Layer.build(layerStore), ComputeStore.ComputeStore);
   yield* store.adapters.insert(adapter);
   const [a, b] = yield* Effect.all([makeWorker("worker-a"), makeWorker("worker-b")]);
@@ -254,12 +267,15 @@ export const makeWorkers = Effect.gen(function* () {
           return snapshot;
         }).pipe(publicResult),
       restore: (access, { revision, digest }) => {
-        const { workspaceId, target } = access;
-        return state
-          .restoring(access)
-          .pipe(
-            Effect.as({ workspaceId, target, roots: [root], revision, snapshotDigest: digest }),
-          );
+        const { workspaceId, target, roots } = access;
+        return state.restoring(access).pipe(
+          Effect.andThen(
+            Effect.promise(async () => {
+              for (const folder of roots) await NodeFSP.mkdir(folder, { recursive: true });
+            }),
+          ),
+          Effect.as({ workspaceId, target, roots, revision, snapshotDigest: digest }),
+        );
       },
     },
   };

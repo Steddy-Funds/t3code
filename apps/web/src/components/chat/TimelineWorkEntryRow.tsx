@@ -882,11 +882,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
     >
       {item?.type === "command_execution" && item.elsewhere && item.status === "failed" ? (
-        <ElsewhereProblem
-          threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, item.threadId)}
-          elsewhere={item.elsewhere}
-          exitCode={item.exitCode}
-        />
+        <ElsewhereProblem elsewhere={item.elsewhere} exitCode={item.exitCode} />
       ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">

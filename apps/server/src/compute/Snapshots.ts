@@ -21,6 +21,7 @@ import { childWork } from "./ChildWork.ts";
 import { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   newReceipt,
@@ -35,6 +36,7 @@ import {
   written,
 } from "./Core.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
+import type { ByUser } from "./Dispatch.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { longestSave } from "./workspace/AutoCapture.ts";
@@ -82,9 +84,10 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   authority: ComputeAuthority,
   input: ComputeOffloadInput,
   workspaceId: ComputeWorkspaceId,
-  /** The files of a thread on this machine, which has no binding to take them from. */
-  here?: ComputeSnapshotManifest,
+  byUser?: ByUser,
 ) {
+  // A thread on this machine has no binding to take its files from.
+  const here = byUser?.here;
   const { target, snapshotDigest, threadId } = input;
   const binding = here ? null : yield* checkBound(ports, authority, input.bindingRevision);
   const scope = sandboxScope(authority, target, "offload");
@@ -115,7 +118,7 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
     }),
     target,
     workspaceId,
-    roots: scope.roots,
+    roots: byUser ? scope.roots.map((root) => commandRoot(root, workspaceId)) : scope.roots,
     provider: checked.target.provider,
     environmentId: checked.target.environmentId,
   };

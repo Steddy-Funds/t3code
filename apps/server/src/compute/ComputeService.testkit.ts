@@ -83,6 +83,8 @@ const untouched: ComputeService["Service"] = {
   elsewherePlaces: unexpected,
   elsewherePlace: unexpected,
   startElsewhere: unexpected,
+  elsewhereJob: unexpected,
+  clearElsewhere: unexpected,
   settled: unexpected,
   turnStopped: unexpected,
   parentFiles: unexpected,

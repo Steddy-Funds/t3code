@@ -464,17 +464,6 @@ function ChooseSandbox({
   );
 }
 
-function SharedSandbox() {
-  return (
-    <p>
-      <T>
-        This sandbox runs for another thread. Each thread has its own folder, but threads in one
-        sandbox can read and change each other’s files.
-      </T>
-    </p>
-  );
-}
-
 function ReserveFirst({
   environmentId,
   onClick,

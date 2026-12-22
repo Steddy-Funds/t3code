@@ -9,6 +9,7 @@ import {
   type ComputeEligibility,
   type ComputeElsewherePlaces,
   type ComputeJob,
+  type ComputeJobInput,
   type ComputeListInput,
   type ComputeMachine,
   type ComputeOffloadInput,
@@ -16,28 +17,37 @@ import {
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ComputeThreadInput,
+  type ComputeWorkspaceId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { nextSandbox } from "./Allowance.ts";
-import { CREATED_ROOT } from "./Capacity.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   openThread,
   publicResult,
   readBinding,
   ref,
+  required,
   sameTarget,
   sandboxScope,
 } from "./Core.ts";
 import type { ByUser } from "./Dispatch.ts";
 import { complete } from "./Jobs.ts";
-import type { ControllerPorts } from "./Routing.ts";
-import { isTaken, verifyAccess } from "./WorkspaceAccess.ts";
+import { awaitConnection, type ControllerPorts } from "./Routing.ts";
+import { verifyAccess, workspaceAccess, workspaceId } from "./WorkspaceAccess.ts";
+
+/** A snapshot has to name a folder. Every copy of it has a path of its own. */
+const SAVED_ROOT = "/project";
+
+/** Whether the job can have begun although no answer came. Its id is then that of what sent it. */
+export const mayRun = ({ code, operationId }: ComputeFailure) =>
+  code === "outcome_unknown" && operationId !== undefined;
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -54,6 +64,10 @@ export function elsewhere(
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
     readonly create: Call<ComputeCreateInput, ComputeSandboxTarget>;
     readonly capture: Call<ComputeCaptureInput, ComputeCaptureResult>;
+    readonly discard: (
+      threadId: ThreadId,
+      target: ComputeTargetRef,
+    ) => Effect.Effect<void, ComputeFailure | ComputeStoreError>;
     readonly dispatch: (
       actor: ComputeActor,
       input: ComputeDispatchInput | ComputeOffloadInput,
@@ -62,8 +76,6 @@ export function elsewhere(
   },
 ) {
   const { store, policy, workspaces, environmentId } = ports;
-  /** The copies under way, by the folder they go to. */
-  const copying = new Set<string>();
 
   const machinesOf = Effect.fnUntraced(function* (authority: ComputeAuthority, bound: boolean) {
     const { machines } = yield* policy.machines(authority);
@@ -75,13 +87,12 @@ export function elsewhere(
     );
   });
 
-  /** Where the thread's files may go for one command. A new copy replaces the one before. */
+  /** The thread's own folder there. A command gets another one, beside it. */
   const folderAt = Effect.fnUntraced(function* (
     authority: ComputeAuthority,
     target: ComputeTargetRef,
   ) {
-    const { threadId } = authority;
-    const { binding } = (yield* readBinding(store, threadId)).status;
+    const { binding } = (yield* readBinding(store, authority.threadId)).status;
     const root = sandboxScope(authority, target, "offload")?.roots[0];
     if (
       !root ||
@@ -90,15 +101,26 @@ export function elsewhere(
     )
       return yield* failure("denied", "grant");
     yield* verifyAccess(ports, authority, target);
-    if (yield* isTaken(store, threadId, target, [root])) return yield* failure("denied", "roots");
     return root;
   });
 
-  /** Another command of the thread there may be using the copy that a new one would replace. */
-  const checkFree = Effect.fnUntraced(function* (threadId: ThreadId, target: ComputeTargetRef) {
-    const jobs = yield* store.jobs.forThread(threadId);
-    if (jobs.some(({ value }) => sameTarget(value.target, target) && !complete(value)))
-      return yield* failure("busy", "job");
+  /** Deletes a command's folder, with all it changed there. */
+  const clearFolder = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    target: ComputeTargetRef,
+    id: ComputeWorkspaceId,
+  ) {
+    const actor = { kind: "t3", threadId } as const;
+    const authority = yield* policy.resolve(actor, threadId);
+    const scope = sandboxScope(authority, target, "capture");
+    if (!scope) return yield* failure("denied", "grant");
+    const { revision } = (yield* readBinding(store, threadId)).status;
+    const roots = scope.roots.map((root) => commandRoot(root, id));
+    const copy = { threadId, workspaceId: id, target, roots, revision };
+    yield* workspaceAccess(ports, actor, authority, copy, "capture").request({
+      kind: "empty",
+      saved: null,
+    });
   });
 
   /** The new sandbox T3 would make now, of the thread's own rights. */
@@ -158,7 +180,6 @@ export function elsewhere(
     }
     if (place.kind === "sandbox") {
       yield* folderAt(authority, place.target);
-      yield* checkFree(threadId, place.target);
       const target = (yield* store.targets.get(place.target.targetId))?.value;
       return target ? target.name : yield* failure("not_found", "generation");
     }
@@ -179,26 +200,26 @@ export function elsewhere(
   const requestId = (input: ComputeRunElsewhereInput, step: string) =>
     ComputeClientRequestId.make(`elsewhere:${step}:${fingerprint(input.clientRequestId)}`);
 
-  /** The thread's files as they are now, for a folder at `root`. */
+  /** The thread's files as they are now. */
   const saveFiles = Effect.fnUntraced(function* (
     actor: ComputeActor,
     input: ComputeRunElsewhereInput,
-    root: string,
+    step: string,
   ) {
     const { threadId } = input;
     const { binding, revision } = (yield* readBinding(store, threadId)).status;
     if (!binding) {
       const { policyRevision } = yield* policy.resolve(actor, threadId);
-      const here = yield* workspaces.captureHere(threadId, root, policyRevision);
-      return { bindingRevision: revision, snapshotDigest: here.digest, byUser: { here } };
+      const here = yield* workspaces.captureHere(threadId, SAVED_ROOT, policyRevision);
+      return { bindingRevision: revision, snapshotDigest: here.digest, here };
     }
-    const saved = yield* calls.capture(actor, {
-      threadId,
-      bindingRevision: revision,
-      clientRequestId: requestId(input, "files"),
-    });
+    // As the thread's other saves: what a person would have to approve stays behind.
+    const saved = yield* calls.capture(
+      { kind: "t3", threadId },
+      { threadId, bindingRevision: revision, clientRequestId: requestId(input, step) },
+    );
     if (saved.kind === "approval") return yield* failure("approval_required", "workspace");
-    return { bindingRevision: revision, snapshotDigest: saved.snapshot.digest, byUser: {} };
+    return { bindingRevision: revision, snapshotDigest: saved.snapshot.digest };
   });
 
   const makeSandbox = Effect.fnUntraced(function* (
@@ -222,13 +243,20 @@ export function elsewhere(
     }
     // The person agreed to what the dialog showed them.
     if (next.plan.maxCostMicros > maxCostMicros) return yield* failure("budget_exceeded", "rate");
-    return yield* calls.create(actor, {
-      ...next.plan,
-      threadId,
-      clientRequestId: requestId(input, "create"),
-      adapterId,
-      product,
-    });
+    return yield* calls
+      .create(actor, {
+        ...next.plan,
+        threadId,
+        clientRequestId: requestId(input, "create"),
+        adapterId,
+        product,
+      })
+      .pipe(
+        // The command never got there, whatever became of the sandbox.
+        Effect.mapError((error) =>
+          error.code === "outcome_unknown" ? failure("outcome_unknown", "provider") : error,
+        ),
+      );
   });
 
   const sent = (result: ComputeDispatchResult) =>
@@ -267,45 +295,62 @@ export function elsewhere(
     }
     const copyAndRun = Effect.fnUntraced(function* (
       target: ComputeTargetRef,
-      root: string,
-      files: Effect.Success<ReturnType<typeof saveFiles>>,
+      id: ComputeWorkspaceId,
     ) {
-      const key = fingerprint([threadId, target]);
-      if (copying.has(key)) return yield* failure("busy", "job");
-      copying.add(key);
-      return yield* checkFree(threadId, target).pipe(
-        Effect.andThen(onStep()),
-        Effect.andThen(
-          calls.dispatch(
-            actor,
-            {
-              threadId,
-              clientRequestId,
-              bindingRevision: files.bindingRevision,
-              snapshotDigest: files.snapshotDigest,
-              target,
-              operation: operation(root),
-            },
-            files.byUser,
-          ),
-        ),
-        Effect.flatMap(sent),
-        Effect.ensuring(Effect.sync(() => copying.delete(key))),
-      );
+      const authority = yield* policy.resolve(actor, threadId);
+      const root = yield* folderAt(authority, target);
+      // Before the save, which another one of the thread would replace during a long wait.
+      yield* awaitConnection(ports, authority, target);
+      const { here, ...files } = yield* saveFiles(actor, input, "files");
+      yield* onStep();
+      return yield* calls
+        .dispatch(
+          actor,
+          { threadId, clientRequestId, ...files, target, operation: operation(commandRoot(root, id)) },
+          { workspaceId: id, ...(here && { here }) },
+        )
+        .pipe(Effect.flatMap(sent));
     });
+    /** What was made for a command that then doesn't run. Its own error is the one that counts. */
+    const undo = (error: ComputeFailure | ComputeStoreError, effect: Effect.Effect<void, unknown>) =>
+      error._tag === "ComputeFailure" && mayRun(error)
+        ? Effect.void
+        : effect.pipe(Effect.timeout("15 seconds"), Effect.ignore);
+    const id = workspaceId();
     yield* onStep();
-    if (place.kind === "sandbox") {
-      const root = yield* folderAt(yield* policy.resolve(actor, threadId), place.target);
-      return yield* copyAndRun(place.target, root, yield* saveFiles(actor, input, root));
-    }
+    if (place.kind === "sandbox")
+      return yield* copyAndRun(place.target, id).pipe(
+        Effect.tapError((error) => undo(error, clearFolder(threadId, place.target, id))),
+      );
     // Before the sandbox, which costs money even when the files can't be copied.
-    const files = yield* saveFiles(actor, input, CREATED_ROOT);
+    yield* saveFiles(actor, input, "check");
     yield* onStep();
     const made = yield* makeSandbox(actor, input, place);
-    yield* onStep(made.name);
-    const root = yield* folderAt(yield* policy.resolve(actor, threadId), made);
-    return yield* copyAndRun(ref(made), root, files);
+    return yield* onStep(made.name).pipe(
+      Effect.andThen(copyAndRun(ref(made), id)),
+      Effect.tapError((error) => undo(error, calls.discard(threadId, ref(made)))),
+    );
   }, publicResult);
 
-  return { elsewherePlaces, elsewherePlace, startElsewhere };
+  /** The job as last recorded, also where the thread can't reach its place any more. */
+  const elsewhereJob = Effect.fn("ComputeService.elsewhereJob")(function* ({
+    threadId,
+    jobId,
+  }: ComputeJobInput) {
+    const { value: job } = yield* required(yield* store.jobs.get(jobId), "job");
+    return job.threadId === threadId ? job : yield* failure("denied", "job");
+  }, publicResult);
+
+  const clearElsewhere = Effect.fn("ComputeService.clearElsewhere")(function* (
+    input: ComputeJobInput,
+  ) {
+    const job = yield* elsewhereJob(input);
+    if (!complete(job)) return yield* failure("busy", "job");
+    const receipt = (yield* store.operations.get(job.operationId))?.value;
+    // On a machine it ran in a folder that was there before.
+    if (receipt?.byUser && receipt.verb === "offload")
+      yield* clearFolder(job.threadId, job.target, job.workspaceId);
+  }, publicResult);
+
+  return { elsewherePlaces, elsewherePlace, startElsewhere, elsewhereJob, clearElsewhere };
 }

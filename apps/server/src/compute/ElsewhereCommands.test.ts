@@ -24,6 +24,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -76,10 +77,21 @@ const makeServer = Effect.gen(function* () {
     createdBy: "user",
     creationSource: "web",
   });
+  const { reconcile } = Context.get(
+    orchestration,
+    ProviderRuntimeRecovery.ProviderRuntimeRecoveryService,
+  );
   const records = yield* Queue.unbounded<RecordCommand>();
+  const cleared = yield* Queue.unbounded<void>();
   const layer = ElsewhereCommands.layer.pipe(
     Layer.provide([
-      layerStub(workers.service),
+      layerStub({
+        ...workers.service,
+        clearElsewhere: (input) =>
+          workers.service
+            .clearElsewhere(input)
+            .pipe(Effect.ensuring(Queue.offer(cleared, undefined))),
+      }),
       Layer.succeed(ThreadManagement.ThreadManagementService, {
         ...threads,
         dispatch: (command) =>
@@ -97,12 +109,14 @@ const makeServer = Effect.gen(function* () {
     Layer.provide(Layer.succeedContext(orchestration)),
   );
   const start = Effect.gen(function* () {
+    yield* reconcile("startup");
     const scope = yield* Scope.fork(yield* Effect.scope);
     const commands = Context.get(
       yield* Layer.buildWithScope(Layer.fresh(layer), scope),
       ElsewhereCommands.ElsewhereCommands,
     );
-    return { commands, quit: Scope.close(scope, Exit.void) };
+    const quit = Scope.close(scope, Exit.void).pipe(Effect.andThen(reconcile("shutdown")));
+    return { commands, quit };
   });
   /** The first record of the row that `wanted` accepts. */
   const next = (
@@ -120,7 +134,7 @@ const makeServer = Effect.gen(function* () {
     place: { kind: "sandbox" as const, target: workers.second },
     command,
   });
-  return { ...workers, threads, start, next, request };
+  return { ...workers, threads, start, next, request, cleared: Queue.take(cleared) };
 }).pipe(Effect.provide(NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer))));
 
 const sent = ({ elsewhere }: RecordCommand) => elsewhere.jobId !== undefined;
@@ -128,7 +142,7 @@ const over = ({ status }: RecordCommand) => status !== "running";
 
 it.live("a person's command runs to its end or their Stop while the thread stays unbound", () =>
   Effect.gen(function* () {
-    const { service, client, second, root, start, next, request } = yield* makeServer;
+    const { service, client, second, root, start, next, request, cleared } = yield* makeServer;
     const { commands } = yield* start;
     // The app's own way to a job stays closed to a thread without a sandbox.
     const direct = yield* service
@@ -143,18 +157,25 @@ it.live("a person's command runs to its end or their Stop while the thread stays
       .pipe(Effect.flip);
     assert.equal(direct.code, "denied");
 
-    const failing = request("failing", "echo out; exit 3");
+    // The thread has worked in this sandbox before, and its files are still there.
+    const own = NodePath.join(root, "work");
+    yield* Effect.promise(() => NodeFSP.writeFile(own, "the thread's"));
+    const failing = request("failing", "echo out; echo changed > work; exit 3");
     const row = yield* commands.run(client, failing);
     assert.deepEqual(yield* commands.run(client, failing), row);
     const ended = yield* next(row, over);
     assert.deepInclude(ended, { status: "failed", exitCode: 3, output: "out\n" });
     assert.equal(ended.elsewhere.place, second.targetId);
     assert.isNull((yield* service.binding(client, { threadId })).binding);
+    yield* cleared;
+    assert.equal(yield* Effect.promise(() => NodeFSP.readFile(own, "utf8")), "the thread's");
+    const folders = yield* Effect.promise(() => NodeFSP.readdir(NodePath.dirname(root)));
+    assert.deepEqual(folders, [NodePath.basename(root)]);
 
     const endless = yield* commands.run(client, request("endless", "sleep 600"));
     yield* next(endless, sent);
-    const beside = yield* commands.run(client, request("beside", "true")).pipe(Effect.flip);
-    assert.deepInclude(beside, { code: "busy", reason: "job" });
+    const beside = yield* commands.run(client, request("beside", "true"));
+    assert.equal((yield* next(beside, over)).status, "completed");
     yield* commands.stop(client, endless);
     assert.equal((yield* next(endless, over)).status, "cancelled");
   }).pipe(Effect.scoped),
@@ -164,7 +185,7 @@ it.live("after a restart a person's command is followed to its end, and an unsen
   Effect.gen(function* () {
     const { client, root, threads, start, next, request } = yield* makeServer;
     const before = yield* start;
-    const command = "echo before; until [ -e go ]; do sleep 0.05; done; echo after";
+    const command = "echo before; until [ -e ../go ]; do sleep 0.05; done; echo after";
     const row = yield* before.commands.run(client, request("long", command));
     yield* next(row, sent);
     yield* before.quit;
@@ -181,7 +202,7 @@ it.live("after a restart a person's command is followed to its end, and an unsen
     yield* start;
     const lost = yield* next(unsent, over);
     assert.equal(lost.elsewhere.failure?.code, "outcome_unknown");
-    yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(root, "go"), ""));
+    yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(NodePath.dirname(root), "go"), ""));
     const ended = yield* next(row, over);
     assert.deepInclude(ended, { status: "completed", exitCode: 0, output: "before\nafter\n" });
   }).pipe(Effect.scoped),

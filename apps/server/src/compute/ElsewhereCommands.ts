@@ -22,6 +22,7 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import type { ComputeActor } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
+import { mayRun } from "./Elsewhere.ts";
 import { complete } from "./Jobs.ts";
 
 interface Row {
@@ -52,6 +53,9 @@ export class ElsewhereCommands extends Context.Service<
     ) => Effect.Effect<void, ComputeFailure>;
   }
 >()("t3/compute/ElsewhereCommands") {}
+
+/** More than a row shows, so that it says where the beginning was cut. */
+const KEPT_OUTPUT_CHARS = TERMINAL_OUTPUT_TAIL_CHARS * 4;
 
 const unreadable = () => failure("unavailable", "storage");
 /** The person's rights started it. Their window and the thread's mode may change before it ends. */
@@ -89,15 +93,17 @@ const make = Effect.gen(function* () {
       ...(output && { output }),
     });
 
-  const settle = (row: Row, { state, exit }: ComputeJob, output: string) =>
-    state === "not_started"
-      ? fail(row, failure("unavailable", "job"), output)
-      : record(row, "ended", {
-          status:
-            state === "cancelled" ? "cancelled" : state === "succeeded" ? "completed" : "failed",
-          ...(output && { output }),
-          ...(exit && exit.exitCode !== null && { exitCode: exit.exitCode }),
-        });
+  const settle = (row: Row, { state, exit }: ComputeJob, output: string) => {
+    if (state === "not_started") return fail(row, failure("unavailable", "job"), output);
+    // Nobody stopped it, so its sandbox or its time there ended.
+    if (exit?.kind === "terminated" && state !== "cancelled")
+      return fail(row, failure("denied", "expired"), output);
+    return record(row, "ended", {
+      status: state === "cancelled" ? "cancelled" : state === "succeeded" ? "completed" : "failed",
+      ...(output && { output }),
+      ...(exit && exit.exitCode !== null && { exitCode: exit.exitCode }),
+    });
+  };
 
   /** `unsure` is why nobody knows whether the job began. It counts when there is none. */
   const follow = Effect.fn("ElsewhereCommands.follow")(function* (
@@ -114,7 +120,7 @@ const make = Effect.gen(function* () {
       Stream.runForEach((event) => {
         after = event.sequence;
         if (event.kind === "exit") return Effect.void;
-        output = (output + event.data).slice(-TERMINAL_OUTPUT_TAIL_CHARS);
+        output = (output + event.data).slice(-KEPT_OUTPUT_CHARS);
         return outputs.append({ threadId, itemId, chunk: event.data });
       }),
       Effect.retry({
@@ -134,6 +140,19 @@ const make = Effect.gen(function* () {
         while: ({ code }) => code !== "denied" && code !== "not_found",
         schedule: Schedule.spaced("5 seconds"),
       }),
+      // The right to its place ended. The command may have ended before that.
+      Effect.catchIf(
+        ({ code }) => code === "denied",
+        (error) =>
+          compute.elsewhereJob(job).pipe(
+            // One that was cancelled ended with that right.
+            Effect.filterOrFail(
+              (current) => complete(current) && current.state !== "cancelled",
+              () => error,
+            ),
+            Effect.mapError(() => error),
+          ),
+      ),
     );
     yield* ended.pipe(
       Effect.matchEffect({
@@ -141,6 +160,17 @@ const make = Effect.gen(function* () {
         onFailure: (error) => fail(row, unsure ?? error, output),
       }),
       Effect.ensuring(outputs.finish({ threadId, itemId })),
+    );
+    // Only now, when all that is kept of it is saved.
+    yield* compute.clearElsewhere(job).pipe(
+      Effect.retry({
+        while: ({ code }) => code === "unavailable" || code === "busy",
+        schedule: Schedule.spaced("5 seconds"),
+        times: 3,
+      }),
+      Effect.catch(({ code, reason }) =>
+        Effect.logInfo("The folder of a command elsewhere is left", { threadId, code, reason }),
+      ),
     );
   });
 
@@ -166,9 +196,8 @@ const make = Effect.gen(function* () {
     const start = yield* compute.startElsewhere(actor, { input, onStep }).pipe(
       Effect.map(({ jobId }) => ({ jobId, unsure: undefined })),
       // The answer was lost, so it may run. A job has the id of what sent it.
-      Effect.catchIf(
-        ({ code, operationId }) => code === "outcome_unknown" && operationId !== undefined,
-        (unsure) => Effect.succeed({ jobId: ComputeJobId.make(unsure.operationId!), unsure }),
+      Effect.catchIf(mayRun, (unsure) =>
+        Effect.succeed({ jobId: ComputeJobId.make(unsure.operationId!), unsure }),
       ),
       Effect.catch((error) =>
         (live.stopped ? record(row, "ended", { status: "cancelled" }) : fail(row, error)).pipe(

@@ -400,6 +400,28 @@ describe("GuestWorkspace", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("empties the copy it is asked for and nothing of another workspace", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      const beside = `${root}-command`;
+      repository(root);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
+      const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
+      const state = NodePath.join(dir, "state-b");
+      const copy = worker(state, [beside], "thread-a", "command");
+      yield* upload(copy, (yield* download(from, id)).blobs);
+      yield* copy.send({ kind: "restore", revision: 2, manifest: id });
+      const empty = { kind: "empty", saved: null } as const;
+      yield* worker(state, [beside], "thread-a", "another").send(empty);
+      assert.isTrue(exists(beside, "same.txt"));
+      yield* copy.send(empty);
+      assert.isFalse(NodeFS.existsSync(beside));
+      assert.isTrue(exists(root, "same.txt"));
+      assert.deepStrictEqual(NodeFS.readdirSync(NodePath.join(state, "roots")), []);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("gives up on a child that a job has stopped", () =>
     Effect.gen(function* () {
       const output = new NodeStream.PassThrough().resume();

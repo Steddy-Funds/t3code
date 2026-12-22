@@ -8,12 +8,11 @@ import type {
   ComputeElsewhereCommand,
   EnvironmentId,
   OrchestrationV2CommandElsewhere,
-  ScopedThreadRef,
 } from "@t3tools/contracts";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { computeEnvironment, openSandboxDialog } from "~/state/compute";
+import { computeEnvironment } from "~/state/compute";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -61,13 +60,15 @@ export function StopElsewhere({
 function problemOf({ failure, jobId }: OrchestrationV2CommandElsewhere, resolve: M): string {
   if (failure === undefined) return resolve(msg("It was cut off before it ended."));
   const { code, reason } = failure;
+  if (code === "outcome_unknown" && reason === "provider")
+    return resolve(
+      msg("It didn’t start: no answer came about the new sandbox. That one may be running."),
+    );
   if (code === "outcome_unknown")
     return resolve(msg("The answer was lost, so nobody knows whether it ran."));
-  if (code === "approval_required")
+  if (code === "denied" && jobId !== undefined)
     return resolve(
-      msg(
-        "It didn’t start: some of the thread’s files have to be approved before they are copied.",
-      ),
+      msg("It was cut off because its time there or this thread’s access to the place ended."),
     );
   if (code === "unavailable" && reason === "job") return resolve(msg("It didn’t start."));
   const why = computeFailureCopy(failure, resolve);
@@ -78,24 +79,17 @@ function problemOf({ failure, jobId }: OrchestrationV2CommandElsewhere, resolve:
 
 /** Why a person's command has no exit code. Nothing where it has one. */
 export function ElsewhereProblem({
-  threadRef,
   elsewhere,
   exitCode,
 }: {
-  readonly threadRef: ScopedThreadRef;
   readonly elsewhere: OrchestrationV2CommandElsewhere;
   readonly exitCode: number | undefined;
 }) {
   const m = useMessages();
   if (exitCode !== undefined) return null;
   return (
-    <div className="ms-7.5 flex flex-wrap items-center gap-2 pb-1 text-sm text-foreground/80">
-      <p className="min-w-0 wrap-anywhere">{problemOf(elsewhere, m)}</p>
-      {elsewhere.failure?.code === "approval_required" ? (
-        <Button size="xs" variant="outline" onClick={() => openSandboxDialog(threadRef)}>
-          <T>Sandbox…</T>
-        </Button>
-      ) : null}
-    </div>
+    <p className="ms-7.5 min-w-0 pb-1 text-sm text-foreground/80 wrap-anywhere">
+      {problemOf(elsewhere, m)}
+    </p>
   );
 }

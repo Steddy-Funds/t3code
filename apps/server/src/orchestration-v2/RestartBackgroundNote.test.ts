@@ -337,6 +337,9 @@ it("tells the agent once, in a line, how each command the user ran elsewhere end
     command("sleep 9", { status: "cancelled" }),
     command("make", {}),
     command("ls", { elsewhere: { place: "box", failure: { code: "busy" } } }),
+    command("pwd", {
+      elsewhere: { place: "box", failure: { code: "outcome_unknown", reason: "provider" } },
+    }),
     command("still runs", { status: "running", completedAt: null }),
     command("the agent's own", { elsewhere: undefined }),
   ];
@@ -358,6 +361,7 @@ it("tells the agent once, in a line, how each command the user ran elsewhere end
       "- sleep 9 (on box): they stopped it",
       "- make (on box): it was cut off",
       "- ls (on box): it did not start",
+      "- pwd (on box): it did not start",
     ],
   );
   assert.deepEqual(pending([before, run(2, codexThread, { requestedAt: at(3) })]), []);

@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
@@ -104,5 +104,16 @@ export function Choice({
         {children}
       </span>
     </label>
+  );
+}
+
+export function SharedSandbox() {
+  return (
+    <p>
+      <T>
+        This sandbox runs for another thread. Each thread has its own folder, but threads in one
+        sandbox can read and change each other’s files.
+      </T>
+    </p>
   );
 }

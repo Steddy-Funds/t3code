@@ -37,7 +37,14 @@ import {
   withheldFields,
   WorkspaceBase,
 } from "./Manifest.ts";
-import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import {
+  checkReplaceable,
+  clearStaging,
+  occupied,
+  runAs,
+  stageRoot,
+  type StagedRoot,
+} from "./Restore.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile } from "./Tree.ts";
 
 type Command<K> = Extract<ComputeGuestWorkspaceRequest["command"], { kind: K }>;
@@ -321,6 +328,24 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return done();
   };
 
+  /** Deletes a copy that no thread worked in. */
+  const empty = async (
+    context: ComputeWorkerContext,
+    { saved }: Command<"empty">,
+  ): Promise<ComputeWorkerResult> => {
+    if (saved !== null) throw failure("unsupported_surface", "workspace");
+    await loadState(context);
+    for (const root of context.roots) {
+      await clearStaging(root, user);
+      const claim = await readRecord(claimPath(root), readClaim);
+      if (claim?.workspaceId !== context.workspaceId) continue;
+      await runAs(["rm", "-rf", "--", root], "/", user);
+      await NodeFSP.rm(claimPath(root), { force: true });
+    }
+    await NodeFSP.rm(folder(context), { recursive: true, force: true });
+    return { kind: "ack" };
+  };
+
   const run = async ({
     context,
     command,
@@ -346,6 +371,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         });
       case "restore":
         return exclusive(() => restore(context, command));
+      case "empty":
+        return exclusive(() => empty(context, command));
       case "installSkills":
         return exclusive(async () => {
           const state = await loadState(context);

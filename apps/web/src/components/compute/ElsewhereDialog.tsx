@@ -26,7 +26,7 @@ import { Dialog, DialogPopup } from "../ui/dialog";
 import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
-import { Choice, SandboxChoice } from "./SandboxTargets";
+import { Choice, SandboxChoice, SharedSandbox } from "./SandboxTargets";
 import { SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -43,12 +43,13 @@ export function ElsewhereDialogHost() {
   );
 }
 
-/** Every place with what the server is asked for, in the order the first is chosen from. */
+/** Every place with what the server is asked for. */
 const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) => [
-  ...sandboxes.map(({ target: { targetId, generation } }) => ({
+  ...sandboxes.map(({ target: { targetId, generation }, shared }) => ({
     key: targetId as string,
     place: { kind: "sandbox", target: { targetId, generation } } satisfies ComputeElsewherePlace,
     folder: null,
+    shared: shared === true,
   })),
   ...(fresh && !("problem" in fresh)
     ? [
@@ -61,6 +62,7 @@ const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) =
             maxCostMicros: fresh.maxCostMicros,
           } satisfies ComputeElsewherePlace,
           folder: null,
+          shared: false,
         },
       ]
     : []),
@@ -71,11 +73,20 @@ const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) =
             key: `machine:${environmentId}`,
             place: { kind: "machine", target: access.target } satisfies ComputeElsewherePlace,
             folder: access.folders[0] ?? null,
+            shared: false,
           },
         ]
       : [],
   ),
 ];
+
+/**
+ * What is chosen before the person chooses. Never a shared sandbox, where other threads can read the
+ * files, nor a machine in its place, where the command would run on none of them.
+ */
+const firstOf = (places: ReturnType<typeof placesOf>) =>
+  places.find(({ place, shared }) => !shared && place.kind !== "machine") ??
+  (places.some(({ shared }) => shared) ? undefined : places[0]);
 
 function ElsewhereDialog({
   threadRef: { environmentId, threadId },
@@ -93,7 +104,7 @@ function ElsewhereDialog({
   const [command, setCommand] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const places = query.data ? placesOf(query.data) : [];
-  const chosen = places.find(({ key }) => key === picked) ?? places[0];
+  const chosen = places.find(({ key }) => key === picked) ?? firstOf(places);
   const ready = chosen !== undefined && command.trim() !== "" && !pending;
   const submit = () => {
     if (!ready) return;
@@ -156,12 +167,14 @@ function ElsewhereDialog({
           ) : query.error === null ? (
             <Spinner size="sm" />
           ) : null}
+          {chosen?.shared ? <SharedSandbox /> : null}
           {chosen === undefined ? null : (
             <p className="text-muted-foreground text-xs wrap-anywhere">
               {chosen.folder === null ? (
                 <T>
                   It gets a copy of this thread’s files as they are now, except very large ones and
-                  those that may hold credentials. Files it changes stay in the sandbox.
+                  those that may hold credentials. The copy is deleted when the command ends, so only
+                  its output is kept.
                 </T>
               ) : (
                 <T>
@@ -194,12 +207,13 @@ function Places({
   const hostName = useSandboxHostName(threadRef.environmentId);
   const runtimeMode = useThreadShell(threadRef)?.runtimeMode ?? "full-access";
   const problem = fresh && "problem" in fresh ? fresh.problem : null;
+  const none = sandboxes.length + machines.length === 0 && (!fresh || problem !== null);
   return (
     <>
-      {value === undefined ? null : (
+      {none ? null : (
         <RadioGroup
           aria-label={gt`Where it runs`}
-          value={value}
+          value={value ?? ""}
           onValueChange={(next) => onChange(String(next))}
         >
           {sandboxes.map((option) => (
@@ -239,7 +253,7 @@ function Places({
         <p className="text-muted-foreground text-xs wrap-anywhere">
           {gt`No new sandbox: ${{ reason: computeNewSandboxProblem(problem, { machine: hostName(threadRef.environmentId), runtimeMode }, m) }}`}
         </p>
-      ) : value === undefined ? (
+      ) : none ? (
         <p>
           <T>
             This thread has no access to a sandbox or another machine. An administrator can give it

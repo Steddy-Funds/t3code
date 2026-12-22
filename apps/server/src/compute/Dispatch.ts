@@ -23,6 +23,7 @@ import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   newReceipt,
@@ -58,6 +59,8 @@ const inlineReply = (
 export interface ByUser {
   /** The files of a thread on this machine. One in a sandbox sends its last snapshot. */
   readonly here?: ComputeSnapshotManifest;
+  /** The copy in a sandbox that is the command's alone. A machine has none. */
+  readonly workspaceId?: ComputeWorkspaceId;
 }
 const waitedFor = (operation: ComputeProcessOperation) =>
   operation.kind === "exec"
@@ -101,7 +104,15 @@ export function dispatches(
       !roots.every((root) => binding.roots.includes(root))
     )
       return yield* failure("denied", "roots");
-    return { authority, grant, raw, roots, target, selected };
+    const copy = byUser?.workspaceId;
+    return {
+      authority,
+      grant,
+      raw,
+      roots: copy ? roots.map((root) => commandRoot(root, copy)) : roots,
+      target,
+      selected,
+    };
   }, publicResult);
 
   const allocate = Effect.fn("ComputeController.allocate")(function* (
@@ -161,7 +172,7 @@ export function dispatches(
     if (old?.changedPaths) return { kind: "changed", paths: old.changedPaths };
     const mutation =
       processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
-    const selected = offload ? workspaceId() : initial.selected;
+    const selected = offload ? (byUser?.workspaceId ?? workspaceId()) : initial.selected;
     if (!raw) yield* awaitConnection(ports, authority, target);
     const worker = raw
       ? yield* rawChannel(ports, authority, raw)
@@ -180,7 +191,7 @@ export function dispatches(
           snapshotDigest: input.snapshotDigest,
         }),
       );
-      yield* restoreOffload(ports, actor, authority, input, selected, byUser?.here).pipe(
+      yield* restoreOffload(ports, actor, authority, input, selected, byUser).pipe(
         Effect.tapError(abortPreparation),
       );
     }

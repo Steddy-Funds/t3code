@@ -186,6 +186,10 @@ export class ComputeService extends Context.Service<
     readonly elsewherePlace: Call<ComputeRunElsewhereInput, string>;
     /** Copies the thread's files there, unless it is a machine, and starts the command. */
     readonly startElsewhere: Call<ComputeStartElsewhere, ComputeJob>;
+    /** The job as last recorded, also after the thread lost its right to the place. */
+    readonly elsewhereJob: (input: ComputeJobInput) => Effect.Effect<ComputeJob, ComputeFailure>;
+    /** Deletes the copy in a sandbox that an ended command had to itself. */
+    readonly clearElsewhere: (input: ComputeJobInput) => Effect.Effect<void, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */

@@ -79,7 +79,9 @@ Run a single command in a sandbox while the thread stays where it is, such as a 
 2. Enter the command and choose where it runs: a sandbox the thread has access to, a new one, or a machine it may run commands on. A new sandbox shows its price first, and later commands can use it again [until it ends](#when-a-sandbox-ends).
 3. Choose **Run**. The output appears in the conversation, with **Stop** beside it, and the exit code once the command has ended.
 
-In a sandbox, the command gets a copy of the thread's files as they are now, uncommitted changes included. Very large files, files that may hold credentials, and files Git ignores aren't copied. What the command changes stays in the sandbox. It isn't saved when the sandbox ends, and the thread's next command there starts from a fresh copy. On a machine, it runs in a folder there, and nothing is copied.
+In a sandbox, the command gets a copy of the thread's files as they are now, uncommitted changes included. Very large files, files that may hold credentials, and files Git ignores aren't copied. The copy is the command's own: files the thread left in that sandbox earlier stay as they are, and several commands can run at once. When the command ends, the copy is deleted with everything the command changed, so print what you want to keep. On a machine, it runs in a folder there, nothing is copied, and what it changes stays.
+
+A sandbox that runs for another thread is marked, and is never chosen for you: threads in one sandbox can read each other's files.
 
 The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
 

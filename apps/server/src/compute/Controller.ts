@@ -74,7 +74,13 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     service,
     ...machineAccess(ports),
     ...sending,
-    ...elsewhere(ports, { list, create, capture: saved.capture, dispatch: sending.dispatch }),
+    ...elsewhere(ports, {
+      list,
+      create,
+      discard,
+      capture: saved.capture,
+      dispatch: sending.dispatch,
+    }),
   });
   return { controller, resumeMoves: resume, stopUnused };
 }

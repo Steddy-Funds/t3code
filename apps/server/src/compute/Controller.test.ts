@@ -2009,7 +2009,8 @@ it.effect("connects again after a start or a dropped line, and says when the san
     state.hanging = null;
     assert.equal(yield* connection, "ready");
     assert.isFalse(yield* reconcile(ports));
-    assert.lengthOf(yield* store.jobs.active(), 2);
+    // The new worker doesn't know the first job, and the earlier one had confirmed that it ran.
+    assert.lengthOf(yield* store.jobs.active(), 1);
     yield* TestClock.adjust("1 minute");
     // The next turn that reaches the agent tells once of the job that the restart ended.
     assert.deepEqual(yield* run("never started", "failed"), ["exec"]);

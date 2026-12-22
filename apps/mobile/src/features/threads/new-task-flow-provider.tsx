@@ -526,45 +526,6 @@ export function NewTaskFlowProvider(
     ? `${selectedModel.instanceId}:${selectedModel.model}`
     : null;
 
-  const placeOffer = useNewThreadPlace(
-    selectedProject && selectedModel && canChooseWorkspace && (isGitRepo || tracksGitRepositories)
-      ? {
-          environmentId: selectedProject.environmentId,
-          projectId: selectedProject.id,
-          providerInstanceId: selectedModel.instanceId,
-          runtimeMode,
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-        }
-      : null,
-  );
-  // A pull request, or a branch another worktree has checked out, starts there.
-  const picksWorktree = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    selection !== undefined &&
-    (selection.pullRequestReference !== undefined || selection.worktreePath !== null);
-  const placeOf = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    placeOffer ? computePlace(placeOffer, selection?.place, picksWorktree(selection)) : undefined;
-  // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
-  const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    resolveMachineWorkspace(
-      placeOf(selection) === "sandbox"
-        ? { branch: null, worktreePath: null, ...selection, mode: "worktree" }
-        : selection,
-    );
-  const workspaceSelection = resolveWorkspaceSelection(selectedProjectDraft.workspaceSelection);
-  const workspaceMode = workspaceSelection.mode;
-  const selectedBranchName = workspaceSelection.branch;
-  const selectedWorktreePath = workspaceSelection.worktreePath;
-  const place = placeOf(selectedProjectDraft.workspaceSelection);
-  const placeBlocked = placeOffer
-    ? computePlaceBlocked(
-        placeOffer,
-        draftPlace,
-        picksWorktree(selectedProjectDraft.workspaceSelection),
-      )
-    : undefined;
-  const uncommitted =
-    place === "sandbox" ? computeUncommitted(projectGitStatus.data, selectedBranchName) : null;
-
   const selectedModelOption =
     modelOptions.find(
       (option) =>
@@ -612,6 +573,47 @@ export function NewTaskFlowProvider(
   };
 
   const providerGroups = groupByProvider(modelOptions);
+
+  // Below the last use of the model options: a hook among them keeps the compiler from caching them.
+  const placeOffer = useNewThreadPlace(
+    selectedProject && selectedModel && canChooseWorkspace && (isGitRepo || tracksGitRepositories)
+      ? {
+          environmentId: selectedProject.environmentId,
+          projectId: selectedProject.id,
+          providerInstanceId: selectedModel.instanceId,
+          runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        }
+      : null,
+  );
+  // A pull request, or a branch another worktree has checked out, starts there.
+  const picksWorktree = (selection: ComposerDraftWorkspaceSelection | undefined) =>
+    selection !== undefined &&
+    (selection.pullRequestReference !== undefined || selection.worktreePath !== null);
+  const placeOf = (selection: ComposerDraftWorkspaceSelection | undefined) =>
+    placeOffer ? computePlace(placeOffer, selection?.place, picksWorktree(selection)) : undefined;
+  // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
+  const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) =>
+    resolveMachineWorkspace(
+      placeOf(selection) === "sandbox"
+        ? { branch: null, worktreePath: null, ...selection, mode: "worktree" }
+        : selection,
+    );
+  const workspaceSelection = resolveWorkspaceSelection(selectedProjectDraft.workspaceSelection);
+  const workspaceMode = workspaceSelection.mode;
+  const selectedBranchName = workspaceSelection.branch;
+  const selectedWorktreePath = workspaceSelection.worktreePath;
+  const place = placeOf(selectedProjectDraft.workspaceSelection);
+  const placeBlocked = placeOffer
+    ? computePlaceBlocked(
+        placeOffer,
+        draftPlace,
+        picksWorktree(selectedProjectDraft.workspaceSelection),
+      )
+    : undefined;
+  const uncommitted =
+    place === "sandbox" ? computeUncommitted(projectGitStatus.data, selectedBranchName) : null;
+
   const setPrompt = (value: string) => {
     if (!selectedProjectDraftKey) {
       return;

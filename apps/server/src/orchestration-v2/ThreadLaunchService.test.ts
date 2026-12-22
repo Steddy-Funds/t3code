@@ -3527,7 +3527,10 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("makes a sandbox for the message after a cancelled start, which stays cancelled", () => {
+it.effect.each([
+  { sent: "after", delivery: "started" },
+  { sent: "before", delivery: "queued" },
+])("makes a sandbox for a message sent $sent the start is cancelled", ({ sent, delivery }) => {
   const making = Deferred.makeUnsafe<void>();
   const again = Deferred.makeUnsafe<void>();
   const compute = layerStarts(() =>
@@ -3556,8 +3559,11 @@ it.effect("makes a sandbox for the message after a cancelled start, which stays 
       place: "sandbox",
     });
     yield* Deferred.await(making);
-    assert.isTrue(yield* tracker.cancel(threadId));
-    yield* awaitRunStatus(threadId, "interrupted");
+    const cancel = Effect.gen(function* () {
+      assert.isTrue(yield* tracker.cancel(threadId));
+      yield* awaitRunStatus(threadId, "interrupted");
+    });
+    if (sent === "after") yield* cancel;
     const next = yield* threads.sendToThread({
       projectId,
       commandId: CommandId.make("command:launch:cancelled:next"),
@@ -3569,7 +3575,8 @@ it.effect("makes a sandbox for the message after a cancelled start, which stays 
       createdBy: "user",
       creationSource: "web",
     });
-    assert.equal(next.delivery, "started");
+    assert.equal(next.delivery, delivery);
+    if (sent === "before") yield* cancel;
     yield* Deferred.await(again);
     const { runs } = yield* threads.getThreadProjection(threadId);
     assert.equal(runs[0]?.status, "interrupted");

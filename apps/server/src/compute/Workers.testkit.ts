@@ -217,6 +217,7 @@ export const makeWorkers = Effect.gen(function* () {
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       receive: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
+      receive: () => Effect.succeed(null),
       branchName: () => Effect.succeed("t3/thread"),
       branch: () => Effect.succeed({ branchState: "none" as const, remote: null }),
       push: () => Effect.succeed({ pushed: false }),

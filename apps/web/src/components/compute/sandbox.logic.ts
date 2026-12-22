@@ -173,5 +173,8 @@ export function budgetPolicy(
   };
 }
 
-/** `github.com`, of a remote given as `host/owner/repository`. */
-export const gitHost = (remote: string) => remote.split("/")[0] || remote;
+/** `github.com`, of a remote given as `host/owner/repository`. A remote on disk is named by its folder. */
+export const gitHost = (remote: string) => {
+  const parts = remote.split("/").filter(Boolean);
+  return (/^([/.~]|[a-z]:|file:)/i.test(remote) ? parts.at(-1) : parts[0]) ?? remote;
+};

@@ -5053,7 +5053,7 @@
     ]
   ],
   "c7226e5e0f36916e": ["Only an administrator of ", ["machine"], " can allow this."],
-  "653d148492ea23c3": "This request was already answered.",
+  "150096d4e4d9e941": "This request is no longer open.",
   "2df8816af84c97ae": "This thread is no longer in Full access. Switch it back and try again.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " On"],

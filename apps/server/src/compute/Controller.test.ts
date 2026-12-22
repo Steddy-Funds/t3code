@@ -739,6 +739,20 @@ const revokeCreate = Effect.fn(function* (store: ComputeStore.ComputeStore["Serv
   );
 }, Effect.orDie);
 
+it.effect("tells a thread what the user lets it create while nothing is made without asking", () =>
+  Effect.gen(function* () {
+    const { service, store } = yield* fixture([]);
+    const quota = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
+    const policy = { ...budget.policy, endsAtMs: now + 3_600_000, maxTtlSeconds: 600, quota };
+    yield* service.setBudget(admin, { ...budget, policy });
+    const { adapterId, product } = create;
+    const advised = yield* service.advise(owner, { threadId });
+    assert.deepInclude(advised.new, { adapterId, product });
+    yield* revokeCreate(store);
+    assert.isUndefined((yield* service.advise(owner, { threadId })).new);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("requires a grant and priced budget, rounds up, and replays one explicit creation", () =>
   Effect.gen(function* () {
     const { service, calls, state, store } = yield* fixture([]);

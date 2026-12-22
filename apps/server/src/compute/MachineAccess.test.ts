@@ -35,7 +35,6 @@ import * as Stream from "effect/Stream";
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
 import * as NodeFSP from "node:fs/promises";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- The connections are real.
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.

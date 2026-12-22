@@ -133,5 +133,6 @@ export function budgetPolicy(
     quota: { cpuMillicores, memoryBytes, diskBytes },
     rates,
     ...(current?.createWithoutAsking ? { createWithoutAsking: current.createWithoutAsking } : {}),
+    ...(current?.startInSandbox === undefined ? {} : { startInSandbox: current.startInSandbox }),
   };
 }

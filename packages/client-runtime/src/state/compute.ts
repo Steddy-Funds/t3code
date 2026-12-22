@@ -497,7 +497,7 @@ export function grantableTargets(
 
 /** Why a sandbox request failed and what to do next, in the active language. */
 export function computeFailureCopy(
-  { code, reason }: Pick<ComputeFailure, "code" | "reason">,
+  { code, reason, quota }: Pick<ComputeFailure, "code" | "reason" | "quota">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -571,7 +571,11 @@ export function computeFailureCopy(
         case "ttl":
           return resolve(msg("The spending limits don't cover that time."));
         case "quota":
-          return resolve(msg("That is more CPU, memory or disk than the budget allows."));
+          return quota === undefined
+            ? resolve(msg("That is more CPU, memory or disk than the budget allows."))
+            : resolve(
+                msg`No room for it. All sandboxes together may use ${{ limit: computeResourcesLabel(quota.limit, resolve) }}, and ${{ inUse: computeResourcesLabel(quota.inUse, resolve) }} is in use. This one needs ${{ asked: computeResourcesLabel(quota.asked, resolve) }}.`,
+              );
         default:
           return resolve(msg("That would pass the spending cap."));
       }

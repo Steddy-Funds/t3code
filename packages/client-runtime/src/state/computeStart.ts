@@ -41,7 +41,7 @@ export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox")
 
 /** A day the spending limits still cover, though they end at midnight after it. */
 const lastDay = (endsAtMs: number) =>
-  new Date(endsAtMs - 1).toLocaleDateString([], { month: "short", day: "numeric" });
+  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(endsAtMs - 1);
 
 function runtimeModeName(mode: RuntimeMode, resolve: M): string {
   switch (mode) {
@@ -166,7 +166,9 @@ export function sandboxStartCopy(
   if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
   const { problem } = sandbox;
   const provider = providerName(sandbox, resolve);
-  switch (problem?.reason) {
+  if (problem === undefined || problem.reason === "other")
+    return copy(resolve(msg("The sandbox wasn’t created")), { line: error });
+  switch (problem.reason) {
     case "no_room": {
       const { quota } = problem;
       const diskOnly =
@@ -237,9 +239,6 @@ export function sandboxStartCopy(
         line: resolve(msg("Only Codex and Claude can.")),
         canRetry: false,
       });
-    case undefined:
-    case "other":
-      return copy(resolve(msg("The sandbox wasn’t created")), { line: error });
     default:
       return copy(resolve(msg("The sandbox wasn’t created")), {
         line: computePlaceReason(problem, runtimeMode, resolve),
@@ -266,7 +265,7 @@ export const computeUsedUpLabel = (sandboxes: number, resolve: M) =>
 export const computeRoomTakers = ({ items }: ComputeInventory): readonly ComputeInventoryItem[] =>
   items
     .filter(({ target }) => target.managed && !["stopped", "deleted"].includes(target.status))
-    .toSorted(
+    .sort(
       (a, b) =>
         (a.idleSinceMs ?? Number.POSITIVE_INFINITY) - (b.idleSinceMs ?? Number.POSITIVE_INFINITY),
     );

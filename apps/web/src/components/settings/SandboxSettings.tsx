@@ -1,15 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
-import { computeProviderName, formatMicros } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeAdapter,
-  ComputeBudget,
-  ComputeBudgetPolicy,
-  ComputeInventory,
-  ComputeProvider,
-  EnvironmentId,
+import {
+  computeProviderName,
+  computeResourcesLabel,
+  formatMicros,
+} from "@t3tools/client-runtime/state/compute";
+import { computeSandboxesLeft } from "@t3tools/client-runtime/state/compute-start";
+import {
+  type ComputeAdapter,
+  type ComputeBudget,
+  type ComputeBudgetPolicy,
+  type ComputeInventory,
+  type ComputeProvider,
+  ComputeProviderInstanceId,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { PlusIcon, XIcon } from "lucide-react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
@@ -37,7 +43,7 @@ import { useSearchableSetting } from "./settingsSearch";
 
 const PROVIDERS: readonly ComputeProvider[] = ["sbx", "boat"];
 /** The kind a new price starts with: each provider's smallest. */
-const FIRST_PRODUCT: Record<ComputeProvider, string> = { sbx: "shell", boat: "small" };
+const FIRST_PRODUCT: Partial<Record<ComputeProvider, string>> = { sbx: "shell", boat: "small" };
 
 /** Where sandboxes may run and what they may cost, for each server that has them. */
 export function SandboxSettings() {
@@ -94,7 +100,12 @@ function AdministeredSandboxes({
     computeEnvironment.inventory(environmentId),
   );
   const budget = inventory?.budget;
-  const { revision: _, createWithoutAsking: __, ...limits } = budget?.policy ?? {};
+  const {
+    revision: _,
+    createWithoutAsking: __,
+    startInSandbox: ___,
+    ...limits
+  } = budget?.policy ?? {};
   return (
     <FoldedSettingsSection
       id={id}
@@ -114,6 +125,7 @@ function AdministeredSandboxes({
             environmentId={environmentId}
             adapters={inventory.adapters}
             budget={budget ?? null}
+            inUse={inventory.inUse}
           />
           <CreateWithoutAsking
             environmentId={environmentId}
@@ -180,6 +192,7 @@ function SandboxHosts({
                           expectedRevision: adapter?.revision ?? 0,
                           environmentId: host,
                           provider,
+                          instanceId: ComputeProviderInstanceId.make(provider),
                           enabled,
                         },
                       }),
@@ -204,10 +217,12 @@ function BudgetForm({
   environmentId,
   adapters,
   budget,
+  inUse,
 }: {
   readonly environmentId: EnvironmentId;
   readonly adapters: readonly ComputeAdapter[];
   readonly budget: ComputeBudget | null;
+  readonly inUse: ComputeInventory["inUse"];
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -226,6 +241,7 @@ function BudgetForm({
       ? `${computeProviderName(adapter.provider, m)} · ${hostName(adapter.environmentId)}`
       : adapterId;
   };
+  const room = policy === null ? null : computeSandboxesLeft(policy.quota, inUse);
   const setRate = (key: string, change: { product?: string; hourly?: string }) =>
     setDraft((current) => ({
       ...current,
@@ -268,7 +284,7 @@ function BudgetForm({
       </div>
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-3 font-medium">
-          <T>One sandbox at most</T>
+          <T>All sandboxes together</T>
         </legend>
         <div className="grid grid-cols-3 gap-3">
           <Amount
@@ -287,11 +303,26 @@ function BudgetForm({
             onChange={(disk) => setDraft((current) => ({ ...current, disk }))}
           />
         </div>
-        <DurationField
-          value={draft.maxTtlSeconds}
-          onChange={(maxTtlSeconds) => setDraft((current) => ({ ...current, maxTtlSeconds }))}
-        />
+        <p className="text-muted-foreground text-xs">
+          {gt`In use now: ${{ resources: computeResourcesLabel(inUse, m) }}.`}
+          {room === null ? null : (
+            <>
+              {" "}
+              {gt`${plural(
+                { room },
+                {
+                  one: part`Room for ${{ room }} more of 2 CPU and 4 GB, the size a new thread gets.`,
+                  other: part`Room for ${{ room }} more of 2 CPU and 4 GB, the size a new thread gets.`,
+                },
+              )}`}
+            </>
+          )}
+        </p>
       </fieldset>
+      <DurationField
+        value={draft.maxTtlSeconds}
+        onChange={(maxTtlSeconds) => setDraft((current) => ({ ...current, maxTtlSeconds }))}
+      />
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-3 font-medium">
           <T>Prices for new sandboxes, $ an hour</T>
@@ -342,7 +373,7 @@ function BudgetForm({
                 ...current,
                 rates: [
                   ...current.rates,
-                  { key: randomUUID(), adapterId, product: FIRST_PRODUCT[provider], hourly: "" },
+                  { key: randomUUID(), adapterId, product: FIRST_PRODUCT[provider] ?? "", hourly: "" },
                 ],
               }))
             }
@@ -386,6 +417,24 @@ function CreateWithoutAsking({
   if (creating.length === 0) return null;
   const allowed = policy?.createWithoutAsking ?? [];
   const ended = policy !== null && policy.endsAtMs <= now;
+  const covered =
+    !ended &&
+    creating.some(
+      ({ adapterId }) =>
+        allowed.includes(adapterId) && policy?.rates.some((rate) => rate.adapterId === adapterId),
+    );
+  const change = (next: Pick<ComputeBudgetPolicy, "createWithoutAsking" | "startInSandbox">) => {
+    if (policy === null) return;
+    void send(
+      save({
+        environmentId,
+        input: {
+          expectedRevision: policy.revision,
+          policy: { ...policy, revision: policy.revision + 1, ...next },
+        },
+      }),
+    );
+  };
   return (
     <fieldset className="flex max-w-xl flex-col gap-3 px-3 py-3 text-sm sm:px-4">
       <legend className="mb-1 font-medium">
@@ -418,28 +467,35 @@ function CreateWithoutAsking({
               size="sm"
               checked={on}
               disabled={policy === null || ended || pending || (!priced && !on)}
-              onCheckedChange={(next) => {
-                if (policy === null) return;
-                void send(
-                  save({
-                    environmentId,
-                    input: {
-                      expectedRevision: policy.revision,
-                      policy: {
-                        ...policy,
-                        revision: policy.revision + 1,
-                        createWithoutAsking: next
-                          ? [...allowed, adapterId]
-                          : allowed.filter((id) => id !== adapterId),
-                      },
-                    },
-                  }),
-                );
-              }}
+              onCheckedChange={(next) =>
+                change({
+                  createWithoutAsking: next
+                    ? [...allowed, adapterId]
+                    : allowed.filter((id) => id !== adapterId),
+                })
+              }
             />
           </label>
         );
       })}
+      <label className="flex items-center gap-4 border-t pt-3">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-medium">
+            <T>Start new threads in a sandbox</T>
+          </span>
+          <span className="text-muted-foreground text-xs">
+            {covered
+              ? gt`Each thread you start gets its own, and you can pick another workspace for it.`
+              : gt`Turn on a provider above first.`}
+          </span>
+        </span>
+        <Switch
+          size="sm"
+          checked={covered && policy?.startInSandbox !== false}
+          disabled={!covered || pending}
+          onCheckedChange={(startInSandbox) => change({ startInSandbox })}
+        />
+      </label>
       {error ? (
         <p role="alert" className="text-destructive">
           {error}

@@ -31,7 +31,8 @@ import {
   useSandboxHostName,
   useSandboxSettingsId,
 } from "~/state/compute";
-import { useServerConfigs, useThreadShell } from "~/state/entities";
+import { useThreadShell } from "~/state/entities";
+import { useEnvironmentProviders } from "~/state/environments";
 import { useEnvironmentQueryData } from "~/state/query";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import {
@@ -152,9 +153,9 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
   const settingsId = useSandboxSettingsId(environmentId);
   const threadRef: ScopedThreadRef = { environmentId, threadId: snapshot.threadId };
   const shell = useThreadShell(threadRef);
-  const provider = useServerConfigs()
+  const provider = useEnvironmentProviders()
     .get(environmentId)
-    ?.providers.find(({ instanceId }) => instanceId === shell?.modelSelection.instanceId);
+    ?.find(({ instanceId }) => instanceId === shell?.modelSelection.instanceId);
   const { title, line, command, fix, canRetry } = sandboxStartCopy(
     { ...snapshot, sandbox },
     {

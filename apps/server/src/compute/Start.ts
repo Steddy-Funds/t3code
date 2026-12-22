@@ -56,6 +56,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_repository: "A sandbox needs a Git repository.",
   no_commit: "A sandbox needs a first commit.",
   submodules: "A project with submodules can't be copied to a sandbox.",
+  repositories: "A sandbox gets one repository, and this project has several.",
   subfolder: "Only a repository's top folder can go into a sandbox yet.",
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",

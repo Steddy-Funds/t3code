@@ -78,7 +78,7 @@ import {
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { latestExecutedRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveModelFavoriteSlug } from "@t3tools/shared/serverSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -2811,8 +2811,9 @@ const make = Effect.gen(function* () {
       return;
     if (yield* compute.bound(threadId).pipe(Effect.orElseSucceed(() => false))) return;
     const { runs } = yield* loadThreadRecords(threadId, ["runs"]);
-    // Its sandbox is still being made.
-    if (runs.at(-1)?.place === "sandbox") return;
+    // Its sandbox is still being made. A run keeps its place after that.
+    const latest = latestExecutedRun(runs);
+    if (latest?.status === "preparing" && latest.place === "sandbox") return;
     if (answers) {
       const { messages } = yield* threadManagement
         .getThreadRecords(caller, ["messages"], { messageRoles: ["user"] })
@@ -2821,6 +2822,16 @@ const make = Effect.gen(function* () {
     }
     return yield* machineRefused(what);
   });
+
+  const requireReachableTask = (
+    scope: McpInvocationScope,
+    { threadId, place }: Pick<ScheduledTask, "threadId" | "place">,
+  ) =>
+    threadId !== null
+      ? requireReachable(scope, threadId, "That task's thread", false)
+      : place === "sandbox" || mayUseMachine(scope, scope.environmentId)
+        ? Effect.void
+        : machineRefused("That task");
 
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
@@ -2975,12 +2986,9 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
-        // Its next run does what this thread says now, so that run may not leave the sandbox.
-        if (threadId !== null) {
-          yield* requireReachable(scope, threadId, "That task's thread", false);
-        } else if (place !== "sandbox" && !mayUseMachine(scope, scope.environmentId)) {
-          return yield* machineRefused("That task");
-        }
+        // Neither a task of the machine nor one that would run there is this thread's to change.
+        yield* requireReachableTask(scope, existing);
+        yield* requireReachableTask(scope, { threadId, place });
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
           (threadId === null) === (existing.threadId === null)
@@ -3030,6 +3038,7 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        yield* requireReachableTask(scope, existing);
         yield* scheduledTasks
           .delete({ id: existing.id })
           .pipe(

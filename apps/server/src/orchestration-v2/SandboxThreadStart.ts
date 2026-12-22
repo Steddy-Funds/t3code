@@ -163,7 +163,10 @@ export const make = Effect.gen(function* () {
       providerInstanceId: modelSelection.instanceId,
     }).pipe(
       Effect.tapError((cause) => Effect.logWarning("Could not read the sandbox default", cause)),
-      Effect.orElseSucceed(() => null),
+      Effect.orElseSucceed((): ComputeThreadStart => ({
+        default: "sandbox",
+        problem: { reason: "other" },
+      })),
     );
     if (start?.default !== "sandbox") return machine;
     return start.problem

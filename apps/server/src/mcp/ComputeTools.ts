@@ -67,8 +67,9 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
       return yield* failure("stale_binding");
     const authority = yield* service.authority(caller, { threadId });
     if (!authority.own || !isFull(authority)) return { compute: "bound" };
+    // Work there can run anything, so the right to read a folder is not enough.
     const machines = authority.grants.flatMap(({ scope }) =>
-      scope.kind === "raw" ? [scope.target.environmentId] : [],
+      scope.kind === "raw" && scope.operations.includes("exec") ? [scope.target.environmentId] : [],
     );
     return { compute: "bound_root", machines };
   }

@@ -94,7 +94,6 @@ export const liveTarget = Effect.fn("ComputeController.liveTarget")(function* (
   const now = yield* Clock.currentTimeMillis;
   if (
     value.status !== "running" ||
-    !value.managed ||
     !value.channelReady ||
     (value.expiresAtMs !== null && value.expiresAtMs <= now)
   )

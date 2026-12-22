@@ -264,13 +264,7 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
     for (const { value: receipt } of yield* store.operations.provisions(now)) {
       const created = receipt.target;
       const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (
-        target &&
-        sameTarget(target, created) &&
-        target.managed &&
-        target.status === "running" &&
-        receipt.threadId
-      )
+      if (target && sameTarget(target, created) && target.status === "running" && receipt.threadId)
         yield* look(target, { ...receipt, threadId: receipt.threadId }, now);
     }
   }).pipe(

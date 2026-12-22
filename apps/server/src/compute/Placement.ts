@@ -149,7 +149,7 @@ function occupancy(observation: Observation, target: ComputeSandboxTarget) {
 export function inventoryView(observation: Observation): ComputeInventory {
   return {
     observedAtMs: observation.now,
-    items: observation.targets.filter((t) => t.managed).map((t) => occupancy(observation, t).item),
+    items: observation.targets.map((t) => occupancy(observation, t).item),
     adapters: observation.adapters,
     budget: observation.budget,
     inUse: observation.quotaUse,
@@ -259,7 +259,6 @@ function candidate(
   if (!scope || (exclusive && !operations.includes("lease"))) return failure("denied", "grant");
   if (
     target.status !== "running" ||
-    !target.managed ||
     !target.channelReady ||
     !isFresh(target, now) ||
     !observation.adapters.some(
@@ -277,7 +276,6 @@ function candidate(
   const eligible: ComputeEligibleTarget = {
     ...target,
     status: "running",
-    managed: true,
     channelReady: true,
     cost,
   };

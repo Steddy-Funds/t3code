@@ -119,7 +119,6 @@ function target(id: string, provider: ComputeProvider = "sbx"): ComputeSandboxTa
     name: id,
     product: "small",
     status: "running",
-    managed: true,
     channelReady: true,
     lastPingAtMs: now,
     expiresAtMs: null,
@@ -575,26 +574,24 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "replays the sanitized Mac inventory counts, four stopped and zero running, at cap zero",
-  () =>
-    Effect.gen(function* () {
-      const { service, calls } = yield* fixture(
-        Array.from({ length: 4 }, (_, index) => ({
-          ...target(String(index), "boat"),
-          status: "stopped",
-          channelReady: false,
-          lastPingAtMs: null,
-          sample: null,
-          cost: { kind: "unknown" },
-        })),
-      );
-      assert.lengthOf((yield* service.inventory(admin)).items, 4);
-      assert.deepEqual(yield* service.list(owner, { threadId }), []);
-      for (let i = 0; i < 2; i++)
-        assert.equal((yield* service.place(owner, request).pipe(Effect.flip)).code, "no_capacity");
-      assert.deepEqual([...new Set(calls)], ["inventory"]);
-    }).pipe(Effect.provide(layer)),
+it.effect("lists stopped sandboxes and never places a thread in one", () =>
+  Effect.gen(function* () {
+    const { service, calls } = yield* fixture(
+      Array.from({ length: 4 }, (_, index) => ({
+        ...target(String(index), "boat"),
+        status: "stopped",
+        channelReady: false,
+        lastPingAtMs: null,
+        sample: null,
+        cost: { kind: "unknown" },
+      })),
+    );
+    assert.lengthOf((yield* service.inventory(admin)).items, 4);
+    assert.deepEqual(yield* service.list(owner, { threadId }), []);
+    for (let i = 0; i < 2; i++)
+      assert.equal((yield* service.place(owner, request).pipe(Effect.flip)).code, "no_capacity");
+    assert.deepEqual([...new Set(calls)], ["inventory"]);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -1109,9 +1106,6 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     yield* service.setBudget(admin, budget);
     state.hourlyMicros = 1;
     state.skills = { repository: "example.test/skills", commit: "c".repeat(40), selection: ["a"] };
-    // A listing during the create shows the sandbox before the provider's answer names it as ours.
-    state.targets = [{ ...target("created"), managed: false, cost: { kind: "unknown" } }];
-    state.whileCreating = service.list(owner, { threadId }).pipe(Effect.ignore);
     const created = yield* service.create(owner, create);
     state.targets = [created];
     yield* service.setBudget(admin, nextBudget);

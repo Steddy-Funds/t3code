@@ -268,7 +268,6 @@ export function capacity(
     if (
       target.product !== product ||
       target.adapterId !== adapter.adapterId ||
-      !target.managed ||
       expiresAtMs === null ||
       expiresAtMs > validUntilMs
     )
@@ -520,7 +519,6 @@ export function capacity(
         );
         if (
           value.generation !== target.generation ||
-          !value.managed ||
           (value.status !== "running" && value.status !== "starting")
         )
           return yield* failure("unavailable", "generation");

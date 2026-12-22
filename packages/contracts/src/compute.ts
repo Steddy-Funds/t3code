@@ -288,7 +288,6 @@ export const ComputeSandboxTarget = Schema.Struct({
   channelReady: Schema.Boolean,
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
-  managed: Schema.Boolean,
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
@@ -306,7 +305,6 @@ export function computeReuseIsIncluded(
   const { cost } = target;
   const until = nowMs + ttlSeconds * 1000;
   return (
-    target.managed &&
     target.status === "running" &&
     target.channelReady &&
     cost.kind === "included" &&
@@ -687,7 +685,6 @@ export type ComputeInventory = typeof ComputeInventory.Type;
 export const ComputeEligibleTarget = Schema.Struct({
   ...ComputeSandboxTarget.fields,
   status: Schema.Literal("running"),
-  managed: Schema.Literal(true),
   channelReady: Schema.Literal(true),
   sample: ComputeSample,
   lastPingAtMs: NonNegativeInt,

@@ -254,8 +254,7 @@ const make = Effect.gen(function* () {
       return yield* failure("denied", "roots");
     if (scope.kind === "sandbox") {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
-      if (!target.managed || target.status === "deleted")
-        return yield* failure("denied", "generation");
+      if (target.status === "deleted") return yield* failure("denied", "generation");
       return scope;
     }
     if (!(yield* mayHoldRaw(thread))) return yield* failure("denied", "permission");

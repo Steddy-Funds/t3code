@@ -10,6 +10,7 @@ import { assert, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
   ComputeOperationId,
+  ComputeTargetId,
   EnvironmentId,
   type ComputeFailure,
   type ComputeProvider,
@@ -221,7 +222,7 @@ const failed = <A, R>(effect: Effect.Effect<A, ComputeFailure, R>) =>
   Effect.flip(effect).pipe(Effect.map(({ code, reason }) => ({ code, reason: reason ?? null })));
 
 it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
-  it.effect("lists four stopped Boats and never starts one, also after a restart", () =>
+  it.effect("lists no Boat it did not make and never starts one, also after a restart", () =>
     Effect.gen(function* () {
       const { start, write, calls } = yield* host();
       const states = ["stopped", "STOPPED", "cancelled", "stopped"];
@@ -235,20 +236,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
         assert.deepEqual(route.adapter.capabilities, ["inventory", "channel", "create", "stop"]);
-        const targets = yield* drivers.inventory(route);
-        assert.equal(targets.length, 4);
-        for (const target of targets) {
-          assert.deepInclude(target, {
-            status: "stopped",
-            managed: false,
-            channelReady: false,
-            sample: null,
-            cost: { kind: "unknown" },
-          });
-          assert.equal((yield* failed(drivers.channel(route, target))).code, "denied");
-          assert.equal((yield* failed(drivers.stop(route, target))).code, "denied");
-        }
-        assert.notInclude(JSON.stringify(targets), KEY);
+        assert.deepEqual(yield* drivers.inventory(route), []);
       }
       const all = yield* calls;
       assert.equal(all.length, 2);
@@ -269,7 +257,6 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           resourceId: "sb-new",
           generation: 1,
           product: "shell",
-          managed: true,
           channelReady: false,
         });
         assert(target.expiresAtMs !== null && target.expiresAtMs <= input.validUntilMs);
@@ -283,12 +270,12 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         yield* called(`sbx --no-input stop ${target.name} --json`);
         const before = (yield* calls).length;
         const [stopped] = yield* drivers.inventory(route);
-        assert.deepInclude(stopped, { status: "stopped", managed: true, connection: "lost" });
+        assert.deepInclude(stopped, { status: "stopped", connection: "lost" });
         assert.equal((yield* failed(drivers.channel(route, target))).reason, "generation");
 
         const restarted = yield* start;
         const [known] = yield* restarted.inventory(route);
-        assert.deepInclude(known, { targetId: target.targetId, generation: 1, managed: true });
+        assert.deepInclude(known, { targetId: target.targetId, generation: 1 });
         assert.equal((yield* failed(restarted.channel(route, target))).reason, "generation");
         for (const call of (yield* calls).slice(before)) assert.match(call, READ_ONLY);
       }),
@@ -401,7 +388,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.equal(count(calls, `sbx --no-input stop ${target.name} --json`), at === 2 ? 1 : 0);
         yield* write("sbx.json", [row]);
         const [found] = yield* drivers.inventory(route);
-        assert.deepInclude(found, { status: "running", managed: true, connection: "lost" });
+        assert.deepInclude(found, { status: "running", connection: "lost" });
       }
     }),
   );
@@ -450,8 +437,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
       const row = { id: "sb-new", name: target.name, status: "running" };
       yield* write("sbx.json", [{ ...row, created_at: "2026-12-21T23:00:00Z" }]);
-      const [reused] = yield* drivers.inventory(route);
-      assert.deepInclude(reused, { targetId: target.targetId, generation: 2, managed: false });
+      assert.deepEqual(yield* drivers.inventory(route), []);
     }),
   );
 
@@ -478,22 +464,19 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     Effect.gen(function* () {
       const { start, calls, called, write } = yield* host();
       yield* write("lost", "");
-      const found = yield* Effect.gen(function* () {
+      const name = yield* Effect.gen(function* () {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "sbx");
         const input = yield* provision("sbx", { ttlSeconds: 1 });
         const lost = yield* failed(drivers.create(route, input));
         assert.deepEqual(lost, { code: "outcome_unknown", reason: "provider" });
-        const [row] = yield* drivers.inventory(route);
-        assert.deepInclude(row, { managed: false, channelReady: false, cost: { kind: "unknown" } });
-        assert(row);
-        assert.equal((yield* failed(drivers.stop(route, row))).code, "denied");
-        yield* called(`sbx --no-input stop ${row.name} --json`);
-        return row;
+        assert.deepEqual(yield* drivers.inventory(route), []);
+        const name = sandboxName(input.operationId);
+        yield* called(`sbx --no-input stop ${name} --json`);
+        return name;
       }).pipe(Effect.scoped);
-      const { name, resourceId: id } = found;
       const other = { id: "sb-other", name: `${name}0`, status: "running" };
-      yield* write("sbx.json", [other, { id, name, status: "running" }]);
+      yield* write("sbx.json", [other, { id: "sb-new", name, status: "running" }]);
       const before = (yield* calls).length;
       yield* start;
       yield* called(`sbx --no-input stop ${name} --json`, before);
@@ -521,7 +504,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         [drivers.recover(route, input), drivers.recover(route, input)],
         { concurrency: 2 },
       );
-      assert.deepInclude(target, { resourceId: "sb-new", generation: 1, managed: true });
+      assert.deepInclude(target, { resourceId: "sb-new", generation: 1 });
       assert.deepEqual(ref(again), ref(target));
       assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
       yield* write("refuse", "");
@@ -547,10 +530,10 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         yield* list.write(contents);
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "sbx");
-        const [found] = yield* drivers.inventory(route);
-        assert.deepInclude(found, { status: "running", managed: false, expiresAtMs: null });
-        assert(found);
         const refused = { code: "unsupported_surface", reason: "storage" } as const;
+        // An empty list would say that the sandboxes of all threads are gone.
+        assert.deepEqual(yield* failed(drivers.inventory(route)), refused);
+        const found = { targetId: ComputeTargetId.make("sb-old"), generation: 1 };
         const input = yield* provision("sbx");
         assert.deepEqual(yield* failed(drivers.create(route, input)), refused);
         assert.deepEqual(yield* failed(drivers.stop(route, found)), refused);
@@ -594,10 +577,20 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const sbx = yield* routeTo(drivers, "sbx");
       const boat = yield* routeTo(drivers, "boat");
       const refused = { code: "unavailable", reason: "protocol" } as const;
-      const row = { id: "sb-1", name: "a", status: "Running" };
-      yield* write("sbx.json", [row, { ...row, id: "sb-2", status: "hibernating" }]);
-      const statuses = (yield* drivers.inventory(sbx)).map((target) => target.status);
-      assert.deepEqual(statuses, ["running", "unknown"]);
+      yield* write("asleep", "");
+      const { name } = yield* drivers.create(sbx, yield* provision("sbx"));
+      const row = { id: "sb-new", name, status: "Running", created_at: "2026-12-21T22:00:00Z" };
+      for (const [status, shown] of [
+        ["Running", "running"],
+        ["hibernating", "unknown"],
+      ]) {
+        yield* write("sbx.json", [
+          { ...row, status },
+          { ...row, id: "sb-other" },
+        ]);
+        const statuses = (yield* drivers.inventory(sbx)).map((target) => target.status);
+        assert.deepEqual(statuses, [shown]);
+      }
       for (const bad of [{ sandboxes: [row] }, [{ name: "a", status: "running" }], [row, row]]) {
         yield* write("sbx.json", bad);
         assert.deepEqual(yield* failed(drivers.inventory(sbx)), refused);
@@ -622,7 +615,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const route = yield* routeTo(drivers, "boat");
       const input = yield* provision("boat");
       const target = yield* drivers.create(route, input);
-      assert.deepInclude(target, { status: "starting", managed: true, channelReady: false });
+      assert.deepInclude(target, { status: "starting", channelReady: false });
       assert.deepInclude(target.cost, { kind: "metered", rateRevision: 3, hourlyMicros: 36_000 });
       const all = yield* calls;
       const create = all.filter((call) => call.includes(" new "));
@@ -638,7 +631,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* drivers.stop(route, target);
       yield* called("boat --no-update --json stop bx_aaaaaaa2");
       const [stopped] = yield* drivers.inventory(route);
-      assert.deepInclude(stopped, { status: "stopping", managed: true });
+      assert.deepInclude(stopped, { status: "stopping" });
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
     }),
   );
@@ -650,7 +643,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "boat");
       const target = yield* drivers.create(route, yield* provision("boat"));
-      assert.deepInclude(target, { resourceId: "bx_aaaaaaa2", managed: true });
+      assert.deepInclude(target, { resourceId: "bx_aaaaaaa2" });
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
     }),
   );

@@ -61,7 +61,6 @@ const metered: ComputeSandboxTarget = {
   name: "name",
   status: "running",
   channelReady: true,
-  managed: true,
   lastPingAtMs: null,
   expiresAtMs: null,
   sample: null,

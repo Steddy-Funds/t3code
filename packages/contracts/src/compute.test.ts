@@ -37,7 +37,6 @@ const worker: ComputeSandboxTarget = {
   name: "test",
   status: "running",
   channelReady: true,
-  managed: true,
   lastPingAtMs: 1000,
   expiresAtMs: 22000,
   sample: { sampledAtMs: 1000, receivedAtMs: 1000, total: resources, available: resources },

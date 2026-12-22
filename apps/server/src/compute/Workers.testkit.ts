@@ -143,7 +143,6 @@ export const makeWorkers = Effect.gen(function* () {
       name: target.targetId,
       product: "small",
       status: "running",
-      managed: true,
       channelReady: !state.down.has(target.targetId),
       lastPingAtMs: now,
       expiresAtMs: null,

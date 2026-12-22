@@ -634,7 +634,7 @@ export const RETURN_FROM_SANDBOX_FIRST = msg(
   "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
 );
 
-/** Sandboxes an administrator could still approve: running, managed and reporting. */
+/** Sandboxes an administrator could still approve: running and reporting. */
 export function grantableTargets(
   inventory: ComputeInventory | null,
   granted: readonly ComputeTargetRef[],
@@ -642,7 +642,6 @@ export function grantableTargets(
   return (inventory?.items ?? []).filter(
     ({ target, stale }) =>
       !stale &&
-      target.managed &&
       target.status === "running" &&
       !granted.some((other) => sameComputeTarget(other, target)),
   );

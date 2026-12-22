@@ -220,7 +220,6 @@ function startingTargets(
   if (created && !known.some((target) => sameComputeTarget(target, created))) known.push(created);
   return known.filter(
     (target) =>
-      target.managed &&
       (target.status === "starting" ||
         (target.status === "running" && target.lastPingAtMs === null)) &&
       !ready.some((option) => sameComputeTarget(option.target, target)),

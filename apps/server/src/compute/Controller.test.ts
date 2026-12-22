@@ -2235,7 +2235,7 @@ const hourly = {
 };
 const anHour = { ...create, ttlSeconds: 3600, maxCostMicros: 36_000 };
 
-it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as const)(
+it.effect.each(["stopped", "missing", "no answer", "restarted", "never listed"] as const)(
   "counts only the time that a sandbox ran, once the provider shows its end: %s",
   (how) =>
     Effect.gen(function* () {
@@ -2271,7 +2271,9 @@ it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as 
       const second = { ...anHour, clientRequestId: "second" };
       assert.equal((yield* service.create(owner, second).pipe(Effect.flip)).reason, "cap");
       if (how === "restarted") yield* recoverPreparations(store);
-      if (how === "never listed") {
+      if (how === "missing" || how === "never listed") {
+        // Another account's listing succeeds and shows none of these, although they may run.
+        if (how === "missing") Object.assign(state, { unlisted: false, targets: [] });
         yield* TestClock.setTime(now + 3_599_999);
         yield* reconcile(ports);
         assert.deepEqual(yield* spent, whole);
@@ -2283,7 +2285,7 @@ it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as 
 
       yield* TestClock.setTime(now + 300_001);
       state.unlisted = false;
-      state.targets = how === "gone" ? [] : [{ ...created, status: "stopped" }];
+      state.targets = [{ ...created, status: "stopped" }];
       yield* reconcile(ports);
       // 301 seconds: one that has begun counts as a whole one.
       assert.deepEqual(yield* spent, [0, 3010, 3010]);

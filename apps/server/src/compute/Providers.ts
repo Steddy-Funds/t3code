@@ -376,8 +376,7 @@ export function providers(
         const gone = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
           const running = yield* runningAt(existing.value.adapterId, gone);
-          if (running.count > 0 || (yield* isUnsettled(existing.value.adapterId)))
-            return yield* isRunning(running);
+          if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
       }

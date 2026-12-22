@@ -4,13 +4,16 @@ import {
   type EnvironmentId,
   type PreviewRuntime,
   type PreviewSessionSnapshot,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { msg } from "gt-react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";
 import { isPreviewSupportedInRuntime } from "~/previewStateStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readThreadSandboxed, useThreadSandboxed } from "~/state/compute";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   readEnvironmentSupportsServerBrowser,
@@ -30,7 +33,10 @@ const desktopLoadsLoopbackAtom = Atom.family((environmentId: EnvironmentId) =>
   }).pipe(Atom.withLabel(`preview:desktop-loads-loopback:${environmentId}`)),
 );
 
-export function previewRuntimeFor(environmentId: EnvironmentId): PreviewRuntime | undefined {
+export function previewRuntimeFor(threadRef: ScopedThreadRef): PreviewRuntime | undefined {
+  const { environmentId } = threadRef;
+  // The environment's own browser can't reach into a sandbox. The desktop's tunnel can.
+  if (isPreviewSupportedInRuntime() && readThreadSandboxed(threadRef)) return undefined;
   if (!readEnvironmentSupportsServerBrowser(environmentId)) return undefined;
   // Without its tunnel, another environment's tabs stream from it, as on the web.
   if (
@@ -48,9 +54,10 @@ export function alternatePreviewRuntime(
   primaryEnvironmentId: EnvironmentId | null,
   serverBrowser: boolean,
   desktopLoadsLoopback: boolean,
-  snapshot: Pick<PreviewSessionSnapshot, "runtime"> | null | undefined,
+  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "sandboxed"> | null | undefined,
 ): PreviewRuntime | null {
-  if (!snapshot || !serverBrowser || !isPreviewSupportedInRuntime()) return null;
+  if (!snapshot || snapshot.sandboxed || !serverBrowser || !isPreviewSupportedInRuntime())
+    return null;
   if (environmentId === primaryEnvironmentId) return null;
   if (snapshot.runtime === "server") return desktopLoadsLoopback ? "desktop" : null;
   return "server";
@@ -60,13 +67,23 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
   return useAtomValue(desktopLoadsLoopbackAtom(environmentId));
 }
 
-export function isPreviewAvailableFor(environmentId: EnvironmentId): boolean {
-  return isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId);
+export const SANDBOX_BROWSER_HINT = msg(
+  "While this thread is in a sandbox, its browser works only in the desktop and mobile apps.",
+);
+
+/** The environment's own browser never opens a page for a thread in a sandbox. */
+export function isPreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
+  return (
+    isPreviewSupportedInRuntime() ||
+    (readEnvironmentSupportsServerBrowser(threadRef.environmentId) &&
+      !readThreadSandboxed(threadRef))
+  );
 }
 
-export function usePreviewAvailable(environmentId: EnvironmentId | null): boolean {
-  const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
-  return isPreviewSupportedInRuntime() || serverBrowser;
+export function usePreviewAvailable(threadRef: ScopedThreadRef | null): boolean {
+  const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef?.environmentId ?? null);
+  const sandboxed = useThreadSandboxed(threadRef);
+  return isPreviewSupportedInRuntime() || (serverBrowser && !sandboxed);
 }
 
 export function rendersServerTabNatively(

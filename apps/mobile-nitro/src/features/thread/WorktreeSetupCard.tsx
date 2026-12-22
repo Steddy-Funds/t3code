@@ -5,6 +5,7 @@ import {
   worktreeSetupAgentStarted,
 } from "@t3tools/client-runtime/worktree-setup";
 import {
+  type ComputeStartPlace,
   type EnvironmentId,
   type ThreadId,
   WORKTREE_SETUP_STAGE_ORDER,
@@ -36,6 +37,9 @@ export interface WorktreeSetupCardProps {
   readonly turnStarted: boolean;
   readonly onCancel: () => void;
   readonly onWorkLocally: (() => void) | null;
+  readonly environmentId: EnvironmentId;
+  /** Only for a sandbox: starts its message again, there or on the machine. */
+  readonly onStartAgain: ((place?: ComputeStartPlace) => Promise<unknown>) | null;
 }
 
 const NO_SETUP = Atom.make(AsyncResult.initial<WorktreeSetupSnapshot | null>());
@@ -48,6 +52,7 @@ export function useWorktreeSetup(input: {
   readonly hasWorktree: boolean;
   readonly retryablePreparation: boolean;
   readonly runs: Parameters<typeof resolveVisibleWorktreeSetup>[0]["runs"];
+  readonly recorded: WorktreeSetupSnapshot | null;
   readonly userMessages: Parameters<typeof resolveVisibleWorktreeSetup>[0]["userMessages"];
 }) {
   const key = JSON.stringify([input.environmentId, input.threadId]);
@@ -78,14 +83,14 @@ export function useWorktreeSetup(input: {
     snapshot,
     visible: resolveVisibleWorktreeSetup({
       live: snapshot,
-      recorded: null,
+      recorded: input.recorded,
       runs: input.runs,
       userMessages: input.userMessages,
     }),
   };
 }
 
-function Elapsed({
+export function SetupElapsed({
   startedAt,
   endedAt,
   live,
@@ -137,7 +142,11 @@ const stageIcons: Record<WorktreeSetupStage["status"], string> = {
 
 /** True once the agent has the turn; the turn's fold row then carries the setup instead of the card. */
 export function worktreeSetupHandedOff(props: WorktreeSetupCardProps): boolean {
-  return props.turnStarted && worktreeSetupAgentStarted(props.snapshot);
+  return (
+    props.snapshot.sandbox === undefined &&
+    props.turnStarted &&
+    worktreeSetupAgentStarted(props.snapshot)
+  );
 }
 
 // Native details sheet for worktree setup, surviving card-to-chip transitions.
@@ -245,7 +254,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
           color={failed ? theme.danger : running ? theme.muted : theme.secondary}
           running={running}
         />
-        <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
+        <SetupElapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
         <Pressable
           onPress={() => openWorktreeSetupDetails(props)}
           layout={{
@@ -353,7 +362,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       >
         {label}
       </Text>
-      <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
+      <SetupElapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
       <Icon name="chevron.right" size={10} color={theme.iconMuted} />
     </Pressable>
   );
@@ -463,19 +472,22 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
   );
 }
 
-function StageRow(props: {
+export function StageRow(props: {
   readonly stage: WorktreeSetupStage;
+  /** Instead of the worktree stage's own name. */
+  readonly name?: string;
   readonly scriptName: string | null;
   readonly setupEndedAt: string | null;
   readonly compact?: boolean;
 }) {
-  const { stage, scriptName, setupEndedAt, compact = false } = props;
+  const { stage, name, scriptName, setupEndedAt, compact = false } = props;
   const theme = useTheme();
   const m = useMessages();
   const label =
-    stage.id === "setup-script"
+    name ??
+    (stage.id === "setup-script"
       ? (scriptName ?? m(stageLabels[stage.id]))
-      : m(stageLabels[stage.id]);
+      : m(stageLabels[stage.id]));
   const detail =
     stage.status === "pending"
       ? null
@@ -535,7 +547,7 @@ function StageRow(props: {
         </Text>
       ) : null}
       {stage.status !== "pending" && stage.status !== "skipped" ? (
-        <Elapsed
+        <SetupElapsed
           startedAt={stage.startedAt}
           endedAt={stage.endedAt ?? setupEndedAt}
           live={stage.status === "running"}
@@ -586,7 +598,7 @@ const SETUP_LABEL_SLOT = { flex: 1, flexDirection: "row", minWidth: 0 } as const
 const SHRINK = { flexShrink: 1 } as const;
 
 /** A setup label; while running it shimmers like apps/mobile's ShimmeringWorkContent. */
-function SetupLabel(props: {
+export function SetupLabel(props: {
   readonly label: string;
   readonly color: string;
   readonly running: boolean;

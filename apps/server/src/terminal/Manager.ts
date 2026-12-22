@@ -18,6 +18,7 @@ import {
   TerminalCwdNotFoundError,
   TerminalCwdStatError,
   TerminalError,
+  type TerminalComputeError,
   TerminalHistoryError,
   TerminalNotRunningError,
   TerminalProcessChangedError,
@@ -96,6 +97,13 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import {
+  type ComputeTerminalTarget,
+  isComputePty,
+  openComputeTerminal,
+  resolveComputeTerminal,
+} from "./ComputeTerminal.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 
@@ -139,6 +147,8 @@ const STEADY_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 5;
 const DEFAULT_PROCESS_KILL_GRACE_MS = 1_000;
 const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 128;
 const MAX_PENDING_TERMINAL_METADATA_CHANGES = 256;
+// Lets a client that reconnects after a server restart say its terminal was on a sandbox.
+const COMPUTE_GENERATION = "sandbox:";
 const DEFAULT_OPEN_COLS = 120;
 const DEFAULT_OPEN_ROWS = 30;
 // The tmux/screen/Zellij keys name the multiplexer pane that launched the server,
@@ -332,6 +342,7 @@ interface TerminalStartInput {
   readonly worktreePath?: string | null;
   readonly cols: number;
   readonly rows: number;
+  readonly compute: ComputeTerminalTarget | null;
 }
 
 interface TerminalOutputDeltaEntry {
@@ -372,6 +383,8 @@ interface TerminalSessionState {
   rows: number;
   process: PtyAdapter.PtyProcess | null;
   shell: string | null;
+  /** The sandbox workspace this session belongs to, or `null` for this host. */
+  computeKey: string | null;
   unsubscribeData: (() => void) | null;
   unsubscribeExit: (() => void) | null;
   releaseRoot: (() => void) | null;
@@ -427,6 +440,7 @@ type DrainProcessEventAction =
       sequence: number;
       exitCode: number | null;
       exitSignal: number | null;
+      message: string | undefined;
     };
 
 interface TerminalManagerState {
@@ -707,6 +721,9 @@ interface QuietTerminalSession {
   readonly processKey: string | null;
   readonly idleSnapshots: number;
 }
+
+const hasHostProcess = (session: TerminalSessionState): boolean =>
+  Number.isInteger(session.pid) && !isComputePty(session.process);
 
 function cleanupProcessHandles(session: TerminalSessionState): void {
   session.unsubscribeData?.();
@@ -2023,8 +2040,9 @@ function createTerminalSpawnEnv(
   );
 }
 
-interface LaunchEnvironmentUnset {
+interface TerminalLaunch {
   readonly unsetEnv?: ReadonlyArray<string>;
+  readonly compute: ComputeTerminalTarget | null;
 }
 
 function normalizedRuntimeEnv(
@@ -2215,25 +2233,30 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const baseEnv = options.env ?? process.env;
   const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
   const processRunner = yield* ProcessRunner.ProcessRunner;
-  const resolveLaunchInputEnvironment = Effect.fn("terminal.resolveLaunchInputEnvironment")(
-    function* <Input extends TerminalOpenInput | TerminalAttachInput>(
-      input: Input,
-    ): Effect.fn.Return<
-      Input & LaunchEnvironmentUnset,
-      TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
-    > {
-      if (input.providerInstanceId === undefined) return input;
-      const resolver = options.resolveProviderInstanceEnvironment;
-      if (resolver === undefined) {
-        return yield* new TerminalProviderInstanceNotFoundError({
-          providerInstanceId: ProviderInstanceId.make(input.providerInstanceId),
-        });
-      }
-      const { env, unset } = yield* resolver(input.providerInstanceId, input.env);
-      const resolved: Input = { ...input, env };
-      return Object.assign(resolved, { unsetEnv: unset });
-    },
-  );
+  const computeService = yield* ComputeService;
+  const resolveLaunch = Effect.fn("terminal.resolveLaunch")(function* <
+    Input extends TerminalOpenInput,
+  >(
+    input: Input,
+  ): Effect.fn.Return<
+    Input & TerminalLaunch,
+    TerminalComputeError | TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
+  > {
+    const compute = yield* resolveComputeTerminal(computeService, input);
+    if (compute) {
+      // The host's folders and environment mean nothing on the worker and stay here.
+      return { ...input, cwd: compute.cwd, worktreePath: null, env: undefined, compute };
+    }
+    if (input.providerInstanceId === undefined) return { ...input, compute };
+    const resolver = options.resolveProviderInstanceEnvironment;
+    if (resolver === undefined) {
+      return yield* new TerminalProviderInstanceNotFoundError({
+        providerInstanceId: ProviderInstanceId.make(input.providerInstanceId),
+      });
+    }
+    const { env, unset } = yield* resolver(input.providerInstanceId, input.env);
+    return { ...input, env, unsetEnv: unset, compute };
+  });
   // Share one process table per poll; per-terminal scans can exhaust PIDs on busy hosts.
   // Timed on success and failure so the poll loop can pace the next query.
   const posixPsCommand = platform === "win32" ? undefined : yield* resolvePosixPsCommand();
@@ -2379,9 +2402,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const managerId = NodeCrypto.randomUUID();
   const deltaByteLimit = Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES);
   let sessionGenerationCounter = 0;
-  const nextSessionGeneration = () => `${managerId}:${++sessionGenerationCounter}`;
+  const nextSessionGeneration = (computeKey: string | null) =>
+    `${computeKey === null ? "" : COMPUTE_GENERATION}${managerId}:${++sessionGenerationCounter}`;
   const resetSessionGeneration = (session: TerminalSessionState) => {
-    session.sessionGeneration = nextSessionGeneration();
+    session.sessionGeneration = nextSessionGeneration(session.computeKey);
     session.outputDeltas = [];
     session.outputDeltaHead = 0;
     session.outputDeltaBytes = 0;
@@ -2768,6 +2792,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
   ) {
+    if (isComputePty(process)) return yield* process.close;
     // Subscribe before SIGTERM to catch immediate exits; Effect.ensuring releases even on interruption, unlike JS finally.
     const exited = Deferred.makeUnsafe<void>();
     const unsubscribeExit = process.onExit(() => {
@@ -3284,7 +3309,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.pid = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
-        session.status = "exited";
+        const { message } = nextEvent.event;
+        session.status = message === undefined ? "exited" : "error";
+        session.startupError = message ?? null;
         session.pendingHistoryControlSequence = "";
         session.omittedQueries = [];
         session.pendingProcessEvents = [];
@@ -3306,6 +3333,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           sequence: eventStamp.sequence,
           exitCode: session.exitCode,
           exitSignal: session.exitSignal,
+          message,
         } as const;
       });
 
@@ -3333,14 +3361,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         threadId: action.threadId,
         terminalId: action.terminalId,
       });
-      yield* publishEvent({
-        type: "exited",
-        threadId: action.threadId,
-        terminalId: action.terminalId,
-        sequence: action.sequence,
-        exitCode: action.exitCode,
-        exitSignal: action.exitSignal,
-      });
+      const { threadId, terminalId, sequence, exitCode, exitSignal, message } = action;
+      yield* publishEvent(
+        message === undefined
+          ? { type: "exited", threadId, terminalId, sequence, exitCode, exitSignal }
+          : { type: "error", threadId, terminalId, sequence, message },
+      );
       yield* evictInactiveSessionsIfNeeded();
       return;
     }
@@ -3512,6 +3538,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.status = "starting";
       session.startupError = null;
       session.shell = null;
+      session.computeKey = input.compute?.key ?? null;
       session.cwd = input.cwd;
       session.worktreePath = input.worktreePath ?? null;
       session.cols = input.cols;
@@ -3534,63 +3561,81 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
-            // After the spawn env strips every inherited T3CODE_* key.
-            const terminalEnv = {
-              ...createTerminalSpawnEnv(
+            const spawnHost = Effect.gen(function* () {
+              const shellCandidates = yield* resolveShellCandidates(
+                shellResolver,
+                platform,
                 baseEnv,
-                session.runtimeEnv,
-                session.runtimeUnsetEnv,
-                platform,
-                yield* HostProcess.HomeDirectory,
-                session.threadId,
-                options.browserCommand,
-              ),
-              ...guard.env(),
-            };
-            // Append managed install directories so agent commands resolve without shadowing user/system tools.
-            if (
-              options.managedBinaryCacheDir !== undefined &&
-              options.managedBinaryToolsDir !== undefined
-            ) {
-              const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
-                cacheDir: options.managedBinaryCacheDir,
-                toolsDir: options.managedBinaryToolsDir,
-                platform,
-                architecture,
-              }).pipe(
+                session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+              ).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.provideService(Path.Path, path),
                 withShellPreparationTimeout,
-                Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
               );
-              if (managedDirectories.length > 0) {
-                const delimiter = platform === "win32" ? ";" : ":";
-                const pathKey =
-                  platform === "win32"
-                    ? (Object.keys(terminalEnv).find(
-                        (candidate) => candidate.toLowerCase() === "path",
-                      ) ?? "PATH")
-                    : "PATH";
-                const merged = mergePathEntries(
-                  terminalEnv[pathKey],
-                  managedDirectories.join(delimiter),
+              // After the spawn env strips every inherited T3CODE_* key.
+              const terminalEnv = {
+                ...createTerminalSpawnEnv(
+                  baseEnv,
+                  session.runtimeEnv,
+                  session.runtimeUnsetEnv,
                   platform,
+                  yield* HostProcess.HomeDirectory,
+                  session.threadId,
+                  options.browserCommand,
+                ),
+                ...guard.env(),
+              };
+              // Append managed install directories so agent commands resolve without shadowing user/system tools.
+              if (
+                options.managedBinaryCacheDir !== undefined &&
+                options.managedBinaryToolsDir !== undefined
+              ) {
+                const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
+                  cacheDir: options.managedBinaryCacheDir,
+                  toolsDir: options.managedBinaryToolsDir,
+                  platform,
+                  architecture,
+                }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                  withShellPreparationTimeout,
+                  Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
                 );
-                if (merged !== undefined) {
-                  terminalEnv[pathKey] = merged;
+                if (managedDirectories.length > 0) {
+                  const delimiter = platform === "win32" ? ";" : ":";
+                  const pathKey =
+                    platform === "win32"
+                      ? (Object.keys(terminalEnv).find(
+                          (candidate) => candidate.toLowerCase() === "path",
+                        ) ?? "PATH")
+                      : "PATH";
+                  const merged = mergePathEntries(
+                    terminalEnv[pathKey],
+                    managedDirectories.join(delimiter),
+                    platform,
+                  );
+                  if (merged !== undefined) {
+                    terminalEnv[pathKey] = merged;
+                  }
                 }
               }
-            }
-            const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
+              return yield* trySpawn(shellCandidates, terminalEnv, session);
+            });
+            const spawnResult = input.compute
+              ? {
+                  process: yield* openComputeTerminal({
+                    service: computeService,
+                    target: input.compute,
+                    threadId: session.threadId,
+                    cols: session.cols,
+                    rows: session.rows,
+                    scope: workerScope,
+                  }),
+                  // The worker runs a POSIX login shell.
+                  shell: "sh",
+                  shellLabel: "sandbox",
+                  cgroup: undefined,
+                }
+              : yield* spawnHost;
             ptyProcess = spawnResult.process;
             startedShell = spawnResult.shellLabel;
 
@@ -3607,15 +3652,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.pid = processPid;
               session.status = "running";
               liveHistories.set(session.history, Deferred.makeUnsafe<void>());
-              session.releaseRoot = ownership.registerRoot({
-                pid: processPid,
-                ...(spawnResult.cgroup === undefined ? {} : { cgroup: spawnResult.cgroup }),
-                owner: {
-                  type: "thread",
-                  threadId: session.threadId,
-                  terminalId: session.terminalId,
-                },
-              });
+              session.releaseRoot = input.compute
+                ? null
+                : ownership.registerRoot({
+                    pid: processPid,
+                    ...(spawnResult.cgroup === undefined ? {} : { cgroup: spawnResult.cgroup }),
+                    owner: {
+                      type: "thread",
+                      threadId: session.threadId,
+                      terminalId: session.terminalId,
+                    },
+                  });
               // onExit may replay an exit immediately; accept it before subscribing.
               session.unsubscribeData = spawnResult.process.onData((data) => {
                 if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
@@ -3775,7 +3822,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const runningSessions = [...state.sessions.values()]
       .filter(
         (session): session is TerminalSessionState & { pid: number } =>
-          session.status === "running" && Number.isInteger(session.pid),
+          session.status === "running" && hasHostProcess(session),
       )
       .map((session) => ({
         session,
@@ -3969,10 +4016,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   );
 
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
-    requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
+    requestedInput: TerminalOpenInput & TerminalLaunch,
   ) {
     const terminalId = requestedInput.terminalId;
-    yield* assertValidCwd(requestedInput.cwd);
+    if (!requestedInput.compute) yield* assertValidCwd(requestedInput.cwd);
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
     const input = withSharedGrid(sessionKey, requestedInput);
@@ -4012,7 +4059,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         status: "starting",
         pid: null,
         history,
-        sessionGeneration: nextSessionGeneration(),
+        sessionGeneration: nextSessionGeneration(input.compute?.key ?? null),
         outputDeltas: [],
         outputDeltaHead: 0,
         outputDeltaBytes: 0,
@@ -4034,6 +4081,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         rows,
         process: null,
         shell: null,
+        computeKey: input.compute?.key ?? null,
         unsubscribeData: null,
         unsubscribeExit: null,
         releaseRoot: null,
@@ -4061,6 +4109,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               ...(input.worktreePath !== undefined ? { worktreePath: input.worktreePath } : {}),
               cols,
               rows,
+              compute: input.compute,
             },
             "started",
           ),
@@ -4083,6 +4132,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const nextWorktreePath =
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
     const launchContextChanged =
+      liveSession.computeKey !== (input.compute?.key ?? null) ||
       liveSession.cwd !== input.cwd ||
       runtimeEnvChanged ||
       liveSession.worktreePath !== nextWorktreePath;
@@ -4121,6 +4171,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           worktreePath: liveSession.worktreePath,
           cols: targetCols,
           rows: targetRows,
+          compute: input.compute,
         },
         "started",
       );
@@ -4135,21 +4186,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   const openLocked = (
-    input: TerminalOpenInput & LaunchEnvironmentUnset,
+    input: TerminalOpenInput & TerminalLaunch,
     supportsSnapshotSequenceState?: boolean,
-  ) =>
-    withTerminalLease(
-      path.resolve(input.worktreePath ?? input.cwd),
-      openWithWorkspaceLease(input).pipe(
-        Effect.scoped,
-        Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
-      ),
+  ) => {
+    const opened = openWithWorkspaceLease(input).pipe(
+      Effect.scoped,
+      Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
     );
+    return input.compute
+      ? opened
+      : withTerminalLease(path.resolve(input.worktreePath ?? input.cwd), opened);
+  };
 
   const open: TerminalManager["Service"]["open"] = (input, options) =>
     withThreadLock(
       input.threadId,
-      resolveLaunchInputEnvironment(input).pipe(
+      resolveLaunch(input).pipe(
         Effect.flatMap(openLocked),
         options?.closeOnInterrupt
           ? Effect.onInterrupt(() =>
@@ -4173,7 +4225,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const existing = yield* getSession(input.threadId, terminalId);
 
     if (Option.isNone(existing)) {
-      if (input.resume && closedSessionKeys.has(toSessionKey(input.threadId, terminalId))) {
+      if (
+        input.resume &&
+        (input.sessionGeneration?.startsWith(COMPUTE_GENERATION) ||
+          closedSessionKeys.has(toSessionKey(input.threadId, terminalId)))
+      ) {
         return null;
       }
       if (!input.cwd) {
@@ -4183,7 +4239,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         });
       }
 
-      const resolvedInput = yield* resolveLaunchInputEnvironment({
+      const resolvedInput = yield* resolveLaunch({
         ...input,
         terminalId,
         cwd: input.cwd,
@@ -4198,14 +4254,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const targetRows = input.rows ?? session.rows;
 
     if (!input.resume && !session.process && input.cwd && input.restartIfNotRunning === true) {
-      const resolvedInput = yield* resolveLaunchInputEnvironment({
+      const resolvedInput = yield* resolveLaunch({
         ...input,
         terminalId,
         cwd: input.cwd,
       });
-      return yield* Effect.uninterruptible(
-        openLocked(resolvedInput, input.supportsSnapshotSequenceState),
-      );
+      // Attaching restarts a shell only where it ran; moving it takes an explicit open.
+      if ((resolvedInput.compute?.key ?? null) === session.computeKey) {
+        return yield* Effect.uninterruptible(
+          openLocked(resolvedInput, input.supportsSnapshotSequenceState),
+        );
+      }
     }
 
     if (
@@ -4710,7 +4769,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     // A command can reach a new shell before its line editor reads raw. Only a line the kernel
     // would cut waits for that, so a startup prompt can still be answered.
-    if (!input.reply && canonicalLineBytes !== undefined) {
+    if (!input.reply && canonicalLineBytes !== undefined && !isComputePty(process)) {
       // Input after a held line that has no Enter yet continues that line, so it keeps its place.
       let held = heldLines.get(process);
       // Ctrl+C or Ctrl+D cancels the held line and reaches the shell at once.
@@ -4967,7 +5026,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const running = (yield* sessionsForThread(input.threadId)).filter(
           (session): session is TerminalSessionState & { pid: number } =>
             session.status === "running" &&
-            Number.isInteger(session.pid) &&
+            hasHostProcess(session) &&
             (input.terminalId === undefined || session.terminalId === input.terminalId),
         );
         if (running.length === 0) return;
@@ -5025,7 +5084,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     // Settling closes stopOnSettle sessions, so their work must not hold settlement back.
     const running = (yield* sessionsForThread(input.threadId)).filter(
       (session): session is TerminalSessionState & { pid: number } =>
-        session.status === "running" && Number.isInteger(session.pid) && !session.stopOnSettle,
+        session.status === "running" && hasHostProcess(session) && !session.stopOnSettle,
     );
     if (running.length === 0) return false;
     const { inspector } = yield* acquireSubprocessInspector(

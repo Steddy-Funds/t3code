@@ -1,4 +1,9 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PreviewEvent,
+  PreviewService,
+  PreviewSessionSnapshot,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,9 +19,47 @@ import { mintMediaTicket } from "./deviceHubAccess.ts";
 const TICKET_REFRESH_MARGIN_MS = 30_000;
 
 /**
+ * A sandbox's pages arrive on a host that resolves nowhere, so a client that knows no sandboxes
+ * can't load its own localhost for them. The tab loads localhost, over that sandbox's tunnel.
+ */
+const localhostUrl = (url: string) =>
+  url.replace(/^(https?:\/\/)sandbox\.invalid(?=[:/?#]|$)/i, "$1localhost");
+
+export function localPreviewSnapshot(snapshot: PreviewSessionSnapshot): PreviewSessionSnapshot {
+  const { navStatus } = snapshot;
+  if (navStatus._tag === "Idle") return snapshot;
+  const url = localhostUrl(navStatus.url);
+  return url === navStatus.url ? snapshot : { ...snapshot, navStatus: { ...navStatus, url } };
+}
+
+export function localPreviewEvent(event: PreviewEvent): PreviewEvent {
+  switch (event.type) {
+    case "opened":
+    case "navigated":
+    case "resized":
+      return { ...event, snapshot: localPreviewSnapshot(event.snapshot) };
+    case "failed":
+      return { ...event, url: localhostUrl(event.url) };
+    case "closed":
+      return event;
+  }
+}
+
+/** The sandbox job behind `url`'s port, where one of the thread's tabs already shows it. */
+export function sandboxServiceAt(
+  sessions: ReadonlyArray<PreviewSessionSnapshot>,
+  url: string,
+): PreviewService | undefined {
+  const { port, protocol } = new URL(url);
+  const wanted = Number(port || (protocol === "https:" ? 443 : 80));
+  return sessions.find(({ service }) => service?.port === wanted)?.service;
+}
+
+/**
  * Reads an environment's loopback tunnel URL (`/api/preview/tunnel` with a media ticket) for a
  * native webview proxy. Tickets are reused until shortly before they expire, and reading the
- * prepared connection re-mints for the route in use after a route switch.
+ * prepared connection re-mints for the route in use after a route switch. With a `service`, the
+ * tunnel ends at that sandbox job instead of the environment's own loopback.
  */
 export function createPreviewTunnelUrlReader<R, E>(input: {
   readonly runtime: Atom.AtomRuntime<HttpClient.HttpClient | R, E>;
@@ -52,7 +95,7 @@ export function createPreviewTunnelUrlReader<R, E>(input: {
       .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`preview-tunnel-access:${environmentId}`)),
   );
 
-  return (environmentId: EnvironmentId): Promise<string | null> =>
+  return (environmentId: EnvironmentId, service?: PreviewService): Promise<string | null> =>
     Effect.runPromise(
       Effect.gen(function* () {
         const atom = accessAtom(environmentId);
@@ -66,7 +109,11 @@ export function createPreviewTunnelUrlReader<R, E>(input: {
         const access = yield* AtomRegistry.getResult(input.registry, atom, {
           suspendOnWaiting: true,
         });
-        return access?.url ?? null;
+        if (access === null || service === undefined) return access?.url ?? null;
+        const url = new URL(access.url);
+        url.searchParams.set("threadId", service.threadId);
+        url.searchParams.set("serviceJobId", service.serviceJobId);
+        return url.toString();
       }).pipe(
         Effect.timeout("10 seconds"),
         Effect.orElseSucceed(() => null),

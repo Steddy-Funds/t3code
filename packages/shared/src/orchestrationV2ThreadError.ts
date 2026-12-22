@@ -71,6 +71,22 @@ export function latestExecutedRun(
   return latest;
 }
 
+/** Whether a run has not got the worktree or the sandbox it asked for. */
+export function runLacksWorkspace(
+  { startedAt, place, workspacePreparation }: OrchestrationV2Run,
+  worktreePath: string | null,
+): boolean {
+  return (
+    startedAt === null &&
+    workspacePreparation !== undefined &&
+    (place === "sandbox" || (worktreePath === null && workspacePreparation.type === "worktree"))
+  );
+}
+
+/** A sandbox start that a person stopped. A later message makes a sandbox for itself. */
+export const stoppedSandboxStart = (run: OrchestrationV2Run): boolean =>
+  run.status === "interrupted" && run.place === "sandbox" && runLacksWorkspace(run, null);
+
 /**
  * Work started now would run in the project checkout, not the worktree the thread asked for. A
  * failed or interrupted setup leaves the request standing until a worktree exists or later work
@@ -82,12 +98,10 @@ export function orchestrationV2WorktreePending(
 ): boolean {
   const latest = latestExecutedRun(runs);
   return (
-    worktreePath === null &&
     (latest?.status === "preparing" ||
       latest?.status === "failed" ||
       latest?.status === "interrupted") &&
-    latest.startedAt === null &&
-    latest.workspacePreparation?.type === "worktree"
+    runLacksWorkspace(latest, worktreePath)
   );
 }
 

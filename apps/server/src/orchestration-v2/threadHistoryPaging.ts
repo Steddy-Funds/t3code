@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import { estimateJsonBytes, estimateSerializedBytes, jsonStringBytes } from "./LiveStreamBudget.ts";
+import { WORKSPACE_PREPARATION_INPUT } from "./WorkspacePreparation.ts";
 
 /**
  * Every window stops at the byte budget. A window that holds a user turn also
@@ -354,8 +355,6 @@ function isWithdrawnAssistantItem(item: HistoryRow["item"]): boolean {
     !itemHasAttachments(item)
   );
 }
-
-const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
 function isWorkspacePreparationItem(item: HistoryRow["item"]): boolean {
   return (

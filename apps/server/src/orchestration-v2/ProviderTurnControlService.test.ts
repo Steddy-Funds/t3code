@@ -32,6 +32,8 @@ import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { failure } from "../compute/Core.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 
 const driver = ProviderDriverKind.make("codex");
@@ -329,6 +331,7 @@ it.effect(
             layerProjection,
             layerSessionManager,
             Layer.mock(EventSink.EventSinkV2)({ latestSequence: () => Effect.succeed(0) }),
+            layerUnbound,
             McpAppModelContext.layerEmpty,
           ),
         ),
@@ -403,9 +406,15 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
       steerTurn: (input: ProviderAdapter.ProviderAdapterSteerInput) =>
         Effect.sync(() => void steered.push(input)),
     } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
+    let reachable = false;
     const layerControl = ProviderTurnControlService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          layerStub({
+            bound: () => Effect.succeed(true),
+            attach: () =>
+              reachable ? Effect.void : Effect.fail(failure("unavailable", "channel")),
+          }),
           layerProjectionStore(() =>
             Effect.succeed({
               providerThread,
@@ -414,7 +423,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
               message: {
                 id: MessageId.make("message:steer-app-context"),
                 text: "What did the app report?",
-                attachments: [],
+                attachments: [{ type: "file", id: "report", name: "report.csv" }],
                 createdBy: "agent",
                 creationSource: "mcp",
                 senderThreadId: ThreadId.make("thread:steer-sender"),
@@ -448,13 +457,19 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
 
     yield* Effect.gen(function* () {
       const control = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
-      yield* control.steer({
+      const steer = control.steer({
         threadId,
         providerSessionId: sessionId,
         providerThreadId: providerThread.id,
         providerTurnId,
         messageId: MessageId.make("message:steer-app-context"),
       });
+      // A file its sandbox can't take sends the message back to the queue.
+      const declined = yield* Effect.flip(steer);
+      assert.isTrue(declined.steerDeclined);
+      assert.lengthOf(steered, 0);
+      reachable = true;
+      yield* steer;
     }).pipe(Effect.provide(layerControl));
 
     assert.equal(steered.length, 1);
@@ -497,6 +512,7 @@ it.effect("a steered review comment asks for an inline reply, as a started one d
     const layerControl = ProviderTurnControlService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          layerUnbound,
           layerProjectionStore(() =>
             Effect.succeed({
               providerThread,

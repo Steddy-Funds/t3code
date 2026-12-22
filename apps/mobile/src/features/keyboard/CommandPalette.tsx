@@ -55,6 +55,7 @@ import {
   useProjects,
   useQuietThreadShell,
 } from "../../state/entities";
+import { useThreadSandboxed } from "../../state/compute";
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
@@ -325,8 +326,10 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
-  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
-  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const sandboxed = useThreadSandboxed(activeThreadRef);
+  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null) && !sandboxed;
+  const canMoveWorkspace =
+    useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null) && !sandboxed;
   const contentMatchByKey = useMemo(
     () =>
       new Map(

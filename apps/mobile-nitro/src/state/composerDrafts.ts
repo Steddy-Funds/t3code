@@ -14,6 +14,7 @@ import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 
@@ -39,6 +40,9 @@ const NewChat = Schema.Struct({
   baseBranch: Schema.NullOr(Schema.String),
   startFromOrigin: Schema.NullOr(Schema.Boolean),
   repositories: Schema.NullOr(Schema.Array(Schema.String)),
+  place: Schema.NullOr(Schema.Literals(["sandbox", "machine"])).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   pullRequestReference: Schema.optionalKey(Schema.String),
 });
 

@@ -1,4 +1,5 @@
 import {
+  type ComputeFailure,
   CommandId,
   type EnvironmentId,
   isMovedThreadId,
@@ -39,6 +40,7 @@ import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import { ComputeService } from "../../compute/ComputeService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -206,6 +208,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const compute = yield* ComputeService;
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -620,6 +623,42 @@ const make = Effect.gen(function* () {
     return prepared.attachmentId;
   });
 
+  const notFound = () =>
+    new ThreadHandoffError({ reason: "not_found", message: "The thread was not found." });
+
+  const unknownSandbox = Effect.mapError(
+    (cause: ComputeFailure) =>
+      new ThreadHandoffError({
+        reason: "failed",
+        message: "T3 Code couldn't check whether this thread works in a sandbox. Try again.",
+        cause,
+      }),
+  );
+
+  /** A move packs this machine's checkout, and work in a sandbox is not in it. */
+  const refuseSandboxed = Effect.fn("ThreadHandoff.refuseSandboxed")(function* (
+    threadId: ThreadId,
+  ) {
+    if (yield* compute.bound(threadId).pipe(unknownSandbox)) {
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message:
+          "This thread works in a sandbox, and its files there would stay behind. Return it to this machine first, then move it.",
+      });
+    }
+    const { subagents } = yield* threads
+      .getThreadRecords(threadId, ["subagents"])
+      .pipe(Effect.mapError(notFound));
+    for (const { childThreadId, title } of subagents) {
+      if (childThreadId === null || !(yield* compute.working(childThreadId).pipe(unknownSandbox)))
+        continue;
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message: `The subagent "${title ?? childThreadId}" is still at work in a sandbox. Wait until it and what it started there are done, or stop them, then move this thread.`,
+      });
+    }
+  });
+
   /** The move itself, from `departing`: package, send, import, then mark departed. */
   const recovering = new Map<ThreadId, string>();
   const departOnce = Effect.fn("ThreadHandoff.depart")(function* (
@@ -634,6 +673,9 @@ const make = Effect.gen(function* () {
     if (uncertain) recovering.set(threadId, handoff.handoffId);
     const scope = scopeFor(thread);
     const result = yield* Effect.gen(function* () {
+      // The turn that asked for the move may have entered a sandbox. After the import was sent it
+      // no longer matters: this thread has taken no turn since.
+      if (handoff.confirmingImport !== true) yield* refuseSandboxed(threadId);
       const projectId =
         handoff.sentScratch !== undefined
           ? undefined
@@ -899,6 +941,10 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
+      const sandboxed = yield* refuseSandboxed(threadId).pipe(
+        Effect.as(null),
+        Effect.catch((error) => Effect.succeed(error.message)),
+      );
       const cwd =
         records.thread.worktreePath ??
         (yield* projects.getById(records.thread.projectId).pipe(
@@ -928,6 +974,9 @@ const make = Effect.gen(function* () {
                       : "This link is read-only, so nothing can be moved over it.",
               };
             }
+            if (sandboxed !== null) {
+              return { ...destination, projectId: null, reason: sandboxed };
+            }
             if (scratch) return { ...destination, projectId: null, reason: null };
             if (notGit) {
               return {
@@ -953,9 +1002,6 @@ const make = Effect.gen(function* () {
       return { options, scratch };
     },
   );
-
-  const notFound = () =>
-    new ThreadHandoffError({ reason: "not_found", message: "The thread was not found." });
 
   const requestCards = (threadId: ThreadId) =>
     threads
@@ -1074,6 +1120,7 @@ const make = Effect.gen(function* () {
               ...(suggested === undefined ? {} : { label: suggested.label }),
               ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
             };
+      yield* refuseSandboxed(threadId);
       yield* closeOpenRequests(threadId);
       yield* recordRequest(
         {
@@ -1125,6 +1172,7 @@ const make = Effect.gen(function* () {
           message: "This request to move the thread was already answered.",
         });
       }
+      yield* refuseSandboxed(input.threadId);
       const link = (yield* links.list.pipe(Effect.orElseSucceed(() => []))).find(
         (candidate) => candidate.environmentId === input.environmentId,
       );

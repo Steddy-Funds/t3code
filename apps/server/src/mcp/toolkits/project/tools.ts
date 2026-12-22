@@ -19,6 +19,8 @@ import {
   ProjectId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpPlace,
+  OrchestratorMcpStartedPlace,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
   SourceControlCloneRepositoryInput,
@@ -186,9 +188,10 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root (default): project checkout, not yours. Uncommitted edits not copied.",
+          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root: project checkout, not yours; omit for its current commit. In a sandbox worktree only names the commit, branch unused; root and existing_worktree are machine folders. Uncommitted edits not copied.",
       }),
     ),
+    place: OrchestratorMcpPlace,
     message: Schema.optional(
       Schema.String.check(Schema.isMaxLength(120000)).annotate({
         description: "First prompt. Omit it and `attachments` for idle.",
@@ -219,6 +222,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    ...OrchestratorMcpStartedPlace,
   }),
   dependencies: [
     ...shared.dependencies,

@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as FileSystem from "effect/FileSystem";
@@ -35,6 +36,8 @@ import * as Stream from "effect/Stream";
 import { McpSchema, type Tool } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import { layerEmptyStore } from "../../../compute/ComputeService.testkit.ts";
+import { ComputeStore } from "../../../compute/ComputeStore.ts";
 import {
   gitManagerTestLayer,
   pullRequestServiceTestLayer,
@@ -161,6 +164,8 @@ interface HarnessOptions {
   readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
+  /** Makes the caller a thread in a sandbox, with its commits out on this branch or not at all. */
+  readonly sandboxBranch?: string | null;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
 
@@ -206,7 +211,24 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       yield* Ref.update(commands, (recorded) => [...recorded, command]);
       return { sequence: 1, storedEvents: [] };
     });
+  const { sandboxBranch } = options;
+  const computeStore = Context.get(yield* Layer.build(layerEmptyStore), ComputeStore);
+  if (sandboxBranch !== undefined)
+    yield* computeStore.bindings.insert({
+      threadId: THREAD_ID,
+      revision: 1,
+      binding: null,
+      work: {
+        newCommits: 0,
+        uncommitted: 0,
+        branch: sandboxBranch ?? "t3/not-out-yet",
+        ...(sandboxBranch === null ? {} : { named: true as const }),
+        branchState: "pushed",
+        remote: "github.com/t3tools/t3code",
+      },
+    });
   const layerDependencies = Layer.mergeAll(
+    Layer.succeed(ComputeStore, computeStore),
     Layer.succeed(
       PullRequestSyncReactor.PullRequestSyncReactor,
       PullRequestSyncReactor.PullRequestSyncReactor.of({
@@ -343,7 +365,10 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       Effect.map(
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof PullRequestsToolkit.tools)[Name]>,
       ),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...invocation(capabilities),
+        ...(sandboxBranch === undefined ? {} : { compute: "bound_root" as const }),
+      }),
       Effect.provide(layerDependencies),
     );
   return { commands, guideRequests, syncRequests, call };
@@ -1332,6 +1357,94 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(yield* rerun(undefined, true)).toEqual([]);
       }),
     );
+
+    describe("a thread in a sandbox", () => {
+      const sandboxBranch = "t3/billing-retries";
+      const own = makeLink(43, { source: "created", headBranch: sandboxBranch });
+      const others = [
+        makeLink(41, { source: "created", headBranch: "older-work" }),
+        makeLink(42, { source: "created" }),
+      ];
+      const summary = () => Effect.succeed({ state: "open", headBranch: "older-work" } as never);
+
+      it.effect("opens the PR of its own pushed branch and pushes nothing itself", () =>
+        Effect.gen(function* () {
+          const opened: Array<unknown> = [];
+          const harness = yield* makeHarness({
+            sandboxBranch,
+            thread: { ...makeThread([]), runtimeMode: "approval-required", branch: "main" },
+            git: {
+              createPullRequest: (input) =>
+                Effect.sync(() => opened.push(input)).pipe(
+                  Effect.as({
+                    status: "created" as const,
+                    url: "https://github.com/t3tools/t3code/pull/43",
+                    number: 43,
+                    baseBranch: "main",
+                    headBranch: sandboxBranch,
+                    title: input.title,
+                  }),
+                ),
+            },
+          });
+          const args = { title: "Retry billing", body: "Retries billing." };
+          for (const refused of [{ head: "main" }, { private: true }]) {
+            const error = yield* harness
+              .call("pull_request_create", { ...args, ...refused })
+              .pipe(Effect.flip);
+            expect(error.message).toContain(sandboxBranch);
+          }
+          expect(opened).toEqual([]);
+          const result = yield* harness.call("pull_request_create", args);
+          expect(result).toMatchObject({ number: 43, created: true, headBranch: sandboxBranch });
+          expect(opened).toMatchObject([
+            { cwd: "/workspace/project", pushedBranch: sandboxBranch },
+          ]);
+          expect(opened[0]).not.toHaveProperty("headBranch");
+          expect(yield* Ref.get(harness.commands)).toMatchObject([
+            { number: 43, source: "created" },
+          ]);
+        }),
+      );
+
+      it.effect("reaches the PR of its own branch and no other", () =>
+        Effect.gen(function* () {
+          const asked: Array<number> = [];
+          const pullRequests = {
+            summary,
+            comment: ({ number }: PullRequestRef) => Effect.sync(() => void asked.push(number)),
+          };
+          const thread = { ...makeThread([own, ...others]), branch: "older-work" };
+          const harness = yield* makeHarness({ sandboxBranch, thread, pullRequests });
+          const comment = (target: { number?: number; repository?: string }) =>
+            harness.call("pull_request_respond", { ...target, body: "Done." });
+          yield* comment({});
+          yield* comment({ number: 43, repository: "T3Tools/T3Code" });
+          for (const target of [
+            { number: 41 },
+            { number: 42 },
+            { number: 7 },
+            { number: 43, repository: "t3tools/other" },
+          ])
+            expect((yield* comment(target).pipe(Effect.flip)).message).toContain(sandboxBranch);
+          expect(asked).toEqual([43, 43]);
+
+          const none = yield* makeHarness({
+            sandboxBranch,
+            thread: makeThread(others),
+            pullRequests,
+          });
+          const missing = yield* none.call("pull_request_read", {}).pipe(Effect.flip);
+          expect(missing.message).toContain("pull_request_create");
+          const early = yield* makeHarness({ sandboxBranch: null, thread, pullRequests });
+          for (const call of [
+            early.call("pull_request_create", { title: "Early", body: "" }).pipe(Effect.asVoid),
+            early.call("ci_logs", {}).pipe(Effect.asVoid),
+          ])
+            expect((yield* call.pipe(Effect.flip)).message).toContain("push_compute_commits");
+        }),
+      );
+    });
 
     it.effect("opens a PR from the thread's worktree and links it even if dismissed", () =>
       Effect.gen(function* () {

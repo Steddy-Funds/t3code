@@ -11,6 +11,7 @@ import {
   type ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
+import { getMessages, msg } from "gt-react";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -20,6 +21,8 @@ import {
   readThreadPreviewState,
   reconcilePreviewServerSessions,
 } from "~/previewStateStore";
+import { SANDBOX_BROWSER_HINT } from "~/browser/previewRuntime";
+import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { previewEnvironment } from "~/state/preview";
 
@@ -84,7 +87,23 @@ export function createPreviewSessionSyncAtom<EList = unknown, EEvents = unknown>
           get.refresh(sessionsAtom);
           return;
         }
-        applyPreviewServerEvent(threadRef, result.value);
+        const event = result.value;
+        // A replayed event finds the tab already gone.
+        if (
+          event.type === "closed" &&
+          event.reason === "sandboxed" &&
+          readThreadPreviewState(threadRef).sessions[event.tabId]
+        ) {
+          void getMessages().then((m) =>
+            toastManager.add({
+              id: `preview-sandboxed:${threadKey}`,
+              type: "info",
+              title: m(msg("The browser tab on the server was closed")),
+              description: m(SANDBOX_BROWSER_HINT),
+            }),
+          );
+        }
+        applyPreviewServerEvent(threadRef, event);
       };
 
       get.addFinalizer(() => {

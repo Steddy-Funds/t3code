@@ -7,6 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ComputeSandboxStart } from "./compute.ts";
 
 /** Producers clamp free text to these before publishing so encoding never fails. */
 export const WORKTREE_SETUP_DETAIL_MAX_LENGTH = 200;
@@ -67,6 +68,9 @@ export const WorktreeSetupSnapshot = Schema.Struct({
   sequence: NonNegativeInt,
   // Orders snapshots only within one attempt; sequences can restart across attempts.
   attemptId: Schema.optionalKey(TrimmedNonEmptyString),
+  // Set when a sandbox is made instead of a worktree. Its stages are `fetch` (create), `checkout`
+  // (copy the commit) and `agent`, since an older app can't decode new stage ids.
+  sandbox: Schema.optionalKey(ComputeSandboxStart),
 });
 export type WorktreeSetupSnapshot = typeof WorktreeSetupSnapshot.Type;
 

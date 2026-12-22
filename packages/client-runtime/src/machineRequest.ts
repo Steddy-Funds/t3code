@@ -1,0 +1,91 @@
+import { type M, msg, part, plural } from "gt-i18n";
+import type { ComputeMachineRequest, OrchestrationV2TurnItem } from "@t3tools/contracts";
+
+import { computeErrorMessage, computeFailureOf } from "./state/compute.ts";
+
+export type MachineRequestItem = Extract<
+  OrchestrationV2TurnItem,
+  { readonly type: "machine_request" }
+>;
+
+export type MachineRequestDisplay =
+  | { readonly kind: "pending" }
+  /** Inherited by a fork: the access is for the thread that asked. */
+  | { readonly kind: "pending-elsewhere"; readonly label: string }
+  | { readonly kind: "answered"; readonly allowed: boolean; readonly label: string };
+
+export function machineRequestDisplay(
+  { machineStatus, request, expiresAtMs }: MachineRequestItem,
+  visibility: "local" | "inherited" | "synthetic",
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): MachineRequestDisplay {
+  const machine = request.machineName;
+  switch (machineStatus) {
+    case "pending":
+      return visibility === "local"
+        ? { kind: "pending" }
+        : { kind: "pending-elsewhere", label: resolve(msg("Waiting in the original thread")) };
+    case "allowed":
+      return {
+        kind: "answered",
+        allowed: true,
+        label:
+          expiresAtMs === undefined
+            ? resolve(msg`Allowed on ${{ machine }}`)
+            : resolve(msg`Allowed on ${{ machine }} until ${{ time: formatTime(expiresAtMs) }}`),
+      };
+    case "declined":
+      return { kind: "answered", allowed: false, label: resolve(msg("Declined")) };
+    case "cancelled":
+      return { kind: "answered", allowed: false, label: resolve(msg("Closed")) };
+  }
+}
+
+/** Who asks for what on which machine, and what a yes gives. */
+export function machineRequestCopy(
+  { access, machineName: machine }: ComputeMachineRequest,
+  agent: string,
+  resolve: M,
+): { readonly title: string; readonly reach: string } {
+  return access === "run"
+    ? {
+        title: resolve(msg`${{ agent }} asks to run commands on ${{ machine }}`),
+        reach: resolve(
+          msg`Commands run as the user T3 Code runs as on ${{ machine }}, and reach everything that user can. They start in:`,
+        ),
+      }
+    : {
+        title: resolve(msg`${{ agent }} asks to read files on ${{ machine }}`),
+        reach: resolve(msg("It can read these folders, change nothing and run nothing:")),
+      };
+}
+
+export function machineRequestAllowLabel({ durationMs }: ComputeMachineRequest, resolve: M) {
+  const minutes = Math.max(1, Math.round(durationMs / 60_000));
+  const hours = minutes / 60;
+  const days = hours / 24;
+  if (Number.isInteger(days))
+    return resolve(
+      msg`${plural({ days }, { one: part`Allow for ${{ days }} day`, other: part`Allow for ${{ days }} days` })}`,
+    );
+  if (Number.isInteger(hours))
+    return resolve(
+      msg`${plural({ hours }, { one: part`Allow for ${{ hours }} hour`, other: part`Allow for ${{ hours }} hours` })}`,
+    );
+  return resolve(
+    msg`${plural({ minutes }, { one: part`Allow for ${{ minutes }} minute`, other: part`Allow for ${{ minutes }} minutes` })}`,
+  );
+}
+
+/** For everyone who may only decline. `machine` is the server that holds the thread. */
+export const machineRequestAdministratorLabel = (machine: string, resolve: M) =>
+  resolve(msg`Only an administrator of ${{ machine }} can allow this.`);
+
+export function machineRequestFailureMessage(error: unknown, resolve: M): string {
+  const failure = computeFailureOf(error);
+  if (failure?.code === "request_conflict") return resolve(msg("This request is no longer open."));
+  if (failure?.code === "denied" && failure.reason === "permission")
+    return resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
+  return computeErrorMessage(error, resolve);
+}

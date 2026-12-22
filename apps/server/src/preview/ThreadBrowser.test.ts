@@ -7,13 +7,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ThreadBrowser from "./ThreadBrowser.ts";
 
 const layerFor = (mode: ServerConfig.RuntimeMode) =>
   ThreadBrowser.layer.pipe(
-    Layer.provideMerge(PreviewManager.layer),
+    Layer.provideMerge(PreviewManager.layer.pipe(Layer.provide(layerUnbound))),
     Layer.provideMerge(
       Layer.effect(
         ServerConfig.ServerConfig,

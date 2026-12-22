@@ -133,6 +133,8 @@ export const CodexProviderCapabilities = {
 } satisfies OrchestrationV2ProviderCapabilities;
 
 export interface CodexAppServerClientOpenInput {
+  /** A sandbox thread's private profile, instead of this server's Codex home and folder. */
+  readonly isolation?: { readonly cwd: string; readonly fileSystem: FileSystem.FileSystem };
   readonly instanceId: ProviderInstanceId;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];

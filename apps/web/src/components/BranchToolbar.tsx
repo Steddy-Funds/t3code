@@ -11,10 +11,18 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { readLocalApi } from "../localApi";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
+import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
-import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
+import {
+  BoxIcon,
+  FolderGit2Icon,
+  FolderGitIcon,
+  FolderIcon,
+  PlusIcon,
+  ScaleIcon,
+} from "lucide-react";
 import {
   Fragment,
   type Ref,
@@ -57,6 +65,7 @@ import {
   resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
   shouldShowEnvironmentIndicator,
+  type WorkspaceChoice,
 } from "./BranchToolbar.logic";
 import {
   BranchToolbarBranchSelector,
@@ -66,6 +75,14 @@ import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSele
 import { openAddProjectToMachine } from "./AddProjectToMachineDialog";
 import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProjectTargets";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
+import {
+  type DraftPlace,
+  SandboxBlockedIcon,
+  SandboxBlockedNote,
+  SandboxItemContent,
+  UncommittedNote,
+  useEachModelStarts,
+} from "./BranchToolbarSandbox";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
@@ -153,8 +170,10 @@ interface BranchToolbarProps {
   /** False when the project folder has no branch of its own to pick. Defaults to `showGitControls`. */
   showBranchControls?: boolean;
   draftId?: DraftId;
-  onEnvModeChange: (mode: EnvMode) => void;
+  onEnvModeChange: (mode: WorkspaceChoice) => void;
   envMode: EnvMode;
+  /** Absent for a started thread, and where no sandbox is set up. */
+  draftPlace?: DraftPlace | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -213,6 +232,7 @@ interface RunContextSelectorProps {
   forceNewWorktree: boolean;
   /** False when the folder has no repository a worktree could come from. */
   offersWorkspaceModes: boolean;
+  draftPlace: DraftPlace | undefined;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -224,7 +244,7 @@ interface RunContextSelectorProps {
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
   activeWorktreePath: string | null;
-  onEnvModeChange: (mode: EnvMode) => void;
+  onEnvModeChange: (mode: WorkspaceChoice) => void;
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
   onUsePreviousWorktree: () => void;
@@ -238,6 +258,7 @@ const RunContextSelector = memo(function RunContextSelector({
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
   offersWorkspaceModes,
+  draftPlace,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -270,26 +291,33 @@ const RunContextSelector = memo(function RunContextSelector({
   );
   const activeEnvironment =
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
+  const inSandbox = draftPlace?.place === "sandbox";
+  const eachModelStarts = useEachModelStarts(draftPlace);
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
-  const WorkspaceIcon =
-    effectiveEnvMode === "worktree"
+  const WorkspaceIcon = inSandbox
+    ? BoxIcon
+    : effectiveEnvMode === "worktree"
       ? FolderGit2Icon
       : activeWorktreePath && offersWorkspaceModes
         ? FolderGitIcon
         : FolderIcon;
-  const workspaceLabel = forceNewWorktree
-    ? resolveEnvModeLabel("worktree", m)
-    : envModeLocked
-      ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
-      : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
-        : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
+  const workspaceLabel = inSandbox
+    ? computeNewSandboxLabel(m)
+    : forceNewWorktree
+      ? resolveEnvModeLabel("worktree", m)
+      : envModeLocked
+        ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+        : effectiveEnvMode === "worktree"
+          ? resolveEnvModeLabel("worktree", m)
+          : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const isPanel = mode !== "toolbar";
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
-    mode !== "machine" && offersWorkspaceModes && (mode === "toolbar" || !forceNewWorktree);
+    mode !== "machine" &&
+    offersWorkspaceModes &&
+    (mode === "toolbar" || !forceNewWorktree || draftPlace !== undefined);
   const isLocked =
     envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
   const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
@@ -297,7 +325,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
   const panelLabel = isPanel ? gt`Run context: ${{ context }}` : undefined;
   const workspacePath =
-    forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
+    inSandbox || forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
       ? null
       : (activeWorktreePath ?? workspaceRoot);
   const handleContextMenu = (event: ReactMouseEvent) => {
@@ -311,7 +339,7 @@ const RunContextSelector = memo(function RunContextSelector({
       label={
         isPanel
           ? forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
+            ? eachModelStarts
             : (workspacePath ?? workspaceLabel)
           : workspaceLabel
       }
@@ -361,7 +389,12 @@ const RunContextSelector = memo(function RunContextSelector({
           workspaceLabel
         )}
       </ComposerContextLabel>
-      {mode === "machine" && !offersWorkspaceModes ? workspaceIcon : null}
+      {(mode === "machine" ? !offersWorkspaceModes : inSandbox && showEnvironmentIndicator)
+        ? workspaceIcon
+        : null}
+      {draftPlace && isPanel && (mode !== "machine" || !offersWorkspaceModes) ? (
+        <SandboxBlockedIcon {...draftPlace} />
+      ) : null}
     </>
   );
 
@@ -410,7 +443,7 @@ const RunContextSelector = memo(function RunContextSelector({
         className={
           isPanel
             ? "w-(--anchor-width)"
-            : previousWorktreeLabel
+            : previousWorktreeLabel || draftPlace
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
@@ -535,15 +568,27 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={effectiveEnvMode}
+              value={inSandbox ? "sandbox" : effectiveEnvMode}
               onValueChange={(value) => {
                 if (value === "previous-worktree") {
                   onUsePreviousWorktree();
                   return;
                 }
-                onEnvModeChange(value as EnvMode);
+                onEnvModeChange(value as WorkspaceChoice);
               }}
             >
+              {draftPlace ? (
+                <MenuRadioItem
+                  disabled={envModeLocked || draftPlace.offer.problem !== undefined}
+                  value="sandbox"
+                  closeOnClick
+                >
+                  <SandboxItemContent
+                    problem={draftPlace.offer.problem}
+                    runtimeMode={draftPlace.runtimeMode}
+                  />
+                </MenuRadioItem>
+              ) : null}
               <MenuRadioItem
                 disabled={envModeLocked || forceNewWorktree}
                 value="local"
@@ -755,6 +800,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   draftId,
   onEnvModeChange,
   envMode,
+  draftPlace,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -842,8 +888,9 @@ export const BranchToolbar = memo(function BranchToolbar({
 
   if (!activeProject) return null;
 
+  const inSandbox = draftPlace?.place === "sandbox";
   const startsNewWorktree =
-    showGitControls && effectiveEnvMode === "worktree" && activeWorktreePath === null;
+    showGitControls && !inSandbox && effectiveEnvMode === "worktree" && activeWorktreePath === null;
   const offersRepositoryChoice =
     startsNewWorktree &&
     !isServerThread &&
@@ -853,6 +900,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   const runContextProps = {
     forceNewWorktree,
     offersWorkspaceModes: showGitControls,
+    draftPlace,
     workspaceRoot: activeProject.workspaceRoot,
     autoEnvironmentLabel,
     onAutoEnvironment,
@@ -963,6 +1011,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
               effectiveEnvMode={effectiveEnvMode}
+              draftPlace={draftPlace}
               activeWorktreePath={activeWorktreePath}
               onEnvModeChange={onEnvModeChange}
               previousWorktreeLabel={previousWorktreeLabel}
@@ -978,6 +1027,14 @@ export const BranchToolbar = memo(function BranchToolbar({
           project={activeProject}
           draftTarget={draftId ?? threadRef}
           offersBaseBranch={!showBranchControls}
+        />
+      ) : null}
+      {draftPlace ? <SandboxBlockedNote {...draftPlace} /> : null}
+      {inSandbox ? (
+        <UncommittedNote
+          environmentId={environmentId}
+          cwd={activeProject.workspaceRoot}
+          base={draftPlace.base}
         />
       ) : null}
       {!showGitControls ? null : !showBranchControls ? (

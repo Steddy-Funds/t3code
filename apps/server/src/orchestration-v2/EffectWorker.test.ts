@@ -32,6 +32,7 @@ import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
@@ -79,6 +80,7 @@ function makeExecutorLayer(input: {
       input.continueAfterRestart === true ? { continueThreadsAfterServerUpdate: true } : {},
     ),
     ProviderTurnControlService.layer.pipe(
+      Layer.provide(layerUnbound),
       Layer.provide(McpAppModelContext.layer.pipe(Layer.provide(layerDatabase))),
       Layer.provide(baseRuntime),
     ),

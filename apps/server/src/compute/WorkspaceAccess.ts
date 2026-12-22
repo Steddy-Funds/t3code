@@ -1,0 +1,151 @@
+import {
+  ComputeWorkspaceId,
+  computeReuseIsIncluded,
+  type ComputeBinding,
+  type ComputeHoldId,
+  type ComputeSandboxPermission,
+  type ComputeTargetRef,
+  type ComputeWorkspace,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+
+import { ownedHold } from "./Accounting.ts";
+import type { ComputeActor, ComputeAuthority, ComputeWorkspaceAccess } from "./ComputePorts.ts";
+import {
+  failure,
+  fingerprint,
+  openThread,
+  operationId,
+  publicResult,
+  readBinding,
+  sameTarget,
+  sandboxScope,
+} from "./Core.ts";
+import { hasEnded } from "./Placement.ts";
+import { authorizeOperation } from "./Policy.ts";
+import { channel, liveTarget, type ControllerPorts } from "./Routing.ts";
+
+export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function* (
+  ports: ControllerPorts,
+  authority: ComputeAuthority,
+  target: ComputeTargetRef,
+  holdId?: ComputeHoldId,
+) {
+  const { store } = ports;
+  const { value } = yield* liveTarget(store, target);
+  const hold = yield* ownedHold(store, authority, target, holdId);
+  const now = yield* Clock.currentTimeMillis;
+  if (value.cost.kind === "unknown") return yield* failure("no_capacity", "unknown_cost");
+  if (!computeReuseIsIncluded(value, { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 }, 1, now)) {
+    if (!hold) return yield* failure("no_capacity", "lease");
+    const quote = (yield* store.operations.get(hold.value.operationId))?.value.quote;
+    if (
+      !quote ||
+      quote.validUntilMs <= now ||
+      value.cost.kind !== "metered" ||
+      quote.source !== "budget" ||
+      quote.hourlyMicros < value.cost.hourlyMicros ||
+      value.cost.validUntilMs < hold.value.expiresAtMs
+    )
+      return yield* failure("budget_exceeded", "rate");
+  }
+  return { target: value, hold };
+}, publicResult);
+
+export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
+  ports: ControllerPorts,
+  authority: ComputeAuthority,
+  revision: number,
+) {
+  const {
+    status: { binding },
+  } = yield* readBinding(ports.store, authority.threadId, revision);
+  if (!binding || binding.state !== "bound") return yield* failure("stale_binding", "workspace");
+  const scope = sandboxScope(authority, binding.target, "bind");
+  if (!scope || !binding.roots.every((root) => scope.roots.includes(root)))
+    return yield* failure("denied", "grant");
+  return binding;
+}, publicResult);
+
+/** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
+export const isGone = Effect.fn("ComputeController.isGone")(function* (
+  store: ControllerPorts["store"],
+  { target }: ComputeBinding,
+) {
+  const row = yield* store.targets.get(target.targetId);
+  return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
+});
+
+export const workspaceId = () => ComputeWorkspaceId.make(operationId());
+
+export function workspaceAccess(
+  ports: ControllerPorts,
+  actor: ComputeActor,
+  authority: ComputeAuthority,
+  binding: ComputeBinding,
+  permission: ComputeSandboxPermission,
+): ComputeWorkspaceAccess {
+  const { threadId, workspaceId, target, roots, revision } = binding;
+  const skills = sandboxScope(authority, target, "skills");
+  const source = skills?.skills ?? null;
+  return {
+    threadId,
+    workspaceId,
+    target,
+    roots,
+    policyRevision: authority.policyRevision,
+    skills: source,
+    request: Effect.fn("ComputeWorkspaceAccess.request")(function* (
+      command: Parameters<ComputeWorkspaceAccess["request"]>[0],
+    ) {
+      const id = operationId();
+      const connection = yield* channel(ports, authority, target, id);
+      const live = yield* ports.policy.resolve(actor, threadId);
+      const scope = sandboxScope(live, target, permission);
+      if (
+        authority.policyRevision !== live.policyRevision ||
+        !scope ||
+        !roots.every((root) => scope.roots.includes(root))
+      )
+        return yield* failure("denied", "grant");
+      // Settling a thread ends its work, not the saving of it.
+      if (permission !== "capture") yield* openThread(ports.store, threadId);
+      const { status } = yield* readBinding(ports.store, threadId, revision);
+      if (!status.binding) return yield* failure("stale_binding", "workspace");
+      if (
+        command.kind === "installSkills" &&
+        (!source ||
+          fingerprint(sandboxScope(live, target, "skills")?.skills ?? null) !== fingerprint(source))
+      )
+        return yield* failure("denied", "skill_bundle");
+      if (command.kind === "dispatch") {
+        const allowed = yield* authorizeOperation(live, target, command.operation);
+        if (allowed.raw || !roots.every((root) => allowed.roots.includes(root)))
+          return yield* failure("denied", "roots");
+      }
+      yield* verifyAccess(ports, live, target);
+      return yield* connection.request({
+        version: 1,
+        operationId: id,
+        target,
+        command,
+        context: {
+          threadId,
+          bindingRevision: revision,
+          workspaceId,
+          roots,
+          policyRevision: live.policyRevision,
+        },
+      });
+    }, publicResult),
+  };
+}
+
+export function matchesWorkspace(binding: ComputeBinding, workspace: ComputeWorkspace) {
+  return (
+    binding.workspaceId === workspace.workspaceId &&
+    sameTarget(binding.target, workspace.target) &&
+    fingerprint(binding.roots) === fingerprint(workspace.roots)
+  );
+}

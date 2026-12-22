@@ -1,0 +1,292 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  AuthAdministrativeClientScopes,
+  type AuthSessionState,
+  ComputeBinding,
+  ComputeFailure,
+  ComputeProviderInstanceId,
+  EnvironmentId,
+  type OrchestrationV2Run,
+  RunId,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { vi } from "vite-plus/test";
+
+import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
+import { threadInSandbox } from "../worktreeSetup.ts";
+import {
+  awaitBound,
+  computeActions,
+  computeConnectionNote,
+  computeCostMicros,
+  computeErrorCopy,
+  computeLeaseSeconds,
+  computeStateLabel,
+  createComputeEnvironmentAtoms,
+  createComputeRequestIds,
+  createThreadSandboxAtoms,
+  formatMicros,
+} from "./compute.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
+
+const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
+  Exit.fail(new ComputeFailure({ code, ...(reason ? { reason } : {}) }));
+
+describe("createComputeRequestIds", () => {
+  it.each([
+    ["the server does not know the outcome", failed("outcome_unknown"), "id-1"],
+    ["the first attempt still runs", failed("busy", "idempotency"), "id-1"],
+    ["the attempt died without an answer", Exit.failCause(Cause.interrupt()), "id-1"],
+    ["the server refused it", failed("no_capacity"), "id-2"],
+    ["it worked", Exit.void, "id-2"],
+  ])("sends the same input again with the right id when %s", (_name, exit, expected) => {
+    let next = 0;
+    const ids = createComputeRequestIds(() => `id-${++next}`);
+    ids.settled("lease a", (ids.idFor("lease a"), exit));
+    expect(ids.idFor("lease a")).toBe(expected);
+    expect(ids.idFor("lease b")).not.toBe(expected);
+  });
+});
+
+const binding = Schema.decodeSync(ComputeBinding)({
+  threadId: "thread",
+  revision: 1,
+  state: "bound",
+  target: { targetId: "sandbox", generation: 1 },
+  provider: "sbx",
+  environmentId: "env",
+  workspaceId: "workspace",
+  roots: ["/work"],
+  policyRevision: 1,
+  snapshotDigest: null,
+  skillDigest: null,
+});
+const snapshotDigest = "a".repeat(64);
+
+it.each([
+  ["bound without a snapshot", {}, ["unbind", "capture"]],
+  ["bound with a snapshot", { snapshotDigest }, ["unbind", "capture", "replace"]],
+  ["blocked with a snapshot", { state: "blocked", snapshotDigest }, ["unbind", "replace"]],
+  ["still moving", { state: "replacing", snapshotDigest }, ["unbind"]],
+] as const)("offers what the server accepts for a binding %s", (_name, patch, actions) => {
+  expect([...computeActions({ ...binding, ...patch }, "ready")]).toEqual(actions);
+});
+
+it("says an ended sandbox ended, what is saved, and what the next message does", () => {
+  const stopped = { ...binding, snapshotDigest };
+  expect([...computeActions(stopped, "stopped")]).toEqual(["unbind", "replace"]);
+  expect(computeStateLabel(stopped, "stopped", mSource)).toBe("Ended");
+  const detail = (status: Omit<Parameters<typeof computeConnectionNote>[1], "connection">) =>
+    computeConnectionNote(
+      stopped,
+      { connection: "stopped", ...status },
+      () => "Dec 22, 3:10 AM",
+      mSource,
+    )?.detail;
+  const lost = { savedAtMs: 1, changedSinceSave: true } as const;
+  expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
+  expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
+  expect(detail({ changedSinceSave: true })).toContain("no snapshot");
+  expect(detail({ savedAtMs: 1, continues: true })).toBe("Your next message starts a new one.");
+  expect(detail({ ...lost, continues: true })).toBe(
+    "Your next message starts a new one with the files of Dec 22, 3:10 AM.",
+  );
+  expect(detail({ changedSinceSave: true, continues: true })).toContain(
+    "None of its files were saved.",
+  );
+  expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toBe(
+    "No room for another sandbox",
+  );
+});
+
+it("never calls a sandbox ready from its binding alone", () => {
+  expect(computeStateLabel(binding, undefined, mSource)).toBe("Checking");
+  expect(computeStateLabel(binding, "ready", mSource)).toBe("Ready");
+});
+
+const connect = Effect.fn(function* (environmentId: EnvironmentId, client: object) {
+  const supervisor = {
+    target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
+    session: yield* SubscriptionRef.make(Option.some({ client })),
+    state: yield* SubscriptionRef.make({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+  } as unknown as EnvironmentSupervisor["Service"];
+  const runtime = Atom.runtime(
+    Layer.succeed(EnvironmentRegistry, {
+      run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+      followStream: (_id, stream) =>
+        Stream.provideService(stream, EnvironmentSupervisor, supervisor),
+    } as EnvironmentRegistry["Service"]),
+  );
+  const administrator = {
+    authenticated: true,
+    permissions: AuthAdministrativeClientScopes,
+  } as unknown as AuthSessionState;
+  const session = vi
+    .spyOn(createEnvironmentSessionAtoms(runtime), "sessionStateAtom")
+    .mockReturnValue(Atom.make(AsyncResult.success(administrator)));
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      registry.dispose();
+      session.mockRestore();
+    }),
+  );
+  const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
+  return { compute, registry };
+});
+
+it.effect("shows a setting this client changed without waiting for the next inventory", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    let enabled = false;
+    const client = {
+      // Like the server: the current state on subscribing, then nothing until a timer fires.
+      [WS_METHODS.computeSubscribeInventory]: () =>
+        Stream.sync(() => ({ enabled })).pipe(Stream.concat(Stream.never)),
+      [WS_METHODS.computeConfigureAdapter]: () =>
+        Effect.sync(() => {
+          enabled = true;
+        }),
+    };
+    const { compute, registry } = yield* connect(environmentId, client);
+    const inventory = compute.inventory(environmentId);
+    registry.mount(inventory);
+    const shown = (expected: boolean) =>
+      AtomRegistry.toStream(registry, inventory).pipe(
+        Stream.map((result) => AsyncResult.getOrElse(result, () => null)),
+        Stream.filter(
+          (value) => value !== null && "enabled" in value && value.enabled === expected,
+        ),
+        Stream.runHead,
+      );
+    yield* shown(false);
+    yield* compute.configureAdapter.run(registry, {
+      environmentId,
+      input: {
+        expectedRevision: 0,
+        environmentId,
+        provider: "sbx",
+        instanceId: ComputeProviderInstanceId.make("sbx"),
+        enabled: true,
+      },
+    });
+    yield* shown(true);
+  }),
+);
+
+it.effect("asks again whether a thread is in a sandbox after a failed read", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const environmentId = EnvironmentId.make("env");
+    const { compute, registry } = yield* connect(environmentId, {
+      [WS_METHODS.computeBinding]: () =>
+        ++reads === 1
+          ? Effect.fail(new ComputeFailure({ code: "unavailable", reason: "storage" }))
+          : Effect.succeed({ threadId: "thread", revision: 0, binding: null }),
+    });
+    const status = compute.binding({ environmentId, input: { threadId: ThreadId.make("thread") } });
+    registry.mount(status);
+    yield* Effect.exit(AtomRegistry.getResult(registry, status, { suspendOnWaiting: true }));
+    expect(AsyncResult.isFailure(registry.get(status))).toBe(true);
+    expect(yield* Effect.promise(() => awaitBound(registry, status))).toBe(false);
+  }),
+);
+
+it.effect("knows a started thread's sandbox from its first moment, and that it returned", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const threadId = ThreadId.make("thread");
+    let answer: { revision: number; binding: typeof binding | null } = {
+      revision: 0,
+      binding: null,
+    };
+    const { compute, registry } = yield* connect(environmentId, {
+      [WS_METHODS.computeBinding]: () => Effect.sync(() => ({ threadId, ...answer })),
+    });
+    const status = compute.binding({ environmentId, input: { threadId } });
+    const run = { id: RunId.make("run"), place: "sandbox", startedAt: null } as const;
+    type Run = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
+    const runs = Atom.make<ReadonlyArray<Run>>([{ ...run, status: "preparing" }]);
+    const sandboxed = createThreadSandboxAtoms({
+      compute,
+      config: () => Atom.make({ environment: { capabilities: { computeV1: true } } }),
+      runs: () => runs,
+      registry,
+    }).openSandboxedAtom({ environmentId, threadId });
+    registry.mount(sandboxed);
+    const read = AtomRegistry.getResult(registry, status, { suspendOnWaiting: true });
+    expect(registry.get(sandboxed)).toBe(true);
+    expect(threadInSandbox(null, [{ ...run, status: "completed" }])).toBe(false);
+    expect((yield* read).binding).toBeNull();
+    expect(registry.get(sandboxed)).toBe(true);
+
+    registry.set(runs, [{ ...run, status: "failed" }]);
+    yield* read;
+    expect(registry.get(sandboxed)).toBe(true);
+    const { place: _, ...onMachine } = { ...run, status: "preparing" as const };
+    registry.set(runs, [onMachine]);
+    yield* read;
+    expect(registry.get(sandboxed)).toBe(false);
+
+    registry.set(runs, [{ ...run, status: "preparing" }]);
+    yield* read;
+    answer = { revision: 1, binding };
+    registry.set(runs, [{ ...run, status: "starting" }]);
+    expect((yield* read).binding).not.toBeNull();
+    answer = { revision: 2, binding: null };
+    registry.set(runs, [{ ...run, status: "failed" }]);
+    yield* read;
+    expect(registry.get(sandboxed)).toBe(false);
+  }),
+);
+
+it("never shows a small price as free, and rounds a stay up as the server charges it", () => {
+  expect(formatMicros(400)).toContain("0.0004");
+  expect(formatMicros(0)).toContain("0.00");
+  expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("reserves a sandbox until it stops, also when the server answers late", () => {
+  const minute = 60_000;
+  const expiresAtMs = 42 * minute;
+  const cost = {
+    kind: "metered" as const,
+    rateRevision: 1,
+    hourlyMicros: 500_000,
+    validUntilMs: expiresAtMs,
+  };
+  const { max, untilStop } = computeLeaseSeconds({ expiresAtMs, cost }, undefined, 0);
+  expect(max).toBe(untilStop);
+  expect(15_000 + max * 1000).toBeLessThanOrEqual(expiresAtMs);
+  expect(max * 1000).toBeGreaterThan(expiresAtMs - minute / 2);
+});
+
+it("explains a sandbox reason under a service's own error, and leaves other errors alone", () => {
+  class TerminalComputeError extends Schema.TaggedError<TerminalComputeError>()(
+    "TerminalComputeError",
+    { threadId: Schema.String, code: Schema.String, reason: Schema.optionalKey(Schema.String) },
+  ) {}
+  expect(
+    computeErrorCopy(
+      new TerminalComputeError({ threadId: "t", code: "denied", reason: "generation" }),
+      mSource,
+    ),
+  ).toBe("That sandbox no longer exists.");
+  expect(computeErrorCopy(new ComputeFailure({ code: "not_found" }), mSource)).toBe(
+    "That no longer exists.",
+  );
+  expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
+});

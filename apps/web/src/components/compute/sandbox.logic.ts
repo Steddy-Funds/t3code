@@ -1,0 +1,180 @@
+import type {
+  ComputeAdapterId,
+  ComputeBudgetPolicy,
+  ComputeCommitProblem,
+  ComputeCommits,
+  ComputeGrant,
+  ComputeRawPermission,
+} from "@t3tools/contracts";
+
+/** One path a line, as typed. */
+export const parseLines = (text: string): string[] => [
+  ...new Set(
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== ""),
+  ),
+];
+
+/** Skills come from one fixed commit, so only its full hash will do. */
+export const isFullCommit = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(text);
+
+export const shortCommit = (id: string) => id.slice(0, 7);
+
+/** The commits are fine then. Only the branch can't take them. */
+export const isTakenBranch = (rule: ComputeCommitProblem["rule"]) =>
+  rule === "diverged" || rule === "checked_out";
+
+export const COMMIT_PROMPT = "Commit your changes.";
+export const pullRequestPrompt = (branch: string) => `Open a pull request for \`${branch}\`.`;
+
+/** Asks the agent to change its commits so that all of them can leave the sandbox. */
+export function fixCommitsPrompt({
+  base,
+  problems,
+}: Pick<ComputeCommits, "base" | "problems">): string {
+  const again = problems.find(({ rule }) => rule === "history" || rule === "invalid_object");
+  if (again) {
+    const start = again.rule === "history" ? again.commit : base;
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
+    return `Your commits can't leave the sandbox as they are. Run \`git reset --soft ${start}\` and commit the work again with normal Git commands.`;
+  }
+  if (problems.some(({ rule }) => rule === "too_many")) {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
+    return `At most 100 commits can leave the sandbox at once. Squash yours, for example with \`git rebase -i ${base}\`.`;
+  }
+  return [
+    "These changes can't leave the sandbox:",
+    ...problems.map(
+      ({ rule, commit, path }) =>
+        `- ${path === undefined ? "a file" : JSON.stringify(path)} in commit ${shortCommit(commit)} (${rule.replaceAll("_", " ")})`,
+    ),
+    "Take them out of those commits themselves, for example with fixup commits and `git rebase -i --autosquash`. A later commit on top does not help.",
+  ].join("\n");
+}
+
+const HOUR_SECONDS = 3600;
+export const SANDBOX_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
+/** Among durations: as long as the sandbox itself lasts, which changes every second. */
+export const UNTIL_STOP = 0;
+
+/** Ends on the hour, so asking again after a lost answer sends the same request. */
+export function grantExpiresAtMs(seconds: number, nowMs = Date.now()): number {
+  const hourMs = HOUR_SECONDS * 1000;
+  return Math.ceil((nowMs + seconds * 1000) / hourMs) * hourMs;
+}
+
+export type RawAccess = "read" | "write" | "exec";
+
+/** Only `exec` runs commands. The file levels never carry it. */
+export const RAW_ACCESS_OPERATIONS: Record<RawAccess, readonly ComputeRawPermission[]> = {
+  read: ["read"],
+  write: ["read", "write"],
+  exec: ["read", "write", "exec"],
+};
+
+export const isActiveGrant = (grant: ComputeGrant, nowMs: number) =>
+  grant.revokedAtMs === null && grant.expiresAtMs > nowMs;
+
+/** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
+export function parseAmount(text: string, unit: number, min: 0 | 1 = 1): number | null {
+  const value = Number(text.trim().replace(",", "."));
+  if (text.trim() === "" || !Number.isFinite(value)) return null;
+  const amount = Math.round(value * unit);
+  return Number.isSafeInteger(amount) && amount >= min ? amount : null;
+}
+
+const GIB = 1024 ** 3;
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** The spending limits as an administrator types them. */
+export interface BudgetDraft {
+  readonly cap: string;
+  /** The last day that counts, as a date input holds it. */
+  readonly lastDay: string;
+  readonly maxTtlSeconds: number;
+  readonly cpu: string;
+  readonly memory: string;
+  readonly disk: string;
+  readonly rates: ReadonlyArray<{
+    readonly key: string;
+    readonly adapterId: ComputeAdapterId;
+    readonly product: string;
+    readonly hourly: string;
+  }>;
+}
+
+export function budgetDraft(policy: ComputeBudgetPolicy | undefined): BudgetDraft {
+  const lastDay = policy ? new Date(policy.endsAtMs - 1) : null;
+  return {
+    cap: String((policy?.capMicros ?? 0) / 1_000_000),
+    lastDay: lastDay
+      ? `${lastDay.getFullYear()}-${pad(lastDay.getMonth() + 1)}-${pad(lastDay.getDate())}`
+      : "",
+    maxTtlSeconds: policy?.maxTtlSeconds ?? 8 * HOUR_SECONDS,
+    cpu: String((policy?.quota.cpuMillicores ?? 4000) / 1000),
+    memory: String((policy?.quota.memoryBytes ?? 8 * GIB) / GIB),
+    disk: String((policy?.quota.diskBytes ?? 40 * GIB) / GIB),
+    rates: (policy?.rates ?? []).map(({ adapterId, product, hourlyMicros }) => ({
+      key: `${adapterId}:${product}`,
+      adapterId,
+      product,
+      hourly: String(hourlyMicros / 1_000_000),
+    })),
+  };
+}
+
+/** The next version of the limits, or null while something typed is missing or not a number. */
+export function budgetPolicy(
+  draft: BudgetDraft,
+  current: ComputeBudgetPolicy | undefined,
+  nowMs: number,
+): ComputeBudgetPolicy | null {
+  const capMicros = parseAmount(draft.cap, 1_000_000, 0);
+  const cpuMillicores = parseAmount(draft.cpu, 1000);
+  const memoryBytes = parseAmount(draft.memory, GIB);
+  const diskBytes = parseAmount(draft.disk, GIB);
+  const [year, month, day] = draft.lastDay.split("-").map(Number);
+  const endsAtMs = year && month && day ? new Date(year, month - 1, day + 1).getTime() : 0;
+  const rates = draft.rates.flatMap(({ adapterId, product, hourly }) => {
+    const hourlyMicros = parseAmount(hourly, 1_000_000, 0);
+    return hourlyMicros === null || product.trim() === ""
+      ? []
+      : [{ adapterId, product: product.trim(), hourlyMicros }];
+  });
+  if (
+    capMicros === null ||
+    cpuMillicores === null ||
+    memoryBytes === null ||
+    diskBytes === null ||
+    endsAtMs <= nowMs ||
+    rates.length < draft.rates.length ||
+    new Set(rates.map((rate) => `${rate.adapterId}\n${rate.product}`)).size < rates.length
+  )
+    return null;
+  // A new period starts when the old one ended, and none starts in the future.
+  // On the hour, so a retry sends the same request.
+  const hourMs = HOUR_SECONDS * 1000;
+  const hour = Math.floor(nowMs / hourMs) * hourMs;
+  return {
+    revision: (current?.revision ?? 0) + 1,
+    capMicros,
+    startsAtMs:
+      current && nowMs < current.endsAtMs
+        ? Math.min(current.startsAtMs, hour)
+        : Math.max(current?.endsAtMs ?? 0, hour),
+    endsAtMs,
+    maxTtlSeconds: draft.maxTtlSeconds,
+    quota: { cpuMillicores, memoryBytes, diskBytes },
+    rates,
+    ...(current?.createWithoutAsking ? { createWithoutAsking: current.createWithoutAsking } : {}),
+    ...(current?.startInSandbox === undefined ? {} : { startInSandbox: current.startInSandbox }),
+  };
+}
+
+/** `github.com`, of a remote given as `host/owner/repository`. A remote on disk is named by its folder. */
+export const gitHost = (remote: string) => {
+  const parts = remote.split("/").filter(Boolean);
+  return (/^([/.~]|[a-z]:|file:)/i.test(remote) ? parts.at(-1) : parts[0]) ?? remote;
+};

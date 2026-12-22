@@ -63,6 +63,8 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import { scheduledGate } from "../compute/ScheduledGate.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   OrchestratorDispatchError,
@@ -228,6 +230,9 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
+/** Kept with the strategy, so that the table, which isn't ours, needs no column. */
+const StoredPlaceJson = Schema.fromJsonString(Schema.Struct({ place: ScheduledTask.fields.place }));
+const decodeStoredPlaceJson = Schema.decodeUnknownEffect(StoredPlaceJson);
 const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
@@ -525,6 +530,7 @@ const decodeRow = Effect.fnUntraced(
     const schedule = yield* decodeScheduleJson(row.schedule_json);
     const webhook = schedule.type === "webhook" ? webhookEndpoint(row, origin) : undefined;
     const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
+    const { place } = yield* decodeStoredPlaceJson(row.workspace_strategy_json);
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
     const builtIn = BUILT_IN_TASKS.get(row.task_id);
     return yield* decodeTask({
@@ -538,6 +544,7 @@ const decodeRow = Effect.fnUntraced(
       threadMode: row.thread_mode,
       sendMode: row.send_mode,
       workspaceStrategy,
+      ...(place && { place }),
       modelSelection,
       runtimeMode: row.runtime_mode,
       interactionMode: row.interaction_mode,
@@ -631,6 +638,7 @@ export const layer = Layer.effect(
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+    const compute = yield* ComputeService;
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
@@ -888,7 +896,7 @@ export const layer = Layer.effect(
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
           ${task.sendMode},
-          ${JSON.stringify(task.workspaceStrategy)},
+          ${JSON.stringify({ ...task.workspaceStrategy, place: task.place })},
           ${JSON.stringify(task.modelSelection)},
           ${task.runtimeMode},
           ${task.interactionMode},
@@ -1396,6 +1404,10 @@ export const layer = Layer.effect(
       task: ScheduledTask,
       script: string,
     ) {
+      if (task.threadId !== null) {
+        const verdict = yield* scheduledGate(compute, task, script);
+        if (verdict !== null) return verdict;
+      }
       if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
       // A bound run works in its thread's folder, whatever strategy the task saved.
       const thread =
@@ -1761,6 +1773,7 @@ export const layer = Layer.effect(
                           runtimeMode: active.runtimeMode,
                           interactionMode: active.interactionMode,
                           workspaceStrategy,
+                          place: active.place ?? "machine",
                           initialMessage: {
                             messageId,
                             scheduledTaskId: active.id,
@@ -2347,6 +2360,12 @@ export const layer = Layer.effect(
         input.projectId,
         input.workspaceStrategy,
       );
+      // A task keeps running where it ran, so one saved before there was a choice gets none here.
+      const place =
+        input.place ??
+        (existingTask === null
+          ? (yield* threadLaunch.placeOf({ ...input, workspaceStrategy, initialMessage: {} })).place
+          : existingTask.place);
       const scheduleUnchanged =
         existingTask !== null &&
         existingTask.enabled === input.enabled &&
@@ -2367,6 +2386,7 @@ export const layer = Layer.effect(
         // Omitted keeps the stored mode, so clients and tools that predate it keep it on re-save.
         sendMode: input.sendMode ?? existingTask?.sendMode ?? "queue",
         workspaceStrategy,
+        ...(place && { place }),
         modelSelection: input.modelSelection,
         runtimeMode: input.runtimeMode,
         interactionMode: input.interactionMode,

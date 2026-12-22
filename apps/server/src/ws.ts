@@ -358,6 +358,7 @@ import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
+import { computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
@@ -1322,6 +1323,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "compute",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3634,6 +3636,7 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* threadHandlers),
           ...(yield* codeIntelHandlers),
+          ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers(currentSession.scopes)),
           ...(yield* servedSitesHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
@@ -3789,10 +3792,18 @@ const layerWsRpc = (
                           : undefined;
                       const workspaceStrategy =
                         yield* threadLaunch.resolveClientWorkspaceStrategy(input);
+                      const { place } = yield* threadLaunch.placeOf({
+                        ...input,
+                        workspaceStrategy,
+                      });
                       yield* threadLaunch.checkWorktreeBase({
                         commandId: input.commandId,
                         projectId: input.projectId,
-                        workspaceStrategy,
+                        // A sandbox makes no branch here that could be taken already.
+                        workspaceStrategy:
+                          place === "sandbox" && workspaceStrategy.type === "worktree"
+                            ? { ...workspaceStrategy, branch: undefined }
+                            : workspaceStrategy,
                       });
                       return yield* ThreadMessageIntake.launchThread({
                         ...(projectCheckStartedAt && { projectCheckStartedAt }),
@@ -3810,6 +3821,7 @@ const layerWsRpc = (
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
+                        place,
                         ...(input.group === undefined ? {} : { group: input.group }),
                         ...(input.initialMessage === undefined
                           ? {}

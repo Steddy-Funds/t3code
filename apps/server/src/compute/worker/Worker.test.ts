@@ -1,0 +1,743 @@
+// oxlint-disable effecttsgo/node-builtin-import -- These tests need real files, sockets and processes.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  ComputeJobId,
+  ComputeOperationId,
+  ComputeTargetId,
+  ComputeWorkspaceId,
+  ThreadId,
+  type ComputeFileOperation,
+  type ComputeJobEvent,
+  type ComputeProcessOperation,
+  type ComputeWorkerCommand,
+  type ComputeWorkerFrame,
+  type ComputeWorkerRequest,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
+import type { ComputeWorkerChannel } from "../ComputePorts.ts";
+import { makeFileHelper } from "./FileHelper.ts";
+import { files } from "./Files.ts";
+import { encodeFrame } from "./Frames.ts";
+import { serveWorker } from "./Guest.ts";
+import { connectWorker, frameStream } from "./Host.ts";
+import { makeSupervisor } from "./Supervisor.ts";
+
+const target = { targetId: ComputeTargetId.make("target-a"), generation: 1 };
+const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
+let counter = 0;
+
+const pipe = Effect.gen(function* () {
+  const queue = yield* Queue.bounded<Uint8Array>(4);
+  return {
+    incoming: Stream.fromQueue(queue),
+    send: (frame: ComputeWorkerFrame) =>
+      encodeFrame(frame).pipe(
+        Effect.flatMap((bytes) => Queue.offer(queue, bytes)),
+        Effect.asVoid,
+      ),
+  };
+});
+
+const client = (channel: ComputeWorkerChannel, root: string) => {
+  const message = (
+    command: ComputeWorkerCommand,
+    context: Partial<ComputeWorkerRequest["context"]> = {},
+  ): ComputeWorkerRequest => ({
+    version: 1,
+    operationId: ComputeOperationId.make(`operation-${++counter}`),
+    target,
+    context: {
+      threadId: ThreadId.make("thread"),
+      bindingRevision: 1,
+      policyRevision: 1,
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: [root],
+      ...context,
+    },
+    command,
+  });
+  const run = Effect.fnUntraced(function* (
+    operation: ComputeProcessOperation,
+    options: { ttlMs?: number; memoryBytes?: number; roots?: string[] } = {},
+  ) {
+    const jobId = ComputeJobId.make(`job-${++counter}`);
+    const result = yield* channel.request(
+      message(
+        {
+          kind: "dispatch",
+          operation,
+          jobId,
+          expiresAtMs: (yield* Clock.currentTimeMillis) + (options.ttlMs ?? 60_000),
+          resources: {
+            cpuMillicores: 1000,
+            memoryBytes: options.memoryBytes ?? 1024 ** 3,
+            diskBytes: 1024 ** 3,
+          },
+        },
+        options.roots ? { roots: options.roots } : {},
+      ),
+    );
+    assert(result.kind === "job" && result.jobId === jobId);
+    return { jobId, status: result.status };
+  });
+  const exec = (command: string, options?: { detached?: boolean; ttlMs?: number }) =>
+    run({ kind: "exec", command, cwd: root, detached: options?.detached ?? false }, options);
+  const events = (jobId: ComputeJobId, after = 0) =>
+    channel.events(message({ kind: "events", jobId, after }));
+  return { channel, root, message, run, exec, events };
+};
+
+const TREE = NodePath.resolve(import.meta.dirname, "../../../../..");
+const ACCOUNT = "/home/t3-job";
+const JOB_PATH = "/opt/image:/usr/bin:/bin:/opt/t3-compute/node/bin";
+// The namespace maps this user to root and its sub-IDs to the accounts below it.
+const NAMESPACE =
+  "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
+// Its control groups are below one that systemd lets this user manage.
+const DELEGATED = "--user --scope --quiet --expand-environment=no -p Delegate=yes".split(" ");
+const LEAF = `set -eu
+export GROUP=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+mkdir "$GROUP/self"
+echo 0 > "$GROUP/self/cgroup.procs"
+exec unshare "$@"
+`;
+const inNamespace = (...command: string[]) => [
+  ...DELEGATED,
+  "sh",
+  "-c",
+  LEAF,
+  "sh",
+  ...NAMESPACE,
+  ...command,
+];
+const canBeRoot =
+  NodeChildProcess.spawnSync("systemd-run", inNamespace("setpriv", "--reuid=4321", "true"))
+    .status === 0;
+const SANDBOX = `set -eu
+mount --bind "$GROUP" /sys/fs/cgroup
+for at in mnt opt; do mount -t tmpfs t3 /$at; done
+cp -r /etc/. /mnt 2>/dev/null || true
+mount --bind /mnt /etc
+mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
+mount --bind /dev/pts/ptmx /dev/ptmx
+echo t3-job:x:4321:4321::${ACCOUNT}:/bin/bash >> /etc/passwd
+echo t3-job:x:4321: >> /etc/group
+mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/node/bin /opt/image
+mount --rbind "$1" /opt/tree
+mount --bind "$2" /opt/t3-compute/node/bin
+printf '#!/bin/sh\necho ran as $(id -u)\n' > /opt/image/choom
+chmod 755 /opt/image/choom
+for at in home var/lib; do mount -t tmpfs t3 /$at; done
+mkdir -m 0700 /var/lib/t3-compute
+echo secret > /var/lib/t3-compute/secret
+printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
+chmod 755 /opt/t3-compute/skills/run.sh
+install -d -o 4321 -g 4321 ${ACCOUNT} ${ACCOUNT}/work
+cd /
+exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH}
+`;
+
+/** The sandbox entry point as root of its own namespaces, with a separate job account. */
+const rootWorker = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      "systemd-run",
+      inNamespace("sh", "-c", SANDBOX, "sh", TREE, NodePath.dirname(process.execPath)),
+      { env: { GH_TOKEN: "host-only", BASH_ENV: "/tmp/none" }, extendEnv: true, stderr: "inherit" },
+    ),
+  );
+  const { bytes, send } = yield* frameStream;
+  yield* bytes.pipe(Stream.run(child.stdin), Effect.ignore, Effect.forkScoped);
+  const { channel } = yield* connectWorker({ incoming: child.stdout, send, target });
+  return client(channel, `${ACCOUNT}/work`);
+});
+
+/** A supervisor with its real pipe protocol, and a private workspace directory. */
+const worker = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.promise(async () =>
+      NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-worker-"))),
+    ),
+    (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+  );
+  const supervisor = yield* makeSupervisor({
+    target,
+    environment: { ...process.env, T3_SECRET: "host-only", OPENAI_API_KEY: "host-only" },
+  });
+  const toGuest = yield* pipe;
+  const toHost = yield* pipe;
+  yield* serveWorker({
+    incoming: toGuest.incoming,
+    send: toHost.send,
+    target,
+    channel: supervisor.channel("guest"),
+  }).pipe(Effect.forkScoped);
+  const { channel } = yield* connectWorker({
+    incoming: toHost.incoming,
+    send: toGuest.send,
+    target,
+  });
+  return client(channel, root);
+});
+
+const text = (events: Iterable<ComputeJobEvent>) =>
+  Array.from(events, (event) => (event.kind === "output" ? event.data : "")).join("");
+
+const processState = (pid: number) =>
+  Effect.promise(() => NodeFSP.readFile(`/proc/${pid}/stat`, "utf8").catch(() => "gone"));
+
+const freePort = Effect.promise(
+  () =>
+    new Promise<number>((resolve) => {
+      const server = NodeNet.createServer().listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        server.close(() => resolve(address && typeof address === "object" ? address.port : 0));
+      });
+    }),
+);
+
+it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
+  it.effect("runs file, Git and shell work in the workspace without host variables", () =>
+    Effect.gen(function* () {
+      const { channel, root, message, run, exec } = yield* worker;
+      yield* channel.request(
+        message({
+          kind: "dispatch",
+          operation: { kind: "write", path: `${root}/a.txt`, content: "one\n", encoding: "utf8" },
+        }),
+      );
+      const git = yield* run({ kind: "git", cwd: root, args: ["init", "-q", "."] });
+      assert(git.status.state === "exited");
+      assert.equal(git.status.exit.exitCode, 0);
+      const shell = yield* exec("cat a.txt; ls -d .git; env; echo problem >&2; exit 3");
+      assert(shell.status.state === "exited");
+      const { exit, output } = shell.status;
+      assert.deepInclude(exit, { kind: "exited", exitCode: 3, signal: null });
+      assert.match(output?.stdout ?? "", /^one\n\.git\n/);
+      assert.equal(output?.stderr, "problem\n");
+      assert.notInclude(output?.stdout ?? "", "host-only");
+      // The unreadable name stands for any file that goes away or can't be opened.
+      yield* exec("mkdir -p s/gone; echo find me > s/a; ln s/a s/b; echo find me > 's/c\\d'");
+      yield* exec("cp s/a s/credentials.ts; cp s/a s/.env");
+      const search = yield* channel.request(
+        message({
+          kind: "dispatch",
+          operation: { kind: "search", path: `${root}/s`, query: "find me" },
+        }),
+      );
+      assert(search.kind === "matches");
+      assert.sameMembers(
+        search.matches.map(({ path }) => path),
+        [`${root}/s/a`, `${root}/s/b`, `${root}/s/credentials.ts`],
+      );
+      assert.isTrue(search.truncated);
+      // A linked machine's own files have no job account to protect them.
+      const raw = (name: string) =>
+        Effect.flip(files([root], { kind: "read", path: `${root}/s/${name}`, offset: 0 }));
+      assert.equal((yield* raw("a")).reason, "roots");
+      assert.equal((yield* raw("credentials.ts")).reason, "withheld");
+      const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
+      assert.deepInclude(outside, { code: "denied", reason: "roots" });
+    }),
+  );
+
+  it.effect("ends a job whose command can't start", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => NodeFSP.realpath(NodeOS.tmpdir()));
+      const supervisor = yield* makeSupervisor({ target, environment: { PATH: "/nonexistent" } });
+      const { status } = yield* client(supervisor.channel("guest"), root).exec("true");
+      assert(status.state === "exited");
+      assert.equal(status.exit.exitCode, 127);
+    }),
+  );
+
+  it.effect("keeps a job active until every descendant is gone", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, exec, events } = yield* worker;
+      const left = yield* exec(
+        "setsid sh -c 'exec >/dev/null 2>&1; sleep 0.7; echo late > late' & sleep 0.1; exit 0",
+      );
+      assert(left.status.state === "exited");
+      assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/late`, "utf8")), "late\n");
+      const { jobId } = yield* exec(
+        "setsid sh -c 'exec >/dev/null 2>&1; echo $$ > pid; sleep 60' & sleep 0.1; echo done",
+        { detached: true },
+      );
+      yield* events(jobId).pipe(
+        Stream.takeUntil((event) => text([event]).includes("done")),
+        Stream.runDrain,
+      );
+      const cancelled = yield* channel.request(message({ kind: "cancel", jobId }));
+      assert(cancelled.kind === "job" && cancelled.status.state === "exited");
+      assert.equal(cancelled.status.exit.kind, "terminated");
+      assert.isNotNull(cancelled.status.exit.signal);
+      assert.match(
+        yield* processState(
+          Number(yield* Effect.promise(() => NodeFSP.readFile(`${root}/pid`, "utf8"))),
+        ),
+        /^gone$|\) Z /,
+      );
+      const late = yield* exec("sleep 60", { ttlMs: 500 });
+      assert(late.status.state === "exited");
+      assert.equal(late.status.exit.kind, "terminated");
+    }),
+  );
+
+  it.effect("ends a job whose daemon can't be found, and says that it may still run", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, exec, events } = yield* worker;
+      const pid = (name: string) =>
+        Effect.promise(async () => Number(await NodeFSP.readFile(`${root}/${name}`, "utf8")));
+      // Without its environment and session, only the pipes it inherited give it away.
+      const daemon = (name: string) =>
+        `env -i setsid sh -c 'echo $$ > ${name}; while sleep 0.1; do echo tick; done' & sleep 0.3`;
+      yield* Effect.addFinalizer(() =>
+        Effect.forEach(["left", "stopped", "late"], (name) =>
+          pid(name).pipe(
+            Effect.map((found) => process.kill(-found, "SIGKILL")),
+            Effect.ignoreCause,
+          ),
+        ),
+      );
+      const left = yield* exec(`${daemon("left")}; exit 3`);
+      assert(left.status.state === "exited");
+      assert.deepInclude(left.status.exit, { kind: "exited", exitCode: 3 });
+      assert.include(left.status.output?.stderr, "may still be running");
+      const [ended, late] = yield* Effect.all(
+        [
+          Effect.gen(function* () {
+            const { jobId } = yield* exec(`${daemon("stopped")}; sleep 60`, { detached: true });
+            yield* events(jobId).pipe(
+              Stream.takeUntil((event) => text([event]).includes("tick")),
+              Stream.runDrain,
+            );
+            const result = yield* channel.request(message({ kind: "cancel", jobId }));
+            assert(result.kind === "job");
+            return result.status;
+          }),
+          exec(`${daemon("late")}; sleep 60`, { ttlMs: 2000 }).pipe(
+            Effect.map((job) => job.status),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+      for (const status of [ended, late]) {
+        assert(status.state === "exited");
+        assert.equal(status.exit.kind, "terminated");
+        assert.include(status.output?.stderr, "may still be running");
+      }
+      // It goes on writing to its output, which must not end it.
+      assert.match(yield* processState(yield* pid("left")), /\) [SR] /);
+    }),
+  );
+
+  it.effect("replays output after a sequence and never runs a job twice", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, exec, events } = yield* worker;
+      const jobId = ComputeJobId.make("replayed");
+      const command: ComputeWorkerCommand = {
+        kind: "dispatch",
+        operation: { kind: "exec", command: "echo run >> count; sleep 0.2; echo end", cwd: root },
+        jobId,
+        expiresAtMs: (yield* Clock.currentTimeMillis) + 60_000,
+        resources: null,
+      };
+      yield* channel.request(message(command));
+      yield* channel.request(message(command));
+      assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/count`, "utf8")), "run\n");
+      const all = yield* Stream.runCollect(events(jobId));
+      assert.deepEqual(
+        all.map((event) => event.sequence),
+        all.map((_, index) => index + 1),
+      );
+      assert.equal(all.at(-1)?.kind, "exit");
+      const [first] = all;
+      const rest = yield* Stream.runCollect(events(jobId, first?.sequence));
+      assert.deepEqual(rest, all.slice(1));
+      const changed = yield* channel
+        .request(message({ ...command, expiresAtMs: command.expiresAtMs + 1 }))
+        .pipe(Effect.flip);
+      assert.equal(changed.code, "request_conflict");
+
+      yield* Effect.forEach(Array.from({ length: 160 }), () => exec("true"), { concurrency: 16 });
+      yield* channel.request(message(command));
+      assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/count`, "utf8")), "run\n");
+    }),
+  );
+
+  it.effect("keeps the output of all jobs within one budget, newest finished jobs first", () =>
+    Effect.gen(function* () {
+      const { channel, message, exec } = yield* worker;
+      const finished = yield* Effect.forEach(Array.from({ length: 10 }), () =>
+        exec("head -c 5000000 /dev/zero | tr '\\0' x"),
+      );
+      const kept = yield* Effect.forEach(finished, ({ jobId }) =>
+        channel.request(message({ kind: "inspect", jobId })),
+      );
+      const sizes = kept.map((result) => {
+        assert(result.kind === "job" && result.status.state === "exited");
+        assert.isTrue(result.status.output?.truncated);
+        return result.status.output?.stdout.length;
+      });
+      assert.equal(sizes[0], 0);
+      assert.equal(sizes.at(-1), 256 * 1024);
+    }),
+  );
+
+  it.effect("fences a thread's older bindings but still lets them stop their jobs", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, exec } = yield* worker;
+      const { jobId } = yield* exec("sleep 60", { detached: true });
+      const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;
+      yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 9 }));
+      // A policy revision is a hash, so a newer one can be the lower number.
+      yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 4 }));
+      const old = yield* channel.request(message(list)).pipe(Effect.flip);
+      assert.equal(old.code, "stale_binding");
+      const other = yield* channel
+        .request(message({ kind: "cancel", jobId }, { threadId: ThreadId.make("other") }))
+        .pipe(Effect.flip);
+      assert.deepInclude(other, { code: "denied", reason: "job" });
+      const stopped = yield* channel.request(message({ kind: "cancel", jobId }));
+      assert(stopped.kind === "job" && stopped.status.state === "exited");
+    }),
+  );
+
+  it.effect("carries a resizable terminal pinned to its job", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, run, events } = yield* worker;
+      const { jobId } = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const act = (action: Extract<ComputeWorkerCommand, { kind: "terminal" }>["action"]) =>
+        channel.request(message({ kind: "terminal", jobId, action }));
+      const output = yield* events(jobId).pipe(Stream.runCollect, Effect.forkScoped);
+      yield* act({ kind: "resize", columns: 101, rows: 31 });
+      yield* act({ kind: "input", data: "stty size; pwd; exit 4\n" });
+      const seen = yield* Fiber.join(output);
+      assert.include(text(seen), "31 101");
+      assert.include(text(seen), root);
+      const last = seen.at(-1);
+      assert(last?.kind === "exit");
+      assert.equal(last.exit.exitCode, 4);
+      assert.equal((yield* act({ kind: "input", data: "x" }).pipe(Effect.flip)).reason, "job");
+
+      const closing = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const jobEvents = events(closing.jobId);
+      const typed = "trap 'echo hung-up; exit' HUP; echo rea''dy\n";
+      yield* channel.request(
+        message({
+          kind: "terminal",
+          jobId: closing.jobId,
+          action: { kind: "input", data: typed },
+        }),
+      );
+      let shown = "";
+      yield* jobEvents.pipe(
+        Stream.takeUntil((event) => (shown += text([event])).includes("ready")),
+        Stream.runDrain,
+      );
+      yield* channel.request(message({ kind: "cancel", jobId: closing.jobId }));
+      assert.match(text(yield* Stream.runCollect(jobEvents)), /\nhung-up/);
+    }),
+  );
+
+  it.effect("tunnels only to the reserved port of the running service", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, run } = yield* worker;
+      const port = yield* freePort;
+      const serve = `exec ${process.execPath} -e 'require("node:net").createServer((s)=>s.once("data",(d)=>s.end(Buffer.concat([d,Buffer.alloc(3000000,7)])))).listen(process.env.PORT,"127.0.0.1",()=>console.log("up"))'`;
+      const { jobId } = yield* run({ kind: "service", command: serve, cwd: root, port });
+      yield* channel.events(message({ kind: "events", jobId, after: 0 })).pipe(
+        Stream.takeUntil((event) => text([event]).includes("up")),
+        Stream.runDrain,
+      );
+      const open = (to: number) =>
+        channel
+          .tunnel(
+            message({ kind: "tunnel", serviceJobId: jobId, port: to }),
+            Stream.make(new TextEncoder().encode("ping")).pipe(Stream.concat(Stream.never)),
+          )
+          .pipe(Stream.runCollect);
+      const bytes = Buffer.concat(yield* open(port));
+      assert.equal(bytes.subarray(0, 4).toString(), "ping");
+      assert.equal(bytes.length, 3_000_004);
+      assert.deepInclude(yield* open(port + 1).pipe(Effect.flip), { code: "denied" });
+      const taken = yield* run({ kind: "service", command: serve, cwd: root, port }).pipe(
+        Effect.flip,
+      );
+      assert.equal(taken.code, "busy");
+    }),
+  );
+
+  it.effect("kills its jobs when the supervisor's scope closes", () =>
+    Effect.gen(function* () {
+      const pid = yield* Effect.gen(function* () {
+        const { exec } = yield* worker;
+        const { status } = yield* exec("sleep 60", { detached: true });
+        assert(status.state === "running");
+        return Number(status.handle.slice("pid:".length));
+      }).pipe(Effect.scoped);
+      assert.match(yield* processState(pid), /^gone$|\) Z /);
+    }),
+  );
+
+  it.effect("drops the pipe when the guest answers for another target or sends garbage", () =>
+    Effect.gen(function* () {
+      const bad = (lines: ReadonlyArray<Uint8Array>) =>
+        connectWorker({
+          incoming: Stream.fromIterable(lines),
+          send: () => Effect.void,
+          target,
+        }).pipe(Effect.scoped, Effect.flip);
+      const wrong = yield* encodeFrame({
+        kind: "ready",
+        version: 1,
+        target: { ...target, generation: 2 },
+      });
+      assert.deepInclude(yield* bad([wrong]), { code: "unavailable", reason: "protocol" });
+      const garbage = new TextEncoder().encode("Welcome to the sandbox\n");
+      assert.deepInclude(yield* bad([garbage]), { code: "unavailable", reason: "protocol" });
+    }),
+  );
+
+  it.effect("replaces a file helper that stopped answering", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(async () =>
+          NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-h-"))),
+        ),
+        (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+      );
+      const main = NodePath.join(import.meta.dirname, "main.ts");
+      const start = `echo $$ > ${root}/pid; exec ${process.execPath} ${main} files target-a 1`;
+      const request = yield* makeFileHelper({
+        target,
+        command: ["sh", "-c", start],
+        environment: { PATH: "/usr/bin:/bin" },
+      });
+      const { message } = client(
+        { request, events: () => Stream.empty, tunnel: () => Stream.empty },
+        root,
+      );
+      const list = message({ kind: "dispatch", operation: { kind: "list", path: root } });
+      const pid = () =>
+        Effect.promise(async () => Number(await NodeFSP.readFile(`${root}/pid`, "utf8")));
+      assert.equal((yield* request(list)).kind, "entries");
+      const first = yield* pid();
+      process.kill(first, "SIGSTOP");
+      const stuck = yield* request(list).pipe(Effect.flip, Effect.forkScoped);
+      yield* TestClock.adjust("15 seconds");
+      assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
+      while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
+      assert.equal((yield* request(list)).kind, "entries");
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+  );
+
+  it.effect.skipIf(!canBeRoot)("as root, keeps jobs out of everything but their own files", () =>
+    Effect.gen(function* () {
+      const { channel, root, message, run, exec, events } = yield* rootWorker;
+      const output = Effect.fn(function* (command: string) {
+        const { status } = yield* exec(`{ ${command}; } 2>&1`);
+        assert(status.state === "exited");
+        return status.output?.stdout ?? "";
+      });
+      const file = (operation: ComputeFileOperation, roots = [root]) =>
+        channel.request(message({ kind: "dispatch", operation }, { roots }));
+      const write = (path: string) => file({ kind: "write", path, content: "x", encoding: "utf8" });
+      const read = (path: string) => file({ kind: "read", path, offset: 0 });
+
+      yield* write(`${root}/made.txt`);
+      assert.equal(
+        yield* output("stat -c %u:%g made.txt; id -u; id -G; echo $HOME"),
+        `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
+      );
+      // Root starts every job with the real `choom`, not the one on the job's PATH.
+      assert.equal(yield* output("echo $PATH; choom"), `${JOB_PATH}\nran as 4321\n`);
+      assert.equal(yield* output("cat /proc/self/oom_score_adj"), "1000\n");
+      assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
+      assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
+
+      const main = "/opt/tree/apps/server/src/compute/worker/main.ts";
+      for (const command of [
+        "touch /opt/t3-compute/skills/x",
+        "touch /opt/t3-compute/skills/run.sh",
+        `touch ${main}`,
+        "ls /var/lib/t3-compute",
+        "touch /var/lib/t3-compute/x",
+        "ln /var/lib/t3-compute/secret stolen",
+        "kill -9 $PPID",
+        "cat /proc/$PPID/environ",
+        "setpriv --reuid=0 true",
+      ])
+        assert.match(yield* output(`${command} && echo ALLOWED`), /denied|not permitted/i, command);
+
+      yield* output("ln -s /var/lib/t3-compute/secret link; ln -s /var/lib/t3-compute out");
+      for (const path of ["link", "out/secret"])
+        assert.equal((yield* Effect.flip(read(`${root}/${path}`))).code, "denied");
+      for (const roots of [[ACCOUNT], ["/var/lib/t3-compute"], [root, "/opt"]])
+        assert.equal(
+          (yield* Effect.flip(file({ kind: "list", path: root }, roots))).reason,
+          "roots",
+        );
+
+      // A job shares the file helper's account, so it can kill it. The next operation gets a new one.
+      yield* output("pkill -9 -u 4321 -f 'main.ts files'");
+      yield* write(`${root}/after.txt`).pipe(
+        Effect.catchIf(
+          (error) => error.code === "outcome_unknown",
+          () => write(`${root}/again.txt`),
+        ),
+      );
+      assert.equal((yield* exec("true")).status.state, "exited");
+
+      const hide = "env -i setsid sh -c 'exec 0<&- 1>&- 2>&- 3>&-; echo $$ > left.pid; sleep 300'";
+      const left = yield* exec(`${hide} & sleep 0.3; exit 0`, { detached: true });
+      yield* events(left.jobId).pipe(Stream.runDrain, Effect.timeoutOption("1 second"));
+      const inspect = message({ kind: "inspect", jobId: left.jobId });
+      assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
+      const cancel = message({ kind: "cancel", jobId: left.jobId });
+      assert.nestedPropertyVal(yield* channel.request(cancel), "status.state", "exited");
+      // Nothing reaps orphans in this namespace, so the killed one stays as a zombie.
+      assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
+      assert.match(yield* output("echo 0 > /sys/fs/cgroup/cgroup.procs"), /denied/i);
+
+      const share =
+        "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(1)";
+      const fill = "head -c 300m /dev/zero | tail | sleep 60";
+      const [late, large, shared] = yield* Effect.all(
+        [
+          exec("env -i setsid sleep 60 & wait", { ttlMs: 500 }),
+          run(
+            { kind: "exec", command: `env -i setsid sh -c '${fill}' & wait`, cwd: root },
+            { memoryBytes: 64 * 1024 * 1024 },
+          ),
+          run(
+            { kind: "exec", command: `python3 -c '${share}'; sleep 1`, cwd: root },
+            { memoryBytes: 256 * 1024 * 1024 },
+          ),
+        ],
+        { concurrency: 3 },
+      );
+      assert(late.status.state === "exited" && large.status.state === "exited");
+      assert(shared.status.state === "exited");
+      assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
+      assert.equal(late.status.exit.kind, "terminated");
+      assert.equal(large.status.exit.kind, "terminated");
+      assert.include(large.status.output?.stderr, "more memory than it is allowed");
+      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
+
+      const first = (name: string) => {
+        const fresh = `${ACCOUNT}/fresh/${name}`;
+        return { fresh, at: { roots: [fresh] } };
+      };
+      const lines = "--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+x\n";
+      const unused = first("unused");
+      for (const operation of [
+        { kind: "read", path: `${unused.fresh}/a.txt`, offset: 0 },
+        { kind: "list", path: unused.fresh },
+        { kind: "search", path: unused.fresh, query: "x" },
+      ] as const)
+        assert.deepInclude(yield* Effect.flip(file(operation, [unused.fresh])), {
+          code: "not_found",
+          reason: "workspace",
+        });
+      yield* Effect.forEach(
+        [
+          (cwd) => ({ kind: "exec", command: "pwd", cwd, detached: false }),
+          (cwd) => ({ kind: "test", command: "pwd", cwd }),
+          (cwd) => ({ kind: "git", args: ["init", "-q"], cwd }),
+          (cwd) => ({ kind: "service", command: "pwd", cwd, port: 4310 }),
+          (cwd) => ({ kind: "terminal", cwd, columns: 80, rows: 24 }),
+        ] satisfies ReadonlyArray<(cwd: string) => ComputeProcessOperation>,
+        (operation, index) => {
+          const { fresh, at } = first(`job-${index}`);
+          return run(operation(fresh), at);
+        },
+        { concurrency: "unbounded" },
+      );
+      yield* file({ kind: "patch", cwd: first("patch").fresh, patch: lines }, [
+        first("patch").fresh,
+      ]);
+      const { fresh, at } = first("write");
+      yield* file({ kind: "write", path: `${fresh}/a.txt`, content: "x\n", encoding: "utf8" }, [
+        fresh,
+      ]);
+      assert.equal(
+        yield* output(`stat -c '%n %u:%g' ${ACCOUNT}/fresh/*`),
+        ["job-0", "job-1", "job-2", "job-3", "job-4", "patch", "write"]
+          .map((name) => `${ACCOUNT}/fresh/${name} 4321:4321\n`)
+          .join(""),
+      );
+
+      yield* output("ln -s /tmp there; ln -s /tmp/nowhere nowhere; echo x > plain");
+      for (const above of ["there", "nowhere", "plain"]) {
+        const linked = `${root}/${above}/project`;
+        for (const refused of [
+          file({ kind: "write", path: `${linked}/a`, content: "x", encoding: "utf8" }, [
+            linked,
+          ]).pipe(Effect.asVoid),
+          run(
+            { kind: "exec", command: "pwd", cwd: linked, detached: false },
+            { roots: [linked] },
+          ).pipe(Effect.asVoid),
+        ])
+          assert.deepInclude(yield* Effect.flip(refused), {
+            code: "denied",
+            reason: "roots",
+          });
+      }
+      assert.equal(yield* output("ls -d /tmp/project /tmp/nowhere 2>/dev/null"), "");
+
+      const change = {
+        kind: "write",
+        path: `${fresh}/a.txt`,
+        content: "y",
+        encoding: "utf8",
+      } as const;
+      for (const [operation, code, reason] of [
+        [{ ...change, expectedDigest: null }, "request_conflict", "digest"],
+        [{ ...change, encoding: "base64" }, "invalid_request", "protocol"],
+        [{ ...change, path: `${fresh}/none/a.txt` }, "not_found", "workspace"],
+        [{ ...change, path: `${fresh}/.env` }, "denied", "withheld"],
+        [{ kind: "patch", cwd: fresh, patch: lines }, "request_conflict", "digest"],
+      ] as const)
+        assert.deepInclude(yield* Effect.flip(file(operation, [fresh])), { code, reason });
+
+      const captured = yield* channel.request(message({ kind: "capture", revision: 1 }, at));
+      assert(captured.kind === "manifest");
+      const restore = message({ kind: "restore", revision: 1, manifest: captured.digest }, at);
+      assert.equal((yield* Effect.flip(channel.request(restore))).code, "busy");
+      yield* output(`rm -r ${fresh}`);
+      yield* run({ kind: "exec", command: "true", cwd: fresh, detached: false }, at);
+      yield* channel.request(message(restore.command, at));
+      assert.equal(yield* output(`cat ${fresh}/a.txt`), "x\n");
+
+      const terminal = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const typed = 'echo "[$(whoami)]" > "$(tty)"; exit\n';
+      yield* channel.request(
+        message({
+          kind: "terminal",
+          jobId: terminal.jobId,
+          action: { kind: "input", data: typed },
+        }),
+      );
+      const shown = text(yield* Stream.runCollect(events(terminal.jobId)));
+      assert.include(shown, "[t3-job]");
+    }),
+  );
+});

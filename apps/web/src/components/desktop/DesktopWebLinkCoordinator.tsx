@@ -73,7 +73,7 @@ function threadShowingBrowser(
   threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
+  if (threadRef === null || !isPreviewAvailableFor(threadRef)) return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
     useRightPanelStore.getState().byThreadKey,

@@ -1,0 +1,251 @@
+import type {
+  ChatAttachment,
+  AuthEnvironmentScope,
+  AuthSessionId,
+  ComputeAdapter,
+  ComputeAdapterId,
+  ComputeBinding,
+  ComputeBringCommitsInput,
+  ComputeCaptureExceptions,
+  ComputeCaptureInput,
+  ComputeCommits,
+  ComputeCommitsInput,
+  ComputeDigest,
+  ComputeFailure,
+  ComputeGrant,
+  ComputeGrantInput,
+  ComputeGrantScope,
+  ComputeInlineOperation,
+  ComputeJobEvent,
+  ComputeMachine,
+  ComputeOperationId,
+  ComputeProvision,
+  ComputeRawTarget,
+  ComputeRoots,
+  ComputeSandboxTarget,
+  ComputeSkillSource,
+  ComputeSnapshotManifest,
+  ComputeTargetRef,
+  ComputeWorkerRequest,
+  ComputeWorkerResult,
+  ComputeWork,
+  ComputeWorkspace,
+  ComputeWorkspaceCommand,
+  ComputeWorkspaceId,
+  ComputeWorkspaceSource,
+  EnvironmentId,
+  ProviderInteractionMode,
+  RuntimeMode,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
+import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+
+type Result<A> = Effect.Effect<A, ComputeFailure>;
+type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
+
+// Built by the authenticated entry point. Roles, effective grants and prices are never RPC input.
+export type ComputeActor =
+  | {
+      readonly kind: "client";
+      readonly sessionId: AuthSessionId;
+      readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+    }
+  | {
+      readonly kind: "thread";
+      readonly threadId: ThreadId;
+      readonly modeLimit?: {
+        readonly runtimeMode: RuntimeMode;
+        readonly interactionMode: ProviderInteractionMode;
+      };
+    }
+  | {
+      readonly kind: "scheduled";
+      readonly threadId: ThreadId;
+      readonly taskId: ScheduledTaskId;
+    };
+
+export interface ComputeAuthority {
+  readonly threadId: ThreadId;
+  readonly namespace: ComputeDigest;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly policyRevision: number;
+  readonly grants: ReadonlyArray<ComputeGrant>;
+  /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
+  readonly own?: boolean;
+}
+
+export interface ComputePolicyPort {
+  /** What the user calls the machine this server runs on. */
+  readonly thisMachine: Effect.Effect<string>;
+  readonly resolve: (actor: ComputeActor, threadId: ThreadId) => Result<ComputeAuthority>;
+  readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
+  /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
+  readonly machines: (
+    authority: ComputeAuthority,
+  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
+}
+
+export interface ComputeRoute {
+  readonly adapter: ComputeAdapter;
+  readonly operationId: ComputeOperationId;
+  readonly namespace: ComputeDigest;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}
+
+// Only an already established channel can implement these methods.
+export interface ComputeWorkerChannel {
+  readonly request: (request: ComputeWorkerRequest) => Result<ComputeWorkerResult>;
+  readonly events: (
+    request: ComputeWorkerRequest,
+  ) => Stream.Stream<ComputeJobEvent, ComputeFailure>;
+  readonly tunnel: (request: ComputeWorkerRequest, outgoing: Bytes) => Bytes;
+}
+
+export interface ComputeTransport {
+  readonly enrolled: (
+    environmentId: EnvironmentId,
+    adapterId: ComputeAdapterId,
+  ) => Result<ComputeAdapter>;
+  readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
+  readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
+  /**
+   * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
+   * `provider` says that there is none, and one that still turns up is then stopped.
+   */
+  readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
+  readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
+  readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
+}
+
+export interface ComputePeerPort extends ComputeTransport {
+  readonly raw: (
+    authority: ComputeAuthority,
+    target: ComputeRawTarget,
+  ) => Result<ComputeWorkerChannel>;
+}
+
+type ReadWorkspace = {
+  readonly kind: "dispatch";
+  readonly operation: Extract<
+    ComputeInlineOperation,
+    { kind: "read" | "list" | "search" | "skill" }
+  >;
+};
+
+export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {
+  readonly command: ComputeWorkspaceCommand;
+};
+export type ComputeGuestWorkspace = (
+  request: ComputeGuestWorkspaceRequest,
+) => Result<ComputeWorkerResult>;
+
+export interface ComputeWorkspaceAccess {
+  readonly threadId: ThreadId;
+  readonly workspaceId: ComputeWorkspaceId;
+  readonly target: ComputeTargetRef;
+  readonly roots: ComputeRoots;
+  readonly policyRevision: number;
+  readonly skills: ComputeSkillSource | null;
+  readonly request: (
+    command: ComputeWorkspaceCommand | ReadWorkspace,
+  ) => Result<ComputeWorkerResult>;
+}
+
+export interface ComputeCommitsRequest extends ComputeCommitsInput {
+  /** The thread's own branch, used when no `branch` is given. */
+  readonly own: string;
+  /** Without it, only says what would happen. */
+  readonly apply: boolean;
+  /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
+  readonly expectedHead?: string;
+  /** What was saved last will do when the sandbox is out of reach. For a person it always does. */
+  readonly orSaved?: boolean;
+  /** Reads only the last snapshot. */
+  readonly saved?: boolean;
+  /** With what that snapshot has uncommitted, as one more commit. */
+  readonly uncommitted?: boolean;
+  /** Adds the checked commits as a pack. */
+  readonly packed?: boolean;
+}
+
+export interface ComputeBringRequest
+  extends
+    Pick<ComputeCommitsRequest, "orSaved" | "saved" | "uncommitted">,
+    Omit<ComputeBringCommitsInput, "clientRequestId" | "expectedHead" | "branch">,
+    Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
+  /** What an agent calls its work. It names the thread's branch unless that has one. */
+  readonly name?: string;
+}
+
+export interface ComputeChildWorkInput {
+  readonly threadId: ThreadId;
+  readonly childThreadId: ThreadId;
+  /** Also brings what the child has not committed, as one more commit. */
+  readonly uncommitted?: boolean;
+}
+
+/** What a child with its own sandbox leaves. Without a branch it committed nothing new. */
+export interface ComputeChildWork {
+  readonly branch?: string;
+  /** Changed files that are not on the branch. */
+  readonly uncommitted?: number;
+  readonly problem?: string;
+  /** Says how old the work is where the sandbox itself could not be asked. */
+  readonly note?: string;
+}
+
+export interface ComputeWorkspacePort {
+  /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
+  readonly approvedSkills: (threadId: ThreadId) => Effect.Effect<ComputeSkillSource | null>;
+  readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
+  readonly prepare: (
+    access: ComputeWorkspaceAccess,
+    source: ComputeWorkspaceSource,
+  ) => Result<ComputeWorkspace>;
+  readonly capture: (
+    access: ComputeWorkspaceAccess,
+    input: ComputeCaptureInput,
+  ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  /** From a sandbox, or from what one that is gone had saved. */
+  readonly commits: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    input: ComputeCommitsRequest,
+  ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
+  /** Where the thread works on this machine. */
+  readonly projectFolder: (threadId: ThreadId) => Result<string>;
+  /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
+  readonly receive: (
+    access: ComputeWorkspaceAccess,
+    commits: { readonly branch: string; readonly head: string; readonly pack: ComputeDigest },
+  ) => Result<string | null>;
+  /** A free branch name from `name` or the thread's title. */
+  readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
+  readonly branch: (
+    threadId: ThreadId,
+    branch: string,
+  ) => Result<Pick<ComputeWork, "branchState" | "remote">>;
+  /** Pushes a branch that is at `head`, never forced. What stops it is a result. */
+  readonly push: (
+    threadId: ThreadId,
+    commits: Pick<ComputeCommits, "branch" | "head">,
+  ) => Result<Pick<ComputeCommits, "pushed" | "pushProblem">>;
+  readonly restore: (
+    access: ComputeWorkspaceAccess,
+    snapshot: ComputeSnapshotManifest,
+  ) => Result<ComputeWorkspace>;
+  /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
+  readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
+  readonly context: (
+    access: ComputeWorkspaceAccess,
+    binding: ComputeBinding,
+    userInstructions?: string,
+  ) => Result<{
+    readonly instructions: string;
+    readonly skillIndex: string;
+    readonly skillDigest: ComputeDigest | null;
+  }>;
+}

@@ -20,6 +20,10 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import type { ComputeService } from "../compute/ComputeService.ts";
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { failure } from "../compute/Core.ts";
+import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -80,8 +84,14 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
+type Adapter = ProviderInstance["orchestrationAdapter"];
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
+    driverKind: "custom",
+    orchestrationAdapter: {
+      ...(instanceId !== grokInstanceId && { computeV1: true }),
+      computeInstructions: Effect.succeed("Spend nothing."),
+    } as Partial<Adapter> as Adapter,
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
@@ -161,9 +171,11 @@ const layerWithPolicy = (
     readonly agentEnvironment?: Layer.Layer<AgentSourceControlEnvironment.AgentSourceControlEnvironment>;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly trackedFolders?: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+    readonly compute?: Layer.Layer<ComputeService, Layer.Error<typeof layerUnbound>>;
   },
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
+    Layer.provide(options?.compute ?? layerUnbound),
     Layer.provide(ServerSettings.layerTest(options?.settings ?? {}, policy)),
     Layer.provide(options?.agentEnvironment ?? AgentSourceControlEnvironment.layerNone),
     Layer.provide(options?.workspaceFolders ?? layerWorkspaceFoldersTest()),
@@ -362,6 +374,55 @@ it.layer(
       const allowed = yield* resolve("auto-accept-edits");
       assert.equal(allowed.runtimeMode, "auto-accept-edits");
       assert.equal(allowed.maxRuntimeMode, "auto-accept-edits");
+    }),
+  );
+});
+
+it.layer(Layer.empty)("RuntimePolicy in a sandbox", (it) => {
+  it.effect("asks for the sandbox only when a turn starts, and says plainly why it cannot", () =>
+    Effect.gen(function* () {
+      let error = failure("unavailable", "generation");
+      let snapshotDigest: string | null = "d".repeat(64);
+      let asked = 0;
+      const layerCompute = layerStub({
+        bound: () => Effect.succeed(true),
+        session: (_, { userInstructions }) => {
+          asked += 1;
+          assert.equal(userInstructions, "Spend nothing.");
+          return Effect.fail(error);
+        },
+        binding: (_, { threadId }) =>
+          Effect.succeed({
+            ...sandboxBinding(threadId),
+            binding: { ...sandboxBinding(threadId).binding, snapshotDigest },
+          }),
+      });
+      const thread = makeThread({ now: yield* DateTime.now, worktreePath: "/work" });
+      const { resolve } = yield* RuntimePolicy.RuntimePolicyV2.pipe(
+        Effect.provide(layerWithPolicy(undefined, { compute: layerCompute })),
+      );
+
+      const accepted = yield* resolve({ thread, modelSelection });
+      assert.deepEqual([accepted.cwd, accepted.compute], [null, undefined]);
+      // Refused before the sandbox is asked for a session.
+      const other = { ...modelSelection, instanceId: grokInstanceId };
+      const refused = resolve({ thread, modelSelection: other, openSandbox: true });
+      assert.include((yield* refused.pipe(Effect.flip)).message, "Choose Codex or Claude");
+      assert.equal(asked, 0);
+
+      const start = resolve({ thread, modelSelection, openSandbox: true }).pipe(
+        Effect.flip,
+        Effect.map(({ message }) => message),
+      );
+      assert.include(yield* start, "has stopped");
+      assert.include(yield* start, "move the thread to another sandbox");
+      snapshotDigest = null;
+      assert.notInclude(yield* start, "another sandbox");
+      error = failure("unavailable", "channel");
+      assert.include(yield* start, "can’t reach");
+      assert.notMatch(yield* start, /unavailable|channel|binding/);
+      error = failure("invalid_request", "quota");
+      assert.include(yield* start, "too long for a sandbox");
     }),
   );
 });

@@ -6,6 +6,8 @@ import {
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
+  type ComputeFailure,
+  ComputeSessionContext,
   MessageId,
   ModelSelection,
   NodeId,
@@ -68,6 +70,8 @@ export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
 export type ProviderAdapterRuntimeWorkspace = typeof ProviderAdapterRuntimeWorkspace.Type;
 
 export const ProviderAdapterRuntimePolicy = Schema.Struct({
+  /** A bound launch must use the isolated profile before reading project files or starting tools. */
+  compute: Schema.optionalKey(ComputeSessionContext),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   cwd: Schema.NullOr(Schema.String),
@@ -907,6 +911,10 @@ export interface ProviderAdapterSessionRuntime {
   readonly ensureThread: (
     input: ProviderAdapterEnsureThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
+  /** Only on a sandbox session: whether it can take this turn, or a fresh one must replace it. */
+  readonly continuesCompute?: (
+    input: Pick<ProviderAdapterOpenSessionInput, "threadId" | "modelSelection" | "runtimePolicy">,
+  ) => Effect.Effect<boolean>;
   readonly resumeThread: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;
@@ -1080,6 +1088,12 @@ export class ProviderAdapter extends Context.Service<
   {
     readonly instanceId: ProviderInstanceId;
     readonly driver: ProviderDriverKind;
+    /** Absent unless this adapter can disable native workspace access before startup. */
+    readonly computeV1?: true;
+    /** Whether its login on this machine works in a sandbox session. Reads only. */
+    readonly computeSignIn?: Effect.Effect<boolean>;
+    /** The user's own instructions for every project, which a sandbox session gets in its prompt. */
+    readonly computeInstructions?: Effect.Effect<string, ComputeFailure>;
     /**
      * Set when `openSession` rates the version the runtime reports at its handshake. The host then
      * skips its own check, which only knows the version from the last status probe.

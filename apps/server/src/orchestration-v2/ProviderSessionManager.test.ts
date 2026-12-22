@@ -3,6 +3,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ComputeAdapterId,
+  type ComputeBinding,
+  type ComputeSandboxTarget,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   EventId,
   type ModelSelection,
@@ -36,6 +41,8 @@ import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { isolatedRuntime } from "../compute/IsolatedRuntime.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -73,6 +80,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
+const layerCompute = ComputeStore.layer.pipe(Layer.provide(layerTestDatabase));
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
   Layer.provide(layerTestDatabase),
 );
@@ -667,7 +675,37 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   });
 });
 
+/** Runs bound threads the way Claude and Codex do, with a login copy that ends at the given time. */
+const withSandbox = (
+  adapter: ProviderAdapter.ProviderAdapter["Service"],
+  signedInUntilMs: number,
+): ProviderAdapter.ProviderAdapter["Service"] => ({
+  ...adapter,
+  computeV1: true,
+  openSession: (input) =>
+    adapter.openSession(input).pipe(
+      Effect.map((runtime) => {
+        const { modelSelection, runtimePolicy, threadId, providerSessionId } = input;
+        const ensureThread = Effect.fn(
+          function* () {
+            const idAllocator = yield* IdAllocator.IdAllocatorV2;
+            const now = yield* DateTime.now;
+            return makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+          },
+          Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer))),
+        );
+        return runtimePolicy.compute
+          ? isolatedRuntime({ ...runtime, ensureThread }, runtimePolicy.compute, {
+              modelSelection,
+              signedInUntilMs,
+            })
+          : runtime;
+      }),
+    ),
+});
+
 function layerTest(input: {
+  readonly sandboxSignedInUntilMs?: number;
   readonly state: Ref.Ref<TestProviderRuntimeState>;
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
@@ -787,6 +825,11 @@ function layerTest(input: {
         : { eventStreamsEnded: input.eventStreamsEnded }),
     }).pipe(
       Effect.map((adapter) =>
+        input.sandboxSignedInUntilMs === undefined
+          ? adapter
+          : withSandbox(adapter, input.sandboxSignedInUntilMs),
+      ),
+      Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle({
           ...adapter,
           ...(input.retired && { retired: Deferred.await(input.retired) }),
@@ -854,6 +897,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          layerCompute,
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
@@ -1128,6 +1172,291 @@ it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", ()
         }),
       ),
     );
+  }),
+);
+
+const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
+  threadId,
+  revision: 1,
+  state: "bound",
+  provider: "sbx",
+  environmentId: EnvironmentId.make("adapter-host"),
+  target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
+  workspaceId: ComputeWorkspaceId.make("workspace"),
+  roots: ["/guest"],
+  policyRevision: 1,
+  snapshotDigest: null,
+  skillDigest: null,
+});
+
+it.effect(
+  "ProviderSessionManagerV2 keeps a sandbox session until something it relies on ends",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const threadId = ThreadId.make("thread-sandbox-reuse");
+      yield* Effect.gen(function* () {
+        const { bindings } = yield* ComputeStore.ComputeStore;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const turn = Effect.fn(function* (binding: ComputeBinding | null, model = "gpt-5.4") {
+          const input = {
+            threadId,
+            modelSelection: { ...modelSelection, model },
+            runtimePolicy: binding
+              ? {
+                  ...runtimePolicy,
+                  cwd: null,
+                  compute: { binding, grants: [], instructions: "", skillIndex: "" },
+                }
+              : runtimePolicy,
+          };
+          const session = yield* manager.open({ ...input, providerSessionId });
+          if (binding) yield* session.ensureThread(input);
+          const { openCount, closeCount } = yield* Ref.get(state);
+          return [openCount, closeCount];
+        });
+        const move = (revision: number, binding: ComputeBinding | null) =>
+          bindings.replace({ threadId, revision, binding }, revision - 1);
+
+        const first = sandboxBinding(threadId);
+        yield* bindings.insert({ threadId, revision: 1, binding: first });
+        assert.deepEqual(yield* turn(first), [1, 0]);
+        // A changed permission reaches the running session with its next turn.
+        assert.deepEqual(yield* turn({ ...first, policyRevision: 2 }), [1, 0]);
+        assert.deepEqual(yield* turn(first, "gpt-5.5"), [2, 1]);
+
+        const moved = { ...first, revision: 2, target: { ...first.target, generation: 2 } };
+        yield* move(2, moved);
+        assert.deepEqual(yield* turn(moved), [3, 2]);
+        assert.deepEqual(yield* turn(moved), [3, 2]);
+        yield* TestClock.adjust("10 minutes");
+        assert.deepEqual(yield* turn(moved), [4, 3]);
+
+        yield* move(3, null);
+        assert.deepEqual(yield* turn(null), [5, 4]);
+        const bound = { ...moved, revision: 4 };
+        const host = yield* (yield* McpProviderSessions.McpProviderSessions).read(threadId);
+        assert.isFalse(yield* host!.inSandbox!);
+        yield* move(4, bound);
+        // The host's session learns of the move while its turn still runs.
+        assert.isTrue(yield* host!.inSandbox!);
+        assert.deepEqual(yield* turn(bound), [6, 5]);
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, sandboxSignedInUntilMs: 10 * 60_000 }).pipe(
+            Layer.provideMerge(layerCompute),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect.each(["ended", "left"] as const)(
+  "ProviderSessionManagerV2 ends an idle sandbox session soon after its sandbox was %s",
+  (how) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const threadId = ThreadId.make(`thread-sandbox-${how}`);
+      yield* Effect.gen(function* () {
+        const { bindings, targets } = yield* ComputeStore.ComputeStore;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const first = sandboxBinding(threadId);
+        const running: ComputeSandboxTarget = {
+          ...first.target,
+          kind: "sandbox",
+          adapterId: ComputeAdapterId.make("adapter"),
+          environmentId: first.environmentId,
+          provider: "sbx",
+          resourceId: "resource",
+          product: "shell",
+          name: "name",
+          status: "running",
+          channelReady: true,
+          lastPingAtMs: null,
+          expiresAtMs: null,
+          sample: null,
+          cost: { kind: "unknown" },
+        };
+        yield* targets.insert(running);
+        yield* bindings.insert({ threadId, revision: 1, binding: first });
+        const setTarget = Effect.fnUntraced(function* (change: Partial<ComputeSandboxTarget>) {
+          const row = yield* targets.get(running.targetId);
+          yield* targets.replace({ ...row!.value, ...change }, row!.version);
+        });
+        const setBinding = Effect.fnUntraced(function* (
+          revision: number,
+          binding: ComputeBinding | null,
+        ) {
+          const row = yield* bindings.get(threadId);
+          yield* bindings.replace({ threadId, revision, binding }, row!.version);
+        });
+        const move = Effect.fnUntraced(function* (revision: number) {
+          const target = { ...first.target, generation: revision };
+          yield* setTarget({ generation: revision, status: "running" });
+          yield* setBinding(revision, { ...first, revision, target });
+        });
+        const end = (revision: number) =>
+          how === "ended" ? setTarget({ status: "stopped" }) : setBinding(revision + 1, null);
+        const open = Effect.fnUntraced(function* () {
+          const binding = (yield* bindings.get(threadId))!.value.binding!;
+          yield* manager.open({
+            threadId,
+            modelSelection,
+            providerSessionId,
+            runtimePolicy: {
+              ...runtimePolicy,
+              cwd: null,
+              compute: { binding, grants: [], instructions: "", skillIndex: "" },
+            },
+          });
+        });
+        const counts = Effect.map(Ref.get(state), (s) => [s.openCount, s.closeCount]);
+
+        yield* open();
+        yield* TestClock.adjust("10 minutes");
+        // A lost line can come back, and the session goes on with it.
+        yield* setTarget({ channelReady: false, connection: "unreachable" });
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* counts, [1, 0]);
+        yield* end(1);
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* counts, [1, 1]);
+
+        yield* move(3);
+        yield* open();
+        yield* end(3);
+        yield* TestClock.adjust("119 seconds");
+        assert.deepEqual(yield* counts, [2, 1]);
+        yield* move(5);
+        // The next turn comes in the same moment as the old session's end.
+        yield* Effect.all([TestClock.adjust("1 second"), open()], { concurrency: 2 });
+        yield* TestClock.adjust("10 minutes");
+        assert.deepEqual(yield* counts, [3, 2]);
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, sandboxSignedInUntilMs: 60 * 60_000 }).pipe(
+            Layer.provideMerge(layerCompute),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect("ProviderSessionManagerV2 runs shared sessions beside a thread in a sandbox", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const { bindings } = yield* ComputeStore.ComputeStore;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const providerInstanceId = modelSelection.instanceId;
+      const shared = idAllocator.derive.providerSession({ providerInstanceId });
+      const open = Effect.fn(function* (threadId: ThreadId, binding?: ComputeBinding) {
+        const providerSessionId = binding
+          ? idAllocator.derive.sandboxSession({ providerInstanceId, threadId })
+          : shared;
+        const compute = binding && { binding, grants: [], instructions: "", skillIndex: "" };
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy: compute ? { ...runtimePolicy, cwd: null, compute } : runtimePolicy,
+        });
+        const { openCount, closeCount } = yield* Ref.get(state);
+        return [openCount, closeCount];
+      });
+      const [first, second, moving] = ["first", "second", "moving"].map((name) =>
+        ThreadId.make(`thread-beside-sandbox-${name}`),
+      ) as [ThreadId, ThreadId, ThreadId];
+      for (const threadId of [first, second, moving])
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+
+      assert.deepEqual(yield* open(first), [1, 0]);
+      assert.deepEqual(yield* open(moving), [1, 0]);
+      const binding = sandboxBinding(moving);
+      yield* bindings.insert({ threadId: moving, revision: 1, binding });
+      yield* manager.detach({ providerSessionId: shared, threadId: moving });
+      assert.deepEqual(yield* open(moving, binding), [2, 0]);
+      assert.deepEqual(yield* open(second), [2, 0]);
+
+      yield* bindings.replace({ threadId: moving, revision: 2, binding: null }, 1);
+      yield* manager.detach({
+        providerSessionId: idAllocator.derive.sandboxSession({
+          providerInstanceId,
+          threadId: moving,
+        }),
+        threadId: moving,
+      });
+      assert.deepEqual(yield* open(moving), [2, 1]);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          capabilities: CodexCapabilities,
+          sandboxSignedInUntilMs: 10 * 60_000,
+        }).pipe(Layer.provideMerge(layerCompute)),
+      ),
+    );
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 never starts a provider that cannot run in a sandbox", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const threadId = ThreadId.make("thread-sandbox-unsupported");
+    const binding = sandboxBinding(threadId);
+    const refused = yield* Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      return yield* manager
+        .open({
+          threadId,
+          providerSessionId: yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          }),
+          modelSelection,
+          runtimePolicy: {
+            ...runtimePolicy,
+            cwd: null,
+            compute: { binding, grants: [], instructions: "", skillIndex: "" },
+          },
+        })
+        .pipe(Effect.flip);
+    }).pipe(Effect.provide(layerTest({ state }).pipe(Layer.provideMerge(layerCompute))));
+    assert.equal(
+      refused.message,
+      "This provider cannot run isolated sandbox tools. Choose Codex or Claude.",
+    );
+    assert.equal((yield* Ref.get(state)).openCount, 0);
   }),
 );
 

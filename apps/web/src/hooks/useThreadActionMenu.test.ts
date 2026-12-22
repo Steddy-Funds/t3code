@@ -87,6 +87,11 @@ vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
 }));
+vi.mock("../state/compute", () => ({
+  openSandboxDialog: () => {},
+  readCanUseSandbox: () => false,
+  readThreadSandboxed: () => false,
+}));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 // Pin as is covered in threadActionMenu.logic.test.ts; this menu runs on a node without pin classes.
 vi.mock("../state/pinTagCatalogs", () => ({ readPinTagMenuState: () => undefined }));

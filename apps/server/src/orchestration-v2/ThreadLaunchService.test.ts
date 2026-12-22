@@ -1,13 +1,17 @@
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CommandId,
+  EventId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type RunId,
+  type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -21,11 +25,18 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import type { ComputeService } from "../compute/ComputeService.ts";
+import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import { failure } from "../compute/Core.ts";
+import { cannotStart } from "../compute/Start.ts";
 import * as ServerConfig from "../config.ts";
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -35,9 +46,13 @@ import {
   layerTaskFoldersWithGit,
   type TaskFoldersTestState,
 } from "../workspace/TaskFolders.testkit.ts";
+import { layerOnMachine } from "./ThreadLaunchService.testkit.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -57,12 +72,32 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 };
 
+const claudeModelSelection = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-opus-5-5",
+} as const;
+
+const claudeAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
+  ...codexAdapter,
+  instanceId: claudeModelSelection.instanceId,
+  driver: ProviderDriverKind.make("claudeAgent"),
+  getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+};
+
 interface LaunchFixtureOptions {
   readonly workspaceRoot: string;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
+  readonly folders?: TaskFoldersTestState;
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
+  readonly compute?: Layer.Layer<ComputeService>;
+  readonly git?: Partial<GitWorkflow.GitWorkflowService["Service"]>;
+  readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly refreshedProviders?: ReadonlyArray<ServerProvider>;
+  readonly startsTurns?: boolean;
+  readonly resolveSandboxPolicy?: RuntimePolicy.RuntimePolicyV2Shape["resolve"];
 }
 
 const makeLaunchFixture = (options: LaunchFixtureOptions) => {
@@ -88,7 +123,13 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
     prefix: "t3-launch-test-",
     name: "thread-launch",
     baseDir: options.workspaceRoot,
-    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [codexAdapter]),
+    runEffectWorker: options.startsTurns ?? false,
+    threadLaunch: layerOnMachine(),
+    ...(options.compute && options.resolveSandboxPolicy
+      ? { sandbox: { compute: options.compute, resolve: options.resolveSandboxPolicy } }
+      : {}),
+    providerRegistry: ProviderRegistryMock.layer(options.providers, options.refreshedProviders),
     ...(options.serverSettings === undefined ? {} : { settings: options.serverSettings }),
   });
   const overrides = Layer.mergeAll(
@@ -123,11 +164,13 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
       ),
     ),
     options.taskFolders ??
-      layerTaskFoldersWithGit({
-        workspaceRoot: options.workspaceRoot,
-        trackedFolders: [],
-        thread: null,
-      }).pipe(Layer.orDie),
+      layerTaskFoldersWithGit(
+        options.folders ?? {
+          workspaceRoot: options.workspaceRoot,
+          trackedFolders: [],
+          thread: null,
+        },
+      ).pipe(Layer.orDie),
     Layer.effect(
       ManagedProjectFolders.ManagedProjectFolders,
       Effect.map(ManagedProjectFolders.ManagedProjectFolders, (service) =>
@@ -141,8 +184,34 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
         }),
       ),
     ),
+    ...(options.git === undefined
+      ? []
+      : [
+          Layer.effect(
+            GitWorkflow.GitWorkflowService,
+            Effect.map(GitWorkflow.GitWorkflowService, (service) =>
+              GitWorkflow.GitWorkflowService.of({
+                ...service,
+                createWorktree: () => Effect.die("a sandbox thread makes no worktree here"),
+                ...options.git,
+              }),
+            ),
+          ),
+          Layer.effect(
+            CheckpointStore.CheckpointStore,
+            Effect.map(CheckpointStore.CheckpointStore, (service) =>
+              CheckpointStore.CheckpointStore.of({
+                ...service,
+                isGitRepository: () => Effect.succeed(true),
+              }),
+            ),
+          ),
+        ]),
   ).pipe(Layer.provideMerge(base));
-  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
+  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(
+    Layer.provide(options.compute ?? layerUnbound),
+    Layer.provideMerge(overrides),
+  );
   return {
     setupCalls,
     layer: Layer.merge(layerLaunch, EffectOutbox.layer.pipe(Layer.provide(overrides))),
@@ -868,3 +937,657 @@ it.live(
       }),
     ),
 );
+
+const byOtherAgent = (input: ReturnType<typeof launchInput>) => ({
+  ...input,
+  initialMessage: {
+    ...input.initialMessage!,
+    senderThreadId: ThreadId.make("thread:launch:other"),
+  },
+  createdBy: "agent" as const,
+  creationSource: "mcp" as const,
+});
+
+const makeSandboxFixture = (options: Omit<LaunchFixtureOptions, "workspaceRoot">) =>
+  makeLaunchFixture({ workspaceRoot: process.cwd(), ...options });
+
+const layerStarts = (
+  startSandbox: ComputeService["Service"]["startSandbox"],
+  parentFiles: ComputeService["Service"]["parentFiles"] = () => Effect.succeed(null),
+) => {
+  const dropSandbox = vi.fn(() => Effect.void);
+  const layer = layerStub({
+    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
+    bound: () => Effect.succeed(false),
+    parentFiles,
+    startSandbox,
+    dropSandbox,
+  });
+  return { dropSandbox, layer };
+};
+const sandboxGit = {
+  repositoryRoot: () => Effect.succeed(process.cwd()),
+  resolveCommit: () => Effect.succeed({ commitSha: "a".repeat(40) }),
+  hasCommit: () => Effect.succeed(true),
+} satisfies LaunchFixtureOptions["git"];
+const awaitRunStatus = Effect.fn(function* (threadId: ThreadId, status: string) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+    Stream.filter(({ event }) => event.type === "run.updated" && event.payload.status === status),
+    Stream.runHead,
+  );
+  return yield* threads.getThreadProjection(threadId);
+});
+
+it.effect("starts a thread in its sandbox, and again for the next message after a failure", () => {
+  const sources: Array<unknown> = [];
+  const compute = layerStarts(({ source }) => {
+    sources.push(source);
+    return sources.length === 1
+      ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
+      : Effect.succeed({ adapterName: "Docker Sandboxes" });
+  });
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:sandbox",
+        thread: "thread:launch:sandbox",
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      place: "sandbox",
+    });
+    const projection = yield* awaitRunStatus(threadId, "failed");
+    const [failed] = projection.runs;
+    const item = projection.turnItems.find(({ type }) => type === "error");
+    assert.equal(failed?.place, "sandbox");
+    // What a scheduled task's run says.
+    assert.include(
+      latestRootProviderFailure(failed ?? null, projection.turnItems)?.message,
+      "didn't answer",
+    );
+    assert.deepEqual(item?.type === "error" && item.failure.sandbox, {
+      adapterName: "Docker Sandboxes",
+      problem: { reason: "no_answer" },
+    });
+
+    const second = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:sandbox:next"),
+      threadId,
+      messageId: MessageId.make("message:launch:sandbox:next"),
+      text: "Next message",
+      attachments: [],
+      mode: "auto",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(second.delivery, "queued");
+    const started = yield* awaitRunStatus(threadId, "starting");
+    assert.equal(started.runs[0]?.id, failed?.id);
+    assert.isUndefined(started.runs[0]?.workspacePreparation);
+    assert.deepEqual(sources, [
+      { commit: "a".repeat(40), branch: "main" },
+      { commit: "a".repeat(40), branch: "main" },
+    ]);
+    assert.isNull(started.thread.worktreePath);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect.each([
+  { sent: "after", delivery: "started" },
+  { sent: "before", delivery: "queued" },
+])("makes a sandbox for a message sent $sent the start is cancelled", ({ sent, delivery }) => {
+  const making = Deferred.makeUnsafe<void>();
+  const again = Deferred.makeUnsafe<void>();
+  const compute = layerStarts(() =>
+    Deferred.succeed(making, undefined).pipe(
+      Effect.flatMap((first) =>
+        first ? Effect.never : Deferred.succeed(again, undefined).pipe(Effect.as({})),
+      ),
+    ),
+  );
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+    startsTurns: true,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:cancelled",
+        thread: "thread:launch:cancelled",
+        message: "First message",
+      }),
+      place: "sandbox",
+    });
+    yield* Deferred.await(making);
+    const cancel = Effect.gen(function* () {
+      assert.isTrue(yield* tracker.cancel(threadId));
+      yield* awaitRunStatus(threadId, "interrupted");
+    });
+    if (sent === "after") yield* cancel;
+    const next = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:cancelled:next"),
+      threadId,
+      messageId: MessageId.make("message:launch:cancelled:next"),
+      text: "Next message",
+      attachments: [],
+      mode: "auto",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(next.delivery, delivery);
+    if (sent === "before") yield* cancel;
+    yield* Deferred.await(again);
+    const { runs } = yield* threads.getThreadProjection(threadId);
+    assert.equal(runs[0]?.status, "interrupted");
+    assert.equal(runs[1]?.place, "sandbox");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect.each([
+  { outcome: "goes on in a new one" },
+  { outcome: "waits when a limit refuses a new one" },
+  { outcome: "ends with a Stop during the pause" },
+  { outcome: "ends with a Stop while one is made" },
+] as const)("a load pause that outlasts the sandbox $outcome", ({ outcome }) => {
+  const refused = outcome.includes("limit");
+  const stopsPause = outcome.includes("during the pause");
+  const stopsStart = outcome.includes("is made");
+  let ended = false;
+  let made = 0;
+  const making = Deferred.makeUnsafe<void>();
+  const compute = layerStub({
+    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    binding: (_, { threadId }) =>
+      Effect.sync(() => ({
+        threadId,
+        revision: 1,
+        binding: sandboxBinding(threadId),
+        ...(ended && { ended: { reason: "time" as const }, continues: true as const }),
+      })),
+    bound: () => Effect.sync(() => made > 0),
+    parentFiles: () => Effect.succeed(null),
+    startSandbox: () =>
+      Effect.suspend(() => {
+        made += 1;
+        if (made === 2 && refused) return Effect.fail(cannotStart({ reason: "limits_ended" }));
+        if (made === 2 && stopsStart)
+          return Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never));
+        ended = false;
+        return Effect.succeed({ adapterName: "Docker Sandboxes" });
+      }),
+  });
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true, openSession: () => Effect.never }],
+    compute,
+    git: sandboxGit,
+    startsTurns: true,
+    resolveSandboxPolicy: ({ thread, modelSelection: { instanceId }, openSandbox }) =>
+      Effect.suspend(() =>
+        ended && openSandbox
+          ? Effect.fail(
+              new RuntimePolicy.RuntimePolicyResolveError({
+                projectId: thread.projectId,
+                providerInstanceId: instanceId,
+                computeFailure: "The sandbox has ended.",
+                computeCode: "not_found",
+              }),
+            )
+          : Effect.succeed({
+              cwd: null,
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+            }),
+      ),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:paused",
+        thread: "thread:launch:paused",
+        message: "First message",
+      }),
+      place: "sandbox",
+    });
+    const started = yield* awaitRunStatus(threadId, "starting");
+    yield* threads.dispatch({
+      type: "thread.load-pause.set",
+      commandId: CommandId.make("command:launch:paused:set"),
+      threadId,
+      runId: started.runs[0]!.id,
+      episodeId: "episode",
+      reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
+      containersPaused: [],
+    });
+    ended = true;
+    if (stopsPause)
+      yield* threads.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("command:launch:paused:stop"),
+        threadId,
+        runId: started.runs[0]!.id,
+      });
+    yield* threads.dispatch({
+      type: "thread.load-pause.clear",
+      commandId: CommandId.make("command:launch:paused:clear"),
+      threadId,
+      episodeId: "episode",
+    });
+
+    const said = Effect.map(threads.getThreadProjection(threadId), ({ messages }) =>
+      messages.filter(({ role }) => role === "user").map(({ text }) => text),
+    );
+    const awaitLatest = (status: string, ordinal: number) =>
+      threads.streamStoredEventsFrom({ threadId }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.payload.ordinal === ordinal &&
+            event.payload.status === status &&
+            (status !== "starting" || event.payload.continuesSandbox === true),
+        ),
+        Stream.runHead,
+      );
+    const continued = ["First message", "Continue where you left off."];
+    if (stopsPause) {
+      assert.deepEqual(yield* said, ["First message"]);
+    } else if (stopsStart) {
+      yield* Deferred.await(making);
+      assert.isTrue(yield* tracker.cancel(threadId));
+      yield* awaitLatest("interrupted", 2);
+    } else {
+      yield* awaitLatest(refused ? "failed" : "starting", 2);
+    }
+    const { runs, thread, turnItems } = yield* threads.getThreadProjection(threadId);
+    assert.isNull(thread.loadPause ?? null);
+    assert.lengthOf(runs, stopsPause ? 1 : 2);
+    assert.equal(made, stopsPause ? 1 : 2);
+    if (!stopsPause) assert.deepEqual(yield* said, continued);
+    if (refused) {
+      const item = turnItems.findLast(({ type }) => type === "error");
+      assert.equal(item?.type === "error" && item.failure.sandbox?.problem?.reason, "limits_ended");
+    }
+    if (!refused && !stopsPause && !stopsStart) return;
+
+    // Only a person's next message makes another one.
+    yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:paused:next"),
+      threadId,
+      messageId: MessageId.make("message:launch:paused:next"),
+      text: "Next message",
+      attachments: [],
+      mode: "auto",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* awaitLatest("starting", stopsPause || refused ? 2 : 3);
+    assert.equal(made, stopsPause ? 2 : 3);
+    assert.deepEqual(yield* said, [
+      ...(stopsPause ? ["First message"] : continued),
+      "Next message",
+    ]);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect.each([
+  { author: "a person", agent: false },
+  { author: "another agent", agent: true },
+])(
+  "goes on here after a failed new sandbox once a person took the thread back, with a message of $author",
+  ({ agent }) => {
+    const made: Array<unknown> = [];
+    const { layer: compute, dropSandbox } = layerStarts(
+      ({ source }) => {
+        made.push(source);
+        return Effect.fail(cannotStart({ reason: "no_room" }));
+      },
+      () => Effect.succeed("d".repeat(64)),
+    );
+    const harness = makeSandboxFixture({
+      adapters: [{ ...codexAdapter, computeV1: true }],
+      compute,
+      git: sandboxGit,
+      startsTurns: agent,
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const events = yield* EventSink.EventSinkV2;
+      const input = launchInput({
+        command: "command:launch:left",
+        thread: "thread:launch:left",
+        message: "First message",
+      });
+      const { threadId } = yield* launches.launch({
+        ...(agent ? byOtherAgent(input) : input),
+        place: "sandbox",
+      });
+      const { runs: launched, turnItems } = yield* awaitRunStatus(threadId, "failed");
+      const [failed] = launched;
+      if (!failed) return assert.fail("expected the failed run");
+      // It works from another thread's files, so that thread's agent reads why.
+      assert.match(
+        latestRootProviderFailure(failed, turnItems)?.message ?? "",
+        /no room for another sandbox.*Isolation "shared"/,
+      );
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("event:launch:left"),
+            type: "run.updated",
+            threadId,
+            runId: failed.id,
+            occurredAt: yield* DateTime.now,
+            payload: { ...failed, continuesSandbox: true },
+          },
+        ],
+      });
+      yield* threads.sendToThread({
+        projectId,
+        commandId: CommandId.make("command:launch:left:next"),
+        threadId,
+        messageId: MessageId.make("message:launch:left:next"),
+        text: "Next message",
+        attachments: [],
+        mode: "auto",
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const awaitStart = (runId: RunId) =>
+        threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.id === runId &&
+              event.payload.status === "starting",
+          ),
+          Stream.runHead,
+        );
+      yield* awaitStart(failed.id);
+      const [retried, next] = (yield* threads.getThreadProjection(threadId)).runs;
+      assert.equal(retried?.forSandbox === true, agent);
+      if (agent) {
+        yield* awaitStart(next!.id);
+        const after = yield* threads.getThreadProjection(threadId);
+        const failures = after.turnItems.filter(
+          (item) => item.type === "error" && item.runId === failed.id && item.status === "failed",
+        );
+        assert.deepEqual(
+          failures.map(({ title }) => title),
+          ["Message not run"],
+        );
+        assert.equal(after.runs[0]?.status, "failed");
+      }
+      const { runs } = yield* threads.getThreadProjection(threadId);
+      if (!agent) assert.equal(runs[0]?.status, "starting");
+      assert.isUndefined(runs[0]?.place);
+      assert.lengthOf(made, 1);
+      expect(dropSandbox).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
+  "gives up a failed sandbox for this machine, with only the message a person chose",
+  () => {
+    const making = Deferred.makeUnsafe<void>();
+    const written = Deferred.makeUnsafe<void>();
+    const compute = layerStarts(() =>
+      Deferred.succeed(making, undefined).pipe(
+        Effect.andThen(Deferred.await(written)),
+        Effect.andThen(Effect.fail(cannotStart({ reason: "no_room" }))),
+      ),
+    );
+    const harness = makeSandboxFixture({
+      adapters: [{ ...codexAdapter, computeV1: true }],
+      compute: compute.layer,
+      git: sandboxGit,
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { threadId, projection } = yield* launches.launch(
+        byOtherAgent(
+          launchInput({
+            command: "command:launch:held",
+            thread: "thread:launch:held",
+            message: "First message",
+          }),
+        ),
+      );
+      assert.isTrue(projection.runs[0]?.forSandbox);
+      yield* Deferred.await(making);
+      for (const sender of [
+        { createdBy: "user", creationSource: "web" },
+        {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("thread:launch:other"),
+        },
+      ] as const)
+        yield* threads.sendToThread({
+          ...sender,
+          projectId,
+          commandId: CommandId.make(`command:launch:held:${sender.createdBy}`),
+          threadId,
+          messageId: MessageId.make(`message:launch:held:${sender.createdBy}`),
+          text: "Next message",
+          attachments: [],
+          mode: "auto",
+        });
+      yield* Deferred.succeed(written, undefined);
+      yield* awaitRunStatus(threadId, "failed");
+      yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+        Stream.filter(
+          ({ event }) => event.type === "run.updated" && event.payload.queueHeld === true,
+        ),
+        Stream.take(2),
+        Stream.runDrain,
+      );
+      yield* launches.retryPreparation({
+        commandId: CommandId.make("command:launch:held:machine"),
+        threadId,
+        runId: projection.runs[0]!.id,
+        place: "machine",
+      });
+      const { runs } = yield* awaitRunStatus(threadId, "starting");
+      assert.deepEqual(
+        runs.map(({ status, queueHeld, forSandbox }) => [status, queueHeld === true, forSandbox]),
+        [
+          ["starting", false, undefined],
+          ["queued", false, undefined],
+          ["queued", false, true],
+        ],
+      );
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
+  "makes no sandbox for an agent whose version it has to look up first and is too old",
+  () => {
+    const making = vi.fn(() => Effect.succeed({}));
+    const provider = (installedVersion: string | null) =>
+      ({ instanceId: modelSelection.instanceId, installedVersion, version: null }) as never;
+    const harness = makeSandboxFixture({
+      adapters: [{ ...codexAdapter, computeV1: true }],
+      compute: layerStarts(making).layer,
+      git: sandboxGit,
+      providers: [provider(null)],
+      refreshedProviders: [provider("0.177.4")],
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:old-agent",
+          thread: "thread:launch:old-agent",
+          message: "First message",
+        }),
+        place: "sandbox",
+      });
+      const { turnItems } = yield* awaitRunStatus(threadId, "failed");
+      const item = turnItems.find(({ type }) => type === "error");
+      assert.equal(
+        item?.type === "error" && item.failure.sandbox?.problem?.reason,
+        "agent_version",
+      );
+      expect(making).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect.each(["nothing", "a message"])(
+  "gives up a sandbox that is being made, for this machine, with %s waiting",
+  (waiting) => {
+    const making = Deferred.makeUnsafe<void>();
+    const compute = layerStarts(() =>
+      Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    const harness = makeSandboxFixture({
+      adapters: [{ ...codexAdapter, computeV1: true }],
+      compute: compute.layer,
+      git: sandboxGit,
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId, projection } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:give-up",
+          thread: "thread:launch:give-up",
+          message: "First message",
+        }),
+      });
+      yield* Deferred.await(making);
+      if (waiting === "a message") {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        yield* threads.sendToThread({
+          projectId,
+          commandId: CommandId.make("command:launch:give-up:next"),
+          threadId,
+          messageId: MessageId.make("message:launch:give-up:next"),
+          text: "Next message",
+          attachments: [],
+          mode: "auto",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        // The queue learns of the end before the retry gets its turn.
+        yield* tracker.trackWorkspaceRetry(threadId);
+        yield* tracker.cancel(threadId);
+        yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) => event.type === "run.updated" && event.payload.queueHeld === true,
+          ),
+          Stream.runHead,
+        );
+      }
+      yield* launches.retryPreparation({
+        commandId: CommandId.make("command:launch:give-up:machine"),
+        threadId,
+        runId: projection.runs[0]!.id,
+        place: "machine",
+      });
+      const { runs } = yield* awaitRunStatus(threadId, "starting");
+      assert.isUndefined(runs[0]?.place);
+      if (waiting === "a message")
+        assert.deepInclude(runs[1], { status: "queued", queueHeld: false });
+      expect(compute.dropSandbox).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.live("chooses a sandbox only for a thread that can work there", () => {
+  let readable = true;
+  const folders: TaskFoldersTestState = {
+    workspaceRoot: process.cwd(),
+    trackedFolders: [],
+    thread: null,
+  };
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }, claudeAdapter],
+    compute: layerStub({
+      startPlace: () =>
+        readable ? Effect.succeed({ default: "sandbox" }) : Effect.fail(failure("unavailable")),
+    }),
+    git: sandboxGit,
+    folders,
+  });
+  return Effect.gen(function* () {
+    const { placeOf, threadStart } = yield* ThreadLaunch.ThreadLaunchService;
+    const thread = {
+      projectId,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+      initialMessage: {},
+    } as const;
+    const inFolder = { type: "existing_worktree", worktreePath: "/wt" } as const;
+    assert.deepEqual(yield* placeOf(thread), { place: "sandbox" });
+    assert.deepEqual(yield* placeOf({ ...thread, reuseExistingThread: true, place: "sandbox" }), {
+      place: "sandbox",
+    });
+    // A client that names a sandbox gets the start that fails, with its reason.
+    assert.deepEqual(yield* placeOf({ ...thread, workspaceStrategy: inFolder, place: "sandbox" }), {
+      place: "sandbox",
+      rule: "folder",
+    });
+    const linkOrigin = { sessionId: "link", label: "Peer", access: "full-access" };
+    for (const [change, rule] of [
+      [{ place: "machine" }],
+      [{ workspaceStrategy: inFolder }, "folder"],
+      [{ initialMessage: undefined }, "message"],
+      [{ reuseExistingThread: true }],
+      [{ place: "sandbox", linkOrigin }, "link"],
+      [{ place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } }],
+    ] as ReadonlyArray<[object, ("folder" | "link" | "message")?]>)
+      assert.deepEqual(yield* placeOf({ ...thread, ...change }), {
+        place: "machine",
+        ...(rule && { rule }),
+      });
+    for (const [change, reason] of [
+      [{ modelSelection: claudeModelSelection }, "agent"],
+      [{ runtimeMode: "approval-required" }, "access_mode"],
+      [{ interactionMode: "plan" }, "interaction_mode"],
+    ] as const) {
+      const changed = { ...thread, ...change };
+      assert.deepEqual(yield* placeOf(changed), { place: "machine", problem: { reason } });
+      const { instanceId: providerInstanceId } = changed.modelSelection;
+      assert.equal(
+        (yield* threadStart({ ...changed, providerInstanceId }))?.problem?.reason,
+        reason,
+      );
+    }
+    yield* withGitRepo("launch-several-", ({ repo }) =>
+      Effect.gen(function* () {
+        folders.trackedFolders = [{ name: "api", path: repo }];
+        const problem = { reason: "repositories" } as const;
+        assert.deepEqual(yield* placeOf(thread), { place: "machine", problem });
+        folders.trackedFolders = [];
+      }),
+    );
+    readable = false;
+    assert.deepEqual(yield* placeOf(thread), { place: "machine", problem: { reason: "other" } });
+  }).pipe(Effect.provide(harness.layer));
+});

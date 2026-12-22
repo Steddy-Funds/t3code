@@ -25,6 +25,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -240,6 +241,7 @@ const makeRealGitRollbackLayer = (options: {
     runtimeLayer,
     checkpointsLayer,
     Layer.fresh(CheckpointRollbackService.layer).pipe(
+      Layer.provide(layerEmptyStore),
       Layer.provide(
         Layer.mergeAll(
           NodeServices.layer,

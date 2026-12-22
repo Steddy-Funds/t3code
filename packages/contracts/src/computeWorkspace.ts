@@ -1,0 +1,259 @@
+import * as Schema from "effect/Schema";
+
+import {
+  CheckpointId,
+  NonNegativeInt,
+  PositiveInt,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import {
+  ComputeCommit,
+  ComputeDigest,
+  ComputeFailureCode,
+  ComputeGrantId,
+  ComputeJobId,
+  ComputePath,
+  ComputeProvider,
+  ComputeRoots,
+  ComputeSkillSource,
+  ComputeTargetRef,
+  ComputeWorkspaceId,
+} from "./compute.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+
+export const ComputeWorkspaceSource = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("worker") }),
+  Schema.Struct({
+    kind: Schema.Literal("revision"),
+    commit: Schema.Union([ComputeCommit, Schema.Literal("HEAD")]),
+    /** The branch to be on there. Without one, only `HEAD` keeps its branch. */
+    branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
+  }),
+]);
+export type ComputeWorkspaceSource = typeof ComputeWorkspaceSource.Type;
+
+export const ComputeWorkspace = Schema.Struct({
+  workspaceId: ComputeWorkspaceId,
+  target: ComputeTargetRef,
+  roots: ComputeRoots,
+  revision: PositiveInt,
+  snapshotDigest: Schema.NullOr(ComputeDigest),
+  /** The project's commit it was first filled from. What comes after it was made in a sandbox. */
+  startCommit: Schema.optionalKey(ComputeCommit),
+  /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
+  parentSnapshot: Schema.optionalKey(ComputeDigest),
+  /** Other branches and stashes that its restore did not bring back. */
+  refsLost: Schema.optionalKey(NonNegativeInt),
+});
+export type ComputeWorkspace = typeof ComputeWorkspace.Type;
+
+export const ComputeCaptureExceptions = Schema.Struct({
+  digest: ComputeDigest,
+  paths: Schema.Array(Schema.Struct({ root: NonNegativeInt, path: ComputePath })).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4096),
+  ),
+});
+export type ComputeCaptureExceptions = typeof ComputeCaptureExceptions.Type;
+
+export const ComputeSnapshotFile = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("file"),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+    executable: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("symlink"), destination: ComputePath }),
+  Schema.Struct({ kind: Schema.Literal("deleted") }),
+]);
+export type ComputeSnapshotFile = typeof ComputeSnapshotFile.Type;
+
+export const ComputeSnapshotEntry = Schema.Struct({
+  root: NonNegativeInt,
+  path: ComputePath,
+  layer: Schema.Literals(["index", "worktree"]),
+  value: ComputeSnapshotFile,
+  approval: Schema.Literals(["policy", "exception"]),
+});
+export type ComputeSnapshotEntry = typeof ComputeSnapshotEntry.Type;
+
+export const ComputeWithheldFile = Schema.Struct({ root: NonNegativeInt, path: ComputePath });
+
+export const ComputeSnapshotManifest = Schema.Struct({
+  digest: ComputeDigest,
+  workspaceId: ComputeWorkspaceId,
+  revision: PositiveInt,
+  policyRevision: PositiveInt,
+  bases: Schema.Array(
+    Schema.Struct({
+      root: ComputePath,
+      commit: Schema.NullOr(ComputeCommit),
+      treeDigest: ComputeDigest,
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  entries: Schema.Array(ComputeSnapshotEntry),
+  /** Files a restore leaves out because of their names. The count is the total when the list is cut. */
+  withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(4096)),
+  withheldCount: NonNegativeInt,
+  /** Other branches and stashes that did not fit. */
+  refsLeft: Schema.optionalKey(NonNegativeInt),
+  verifiedAtMs: NonNegativeInt,
+});
+export type ComputeSnapshotManifest = typeof ComputeSnapshotManifest.Type;
+
+export const ComputeSnapshotSummary = Schema.Struct({
+  digest: ComputeDigest,
+  workspaceId: ComputeWorkspaceId,
+  revision: PositiveInt,
+  pathCount: NonNegativeInt,
+  withheldCount: NonNegativeInt,
+  refsLeft: Schema.optionalKey(NonNegativeInt),
+  verifiedAtMs: NonNegativeInt,
+});
+export type ComputeSnapshotSummary = typeof ComputeSnapshotSummary.Type;
+
+export const ComputeCaptureResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("captured"), snapshot: ComputeSnapshotSummary }),
+  Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
+]);
+export type ComputeCaptureResult = typeof ComputeCaptureResult.Type;
+
+export const ComputeCommitProblem = Schema.Struct({
+  rule: Schema.Literals([
+    "history",
+    "too_many",
+    "diverged",
+    "checked_out",
+    "withheld_file",
+    "missing_content",
+    "submodule",
+    "lfs_pointer",
+    "unsafe_link",
+    "invalid_path",
+    "invalid_object",
+  ]),
+  commit: ComputeCommit,
+  path: Schema.optionalKey(Schema.String),
+  /** How many commits there are, if that is too many. */
+  count: Schema.optionalKey(NonNegativeInt),
+});
+export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
+
+/** Commits made in a sandbox, and whether the project's own branch for the thread has them. */
+export const ComputeCommits = Schema.Struct({
+  branch: TrimmedNonEmptyString,
+  /** The commit the sandbox started from. */
+  base: ComputeCommit,
+  head: ComputeCommit,
+  /** `branch` is at `head`. */
+  applied: Schema.Boolean,
+  /** Not on `branch` before this, newest first. */
+  commits: Schema.Array(
+    Schema.Struct({
+      id: ComputeCommit,
+      subject: Schema.String,
+      author: Schema.String,
+      atMs: NonNegativeInt,
+      /** Changed files. For a merge, only those that differ from both sides. */
+      files: NonNegativeInt,
+    }),
+  ),
+  /** Files between `base` and `head` that can run code on the forge. */
+  ciFiles: Schema.Array(Schema.String),
+  /** Changed files that are in no commit. They stay in the sandbox. */
+  uncommitted: NonNegativeInt,
+  /** The thread's own name could not take these commits, so `branch` is the next one that can. */
+  instead: Schema.optionalKey(
+    Schema.Struct({
+      branch: TrimmedNonEmptyString,
+      reason: Schema.Literals(["diverged", "checked_out"]),
+    }),
+  ),
+  /** The remote's branch is at `head`. */
+  pushed: Schema.optionalKey(Schema.Boolean),
+  pushProblem: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals(["refused", "signed_out", "unreachable"]),
+      message: Schema.String,
+    }),
+  ),
+  /** The sandbox is gone or does not answer. This is what it had saved then. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Any of these refuses all commits, and nothing changed. */
+  problems: Schema.Array(ComputeCommitProblem),
+});
+export type ComputeCommits = typeof ComputeCommits.Type;
+
+export const ComputeSkillBundle = Schema.Struct({
+  ...ComputeSkillSource.fields,
+  digest: ComputeDigest,
+  files: Schema.Array(
+    Schema.Struct({
+      path: ComputePath,
+      digest: ComputeDigest,
+      sizeBytes: NonNegativeInt,
+      executable: Schema.Boolean,
+    }),
+  ),
+  homes: Schema.Struct({
+    codex: ComputePath,
+    claude: ComputePath,
+    antigravity: ComputePath,
+  }),
+});
+export type ComputeSkillBundle = typeof ComputeSkillBundle.Type;
+
+/** What one start of a run ran with, by immutable reference. */
+export const ComputeRunStart = Schema.Struct({
+  target: ComputeTargetRef,
+  bindingRevision: PositiveInt,
+  workspaceId: ComputeWorkspaceId,
+  workspaceRevision: PositiveInt,
+  snapshotDigest: Schema.NullOr(ComputeDigest),
+  instructionsDigest: Schema.NullOr(ComputeDigest),
+  skills: Schema.NullOr(Schema.Struct({ ...ComputeSkillSource.fields, digest: ComputeDigest })),
+  runtime: Schema.Struct({
+    provider: ComputeProvider,
+    adapterVersion: TrimmedNonEmptyString,
+    driver: ProviderDriverKind,
+    instanceId: ProviderInstanceId,
+    harnessVersion: TrimmedNonEmptyString,
+  }),
+  policy: Schema.Struct({
+    revision: PositiveInt,
+    runtimeMode: RuntimeMode,
+    interactionMode: ProviderInteractionMode,
+    grantRevisions: Schema.Array(Schema.Struct({ grantId: ComputeGrantId, revision: PositiveInt })),
+    digest: ComputeDigest,
+  }),
+  startedAtMs: NonNegativeInt,
+});
+export type ComputeRunStart = typeof ComputeRunStart.Type;
+
+export const ComputeRunRecord = Schema.Struct({
+  ...ComputeRunStart.fields,
+  threadId: ThreadId,
+  runId: RunId,
+  attemptId: RunAttemptId,
+  checkpointId: Schema.NullOr(CheckpointId),
+  jobs: Schema.Array(ComputeJobId),
+  /** Later starts of the same attempt with a different setup, after a server restart. */
+  restarts: Schema.optionalKey(Schema.Array(ComputeRunStart)),
+  endedAtMs: Schema.NullOr(NonNegativeInt),
+  costMicros: Schema.NullOr(NonNegativeInt),
+  outcome: Schema.Literals([
+    "admitted",
+    "running",
+    "denied",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "unknown",
+  ]),
+  failureCode: Schema.optionalKey(ComputeFailureCode),
+});
+export type ComputeRunRecord = typeof ComputeRunRecord.Type;

@@ -27,6 +27,7 @@ import * as ServerSettings from "../serverSettings.ts";
 it.effect.each([
   "queued",
   "preparing",
+  "preparing-sandbox",
   "starting",
   "starting-other-request",
   "starting-own-request",
@@ -45,7 +46,10 @@ it.effect.each([
     ? "starting"
     : scenario.startsWith("running")
       ? "running"
-      : scenario;
+      : scenario === "preparing-sandbox"
+        ? "preparing"
+        : scenario;
+  const ended = scenario === "preparing-sandbox" ? "failed" : "cancelled";
   const resent = scenario === "starting-scheduled" || scenario === "running-delegated";
   const terminalized =
     status === "preparing" ||
@@ -104,7 +108,8 @@ it.effect.each([
         ]
       : [],
     providerSessions: [],
-    providerThreads: [],
+    providerThreads:
+      scenario === "preparing-sandbox" ? [{ id: "provider-thread", driver: "codex" }] : [],
     providerTurns:
       scenario === "starting-steered"
         ? [
@@ -125,6 +130,9 @@ it.effect.each([
         userMessageId: MessageId.make("message_queued_restart"),
         queuePosition: 1,
         providerInstanceId: ProviderInstanceId.make("codex"),
+        ...(scenario === "preparing-sandbox"
+          ? { place: "sandbox", providerThreadId: "provider-thread" }
+          : {}),
         ...(scenario === "running-resume"
           ? { usageLimitContinuationOfRunId: RunId.make("run_queued_restart_limited") }
           : {}),
@@ -277,7 +285,7 @@ it.effect.each([
     const attemptEvent = command.events.find((event) => event.type === "run-attempt.updated");
     const nodeEvent = command.events.find((event) => event.type === "node.updated");
     assert.deepInclude(runEvent?.type === "run.updated" ? runEvent.payload : null, {
-      status: terminalized ? "cancelled" : resent ? "starting" : "queued",
+      status: terminalized ? ended : resent ? "starting" : "queued",
       startedAt: scenario === "starting-steered" ? startedAt : null,
     });
     assert.isEmpty(command.effects);
@@ -288,11 +296,11 @@ it.effect.each([
     if (terminalized) {
       assert.equal(
         attemptEvent?.type === "run-attempt.updated" ? attemptEvent.payload.status : null,
-        "cancelled",
+        ended,
       );
       assert.equal(
         nodeEvent?.type === "node.updated" ? nodeEvent.payload.status : null,
-        scenario === "starting-own-request" ? null : "cancelled",
+        scenario === "starting-own-request" ? null : ended,
       );
     } else {
       if (!resent) {
@@ -313,6 +321,15 @@ it.effect.each([
         assert.isUndefined(nodeEvent);
       }
     }
+    assert.equal(
+      command.events.some(
+        (event) =>
+          event.type === "turn-item.updated" &&
+          event.payload.type === "error" &&
+          event.payload.failure.sandbox !== undefined,
+      ),
+      scenario === "preparing-sandbox",
+    );
     // The unsent auto-resume gets a fresh request id so the limit worker sends it again.
     if (scenario === "running-resume") {
       const rearmed = command.events.find((event) => event.type === "thread.metadata-updated");

@@ -143,6 +143,7 @@ export function queuedRunsMergedInto(
     const message = mergeable(run);
     if (
       message === undefined ||
+      run.forSandbox !== head.forSandbox ||
       message.followsThreadSelection !== headMessage.followsThreadSelection ||
       !modelSelectionsEqual(run.modelSelection, head.modelSelection)
     ) {

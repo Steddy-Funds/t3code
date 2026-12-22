@@ -164,6 +164,10 @@
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"
     },
+    "./machine-request": {
+      "types": "./src/machineRequest.ts",
+      "default": "./src/machineRequest.ts"
+    },
     "./handoff-request": {
       "types": "./src/handoffRequest.ts",
       "default": "./src/handoffRequest.ts"
@@ -943,6 +947,18 @@
     "./scheduled-task-schedule": {
       "types": "./src/scheduledTaskSchedule.ts",
       "default": "./src/scheduledTaskSchedule.ts"
+    },
+    "./state/compute": {
+      "types": "./src/state/compute.ts",
+      "default": "./src/state/compute.ts"
+    },
+    "./state/compute-fleet": {
+      "types": "./src/state/computeFleet.ts",
+      "default": "./src/state/computeFleet.ts"
+    },
+    "./state/compute-start": {
+      "types": "./src/state/computeStart.ts",
+      "default": "./src/state/computeStart.ts"
     },
     "./state/machineResources": {
       "types": "./src/state/machineResources.ts",

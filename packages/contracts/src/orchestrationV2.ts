@@ -53,6 +53,13 @@ import {
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
+import {
+  ComputeGrantId,
+  ComputeMachineRequest,
+  ComputeMachineRequestStatus,
+  ComputeSandboxStart,
+  ComputeStartPlace,
+} from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
@@ -1027,6 +1034,8 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
+  /** Another agent wrote it for the thread's sandbox. Away from one it ends without a turn. */
+  forSandbox: Schema.optional(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
@@ -1053,6 +1062,13 @@ export const OrchestrationV2Run = Schema.Struct({
   ),
   delegatedCompletion: Schema.optional(OrchestrationV2DelegatedCompletionCohort),
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  /**
+   * The run waits for its thread's sandbox instead, made at the commit that strategy starts from.
+   * Once it is ready, `workspacePreparation` is gone and this stays.
+   */
+  place: Schema.optional(Schema.Literal("sandbox")),
+  /** That sandbox takes the place of the thread's last one, which ended. */
+  continuesSandbox: Schema.optional(Schema.Literal(true)),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
   /** The JSON Schema of the result this run was asked to return as data. */
@@ -2050,6 +2066,8 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
+  /** The sandbox the run was to start in, and why it didn't. `message` says it in English. */
+  sandbox: Schema.optionalKey(ComputeSandboxStart),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
 
@@ -2297,6 +2315,16 @@ const OrchestrationV2HandoffRequestFields = {
   failure: Schema.optional(Schema.String),
 } as const;
 
+/** An agent asked to use a machine from its sandbox. An administrator's yes makes the grant. */
+const OrchestrationV2MachineRequestFields = {
+  type: Schema.Literal("machine_request"),
+  request: ComputeMachineRequest,
+  machineStatus: ComputeMachineRequestStatus,
+  /** `allowed`: the grant, which can end earlier when it is revoked. */
+  grantId: Schema.optionalKey(ComputeGrantId),
+  expiresAtMs: Schema.optionalKey(PositiveInt),
+} as const;
+
 /**
  * A report the user asked the agent to send to the T3 team, shown for approval. Send stores and
  * sends exactly `preview`, with `conversationTrace` as its trace if the user included the
@@ -2539,6 +2567,10 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
     Schema.Struct({
       ...base,
       ...OrchestrationV2HandoffRequestFields,
+    }),
+    Schema.Struct({
+      ...base,
+      ...OrchestrationV2MachineRequestFields,
     }),
     Schema.Struct({
       ...base,
@@ -3739,6 +3771,7 @@ export const OrchestrationV2Command = Schema.Union([
         linkedSender: Schema.optional(OrchestrationV2LinkedSender),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+        place: Schema.optional(Schema.Literal("sandbox")),
       }),
     ),
   }),
@@ -4068,6 +4101,7 @@ export const OrchestrationV2Command = Schema.Union([
       Schema.Struct({
         type: Schema.Literal("defer_start"),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+        place: Schema.optional(Schema.Literal("sandbox")),
       }),
       Schema.Struct({ type: Schema.Literal("steer_active"), targetRunId: RunId }),
       Schema.Struct({ type: Schema.Literal("restart_active"), targetRunId: RunId }),
@@ -4092,7 +4126,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
-    phase: Schema.Literals(["worktree", "setup"]),
+    phase: Schema.Literals(["worktree", "setup", "sandbox"]),
   }),
   Schema.Struct({
     type: Schema.Literal("prepared-run.fail"),
@@ -4106,6 +4140,13 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    /**
+     * Absent: where the run was to start before. `machine` also gives up a sandbox still being made,
+     * and starts in the project's own default workspace.
+     */
+    place: Schema.optional(ComputeStartPlace),
+    /** T3 goes on after a return by itself, so the run stays marked although its place changes. */
+    forSandbox: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("subagent.stop"),
@@ -4228,6 +4269,7 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+    place: Schema.optional(Schema.Literal("sandbox")),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     createdAt: Schema.optional(Schema.DateTimeUtc),
@@ -4602,6 +4644,27 @@ const OrchestrationV2InternalCommand = Schema.Union([
       }),
     ),
   }),
+  /** Internal so no client can mark a machine allowed without its grant. */
+  Schema.Struct({
+    type: Schema.Literal("machine_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    request: ComputeMachineRequest,
+    machineStatus: ComputeMachineRequestStatus,
+    grantId: Schema.optionalKey(ComputeGrantId),
+    expiresAtMs: Schema.optionalKey(PositiveInt),
+    /** Tells the agent how the card ended, in the same commit that closes it. */
+    wake: Schema.optional(
+      Schema.Struct({
+        messageId: MessageId,
+        text: Schema.String,
+        notification: OrchestrationV2Notification,
+      }),
+    ),
+  }),
   /**
    * Records a review note an agent left. Internal so the note card's item can
    * only come from the server, whatever a provider records for the tool call.
@@ -4738,6 +4801,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       plainProjectBaseRef: Schema.optionalKey(GitRefName),
     })),
   ]),
+  /** Absent: the server's default. A sandbox takes only its commit from `workspaceStrategy`. */
+  place: Schema.optional(ComputeStartPlace),
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
   initialMessage: Schema.optional(

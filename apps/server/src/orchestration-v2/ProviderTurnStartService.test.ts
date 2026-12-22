@@ -1,3 +1,8 @@
+import { layerEmptyStore, layerStub, sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../compute/ComputeService.ts";
+import { ComputeStore } from "../compute/ComputeStore.ts";
+import { failure } from "../compute/Core.ts";
+import { admitRun } from "../compute/records/RunRecords.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
@@ -5,6 +10,7 @@ import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
   ComposerContextId,
+  type ComputeBindingStatus,
   ContextHandoffId,
   ContextTransferId,
   MessageId,
@@ -20,7 +26,9 @@ import {
   ScheduledTaskId,
   ThreadId,
   ProjectId,
+  type ChatAttachment,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -36,6 +44,7 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -64,7 +73,10 @@ const layerWorktreeLocation = (
 ) =>
   Layer.mergeAll(
     Path.layer,
-    Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as ServerConfig.ServerConfig["Service"]),
+    Layer.mock(ServerConfig.ServerConfig)({
+      worktreesDir,
+      attachmentsDir: "/attachments",
+    } as ServerConfig.ServerConfig["Service"]),
     ServerSettings.layerTest(settings),
   );
 
@@ -72,6 +84,11 @@ function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
   readonly agentReviewNotesEnabled?: boolean;
+  readonly computeStore?: Layer.Layer<ComputeStore>;
+  readonly attach?: ComputeService["Service"]["attach"];
+  readonly sandboxStatus?: Partial<ComputeBindingStatus>;
+  readonly attachments?: ReadonlyArray<ChatAttachment>;
+  readonly history?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -195,7 +212,7 @@ function makeLocalCommandHarness(input: {
     role: "user",
     text: input.text,
     ...(input.context === undefined ? {} : { context: input.context }),
-    attachments: [],
+    attachments: input.attachments ?? [],
     streaming: false,
     createdBy: input.createdBy ?? "user",
     creationSource: input.createdBy === undefined ? "web" : "mcp",
@@ -980,7 +997,31 @@ function makeLocalCommandHarness(input: {
       projection.runs.find((candidate) => candidate.id === id),
     ),
   );
+  const get = vi.fn(() =>
+    Effect.succeed(
+      input.previousTurn?.liveSession === false
+        ? Option.none()
+        : Option.some({
+            driver: providerThread.driver,
+            providerSessionId,
+            interruptTurn,
+          } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime),
+    ),
+  );
+  const detach = vi.fn<ProviderSessionManager.ProviderSessionManagerV2["Service"]["detach"]>(
+    () => Effect.void,
+  );
   const layer = ProviderTurnStart.layer.pipe(
+    Layer.provide(input.computeStore ?? layerEmptyStore),
+    Layer.provide(WorktreeSetupTracker.layer),
+    Layer.provide(
+      layerStub({
+        ...(input.attach && { attach: input.attach }),
+        returned: () => Effect.succeed({ machine: "Workshop", branch: "t3/parser" }),
+        binding: (_, { threadId }) =>
+          Effect.succeed({ threadId, revision: 0, binding: null, ...input.sandboxStatus }),
+      }),
+    ),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1042,7 +1083,7 @@ function makeLocalCommandHarness(input: {
             input.sideChat !== undefined ||
             input.previousTurn !== undefined ||
             input.promptedTurn === true
-              ? Effect.succeed([])
+              ? Effect.succeed(input.history ?? [])
               : Effect.fail(
                   new ProjectionStore.ProjectionStoreReadError({
                     threadId,
@@ -1052,16 +1093,8 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
-          get: () =>
-            Effect.succeed(
-              input.previousTurn?.liveSession === false
-                ? Option.none()
-                : Option.some({
-                    driver: providerThread.driver,
-                    providerSessionId,
-                    interruptTurn,
-                  } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime),
-            ),
+          get,
+          detach,
         }),
         Layer.mock(ProviderAuthService.ProviderAuthService)({ tryHandlePromptCommand }),
         Layer.mock(RunExecutionService.RunExecutionServiceV2)({
@@ -1073,6 +1106,9 @@ function makeLocalCommandHarness(input: {
           turnCompleted: () => Effect.void,
           runSettled: (report) => Effect.sync(() => void settledRuns.push(report.status)),
         }),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          getInstance: () => Effect.undefined,
+        }),
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
         }),
@@ -1081,6 +1117,7 @@ function makeLocalCommandHarness(input: {
   );
   return {
     layer,
+    detach,
     interruptRun,
     settledRuns,
     getThreadRecords,
@@ -1093,6 +1130,7 @@ function makeLocalCommandHarness(input: {
     resolveRuntimePolicy,
     createWorktree,
     open,
+    get,
     fallbackEnsureThread,
     writeIfRunCurrent,
     startRootRun,
@@ -1238,6 +1276,324 @@ effectIt.effect.each([
       }
       expect(harness.projection().messages.at(-1)?.text).toBe(text);
     }),
+);
+
+effectIt.effect.each([
+  { live: "the same session", handoffs: 0 },
+  { live: "another session", handoffs: 1 },
+  { live: "no session", handoffs: 1 },
+])("hands a sandbox turn T3's context unless it goes on in $live", ({ live, handoffs }) =>
+  Effect.gen(function* () {
+    const store = yield* ComputeStore;
+    const harness = makeLocalCommandHarness({
+      text: "Go on",
+      previousTurn: { runStatus: "completed", turnStatus: "completed" },
+      computeStore: Layer.succeed(ComputeStore, store),
+    });
+    const binding = sandboxBinding(harness.projection().thread.id);
+    const { workspaceId, target, roots, threadId } = binding;
+    yield* store.workspaces.insert({
+      workspaceId,
+      target,
+      roots,
+      revision: 1,
+      snapshotDigest: null,
+    });
+    yield* store.bindings.insert({ threadId, revision: 1, binding });
+    const projection = harness.projection();
+    harness.setProjection({
+      ...projection,
+      runs: projection.runs.map((run) => ({ ...run, startedAt: run.requestedAt })),
+    });
+    const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+    harness.resolveRuntimePolicy.mockReturnValue(
+      Effect.succeed({ cwd: null, runtimeMode: "full-access", compute } as never),
+    );
+    const opened = yield* harness.open();
+    harness.open.mockReturnValue(Effect.succeed(opened));
+    harness.get.mockReturnValue(
+      Effect.succeed(
+        live === "no session"
+          ? Option.none()
+          : Option.some(live === "the same session" ? opened : ({} as never)),
+      ),
+    );
+
+    // The harness stops at the first handoff, so only a turn without one gets to run.
+    yield* Effect.exit(harness.start);
+
+    expect(harness.prepareProviderHandoff).toHaveBeenCalledTimes(handoffs);
+    expect(harness.startRootRun).toHaveBeenCalledTimes(1 - handoffs);
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
+  "takes a thread that moved to $to out of the session it had",
+  ({ to }) =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore;
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        promptedTurn: true,
+        computeStore: Layer.succeed(ComputeStore, store),
+      });
+      const projection = harness.projection();
+      const threadId = projection.thread.id;
+      const [run] = projection.runs;
+      const { derive } = IdAllocator;
+      const shared = derive.providerSession(run!);
+      const own = derive.sandboxSession({ ...run!, threadId });
+      const [from, into] = to === "a sandbox" ? [shared, own] : [own, shared];
+      harness.setProjection({
+        ...projection,
+        providerThreads: projection.providerThreads.map((thread) => ({
+          ...thread,
+          providerSessionId: from,
+          nativeThreadRef: {
+            driver: thread.driver,
+            nativeId: "native",
+            strength: "strong" as const,
+          },
+          nativeMetadata: { itemIdentityVersion: 2 as const },
+        })),
+        providerSessions: [{ id: into } as (typeof projection.providerSessions)[number]],
+      });
+      if (to === "a sandbox") {
+        const binding = sandboxBinding(threadId);
+        const { workspaceId, target, roots } = binding;
+        const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+        yield* store.workspaces.insert(workspace);
+        yield* store.bindings.insert({ threadId, revision: 1, binding });
+        const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+        harness.resolveRuntimePolicy.mockReturnValue(
+          Effect.succeed({ cwd: null, runtimeMode: "full-access", compute } as never),
+        );
+      }
+
+      yield* Effect.exit(harness.start);
+
+      expect(harness.detach.mock.calls.map(([call]) => call.providerSessionId)).toEqual([from]);
+      expect(harness.open.mock.calls).toMatchObject([[{ providerSessionId: into }]]);
+      // A sandbox session starts with an empty profile, so it has nothing to resume.
+      const [asked] = harness.open.mock.lastCall as unknown as [object];
+      expect(Object.keys(asked).filter((key) => /^(resume|initial)/.test(key))).toEqual(
+        to === "a sandbox"
+          ? []
+          : ["resumeFromSession", "initialNativeThreadId", "initialProviderItemIdentityVersion"],
+      );
+      const [stored] = harness.projection().providerThreads;
+      expect(stored?.providerSessionId).toBe(into);
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([{ forSandbox: true }, { forSandbox: false }])(
+  "starts on this machine after a return meanwhile, unless it was for the sandbox: $forSandbox",
+  ({ forSandbox }) =>
+    Effect.gen(function* () {
+      const harness = yield* sandboxHarness({});
+      const store = yield* ComputeStore;
+      const sandboxed = harness.projection();
+      const threadId = sandboxed.thread.id;
+      harness.resolveRuntimePolicy.mockImplementationOnce(() =>
+        Effect.gen(function* () {
+          const row = yield* store.bindings.get(threadId);
+          yield* store.bindings.replace({ threadId, revision: 2, binding: null }, row!.version);
+          if (forSandbox)
+            harness.setProjection({
+              ...sandboxed,
+              runs: sandboxed.runs.map((run) => ({ ...run, forSandbox })),
+            });
+          return { cwd: "/tmp", runtimeMode: "full-access" } as never;
+        }).pipe(Effect.orDie),
+      );
+      harness.resolveRuntimePolicy.mockReturnValue(
+        Effect.succeed({ cwd: "/tmp", runtimeMode: "full-access" } as never),
+      );
+
+      yield* Effect.exit(harness.start);
+
+      const { turnItems } = harness.projection();
+      expect(harness.open.mock.calls).toMatchObject(
+        forSandbox ? [] : [[{ runtimePolicy: { cwd: "/tmp" } }]],
+      );
+      const failure = turnItems.find((item) => item.type === "error");
+      expect(failure?.type === "error" && failure.failure.class).toBe(
+        forSandbox && "validation_error",
+      );
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([{ last: "a sandbox" }, { last: "this machine" }])(
+  "tells the agent once that its thread left the sandbox, when its last turn was in $last",
+  ({ last }) =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore;
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        promptedTurn: true,
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+        computeStore: Layer.succeed(ComputeStore, store),
+      });
+      const projection = harness.projection();
+      const [run] = projection.runs;
+      const [attempt] = projection.attempts;
+      const [turn] = projection.providerTurns;
+      const earlier = {
+        run: { ...run!, id: RunId.make("earlier"), ordinal: 0 },
+        attempt: { ...attempt!, id: RunAttemptId.make("earlier"), runId: RunId.make("earlier") },
+      };
+      if (last === "this machine")
+        harness.setProjection({
+          ...projection,
+          runs: [earlier.run, ...projection.runs],
+          attempts: [earlier.attempt, ...projection.attempts],
+          providerTurns: [
+            { ...turn!, id: ProviderTurnId.make("earlier"), runAttemptId: earlier.attempt.id },
+            ...projection.providerTurns,
+          ],
+        });
+      const binding = sandboxBinding(projection.thread.id);
+      const { workspaceId, target, roots } = binding;
+      const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+      yield* store.workspaces.insert(workspace);
+      yield* admitRun(store, {
+        attempt: last === "a sandbox" ? attempt! : earlier.attempt,
+        binding,
+        context: null,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        runtime: {
+          adapterVersion: "1",
+          driver: run!.providerInstanceId as never,
+          instanceId: run!.providerInstanceId,
+          harnessVersion: "1",
+        },
+        startedAtMs: 1,
+      });
+
+      yield* harness.start;
+
+      const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+      expect(prompt).toContain("Go on");
+      if (last === "this machine") return expect(prompt).not.toContain("sandbox");
+      expect(prompt).toContain("Workshop now, in /");
+      expect(prompt).toContain("already brought to the branch t3/parser");
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+const reportFile = (id: string): ChatAttachment => ({
+  type: "file",
+  id,
+  name: `${id}.csv`,
+  mimeType: "text/csv",
+  sizeBytes: 3,
+});
+
+const sandboxHarness = Effect.fn(function* (
+  input: Pick<Parameters<typeof makeLocalCommandHarness>[0], "attach" | "attachments" | "history">,
+) {
+  const store = yield* ComputeStore;
+  const harness = makeLocalCommandHarness({
+    text: "Look",
+    promptedTurn: true,
+    computeStore: Layer.succeed(ComputeStore, store),
+    ...input,
+  });
+  const binding = sandboxBinding(harness.projection().thread.id);
+  const { workspaceId, target, roots, threadId } = binding;
+  const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+  yield* store.workspaces.insert(workspace);
+  yield* store.bindings.insert({ threadId, revision: 1, binding });
+  const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+  harness.resolveRuntimePolicy.mockReturnValue(
+    Effect.succeed({ cwd: null, runtimeMode: "full-access", compute } as never),
+  );
+  return harness;
+});
+
+effectIt.effect("fails a message whose file can't be put in the sandbox, and says why", () =>
+  Effect.gen(function* () {
+    const harness = yield* sandboxHarness({
+      attachments: [reportFile("small"), reportFile("large")],
+      attach: (_, { attachment }) =>
+        attachment.id === "large" ? Effect.fail(failure("no_capacity", "quota")) : Effect.void,
+    });
+
+    yield* harness.start;
+
+    expect(harness.open).not.toHaveBeenCalled();
+    const item = harness.projection().turnItems.at(-1);
+    expect(item?.type === "error" && item.failure.message).toContain("no room for “large.csv”");
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect("puts the thread's earlier files in a new sandbox and names those it has", () =>
+  Effect.gen(function* () {
+    const earlier = [reportFile("kept"), reportFile("lost")];
+    const harness = yield* sandboxHarness({
+      history: [{ type: "user_message", runId: null, attachments: earlier } as never],
+      attach: (_, { attachment }) =>
+        attachment.id === "lost" ? Effect.fail(failure("not_found", "digest")) : Effect.void,
+    });
+
+    yield* harness.start;
+
+    const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+    expect(prompt).toContain('"kept.csv" is saved at: /opt/t3-compute/attachments/kept.csv');
+    expect(prompt).not.toContain("lost.csv");
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each(["admitted", "denied", "ended"] as const)(
+  "records a sandbox run before a session opens, unless it waits for a new one: %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore;
+      const harness = makeLocalCommandHarness({
+        text: "Ship it",
+        promptedTurn: true,
+        computeStore: Layer.succeed(ComputeStore, store),
+        ...(outcome === "ended" && { sandboxStatus: { continues: true } }),
+      });
+      const { id: threadId, projectId } = harness.projection().thread;
+      const binding = sandboxBinding(threadId);
+      const { workspaceId, target, roots } = binding;
+      const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+      yield* store.workspaces.insert(workspace);
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+      harness.resolveRuntimePolicy.mockReturnValue(
+        outcome === "admitted"
+          ? Effect.succeed({ cwd: "/work", runtimeMode: "full-access", compute } as never)
+          : (Effect.fail(
+              new RuntimePolicy.RuntimePolicyResolveError({
+                projectId,
+                providerInstanceId: harness.newInstanceId,
+                computeFailure: "Sandbox unavailable",
+                computeCode: "denied",
+              }),
+            ) as never),
+      );
+      const record = store.runs
+        .get(harness.attemptId)
+        .pipe(Effect.map((row) => row?.value.outcome ?? null));
+      let atOpen: string | null = null;
+      const open = harness.open.getMockImplementation();
+      harness.open.mockImplementation(
+        () =>
+          Effect.andThen(
+            Effect.map(record, (value) => (atOpen = value)),
+            open?.() ?? Effect.void,
+          ) as never,
+      );
+
+      yield* harness.start;
+
+      expect(yield* record).toBe(outcome === "ended" ? null : outcome);
+      const [run] = harness.projection().runs.slice(-1);
+      expect(run?.status === "preparing" && run.continuesSandbox).toBe(outcome === "ended");
+      expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
+    }).pipe(Effect.provide(layerEmptyStore)),
 );
 
 effectIt.effect.each([true, false])(

@@ -43,6 +43,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
+import { BehindSandbox } from "../thread/SandboxCopy.tsx";
 import { ChangedFilesInspectorPane } from "./ChangedFilesInspectorPane.tsx";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter.ts";
 import {
@@ -90,11 +91,22 @@ export interface ThreadReviewInspectorProps {
  */
 export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewInspectorProps }) {
   const m = useMessages();
+  const routeParams = useRoute().params as DetailRoutes["ThreadReview"];
+  const { environmentId, threadId } = props?.inspector ?? routeParams;
+  return (
+    <BehindSandbox threadRef={{ environmentId, threadId }} title={m(msg("Review changes"))}>
+      <ThreadReview {...props} />
+    </BehindSandbox>
+  );
+}
+
+function ThreadReview(props: { readonly inspector?: ThreadReviewInspectorProps }) {
+  const m = useMessages();
   const theme = useTheme();
   const insets = useSafeArea("bottom", "left", "right");
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const routeParams = useRoute().params as DetailRoutes["ThreadReview"];
-  const inspector = props?.inspector;
+  const inspector = props.inspector;
   const environmentId = inspector?.environmentId ?? routeParams.environmentId;
   const threadId = inspector?.threadId ?? routeParams.threadId;
   const canUseInspector = useCanUseSplitInspector() && inspector === undefined;

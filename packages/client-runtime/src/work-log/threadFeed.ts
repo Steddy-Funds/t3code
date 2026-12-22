@@ -563,6 +563,13 @@ export function isHandoffRequestActivityGroup(entry: ThreadFeedActivityGroup): b
   );
 }
 
+export function isMachineRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
+  return (
+    entry.activities.length === 1 &&
+    entry.activities[0]?.projectedItem.item.type === "machine_request"
+  );
+}
+
 export function isLinkRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 && entry.activities[0]?.projectedItem.item.type === "link_request"
@@ -613,6 +620,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
+    item.type === "machine_request" ||
     item.type === "link_request"
   );
 }
@@ -738,6 +746,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "feedback_request":
       return "message";
     case "handoff_request":
+    case "machine_request":
       return "computer";
     case "link_request":
       return "globe";
@@ -822,6 +831,8 @@ function itemSummary(
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":
       return resolve(msg("Move this thread"));
+    case "machine_request":
+      return resolve(msg("Machine access"));
     case "link_request":
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {
@@ -901,6 +912,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
       return item.reason || null;
     case "feedback_request":
       return item.preview.subject;
+    case "machine_request":
+      return item.request.reason;
     case "handoff_request":
       return item.acceptedLabel ?? item.label ?? null;
     case "subagent":

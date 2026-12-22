@@ -35,6 +35,8 @@ import {
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ComputeTools from "./ComputeTools.ts";
+import { isComputeTool } from "../compute/Tools.ts";
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -327,6 +329,7 @@ const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 const FORGE_LOOKUP_WAIT_NANOS = Duration.toNanosUnsafe(FORGE_LOOKUP_WAIT);
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
+  const computeBoundary = yield* ComputeTools.makeBoundary;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -473,16 +476,27 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
+    const boundary = limited.thread
+      ? yield* computeBoundary(limited.thread).pipe(Effect.orElseSucceed(() => "denied" as const))
+      : {};
+    if (boundary === "denied")
+      return HttpServerResponse.jsonUnsafe(
+        { error: "compute_session_expired", message: "Compute access changed. Start a new turn." },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
     const { reviewNotes, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
-      limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+      limited.thread === undefined || McpInvocationContext.isComputeBound(boundary.compute)
+        ? undefined
+        : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      ...boundary,
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
@@ -1958,15 +1972,22 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 /**
  * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
  * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
- * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
+ * Compute isolation also applies to direct calls and recursively dispatched tools.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
-      if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+      const access = Option.getOrUndefined(scope)?.compute;
+      if (!ComputeTools.permitted(access, method, target)) return false;
+      if (
+        method !== "tools/list" ||
+        isComputeTool(target) ||
+        McpInvocationContext.isComputeBound(access)
+      )
+        return true;
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&
@@ -2053,8 +2074,16 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
+export const layerComputeTools = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    for (const registration of yield* ComputeTools.registrations)
+      yield* server.addTool(registration);
+  }),
+);
+
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerComputeTools).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

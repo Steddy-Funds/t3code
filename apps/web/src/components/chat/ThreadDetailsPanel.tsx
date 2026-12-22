@@ -10,13 +10,14 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
-import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
+import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
+import type { DraftPlace } from "../BranchToolbarSandbox";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
@@ -31,6 +32,8 @@ import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
+import { useOpenThreadSandboxed } from "../../state/compute";
+import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
 import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
   ThreadDetailsContext,
@@ -115,8 +118,9 @@ interface ThreadDetailsPanelProps extends Pick<
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
-  onEnvModeChange: (mode: EnvMode) => void;
+  onEnvModeChange: (mode: WorkspaceChoice) => void;
   envMode: EnvMode;
+  draftPlace: DraftPlace | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -162,11 +166,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : null,
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+  const sandboxed = useOpenThreadSandboxed(
+    props.isServerThread ? scopeThreadRef(props.environmentId, props.threadId) : null,
+  );
   // A task folder's plain project directory can sit inside someone else's repository.
   const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
+  // A sandboxed thread's changes are not in this machine's checkout, which is all git acts on here.
   const offersGit =
+    !sandboxed &&
     props.gitCwd !== null &&
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
@@ -183,6 +192,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
+    draftPlace: props.draftPlace,
     ...(props.activeThreadBranchOverride !== undefined
       ? { activeThreadBranchOverride: props.activeThreadBranchOverride }
       : {}),
@@ -230,7 +240,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: density === "full" && visible.environment,
-          workspace: density === "full" && visible.workspace,
+          // A sandboxed thread works in neither a checkout nor a worktree here; its own block says where.
+          workspace: density === "full" && visible.workspace && !sandboxed,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
@@ -262,7 +273,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <BranchToolbar
               {...runContextProps}
               panelSection="machine"
-              badgeWorkspaceMode={!show.workspace}
+              badgeWorkspaceMode={!show.workspace && !sandboxed}
             />
           ) : null,
           workspace: show.workspace ? (
@@ -384,6 +395,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
+          sandbox:
+            threadRows && visible.sandbox ? (
+              <ThreadDetailsSandbox threadRef={activeThreadRef} />
+            ) : null,
           images: threadRows && visible.images ? <ThreadDetailsImages /> : null,
           sites: threadRows && visible.sites ? <ThreadSitesPanel {...activeThreadRef} /> : null,
           snoozes:

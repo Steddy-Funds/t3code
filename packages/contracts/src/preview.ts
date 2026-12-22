@@ -1,6 +1,13 @@
 import { Schema } from "effect";
-import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PortSchema,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
+import { ComputeJobId } from "./compute.ts";
 
 export const PREVIEW_URL_MAX_LENGTH = 2_048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
@@ -173,6 +180,14 @@ export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;
 /** The server's browser cannot start (not installed, still installing, unsupported). Preceded by an `unavailable` message with its reason. */
 export const PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE = 4500;
 
+/** The service a tab shows. Its page's localhost is that service's sandbox. */
+export const PreviewService = Schema.Struct({
+  threadId: ThreadId,
+  serviceJobId: ComputeJobId,
+  port: PortSchema,
+});
+export type PreviewService = typeof PreviewService.Type;
+
 export const PreviewSessionSnapshot = Schema.Struct({
   threadId: TrimmedNonEmptyString,
   tabId: PreviewTabId,
@@ -192,6 +207,9 @@ export const PreviewSessionSnapshot = Schema.Struct({
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
   /** The tab whose page opened this one as a popup; clients return to it when the popup closes. */
   openerTabId: Schema.optional(PreviewTabId),
+  service: Schema.optional(PreviewService),
+  /** Its thread is bound, so its page may reach no localhost but the sandbox of `service`. */
+  sandboxed: Schema.optional(Schema.Boolean),
   updatedAt: Schema.String,
 });
 export type PreviewSessionSnapshot = typeof PreviewSessionSnapshot.Type;
@@ -321,6 +339,8 @@ const PreviewFailedEvent = Schema.Struct({
 const PreviewClosedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
   type: Schema.Literal("closed"),
+  /** Set when the server closed the tab because its thread moved into a sandbox. */
+  reason: Schema.optional(Schema.Literal("sandboxed")),
 });
 
 export const PreviewEvent = Schema.Union([
@@ -430,7 +450,31 @@ export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearPro
   }
 }
 
+/** A bound thread's localhost is its sandbox's, and nothing else may stand in for it. */
+export class PreviewServiceError extends Schema.TaggedError<PreviewServiceError>()(
+  "PreviewServiceError",
+  { port: PortSchema },
+) {
+  override get message() {
+    return `This thread's sandbox runs no service it may show on port ${this.port}.`;
+  }
+}
+
+/** The server's browser can reach this host, so a bound thread never gets a tab in it. */
+export class PreviewSandboxedError extends Schema.TaggedError<PreviewSandboxedError>()(
+  "PreviewSandboxedError",
+  { reason: Schema.Literals(["bound", "unknown"]) },
+) {
+  override get message() {
+    return this.reason === "bound"
+      ? "This thread runs in a sandbox, so the browser on the T3 Code server can't open pages for it. Use the desktop or mobile app."
+      : "T3 Code can't tell whether this thread runs in a sandbox, so it opened no page. Try again.";
+  }
+}
+
 export const PreviewError = Schema.Union([
+  PreviewServiceError,
+  PreviewSandboxedError,
   PreviewSessionLookupError,
   PreviewInvalidUrlError,
   PreviewControlRequiredError,

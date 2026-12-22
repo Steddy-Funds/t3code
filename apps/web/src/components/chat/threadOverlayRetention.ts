@@ -45,12 +45,16 @@ export function retainThreadOverlaysForThread(threadKey: string | null): void {
 }
 
 /** Even the same thread can open the dialog again from another window. */
-export function createThreadDialog(label: string) {
-  type Request = { readonly id: number; readonly threadRef: ScopedThreadRef };
+export function createThreadDialog<Step extends string = never>(label: string) {
+  type Request = {
+    readonly id: number;
+    readonly threadRef: ScopedThreadRef;
+    readonly step?: Step | undefined;
+  };
   const atom = Atom.make<Request | null>(null).pipe(Atom.keepAlive, Atom.withLabel(label));
   let id = 0;
-  function open(threadRef: ScopedThreadRef) {
-    appAtomRegistry.set(atom, { id: ++id, threadRef });
+  function open(threadRef: ScopedThreadRef, step?: Step) {
+    appAtomRegistry.set(atom, { id: ++id, threadRef, step });
   }
   function close(request: Request) {
     if (appAtomRegistry.get(atom) === request) appAtomRegistry.set(atom, null);

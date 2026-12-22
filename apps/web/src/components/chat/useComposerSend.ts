@@ -110,6 +110,7 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
+import { noteSentToSandbox } from "../../state/compute";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -273,6 +274,8 @@ interface ComposerSendInput {
   readonly sendEnvMode: DraftThreadEnvMode;
   /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  /** Where a new thread runs; undefined leaves the choice to the server. */
+  readonly place: "sandbox" | "machine" | undefined;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -381,6 +384,7 @@ export function useComposerSend(input: ComposerSendInput) {
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
+    place,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -466,6 +470,7 @@ export function useComposerSend(input: ComposerSendInput) {
     runtimeMode,
     startFromOrigin,
     worktreeRepositories,
+    place,
     resetLocalDispatch,
     setThreadError,
   });
@@ -1230,7 +1235,9 @@ export function useComposerSend(input: ComposerSendInput) {
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send.
-    if (prepareWorktree || multipleModelSelections !== null) {
+    const makesWorktree =
+      multipleModelSelections !== null || (prepareWorktree && place !== "sandbox");
+    if (makesWorktree) {
       const draftBeforeApproval = useComposerDraftStore
         .getState()
         .getComposerDraft(composerDraftTarget);
@@ -1586,16 +1593,17 @@ export function useComposerSend(input: ComposerSendInput) {
     } else if (isCurrentRouteThread()) {
       beginLocalDispatch({
         providerInstanceId: ctxSelectedModelSelection.instanceId,
-        preparingWorktree: multipleModelSelections !== null || prepareWorktree,
+        preparingWorktree: makesWorktree,
         submissionIntent:
           submissionIntent === "background" && !isLocalDraftThread
             ? "foreground"
             : submissionIntent,
       });
+      const sentThread = { environmentId, threadId: threadIdForSend };
+      const toSandbox = multipleModelSelections === null && place === "sandbox";
+      if (toSandbox) noteSentToSandbox(sentThread);
       beginWorktreeSetup(
-        multipleModelSelections === null && prepareWorktree
-          ? { environmentId, threadId: threadIdForSend }
-          : null,
+        toSandbox || (multipleModelSelections === null && makesWorktree) ? sentThread : null,
       );
     }
 
@@ -1767,6 +1775,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      place,
                     },
                   }
                 : {
@@ -1803,7 +1812,10 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       const finishProjectCheck =
-        baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
+        baseBranchForWorktree === undefined &&
+        place !== "sandbox" &&
+        !sendQueuesBehindSetup &&
+        isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
       const launch = startThreadTurn({

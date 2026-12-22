@@ -7,8 +7,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { getMessages } from "gt-react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { toastManager } from "~/components/ui/toast";
 import { readThreadPreviewState, resetPreviewStateForTests } from "~/previewStateStore";
 import {
   createPreviewSessionSyncAtom,
@@ -163,5 +165,39 @@ describe("createPreviewSessionSyncAtom", () => {
 
     remountA();
     h.registry.dispose();
+  });
+
+  it("says once why a tab on the server closed when its thread moved into a sandbox", () => {
+    const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const h = makeHarness();
+    h.listResults.set(THREAD_A.threadId, {
+      sessions: [makeSnapshot(THREAD_A.threadId, "tab-1")],
+      serverEpoch: "epoch-1",
+      revision: 1,
+    });
+    const atom = h.syncAtom(scopedThreadKey(THREAD_A));
+    const unmount = h.registry.mount(atom);
+    const close = (revision: number) =>
+      h.registry.set(
+        h.eventsAtom,
+        AsyncResult.success({
+          type: "closed",
+          reason: "sandboxed",
+          threadId: THREAD_A.threadId,
+          tabId: "tab-1",
+          createdAt: "2026-01-01T00:00:01.000Z",
+          serverEpoch: "epoch-1",
+          revision,
+        }),
+      );
+    return Promise.resolve().then(async () => {
+      close(2);
+      close(3);
+      expect(readThreadPreviewState(THREAD_A).sessions).toEqual({});
+      await getMessages();
+      expect(add).toHaveBeenCalledOnce();
+      add.mockRestore();
+      unmount();
+    });
   });
 });

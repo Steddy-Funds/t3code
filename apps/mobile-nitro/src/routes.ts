@@ -3,6 +3,7 @@ import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/sta
 import type {
   AssetResource,
   EnvironmentId,
+  PreviewService,
   MessageId,
   ProjectId,
   PullRequestActor,
@@ -180,8 +181,16 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly threadId: ThreadId;
     readonly deviceKey?: string;
   };
-  /** An environment's localhost page in this device's webview, through its preview tunnel. */
-  ThreadLocalPreview: { readonly environmentId: EnvironmentId; readonly url: string };
+  /**
+   * An environment's localhost page in this device's webview, through its preview tunnel, or with
+   * `service` that sandbox job's.
+   */
+  ThreadLocalPreview: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly url: string;
+    readonly service?: PreviewService | undefined;
+  };
   /** apps/mobile's review comment sheet for the line selection the review screen holds. */
   ThreadReviewComment: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   /** A folder of the thread's workspace; `directory` is relative to it, the root when absent. */

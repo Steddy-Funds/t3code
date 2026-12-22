@@ -264,7 +264,7 @@ const ReplyToReviewCommentTool = Tool.make("reply_to_review_comment", {
 
 const CreateThreadsTool = Tool.make("create_threads", {
   description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `t3_thread_launch`. Project, branch, and worktree inherit.",
+    "Create new top-level threads in this project, not delegates. Each gets its own sandbox from this checkout's commit, or shares this checkout on the machine: `place` chooses, the result's `place` says which. One thread or its own worktree: `t3_thread_launch`.",
   parameters: OrchestratorMcpCreateThreadsInput,
   success: OrchestratorMcpCreateThreadsResult,
   failure: OrchestratorMcpFailure,

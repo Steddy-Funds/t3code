@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
+import { PreviewService } from "./preview.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
@@ -1057,11 +1058,15 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   profileId: Schema.optional(BrowserProfileId),
   /** Carry the partition's loopback traffic to the environment instead of this machine. */
   tunnelLoopback: Schema.optional(Schema.Boolean),
+  service: Schema.optional(PreviewService),
+  /** Refuse localhost, or with `service` send it to that service's sandbox. */
+  sandboxed: Schema.optional(Schema.Boolean),
 });
 
 export interface DesktopPreviewTunnelAccessRequest {
   readonly requestId: string;
   readonly environmentId: EnvironmentId;
+  readonly service?: PreviewService | undefined;
 }
 
 export const DesktopPreviewTunnelAccessResolutionInputSchema = Schema.Struct({
@@ -1465,6 +1470,8 @@ export interface DesktopPreviewBridge {
     environmentId: EnvironmentId,
     profileId?: string,
     tunnelLoopback?: boolean,
+    service?: PreviewService,
+    sandboxed?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (

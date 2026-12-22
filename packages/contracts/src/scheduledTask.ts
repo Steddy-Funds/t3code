@@ -11,6 +11,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ComputeStartPlace } from "./compute.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   OrchestrationV2Actor,
@@ -318,6 +319,8 @@ export const ScheduledTask = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("queue" as const)),
   ),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  /** Where the threads it starts run. Absent for tasks saved before there was a choice: here. */
+  place: Schema.optional(ComputeStartPlace),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -386,6 +389,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   threadMode: Schema.optional(ScheduledTaskThreadMode),
   sendMode: Schema.optional(ScheduledTaskSendMode),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  /** Omitted: keep the stored place, or the default for a new task. */
+  place: Schema.optional(ComputeStartPlace),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,

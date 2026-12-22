@@ -1,4 +1,7 @@
 import {
+  type ComputeBindingStatus,
+  type ComputeFailure,
+  ComputeFailureCode,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
@@ -15,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -26,10 +30,13 @@ export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyR
   {
     projectId: ProjectId,
     providerInstanceId: ProviderInstanceId,
+    computeFailure: Schema.optionalKey(Schema.String),
+    computeCode: Schema.optionalKey(ComputeFailureCode),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.computeFailure) return this.computeFailure;
     return `Failed to resolve runtime policy for provider instance ${this.providerInstanceId} in project ${this.projectId}.`;
   }
 }
@@ -74,6 +81,11 @@ export interface RuntimePolicyV2Shape {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
     readonly includeWorkspace?: boolean;
+    /**
+     * For what starts a session. Without it a thread in a sandbox gets a policy with no folder,
+     * which cannot start one, and its sandbox is neither asked nor waited for.
+     */
+    readonly openSandbox?: boolean;
   }) => Effect.Effect<ProviderAdapter.ProviderAdapterRuntimePolicy, RuntimePolicyV2Error>;
 }
 
@@ -91,6 +103,28 @@ export function providerRuntimeMode(
     ? runtimeMode
     : "approval-required";
 }
+
+/** What a person reads when a turn cannot start in the thread's sandbox. */
+const sandboxMessage = (
+  { code, reason }: ComputeFailure,
+  { binding, connection }: Pick<ComputeBindingStatus, "binding" | "connection">,
+) => {
+  if (reason === "startup_reads")
+    return "T3 Code couldn’t read your own Codex or Claude instructions on its machine, so your message was not run. Check AGENTS.md or CLAUDE.md in the provider’s home folder there, then send it again.";
+  if (code === "invalid_request" && reason === "quota")
+    return "The instructions for this thread are too long for a sandbox, so your message was not run. Shorten the AGENTS.md or CLAUDE.md files of the project or your own, then send it again.";
+  const saved = binding?.snapshotDigest != null;
+  const leave = `Open “Sandbox…” in the thread’s menu to ${saved ? "move the thread to another sandbox, which continues from the last snapshot, or to " : ""}return it to its machine.`;
+  if (connection === "stopped" || (code === "unavailable" && reason === "generation"))
+    return `This thread’s sandbox has stopped, so your message was not run. ${saved ? "Files changed there since the last snapshot are gone." : "Its files are gone, because no snapshot of them was saved."} ${leave}`;
+  if (code === "denied")
+    return "This thread may no longer use its sandbox, so your message was not run. An administrator can allow it again, or return the thread to its machine with “Sandbox…” in the thread’s menu.";
+  if (code === "stale_binding")
+    return "This thread’s move to a sandbox is not finished, so your message was not run. Open “Sandbox…” in the thread’s menu to see where it stands.";
+  if (code === "no_capacity" || code === "budget_exceeded")
+    return "The time reserved for this thread’s sandbox is over, so your message was not run. Open “Sandbox…” in the thread’s menu to reserve more.";
+  return `T3 Code can’t reach this thread’s sandbox right now, so your message was not run. Send it again in a moment. If that doesn’t help: ${leave}`;
+};
 
 const refuseAboveCeiling = (
   managedPolicy: ServerSettings.ServerSettingsService["Service"]["managedPolicy"],
@@ -133,6 +167,7 @@ export const layerEnforcingCeiling: Layer.Layer<
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
+  | ComputeService
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
@@ -141,6 +176,7 @@ export const layerFromProjectStore: Layer.Layer<
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
+    const compute = yield* ComputeService;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -153,10 +189,50 @@ export const layerFromProjectStore: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
+        const threadId = input.thread.id;
+        const refuse = (computeCode: ComputeFailure["code"], computeFailure: string) =>
+          new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            computeCode,
+            computeFailure,
+          });
+        const explained = Effect.catch((error: ComputeFailure) =>
+          Effect.gen(function* () {
+            const status = yield* compute
+              .binding({ kind: "thread", threadId }, { threadId })
+              .pipe(Effect.orElseSucceed(() => ({ binding: null })));
+            return yield* refuse(error.code, sandboxMessage(error, status));
+          }),
+        );
+        const adapter = instance?.orchestrationAdapter;
+        const inSandbox = yield* compute.bound(threadId).pipe(explained);
+        if (inSandbox && !adapter?.computeV1)
+          return yield* refuse(
+            "unsupported_surface",
+            "This provider cannot isolate native tools for a sandbox. Choose Codex or Claude.",
+          );
+        const session =
+          inSandbox && input.openSandbox
+            ? yield* (adapter?.computeInstructions ?? Effect.succeed("")).pipe(
+                Effect.flatMap((userInstructions) =>
+                  compute.session({ kind: "thread", threadId }, { threadId, userInstructions }),
+                ),
+                explained,
+              )
+            : undefined;
         const supportedRuntimeModes =
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
+        if (inSandbox)
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            ...(session && { compute: session }),
+            cwd: null,
+            runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+            interactionMode: input.thread.interactionMode,
+            ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          });
         const cwd =
           input.thread.worktreePath ??
           (yield* projects.get(input.thread.projectId).pipe(
@@ -236,7 +312,7 @@ export function layerWithOverride(
             Effect.map((policy) =>
               ProviderAdapter.ProviderAdapterRuntimePolicy.make({
                 ...policy,
-                ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
+                ...(override.cwd === undefined || policy.compute ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined
                   ? {}
                   : { approvalPolicy: override.approvalPolicy }),

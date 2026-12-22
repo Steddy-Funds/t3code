@@ -15,8 +15,11 @@ import {
 import { buildAgentTree } from "@t3tools/client-runtime/state/thread-relationships";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
+import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  type AuthSessionState,
+  AuthStandardClientScopes,
   BACKGROUNDED_THREAD_TAG,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
@@ -26,12 +29,13 @@ import {
   ProviderInstanceId,
   SourceControlProviderKind,
   RunId,
+  type ServerConfig,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -57,7 +61,12 @@ import {
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
 import { readPinTagCatalog, readPinTagMenuState } from "../state/pinTagCatalogs";
+import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { sandboxDialog } from "../state/compute";
+import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
+import { readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -83,6 +92,7 @@ vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
+vi.mock("../state/threadHandoff", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
@@ -758,6 +768,55 @@ describe("sidebar thread click", () => {
 
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
+    );
+  });
+});
+
+describe("sidebar thread menu", () => {
+  it("opens Sandbox… from the menu itself, also next to Continue on another machine…", async () => {
+    using stack = new DisposableStack();
+    const activeProject = project("active");
+    const thread = threadShell(activeProject.id, 0);
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    const session: AuthSessionState = {
+      authenticated: true,
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "t3_session",
+      },
+      scopes: [...AuthStandardClientScopes],
+      permissions: [...AuthStandardClientScopes],
+    };
+    const config = { environment: { capabilities: { computeV1: true } } } as ServerConfig;
+    using _session = vi
+      .spyOn(createEnvironmentSessionAtoms(connectionAtomRuntime), "sessionStateAtom")
+      .mockReturnValue(Atom.make(AsyncResult.success(session)));
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockReturnValue(Atom.make(config));
+    vi.mocked(readCanMoveThreads).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    stack.defer(() => {
+      appAtomRegistry.set(sandboxDialog.atom, null);
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(readCanMoveThreads).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    await userEvent.click(screen.getByText("Thread 0").first(), { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Sandbox…" }));
+
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(sandboxDialog.atom)?.threadRef).toEqual(threadRef),
     );
   });
 });

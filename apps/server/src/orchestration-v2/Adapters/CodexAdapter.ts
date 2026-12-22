@@ -113,6 +113,19 @@ import type {
   RuntimeMode,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
+import * as ComputeCodex from "./ComputeCodex.ts";
+import { codexRoute } from "../../compute/CodexRoute.ts";
+import {
+  canSignIn,
+  harnessHome,
+  harnessOpenError,
+  harnessProfile,
+} from "../../compute/HarnessProfile.ts";
+import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { failure } from "../../compute/Core.ts";
+import { threadInSandbox } from "../../compute/Launch.ts";
+import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
+import { readUserInstructions } from "../../compute/workspace/Instructions.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
@@ -875,6 +888,12 @@ function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
 const codexTurnPermissions = Effect.fnUntraced(function* (
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
 ) {
+  if (runtimePolicy.compute)
+    return {
+      approvalPolicy: "never" as const,
+      approvalsReviewer: "user" as const,
+      sandboxPolicy: { type: "readOnly" as const },
+    };
   const runtimeModeDefaults = codexRuntimeModeTurnDefaults(runtimePolicy.runtimeMode);
   const approvalPolicy =
     runtimePolicy.approvalPolicy === undefined
@@ -1013,8 +1032,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
         { kind: "untrusted" as const, value: entry.text },
       ]),
     );
-    const t3Context =
-      input.hasT3Mcp === true
+    const t3Context = input.runtimePolicy.compute
+      ? ComputeCodex.turnContext(input.runtimePolicy.compute)
+      : input.hasT3Mcp === true
         ? buildCodexAdditionalContext(
             {
               model: input.modelSelection.model,
@@ -1040,7 +1060,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : input.runtimePolicy.compute
+          ? { ...appContext, ...t3Context }
+          : { ...t3Context, ...workspaceContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -2219,21 +2241,39 @@ export const openCodexAppServerClient: (
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const ownership = yield* ProcessOwnershipRegistry;
   const scope = yield* Scope.Scope;
-  const environment = {
-    ...codexAppServerEnvironment(input.environment),
-    ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
-  };
+  const environment = input.isolation
+    ? input.environment
+    : {
+        ...codexAppServerEnvironment(input.environment),
+        ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
+      };
   const binaryPath = input.settings.binaryPath || "codex";
+  if (input.runtimePolicy.compute) {
+    if (!input.isolation)
+      return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
+        driver: CODEX_PROVIDER,
+        providerSessionId: input.providerSessionId,
+        cause: "An isolated Codex profile is required.",
+      });
+    yield* ComputeCodex.preflight(
+      input.isolation,
+      spawner,
+      binaryPath,
+      input.settings.setupMode === "managed",
+      environment,
+    ).pipe(Effect.mapError((cause) => harnessOpenError(CODEX_PROVIDER, input, cause)));
+  }
   const args = yield* resolveCodexAppServerArgs({
     binaryPath,
     launchArgs: resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
-    cwd: yield* HostProcess.WorkingDirectory,
+    cwd: input.isolation?.cwd ?? (yield* HostProcess.WorkingDirectory),
     environment,
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
   const { command, cgroup, unit } = yield* makeCodexAppServerSpawnCommand({
     command: binaryPath,
     args,
     env: environment,
+    ...(input.isolation ? { cwd: input.isolation.cwd, extendEnv: false } : {}),
     threadId: input.threadId,
   }).pipe(Effect.provideService(AgentScope, agentScope));
   // Finalizers run in reverse order: reap detached work after terminating the app-server.
@@ -2252,9 +2292,10 @@ export const openCodexAppServerClient: (
   yield* trackAgentProcess(agentScope, scope, handle.pid, "codex");
   if (unit !== undefined) yield* agentScope.hold(unit, handle.pid);
   // Its shells carry each thread's T3CODE_THREAD_ID, so port discovery reads listeners' threads.
-  yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
-    Effect.sync(release),
-  );
+  if (!input.isolation)
+    yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
+      Effect.sync(release),
+    );
   // One app-server serves many threads; its shells carry each thread's id for the split.
   yield* Effect.acquireRelease(
     Effect.sync(() =>
@@ -2273,7 +2314,7 @@ export const openCodexAppServerClient: (
     providerSessionId: input.providerSessionId,
   });
   const clientOptions: CodexClient.CodexAppServerClientOptions =
-    protocolLogger === undefined
+    input.isolation || protocolLogger === undefined
       ? {}
       : {
           logIncoming: true,
@@ -2314,7 +2355,7 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     Pick<CodexAdapterOptions, "viewedIdlePolicy">,
   hooks: Pick<
     CodexAdapterOptions,
-    "onUsageLimits" | "usageLogin" | "resolveRuntime" | "compatibility" | "models"
+    "onUsageLimits" | "usageLogin" | "resolveRuntime" | "compatibility" | "models" | "renewLogin"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2370,6 +2411,8 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
 }, Effect.provide(CodexSampleUsage.layer));
 
 export interface CodexAdapterOptions {
+  /** Runs this provider's status check, which renews a login close to its end. */
+  readonly renewLogin?: Effect.Effect<unknown>;
   readonly sampleUsage: CodexSampleUsage.CodexSampleUsage["Service"];
   readonly viewedIdlePolicy?: () => ProviderAdapter.ViewedIdlePolicy;
   readonly instanceId: ProviderInstanceId;
@@ -2420,9 +2463,34 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const guardEnvironment = yield* GuardEnvironment;
   const continuationRequests = adapterOptions.continuationRequests;
+  const computeRuntime = Effect.map(
+    adapterOptions.resolveRuntime ?? Effect.undefined,
+    (runtime) => ({
+      source: runtime?.environment ?? adapterOptions.environment,
+      settings: runtime?.config ?? adapterOptions.settings,
+    }),
+  );
+
   return ProviderAdapter.ProviderAdapter.of({
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
+    computeV1: true,
+    computeSignIn: Effect.gen(function* () {
+      const { source, settings } = yield* computeRuntime;
+      const route = yield* codexRoute(fileSystem, source, settings);
+      return yield* canSignIn(fileSystem, "codex", source, settings.homePath, route);
+    }).pipe(
+      Effect.scoped,
+      Effect.orElseSucceed(() => false),
+    ),
+    computeInstructions: Effect.gen(function* () {
+      const { source, settings } = yield* computeRuntime;
+      const home = harnessHome("codex", source, settings.homePath);
+      return yield* readUserInstructions(fileSystem, "codex", home);
+    }).pipe(
+      Effect.scoped,
+      Effect.catchTags({ ProviderSetupError: () => failure("unavailable", "startup_reads") }),
+    ),
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
     requiresInstallationWhileRunning: true,
     viewedIdlePolicy: adapterOptions.viewedIdlePolicy ?? codexViewedIdlePolicy,
@@ -2465,13 +2533,36 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               );
         const servedThreads = new Set<ThreadId>([input.threadId]);
+        const compute = input.runtimePolicy.compute;
+        const sourceEnv = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const settings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const openFailed = (cause: unknown) => harnessOpenError(CODEX_PROVIDER, input, cause);
+        const isolated = compute
+          ? yield* harnessProfile(
+              fileSystem,
+              "codex",
+              sourceEnv,
+              settings.homePath,
+              adapterOptions.renewLogin,
+              yield* codexRoute(fileSystem, sourceEnv, settings).pipe(Effect.mapError(openFailed)),
+            ).pipe(Effect.mapError(openFailed))
+          : undefined;
+        const bridge = compute
+          ? yield* ComputeCodex.connect(yield* mcpSessions.read(input.threadId)).pipe(
+              Effect.mapError(openFailed),
+            )
+          : undefined;
+        let isolatedThreadId: string | undefined;
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          settings: isolated
+            ? { ...settings, homePath: isolated.profile, launchArgs: "" }
+            : settings,
+          environment: isolated?.env ?? sourceEnv,
+          ...(isolated ? { isolation: { cwd: isolated.cwd, fileSystem } } : {}),
           threads: () => [...servedThreads],
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
@@ -2637,21 +2728,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             );
         // Read per thread: a workspace's project config can add its own servers.
         const readMcpServerNames = (cwd: string | null | undefined) =>
-          ensureInitialized.pipe(
-            Effect.andThen(
-              client.request("config/read", {
-                ...(cwd == null ? {} : { cwd }),
-                includeLayers: false,
-              }),
-            ),
-            Effect.map((response) => codexMcpServerNames(response.config)),
-            Effect.catch(() =>
-              Effect.logDebug("Codex config read failed.").pipe(
-                Effect.as(NO_CODEX_MCP_SERVER_NAMES),
-              ),
-            ),
-            withAppServerDeadline("config/read"),
-          );
+          compute
+            ? Effect.succeed(NO_CODEX_MCP_SERVER_NAMES)
+            : ensureInitialized.pipe(
+                Effect.andThen(
+                  client.request("config/read", {
+                    ...(cwd == null ? {} : { cwd }),
+                    includeLayers: false,
+                  }),
+                ),
+                Effect.map((response) => codexMcpServerNames(response.config)),
+                Effect.catch(() =>
+                  Effect.logDebug("Codex config read failed.").pipe(
+                    Effect.as(NO_CODEX_MCP_SERVER_NAMES),
+                  ),
+                ),
+                withAppServerDeadline("config/read"),
+              );
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -3158,6 +3251,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const root = rootProviderThreads.get(nativeThreadId);
           const threadId = root?.appThreadId ?? appThreadByNativeThread.get(nativeThreadId);
           if (threadId === undefined) return;
+          // This turn moved the thread away from the servers that failed.
+          if (yield* threadInSandbox(mcpSessions, threadId)) return;
           pendingMcpStartup.delete(nativeThreadId);
           for (const [name, needsAuth] of failures) {
             if (needsAuth === null) {
@@ -4676,14 +4771,18 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
-            text: codexSkillMentionText(message.text),
+            text: compute ? message.text : codexSkillMentionText(message.text),
             attachments: message.attachments,
+            agentPath: compute ? sandboxAttachmentPath : undefined,
             resolveExtractedTextPath: (path) =>
               DocumentText.resolveExtractedTextPath(path).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
               ),
             resolveAttachmentPath: (attachment) =>
-              resolveAttachmentPath({ attachmentsDir: serverConfig.attachmentsDir, attachment }),
+              resolveAttachmentPath({
+                attachmentsDir: serverConfig.attachmentsDir,
+                attachment,
+              }),
           });
           if (text.length > 0) {
             inputItems.push({
@@ -7056,8 +7155,25 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
         );
 
+        if (bridge)
+          yield* client.handleServerRequest("item/tool/call", (payload) =>
+            Effect.gen(function* () {
+              if (payload.threadId !== isolatedThreadId) return bridge.refused;
+              const active = yield* awaitActiveTurn(payload.turnId);
+              if (
+                !active ||
+                active.subagent !== null ||
+                active.input.threadId !== input.threadId ||
+                active.providerThread.nativeThreadRef?.nativeId !== isolatedThreadId ||
+                active.input.runtimePolicy.compute?.binding.revision !== compute?.binding.revision
+              )
+                return bridge.refused;
+              return yield* bridge.call(payload);
+            }),
+          );
         yield* client.handleServerRequest("item/commandExecution/requestApproval", (payload) =>
           Effect.gen(function* () {
+            if (compute) return { decision: "decline" as const };
             const context = yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {
               return yield* toProtocolError(
@@ -7141,6 +7257,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerRequest("item/fileChange/requestApproval", (payload) =>
           Effect.gen(function* () {
+            if (compute) return { decision: "decline" as const };
             const context = yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {
               return yield* toProtocolError(
@@ -7214,6 +7331,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerRequest("item/permissions/requestApproval", (payload) =>
           Effect.gen(function* () {
+            if (compute)
+              return permissionsResponseFromDecision({
+                decision: "decline",
+                permissions: payload.permissions,
+              });
             const context = yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {
               return yield* toProtocolError(
@@ -7276,6 +7398,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerRequest("mcpServer/elicitation/request", (payload) =>
           Effect.gen(function* () {
+            if (compute) return { action: "cancel" as const };
             const acceptance = toMcpElicitationResponse(payload, "accept");
             if (acceptance.action !== "accept") {
               yield* Effect.logWarning("Cancelled an unsupported MCP elicitation.", {
@@ -7437,6 +7560,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerRequest("execCommandApproval", (payload) =>
           Effect.gen(function* () {
+            if (compute) return { decision: "abort" as const };
             const context = yield* findActiveTurnByNativeThreadId(payload.conversationId);
             if (context === undefined) {
               return yield* toProtocolError(
@@ -7511,6 +7635,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerRequest("applyPatchApproval", (payload) =>
           Effect.gen(function* () {
+            if (compute) return { decision: "abort" as const };
             const context = yield* findActiveTurnByNativeThreadId(payload.conversationId);
             if (context === undefined) {
               return yield* toProtocolError(
@@ -9048,21 +9173,34 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             // A turn writes the rollout a "no rollout found" archive did not find.
             archivedThreads.delete(threadId);
             // A thread can reach its first turn without ensureThread or resumeThread, like a fork.
+            if (
+              compute &&
+              (isolatedThreadId !== threadId ||
+                input.threadId !== turnInput.threadId ||
+                compute.binding.revision !== turnInput.runtimePolicy.compute?.binding.revision)
+            ) {
+              return yield* toProtocolError("A sandbox turn needs a fresh isolated Codex thread.");
+            }
             if (!appThreadByNativeThread.has(threadId)) {
               appThreadByNativeThread.set(threadId, turnInput.threadId);
               yield* reportStartupPhase();
             }
-            const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+            const mcpSession = compute ? undefined : yield* mcpSessions.read(turnInput.threadId);
             const models = adapterOptions.models === undefined ? [] : yield* adapterOptions.models;
-            const config = yield* client
-              .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
-              .pipe(
-                Effect.map((response) => response.config),
-                Effect.catch(() =>
-                  Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),
-                ),
-                withAppServerDeadline("config/read"),
-              );
+            const config = compute
+              ? undefined
+              : yield* client
+                  .request("config/read", {
+                    cwd: turnInput.runtimePolicy.cwd,
+                    includeLayers: false,
+                  })
+                  .pipe(
+                    Effect.map((response) => response.config),
+                    Effect.catch(() =>
+                      Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),
+                    ),
+                    withAppServerDeadline("config/read"),
+                  );
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
             const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
             const pinned = loadedConfig.get(threadId);
@@ -9743,8 +9881,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ]),
               ),
               Effect.flatMap(([mcpSession, mcpServerNames, models, backgroundCompaction]) =>
-                client
-                  .request("thread/start", {
+                Effect.gen(function* () {
+                  if (bridge) {
+                    const { model } = threadInput.modelSelection;
+                    const reply = yield* ComputeCodex.start(client, bridge, model).pipe(
+                      Effect.mapError(() =>
+                        toProtocolError(
+                          "Codex did not confirm isolated tools. No prompt was sent.",
+                        ),
+                      ),
+                    );
+                    isolatedThreadId = reply.thread.id;
+                    return reply;
+                  }
+                  const response = yield* client.request("thread/start", {
                     ...codexThreadRuntimeParams({
                       guardEnv: guardEnvironment.env(),
                       backgroundCompaction,
@@ -9759,19 +9909,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                       ? "subagent"
                       : "user",
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() => {
-                        recordLoad(
-                          response.thread.id,
-                          mcpServerNames,
-                          backgroundCompaction,
-                          mcpSession !== undefined,
-                        );
-                      }),
-                    ),
-                  ),
+                  });
+                  recordLoad(
+                    response.thread.id,
+                    mcpServerNames,
+                    backgroundCompaction,
+                    mcpSession !== undefined,
+                  );
+                  return response;
+                }),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -9802,6 +9948,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ),
           resumeThread: Effect.fn("CodexAdapter.resumeThread")(
             function* (threadInput) {
+              if (compute)
+                return yield* toProtocolError(
+                  "A sandbox resumes through a fresh T3 context handoff.",
+                );
               yield* rejectIfRetired;
               const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
@@ -9986,11 +10136,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           startTurn: (turnInput) => {
             const continuation =
               turnInput.restartContinuationOfRunId !== undefined || turnInput.resume === true;
-            const goalCommand = !continuation ? parseGoalCommand(turnInput.message) : null;
+            const goalCommand =
+              !compute && !continuation ? parseGoalCommand(turnInput.message) : null;
             if (goalCommand !== null) return runGoalCommand(turnInput, goalCommand);
             const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
             return Effect.gen(function* () {
               yield* rejectIfRetired;
+              if (compute)
+                return yield* startNativeTurn(
+                  turnInput,
+                  yield* toCodexInput(turnInput.message, turnInput.modelSelection.model),
+                );
               const continuesRestartGoal =
                 nativeThreadId != null && (yield* continuesRestartLoad(turnInput, nativeThreadId));
               const projectedGoal = turnInput.providerThread.goal;
@@ -11313,17 +11469,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
           ),
         };
-        return runtime;
+        return compute && isolated
+          ? isolatedRuntime(runtime, compute, {
+              modelSelection: input.modelSelection,
+              signedInUntilMs: isolated.signedInUntilMs,
+            })
+          : runtime;
       },
       (effect, input) =>
         effect.pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProviderAdapter.ProviderAdapterOpenSessionError({
-                driver: CODEX_PROVIDER,
-                providerSessionId: input.providerSessionId,
-                cause,
-              }),
+          // Wrapping a second time would hide the reason and sign-in flag the thread shows.
+          Effect.mapError((cause) =>
+            cause._tag === "ProviderAdapterOpenSessionError"
+              ? cause
+              : new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: CODEX_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
           ),
         ),
     ),

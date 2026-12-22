@@ -9,11 +9,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { expect } from "vite-plus/test";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-const services = Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node)));
+const services = Layer.mergeAll(node, layerUnbound, ProcessRunner.layer.pipe(Layer.provide(node)));
 
 const createManager = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;

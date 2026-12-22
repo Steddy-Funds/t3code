@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ComputeFailureCode, ComputeFailureReason } from "./compute.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const DEFAULT_TERMINAL_ID = "term-1";
@@ -642,7 +643,22 @@ export class TerminalProcessChangedError extends Schema.TaggedError<TerminalProc
   {},
 ) {}
 
+/** The thread is bound to a sandbox that cannot run its terminal. It never opens elsewhere. */
+export class TerminalComputeError extends Schema.TaggedError<TerminalComputeError>()(
+  "TerminalComputeError",
+  {
+    threadId: Schema.String,
+    code: ComputeFailureCode,
+    reason: Schema.optionalKey(ComputeFailureReason),
+  },
+) {
+  override get message() {
+    return `The sandbox could not open a terminal: ${this.code}${this.reason === undefined ? "" : ` (${this.reason})`}`;
+  }
+}
+
 export const TerminalError = Schema.Union([
+  TerminalComputeError,
   TerminalCwdError,
   TerminalHistoryError,
   TerminalSessionLookupError,

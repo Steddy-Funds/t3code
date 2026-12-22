@@ -34,6 +34,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -93,7 +94,7 @@ const layerSessionRegistry = McpSessionRegistry.layer.pipe(
 const makeLayerMcpSupport = (prefix: string) =>
   Layer.mergeAll(
     OrchestratorMcpService.layer,
-    PreviewManager.layer,
+    PreviewManager.layer.pipe(Layer.provide(layerUnbound)),
     PreviewAutomationBroker.layer,
     DocumentText.layer,
   ).pipe(
@@ -765,6 +766,7 @@ it.effect(
             }),
           ),
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.succeedContext(registryContext)),
         );
@@ -869,6 +871,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.succeedContext(registryContext)),
       );
@@ -1022,6 +1025,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(
@@ -1177,6 +1181,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       });
       yield* HttpRouter.serve(
         McpHttpServer.layerMcpTransport(Layer.empty).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(McpOAuth.layerMcpClientAuthenticator),
           Layer.provide(ServerSettings.layerTest()),
         ),
@@ -1259,6 +1264,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerAttachmentToolkit,
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerSessionRegistry),
@@ -1384,6 +1390,7 @@ it.effect("hides review-note tools while off", () =>
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(Layer.succeedContext(registryContext)),
@@ -1485,6 +1492,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
@@ -1616,6 +1624,7 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(Layer.succeedContext(registryContext)),
           Layer.provide(Layer.succeedContext(supportContext)),
         );
@@ -1720,6 +1729,7 @@ it.effect("waits on a thread's unanswered forge lookup once, not once per MCP re
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerPullRequestsToolkit,
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(Layer.succeedContext(supportContext)),
       );
@@ -1826,6 +1836,7 @@ it.effect(
             }),
           ),
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(layerSessionRegistry),
@@ -2030,6 +2041,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(layerDevice),
         Layer.provide(layerLiveThreadShell),
         Layer.provide(makeLayerMcpSupport("t3-mcp-proxy-test-")),

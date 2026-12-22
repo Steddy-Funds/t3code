@@ -2400,7 +2400,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["before", "during"] as const)(
+  it.effect.each(["before", "during", "after a move in"] as const)(
     "keeps MCP startup failures %s the turn out of chat and routes sign-in to the session",
     (timing) =>
       Effect.gen(function* () {
@@ -2435,12 +2435,22 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           scenario: `mcp-startup-failed-${timing}`,
           client: {
             onTurnStart: ({ threadId, turnId, controller }) =>
-              (timing === "during" ? emitStartup(controller, threadId) : Effect.void).pipe(
+              (timing !== "before" ? emitStartup(controller, threadId) : Effect.void).pipe(
                 Effect.andThen(controller.completeTurn({ threadId, turnId, status: "completed" })),
               ),
           },
         });
         const sessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("environment-mcp-startup"),
+          threadId: thread.threadId,
+          providerSessionId: "provider-session-mcp-startup",
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+          inSandbox: Effect.succeed(timing === "after a move in"),
+        });
         if (timing === "before") {
           yield* emitStartup(controller, nativeThreadId());
           yield* sessions.startupFailureChanges.pipe(
@@ -2453,13 +2463,18 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         const failures = yield* sessions.startupFailures;
         assert.deepEqual(
           failures.map(({ name, signIn }) => [name, signIn]),
-          [
-            ["example_mcp", undefined],
-            [
-              "login_mcp",
-              { threadId: thread.threadId, providerThreadId: thread.currentProviderThread().id },
-            ],
-          ],
+          timing === "after a move in"
+            ? []
+            : [
+                ["example_mcp", undefined],
+                [
+                  "login_mcp",
+                  {
+                    threadId: thread.threadId,
+                    providerThreadId: thread.currentProviderThread().id,
+                  },
+                ],
+              ],
         );
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );

@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -228,7 +229,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   ProjectionStoreV2.layer,
   PendingSettleScripts.layer,
   ThreadSearch.layer,
-  PreviewManager.layer,
+  PreviewManager.layer.pipe(Layer.provide(layerUnbound)),
   PreviewBrowser.layer,
   PreviewAutomationBroker.layer,
   DesktopBrowserChannel.layer,
@@ -258,7 +259,7 @@ const layerVcs = Layer.mergeAll(
         ptyAdapter: { spawn: () => Effect.die("unused pty") },
       }),
     ),
-  ),
+  ).pipe(Layer.provide(layerUnbound)),
 ).pipe(Layer.provideMerge(layerIdentityAndStores));
 
 const layerSourceControlDrivers = Layer.mergeAll(
@@ -350,6 +351,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(layerMachineTools),
+  Layer.provide(layerUnbound),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

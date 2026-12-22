@@ -535,6 +535,8 @@ export interface ComposerDraftWorkspaceSelection {
   readonly worktreePath: string | null;
   readonly startFromOrigin?: boolean;
   readonly pullRequestReference?: string;
+  /** Where the user chose to run the thread; absent follows the server's default. */
+  readonly place?: "sandbox" | "machine";
   /**
    * Local mode chosen before refs named the current branch. It is never cleared when refs load:
    * a local task runs on the checkout, so the draft keeps following it (a later checkout change
@@ -564,6 +566,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
+  place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
   followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
 });
@@ -1365,6 +1368,7 @@ export async function removeDeliveredCloudQueuedMessage(
         (editor.workspaceSelection !== undefined &&
           (editor.workspaceSelection.mode !== message.creation?.workspaceMode ||
             editor.workspaceSelection.branch !== message.creation?.branch ||
+            editor.workspaceSelection.place !== message.creation?.place ||
             editor.workspaceSelection.worktreePath !== message.creation?.worktreePath ||
             editor.workspaceSelection.pullRequestReference !==
               message.creation?.pullRequestReference ||
@@ -2177,6 +2181,9 @@ export function retargetNewTaskDraft(
               mode: "worktree" as const,
               branch: base,
               worktreePath: null,
+              ...(workspaceSelection?.place !== undefined
+                ? { place: workspaceSelection.place }
+                : {}),
               ...(workspaceSelection?.startFromOrigin !== undefined
                 ? { startFromOrigin: workspaceSelection.startFromOrigin }
                 : {}),

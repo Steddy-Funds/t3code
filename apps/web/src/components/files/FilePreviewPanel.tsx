@@ -720,7 +720,7 @@ interface FileRevealState {
 
 const codeScrollPositions = createPositionMemory<number>();
 
-function useFileLineReveal(
+export function useFileLineReveal(
   relativePath: string | null,
   positionKey: string | null,
   revealLine: number | null,
@@ -1596,7 +1596,7 @@ function FilePreviewPanelContent({
     (config) => config?.shellRevealInFileManager === true,
   );
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const previewAvailable = usePreviewAvailable(environmentId);
+  const previewAvailable = usePreviewAvailable(threadRef);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,

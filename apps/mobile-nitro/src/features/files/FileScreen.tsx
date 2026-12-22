@@ -53,6 +53,7 @@ import {
   reviewCommentSelectionAtom,
 } from "../review/reviewCommentSelection.ts";
 import { MessageMarkdown } from "../thread/MessageMarkdown.tsx";
+import { BehindSandbox } from "../thread/SandboxCopy.tsx";
 import { AudioFilePreview } from "./AudioFilePreview.tsx";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
 import { EpubFilePreview } from "./EpubFilePreview.tsx";
@@ -119,6 +120,15 @@ function workspaceAssetResource(
  * pinch-zoomable images, PDF, Video, Audio, EPUB, HTML, and ZIP archives.
  */
 export function ThreadFileScreen() {
+  const { environmentId, threadId, path } = useRoute().params as DetailRoutes["ThreadFile"];
+  return (
+    <BehindSandbox threadRef={{ environmentId, threadId }} title={fileBasename(path)}>
+      <ThreadFile />
+    </BehindSandbox>
+  );
+}
+
+function ThreadFile() {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes, "ThreadFile">>();
   const params = useRoute().params as DetailRoutes["ThreadFile"];
   const [threadRef] = useState<ScopedThreadRef>(() => ({

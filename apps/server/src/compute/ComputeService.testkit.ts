@@ -1,0 +1,109 @@
+import {
+  type ComputeBinding,
+  ComputeTargetId,
+  ComputeWorkspaceId,
+  EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import * as Sqlite from "../persistence/Sqlite.ts";
+import { ComputeService } from "./ComputeService.ts";
+import * as ComputeStore from "./ComputeStore.ts";
+import { failure } from "./Core.ts";
+
+// Fresh, or a test's own database and store would be shared with these.
+export const layerEmptyStore = Layer.fresh(
+  ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
+);
+
+export const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
+  threadId,
+  workspaceId: ComputeWorkspaceId.make("workspace"),
+  target: { targetId: ComputeTargetId.make("target"), generation: 1 },
+  roots: ["/work"],
+  revision: 1,
+  state: "bound",
+  provider: "sbx",
+  environmentId: EnvironmentId.make("main"),
+  policyRevision: 1,
+  skillDigest: null,
+  snapshotDigest: null,
+});
+
+const unexpected = () => Effect.die("unexpected compute call");
+const unexpectedStream = () => Stream.die("unexpected compute call");
+const untouched: ComputeService["Service"] = {
+  binding: unexpected,
+  bound: unexpected,
+  working: unexpected,
+  onBindingChange: unexpected,
+  authority: unexpected,
+  authorized: unexpected,
+  machines: unexpected,
+  machineRequest: unexpected,
+  session: unexpected,
+  returned: unexpected,
+  attach: unexpected,
+  list: unexpected,
+  advise: unexpected,
+  place: unexpected,
+  bind: unexpected,
+  unbind: unexpected,
+  grant: unexpected,
+  grants: unexpected,
+  revoke: unexpected,
+  setBudget: unexpected,
+  configureAdapter: unexpected,
+  inventory: unexpected,
+  subscribeInventory: unexpectedStream,
+  create: unexpected,
+  lease: unexpected,
+  release: unexpected,
+  stop: unexpected,
+  stopSandbox: unexpected,
+  dispatch: unexpected,
+  job: unexpected,
+  cancel: unexpected,
+  terminal: unexpected,
+  jobEvents: unexpectedStream,
+  service: unexpected,
+  tunnel: unexpectedStream,
+  capture: unexpected,
+  commits: unexpected,
+  bringCommits: unexpected,
+  bringChildWork: unexpected,
+  snapshot: unexpected,
+  offload: unexpected,
+  replace: unexpected,
+  parentFiles: unexpected,
+  startPlace: unexpected,
+  startSandbox: unexpected,
+  dropSandbox: unexpected,
+  runRecord: unexpected,
+};
+
+/** A compute service with only the given methods, for tests of what calls it. */
+export const layerStub = (methods: Partial<ComputeService["Service"]>) =>
+  Layer.succeed(ComputeService, { ...untouched, ...methods });
+
+/** A server where only the given threads count as bound to a sandbox. */
+export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
+  Layer.merge(
+    layerStub({
+      binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
+      session: () => Effect.succeed(null),
+      service: () => Effect.succeed(null),
+      bound: (threadId) => Effect.sync(() => sandboxed.has(threadId)),
+      working: () => Effect.succeed(false),
+      bringChildWork: () => Effect.succeed(null),
+      onBindingChange: () => Effect.void,
+      startPlace: () => Effect.succeed(null),
+      authority: () => Effect.fail(failure("denied")),
+    }),
+    layerEmptyStore,
+  );
+
+export const layerUnbound = layerBound(new Set());

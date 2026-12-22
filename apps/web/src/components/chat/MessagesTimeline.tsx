@@ -26,7 +26,7 @@ import { TimelineMarkdownContexts, useTimelineReplies } from "./timelineReplies"
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type { ComputeStartPlace, WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
@@ -122,6 +122,7 @@ import {
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
+import { SandboxStartCard } from "../compute/SandboxStartCard";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -299,8 +300,10 @@ interface MessagesTimelineProps {
   retryableWorkspacePreparationRunIds?: ReadonlySet<RunId>;
   onRetryWorkspacePreparation?: (runId: RunId) => void;
   onWorktreeSetupWorkLocally?: () => void;
+  onStartAgain?: ((place?: ComputeStartPlace) => void) | null;
   onOpenWorktreeSetupTerminal?: (terminalId: string) => void;
   isPreparingWorktree?: boolean;
+  sandboxed?: boolean;
   isCompacting?: boolean;
   awaitingUser?: "approval" | "input" | null;
   /** Which request is waiting, so a second one of the same kind is announced too. */
@@ -449,8 +452,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
   onWorktreeSetupWorkLocally,
+  onStartAgain = null,
   onOpenWorktreeSetupTerminal,
   isPreparingWorktree = false,
+  sandboxed = false,
   isCompacting = false,
   awaitingUser = null,
   awaitingRequestId = null,
@@ -1571,6 +1576,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
+    onStartAgain,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
   };
@@ -1595,6 +1601,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     backgroundWorktreeSetup,
     awaitingUser: awaitingUser !== null,
     isPreparingWorktree,
+    sandboxed,
     providerStartingLabel,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
@@ -2282,6 +2289,16 @@ function WorktreeSetupTimelineRow({
   row: Extract<TimelineRow, { kind: "worktree-setup" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  if (row.snapshot.sandbox)
+    return (
+      <SandboxStartCard
+        snapshot={row.snapshot}
+        sandbox={row.snapshot.sandbox}
+        environmentId={ctx.activeThreadEnvironmentId}
+        onCancel={row.embedded ? null : ctx.onCancelWorktreeSetup}
+        onStartAgain={ctx.canOperateThread ? ctx.onStartAgain : null}
+      />
+    );
   const terminalId = row.snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;

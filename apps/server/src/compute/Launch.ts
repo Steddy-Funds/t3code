@@ -1,0 +1,152 @@
+import type { ComputeSessionContext, ThreadId } from "@t3tools/contracts";
+import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import { ComputeStore } from "./ComputeStore.ts";
+import { failure, publicResult, sameTarget } from "./Core.ts";
+import { hasEnded } from "./Placement.ts";
+
+export const launchBinding = Effect.gen(function* () {
+  const { bindings } = yield* ComputeStore;
+  return (id: ThreadId) =>
+    bindings.get(id).pipe(
+      Effect.map((row) => row?.value.binding ?? null),
+      publicResult,
+    );
+});
+
+export const verifyLaunch = Effect.fn("Compute.verifyLaunch")(function* (
+  read: Effect.Success<typeof launchBinding>,
+  threadId: ThreadId,
+  context: ComputeSessionContext | undefined,
+) {
+  const current = yield* read(threadId);
+  if (!current && !context) return;
+  if (
+    !current ||
+    !context ||
+    current.state !== "bound" ||
+    current.threadId !== threadId ||
+    context.binding.threadId !== threadId ||
+    current.revision !== context.binding.revision ||
+    current.workspaceId !== context.binding.workspaceId ||
+    !sameTarget(current.target, context.binding.target)
+  )
+    return yield* failure("stale_binding", "workspace");
+});
+
+/** Whether the sandbox a session was opened in ended, or its thread left it. False if unreadable. */
+export const sandboxOver = Effect.gen(function* () {
+  const { bindings, targets } = yield* ComputeStore;
+  return Effect.fn("Compute.sandboxOver")(
+    function* (threadId: ThreadId, revision: number) {
+      const binding = (yield* bindings.get(threadId))?.value.binding;
+      if (binding?.revision !== revision) return true;
+      const target = (yield* targets.get(binding.target.targetId))?.value;
+      return !target || hasEnded(target, binding.target, yield* Clock.currentTimeMillis);
+    },
+    Effect.orElseSucceed(() => false),
+  );
+});
+
+/** Whether the thread works in a sandbox now. Its open session may still be from before the move. */
+export const threadInSandbox = (
+  sessions: McpProviderSessions.McpProviderSessions["Service"],
+  threadId: ThreadId,
+) =>
+  sessions
+    .read(threadId)
+    .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
+
+export function computeInstructions(context: ComputeSessionContext) {
+  const {
+    parentChanges,
+    binding,
+    grants,
+    instructions,
+    skillIndex,
+    sandboxName,
+    hostName,
+    machines,
+  } = context;
+  const location = {
+    provider: binding.provider,
+    sandbox: sandboxName,
+    hostName,
+    host: binding.environmentId,
+    target: binding.target,
+    bindingRevision: binding.revision,
+    workspaceId: binding.workspaceId,
+    roots: binding.roots,
+    authorized: grants.map((grant) => grant.scope),
+    machines,
+  };
+  return [
+    "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
+    "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
+    "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
+    "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
+    "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
+    machines?.length
+      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
+      : "",
+    parentChanges
+      ? "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name."
+      : "",
+    JSON.stringify(location),
+    instructions,
+    skillIndex ? "Available skills\n" + skillIndex : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** What changed under the agent since its last turn, said once. */
+export const newsText = (context: ComputeSessionContext) =>
+  [continuedText(context), endedJobsText(context)].filter(Boolean).join("\n\n");
+
+function continuedText({ binding, continued }: ComputeSessionContext) {
+  if (!continued) return "";
+  const { savedAtMs, withheldCount, refsLeft } = continued;
+  const files =
+    savedAtMs === undefined
+      ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
+      : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone. They are now in ${binding.roots.join(", ")}, wherever they were before.`;
+  return [
+    `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
+    "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+    refsLeft
+      ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
+      : "",
+    withheldCount
+      ? `${withheldCount} files were left out because their names suggest credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
+      : "",
+    "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Said once, on the first turn on this machine after one in a sandbox, which may be gone. */
+export const returnedText = (
+  { machine, branch }: { readonly machine: string; readonly branch?: string },
+  cwd: string | null,
+) =>
+  [
+    `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
+    `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
+    "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
+  ].join(" ");
+
+/** Said once, on the first turn after they ended. The agent may still count on them. */
+function endedJobsText({ endedJobs }: ComputeSessionContext) {
+  if (!endedJobs?.length) return "";
+  const jobs = endedJobs.map(
+    ({ jobId, kind, endedAtMs }) =>
+      `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
+  );
+  return `These jobs have ended since your last turn, because T3 or the sandbox restarted or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+}

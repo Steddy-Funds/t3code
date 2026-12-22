@@ -1,5 +1,6 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import type {
+  RunId,
   ThreadId,
   WorktreeSetupSnapshot,
   WorktreeSetupStage,
@@ -32,6 +33,11 @@ export class WorkspaceRetryStopped extends Context.Reference<Effect.Effect<boole
   "t3/project/WorktreeSetupTracker/WorkspaceRetryStopped",
   { defaultValue: () => Effect.succeed(false) },
 ) {}
+
+export interface SandboxRequest {
+  readonly threadId: ThreadId;
+  readonly runId?: RunId;
+}
 
 export class WorktreeSetupTracker extends Context.Service<
   WorktreeSetupTracker,
@@ -86,7 +92,11 @@ export class WorktreeSetupTracker extends Context.Service<
       never,
       Scope.Scope
     >;
+    readonly retriesWorkspace: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly stopWorkspaceRetries: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Asks for a waiting run's sandbox, or without a run for another try of the thread's own. */
+    readonly requestSandbox: (request: SandboxRequest) => Effect.Effect<void>;
+    readonly sandboxRequests: Stream.Stream<SandboxRequest>;
     readonly get: (threadId: ThreadId) => Effect.Effect<WorktreeSetupSnapshot | null>;
     readonly stream: (
       input: WorktreeSetupSubscribeInput,
@@ -141,6 +151,7 @@ export const make = Effect.gen(function* () {
   >();
   const workspaceRetries = new Map<ThreadId, Set<Deferred.Deferred<void>>>();
   const workspaceFailures = new Map<ThreadId, string>();
+  const requests = yield* Queue.unbounded<SandboxRequest>();
   const changes = yield* PubSub.unbounded<{
     readonly threadId: ThreadId;
     readonly snapshot: WorktreeSetupSnapshot | null;
@@ -412,6 +423,9 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const retriesWorkspace = (threadId: ThreadId) =>
+    Effect.sync(() => workspaceRetries.has(threadId));
+
   const stopWorkspaceRetries = Effect.fn("WorktreeSetupTracker.stopWorkspaceRetries")(function* (
     threadId: ThreadId,
   ) {
@@ -453,6 +467,12 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const requestSandbox: WorktreeSetupTracker["Service"]["requestSandbox"] = Effect.fn(
+    "WorktreeSetupTracker.requestSandbox",
+  )(function* (request) {
+    yield* Queue.offer(requests, request);
+  });
+
   return WorktreeSetupTracker.of({
     begin,
     update,
@@ -468,7 +488,10 @@ export const make = Effect.gen(function* () {
     failWorkspace,
     workspaceFailure,
     trackWorkspaceRetry,
+    retriesWorkspace,
     stopWorkspaceRetries,
+    requestSandbox,
+    sandboxRequests: Stream.fromQueue(requests),
     get,
     stream,
   });

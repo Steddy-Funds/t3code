@@ -1,0 +1,313 @@
+import {
+  ComputeFailure,
+  ComputeJobId,
+  ComputeProcessOperation,
+  ComputeWorkspaceId,
+  type ComputeDispatchInput,
+  type ComputeDispatchResult,
+  type ComputeFileResult,
+  type ComputeJob,
+  type ComputeOffloadInput,
+  type ComputeOperation,
+  type ComputeWorkerCommand,
+  type ComputeWorkerRequest,
+  type ComputeWorkerResult,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { reconcileHolds } from "./Accounting.ts";
+import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
+import {
+  failure,
+  fingerprint,
+  newReceipt,
+  openThread,
+  publicResult,
+  readBinding,
+  refused,
+  replay,
+  required,
+  sameTarget,
+  unknownOutcome,
+  updateReceipt,
+  written,
+} from "./Core.ts";
+import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
+import { fits, unreserved } from "./Placement.ts";
+import { authorizeOperation } from "./Policy.ts";
+import { addRunJob } from "./records/RunRecords.ts";
+import { awaitConnection, channel, rawChannel, type ControllerPorts } from "./Routing.ts";
+import { restoreOffload } from "./Snapshots.ts";
+import { checkBound, verifyAccess, workspaceId } from "./WorkspaceAccess.ts";
+
+const processOperation = Schema.is(ComputeProcessOperation);
+const inlineReply = (
+  operation: ComputeOperation,
+  result: ComputeWorkerResult,
+): result is ComputeFileResult =>
+  ((operation.kind === "read" || operation.kind === "skill") && result.kind === "content") ||
+  (operation.kind === "list" && result.kind === "entries") ||
+  (operation.kind === "search" && result.kind === "matches") ||
+  ((operation.kind === "write" || operation.kind === "patch") && result.kind === "changed");
+
+export function dispatches(
+  ports: ControllerPorts,
+  jobAccess: ReturnType<typeof jobs>["access"],
+  deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
+) {
+  const { store, policy } = ports;
+  const authorize = Effect.fn("ComputeController.authorize")(function* (
+    actor: ComputeActor,
+    input: ComputeDispatchInput,
+  ) {
+    const { threadId, bindingRevision, operation } = input;
+    const authority = yield* policy.resolve(actor, threadId);
+    yield* openThread(store, threadId);
+    const {
+      status: { binding },
+    } = yield* readBinding(store, threadId, bindingRevision);
+    const target = input.target ?? binding?.target;
+    if (!target) return yield* failure("denied", "grant");
+    if (binding) yield* checkBound(ports, authority, bindingRevision);
+    const { grant, raw, roots } = yield* authorizeOperation(authority, target, operation);
+    if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : !binding)
+      return yield* failure("denied", "grant");
+    const selected =
+      binding && sameTarget(binding.target, target)
+        ? binding.workspaceId
+        : ComputeWorkspaceId.make(fingerprint([threadId, bindingRevision, target]));
+    if (
+      binding &&
+      sameTarget(binding.target, target) &&
+      !roots.every((root) => binding.roots.includes(root))
+    )
+      return yield* failure("denied", "roots");
+    return { authority, grant, raw, roots, target, selected };
+  }, publicResult);
+
+  const allocate = Effect.fn("ComputeController.allocate")(function* (
+    request: ComputeDispatchInput,
+    { authority, target }: Effect.Success<ReturnType<typeof authorize>>,
+  ) {
+    const { hold, target: live } = yield* verifyAccess(ports, authority, target, request.holdId);
+    const { cost, sample } = live;
+    if (cost.kind === "included" && sample && !request.holdId) {
+      yield* reconcileHolds(store);
+      const holds = (yield* store.holds.forTarget(target.targetId)).map((row) => row.value);
+      const resources = unreserved(sample.total, holds, authority.threadId);
+      if (!fits(resources, sample.total)) return yield* failure("no_capacity", "quota");
+      const now = yield* Clock.currentTimeMillis;
+      const expiresAtMs = Math.min(
+        now + cost.maxTtlSeconds * 1000,
+        cost.validUntilMs,
+        live.expiresAtMs ?? cost.validUntilMs,
+      );
+      return { resources, expiresAtMs };
+    }
+    if (!hold) return yield* failure("no_capacity", "lease");
+    const { holdId, operationId, resources, expiresAtMs } = hold.value;
+    const { quote } = (yield* required(yield* store.operations.get(operationId), "lease")).value;
+    if (
+      !quote ||
+      (cost.kind === "included" &&
+        (quote.source !== "included" ||
+          quote.policyRevision !== cost.policyRevision ||
+          expiresAtMs > cost.validUntilMs))
+    )
+      return yield* failure("denied", "expired");
+    yield* written(yield* store.holds.replace({ ...hold.value, state: "consumed" }, hold.version));
+    return { resources, expiresAtMs, holdId, quote };
+  });
+
+  const dispatch = Effect.fn("ComputeService.dispatch")(function* (
+    actor: ComputeActor,
+    input: ComputeDispatchInput | ComputeOffloadInput,
+  ): Effect.fn.Return<ComputeDispatchResult, ComputeFailure | ComputeStoreError> {
+    const initial = yield* authorize(actor, input);
+    const { authority, raw, target, grant, roots } = initial;
+    const { operation, threadId, bindingRevision } = input;
+    const offload = "snapshotDigest" in input;
+    const receipt = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
+    const { operationId } = receipt;
+    // Threads in one sandbox share the installed skills, also those one of them has turned off.
+    if (
+      operation.kind === "skill" &&
+      (yield* ports.workspaces.skillDisabled(threadId, operation.name))
+    )
+      return yield* failure("denied", "skill_bundle");
+    const old = yield* replay(store, receipt);
+    if (old?.jobId)
+      return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
+    if (old?.changedPaths) return { kind: "changed", paths: old.changedPaths };
+    const mutation =
+      processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
+    const selected = offload ? workspaceId() : initial.selected;
+    if (!raw) yield* awaitConnection(ports, authority, target);
+    const worker = raw
+      ? yield* rawChannel(ports, authority, raw)
+      : yield* channel(ports, authority, target, operationId);
+    const abortPreparation = (error: ComputeFailure) =>
+      offload
+        ? updateReceipt(store, operationId, { state: "failed", failure: error })
+        : Effect.void;
+    if (offload) {
+      if (raw) return yield* failure("denied", "grant");
+      yield* written(
+        yield* store.operations.insert({
+          ...receipt,
+          target,
+          grantId: grant.grantId,
+          snapshotDigest: input.snapshotDigest,
+        }),
+      );
+      yield* restoreOffload(ports, actor, authority, input, selected).pipe(
+        Effect.tapError(abortPreparation),
+      );
+    }
+    const command: ComputeWorkerCommand = yield* store
+      .transaction(
+        Effect.gen(function* (): Effect.fn.Return<
+          ComputeWorkerCommand,
+          ComputeFailure | ComputeStoreError
+        > {
+          const live = yield* authorize(actor, input);
+          if (
+            live.grant.grantId !== grant.grantId ||
+            live.authority.policyRevision !== authority.policyRevision ||
+            !sameTarget(live.target, target) ||
+            fingerprint(live.roots) !== fingerprint(roots)
+          )
+            return yield* failure("denied", "grant");
+          if (!offload && mutation && (yield* replay(store, receipt)))
+            return yield* failure("busy", "idempotency");
+          const base = { ...receipt, state: "dispatched" as const, target, grantId: grant.grantId };
+          if (!processOperation(operation)) {
+            if (!raw) yield* verifyAccess(ports, authority, target, input.holdId);
+            if (mutation) yield* written(yield* store.operations.insert(base));
+            return { kind: "dispatch", operation };
+          }
+          const allocation = raw ? null : yield* allocate(input, live);
+          const jobId = ComputeJobId.make(operationId);
+          const now = yield* Clock.currentTimeMillis;
+          const timeout =
+            "timeoutMs" in operation && operation.timeoutMs
+              ? now + operation.timeoutMs
+              : grant.expiresAtMs;
+          const expiresAtMs = Math.min(
+            grant.expiresAtMs,
+            allocation?.expiresAtMs ?? grant.expiresAtMs,
+            timeout,
+          );
+          if (expiresAtMs <= now) return yield* failure("denied", "expired");
+          const job: ComputeJob = {
+            jobId,
+            threadId,
+            target,
+            bindingRevision,
+            workspaceId: selected,
+            holdId: allocation?.holdId ?? null,
+            operationId,
+            kind: operation.kind,
+            state: "dispatching",
+            handle: null,
+            startedAtMs: now,
+            expiresAtMs,
+            exit: null,
+            ...(offload ? { sourceSnapshotDigest: input.snapshotDigest } : {}),
+          };
+          yield* written(yield* store.jobs.insert(job));
+          if (actor.kind === "thread") yield* addRunJob(store, threadId, jobId);
+          const dispatched: ComputeReceipt = {
+            ...base,
+            jobId,
+            ...(offload ? { snapshotDigest: input.snapshotDigest } : {}),
+            ...(allocation?.holdId ? { holdId: allocation.holdId, quote: allocation.quote } : {}),
+            ...(operation.kind === "service" ? { servicePort: operation.port } : {}),
+          };
+          yield* written(
+            offload
+              ? yield* store.operations.replace(dispatched, 1)
+              : yield* store.operations.insert(dispatched),
+          );
+          return {
+            kind: "dispatch",
+            operation,
+            jobId,
+            expiresAtMs,
+            resources: allocation?.resources ?? null,
+          };
+        }),
+      )
+      .pipe(publicResult, Effect.tapError(abortPreparation));
+    const request: ComputeWorkerRequest = {
+      version: 1,
+      operationId,
+      target,
+      command,
+      context: {
+        threadId,
+        bindingRevision,
+        workspaceId: selected,
+        roots,
+        policyRevision: authority.policyRevision,
+      },
+    };
+    // The caller can go away before the answer, and nothing says later what became of a write.
+    const abandoned =
+      "jobId" in command
+        ? recordStatus(store, command.jobId, { state: "unknown" })
+        : mutation
+          ? unknownOutcome(store, operationId)
+          : Effect.void;
+    const result = yield* worker.request(request).pipe(
+      Effect.onInterrupt(() => abandoned.pipe(Effect.ignore)),
+      Effect.catch((error) => {
+        if (mutation && refused(error))
+          return (
+            "jobId" in command
+              ? recordRefusal(store, command.jobId, error)
+              : updateReceipt(store, operationId, { state: "failed", failure: error })
+          ).pipe(Effect.andThen(Effect.fail(error)));
+        if ("jobId" in command)
+          return recordStatus(store, command.jobId, { state: "unknown" }).pipe(
+            Effect.andThen(
+              Effect.fail(new ComputeFailure({ code: "outcome_unknown", operationId })),
+            ),
+          );
+        return mutation ? unknownOutcome(store, operationId) : Effect.fail(error);
+      }),
+    );
+    if ("jobId" in command) {
+      if (result.kind !== "job" || command.jobId !== result.jobId) {
+        yield* recordStatus(store, command.jobId, { state: "unknown" });
+        return yield* new ComputeFailure({ code: "outcome_unknown", operationId });
+      }
+      const recorded = yield* recordStatus(store, result.jobId, result.status);
+      // A revoke during the dispatch can reach the worker before the job it stops.
+      const job =
+        recorded.state === "cancel_requested" ? yield* deliverCancel(recorded.jobId) : recorded;
+      if (result.status.state === "unknown")
+        return yield* new ComputeFailure({ code: "outcome_unknown", operationId });
+      return {
+        kind: "job",
+        job,
+        ...(result.status.state === "exited" && result.status.output
+          ? { output: result.status.output }
+          : {}),
+      };
+    }
+    if (!inlineReply(operation, result)) {
+      if (mutation) return yield* unknownOutcome(store, operationId);
+      return yield* failure("unavailable", "protocol");
+    }
+    if (result.kind === "changed")
+      yield* updateReceipt(store, operationId, { state: "succeeded", changedPaths: result.paths });
+    return result;
+  }, publicResult);
+
+  return { dispatch, offload: dispatch };
+}

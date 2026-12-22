@@ -24987,5 +24987,668 @@
     ["where"],
     ": ",
     ["value4"]
-  ]
+  ],
+  "8e6db45b8ff7512f": "Docker Sandboxes",
+  "afe70ccdd3e2d5f0": "Boat",
+  "aa6264e104264833": "Ingen extra kostnad",
+  "6d4ba75fa556904d": [["price"], " per timme"],
+  "563850c207aad291": "Okänd kostnad",
+  "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
+  "0fe5d3853d3ecbba": "Förbereder",
+  "595d9869a41b4e95": "Redo",
+  "a1bd9d4d442fff07": "Blockerad",
+  "935239d77b9d9be1": "Flyttar",
+  "dc5e6321a4f44ff9": [
+    ["count"],
+    " filer med inloggningsuppgifter lämnas kvar: ",
+    ["named"],
+    " och ",
+    ["rest"],
+    " till"
+  ],
+  "1603e0127bc4ccbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil med inloggningsuppgifter lämnas kvar: ", ["named"]],
+        "other": [["count"], " filer med inloggningsuppgifter lämnas kvar: ", ["named"]]
+      }
+    ]
+  ],
+  "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
+  "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
+  "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",
+  "3f89b1f80a043a55": "Åtkomsten har gått ut. En administratör kan ge den igen.",
+  "3a99b77070cfba6d": "En av mapparna kan inte användas. I en sandlåda väljer du mappar under /home/t3-job.",
+  "c6e2d07a0c4fd888": "Den sandlådan finns inte längre.",
+  "3588e10cfa6cf965": "En annan tråd har reserverat den sandlådan.",
+  "73a4e89b9bfbd8b8": "Docker Sandboxes kan öppna en webbläsare på den datorn, så inget skapades. Kör ”sbx settings set browser.enabled false” där och försök igen.",
+  "52ac6b426d9df8b2": "Tråden är markerad som klar eller så har dess behörigheter ändrats. Öppna den igen och försök på nytt.",
+  "13b5968eea3710fd": "Den här anslutningen eller tråden får inte göra det.",
+  "7184b70029883bcd": "Den sandlådan har slutat svara.",
+  "28ff9df75d931686": "Ingen har bekräftat vad den sandlådan kostar.",
+  "b0029eb0774eebd1": "Den sandlådan måste reserveras först.",
+  "7d88f241238273b2": "Den sandlådan har för lite ledig CPU, minne eller disk.",
+  "8eb23ae337df4f44": "Den sandlådan stoppas före dess. Välj en kortare tid.",
+  "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
+  "14ed568fe04bc717": "Sandlådan går inte att nå.",
+  "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
+  "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
+  "123bea1f28ffe878": "Trådens sandlåda har ändrats under tiden. Kontrollera den och försök igen.",
+  "80c3eab4c1637b56": "Någon annan ändrade det här under tiden. Kontrollera det och försök igen.",
+  "bbcb70710a36b731": "Inget pris är angivet för den här typen av sandlåda.",
+  "3b8f31674c562c9d": "Utgiftsgränserna täcker inte den tiden.",
+  "e20d76dd95c5c7f2": "Det är mer CPU, minne eller disk än budgeten tillåter.",
+  "094d4e8848e3f625": "Det skulle överskrida utgiftstaket.",
+  "a97d8f2a6739ce19": "Inget svar kom, så det kan ha fungerat. Ett nytt försök kontrollerar den första begäran.",
+  "1e72c893c8dc7c6f": "Ögonblicksbilden stämmer inte längre med filerna. Ta en ny.",
+  "9942d62827103251": "Det här behöver ditt godkännande först.",
+  "31c298ab0227d43d": "Något körs fortfarande i sandlådan. Stoppa det först.",
+  "42533f0c8982170a": "Trådar använder fortfarande den sandlådan.",
+  "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
+  "6275f3b4d0a1be3c": "Det finns inte längre.",
+  "ca525ade4402ab9c": "Servern godtog inte värdena.",
+  "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
+  "6a779efbb1b26851": [
+    "localhost:",
+    ["port"],
+    " körs i den här trådens sandlåda. Öppna den i T3 Codes webbläsare i stället."
+  ],
+  "ed238a9a4ef4412f": "Filen finns i sandlådan.",
+  "0cbf17448762f387": "En annan dator",
+  "5737875718619901": "Sandlåda",
+  "ed8a4521c09af687": "Bara sandlådans textfiler kan visas.",
+  "1e49d200deca1618": "Filen finns inte i sandlådan.",
+  "0cb5783755999c85": "Filen finns i sandlådan. Du ser dess första megabyte och kan inte redigera den här.",
+  "23651cfb1f57ec45": "Filen finns i sandlådan. Du kan inte redigera den här.",
+  "a37b291e95377c9a": ["Det gick inte att läsa sandlådorna: ", ["reason"]],
+  "171154da713a0ed3": [["spent"], " av ", ["cap"], " använt eller reserverat"],
+  "00aa2be94be95913": ["CPU ", ["used"], " av ", ["total"]],
+  "b75d5a80b26637e6": ["Minne ", ["used"], " av ", ["total"], " GB"],
+  "6422410c3a862339": ["Disk ", ["used"], " av ", ["total"], " GB"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jobb som körs"],
+        "other": [["count"], " jobb som körs"]
+      }
+    ]
+  ],
+  "53ed0f6261917a93": "Har aldrig svarat",
+  "bb1d195de06bdbc8": ["Svarade för ", ["age"], " sedan"],
+  "36b9ee9c264e76c4": ["Reserverad av en tråd till ", ["until"], ", högst ", ["price"]],
+  "cde0a1933c345337": ["Delad användning till ", ["until"], ", högst ", ["price"]],
+  "8eedbdc840fa6dc1": ["Reservera ", ["sandbox"]],
+  "a753a8b0d716ad3e": "Den här tråden får inte reservera den sandlådan. En administratör kan tillåta det.",
+  "880193816d293bca": "Reservera utan extra kostnad",
+  "71cc7c1572b9a52d": ["Reservera för ", ["price"]],
+  "094f10000dc041fc": ["Högst ", ["total"], ": ", ["hourly"], " per timme i ", ["duration"]],
+  "aa11731d51928f83": "Skapa en sandlåda",
+  "a9f909a90c4ce91e": "Webbläsarfliken på servern stängdes",
+  "537f89799a952b5b": ["Skapa för ", ["price"]],
+  "26aee86fba60817a": "Typ av sandlåda",
+  "db26d851da457c37": "Ingen annan tråd kan använda den förrän tiden är ute eller du släpper den.",
+  "19a8bf573bd1cafd": "Den körs tills tiden är ute. Den här tråden flyttar inte dit av sig själv.",
+  "42cfc26a1749a339": "Ange först ett pris för en typ av sandlåda i Inställningar, Anslutningar.",
+  "f839a953d64f2760": "Minne, GB",
+  "4e2c2bdd82b921e3": "Disk, GB",
+  "a5e6b8d1cf61ed20": "Den här tråden får inte skapa sådana sandlådor.",
+  "944249d70784fea3": "Filer att börja med",
+  "f23badd83fd05191": "Fullständig commit-hash",
+  "a31c4f577854ec2f": "Börja från projektets aktuella commit",
+  "0593703317216312": "Börja från en annan commit",
+  "55c604b2dfb17db5": "Börja från en commit",
+  "6079e7bfac8709b7": "Börja med filerna som redan finns i sandlådan",
+  "8fedcc748d6b02a4": "Ändringar som inte har committats följer inte med.",
+  "1272acf24550e47a": "Filer som den här tråden lämnade i sandlådan flyttas till en mapp bredvid de nya.",
+  "da9fc3b3f4c44b57": ["Körs i en sandlåda: ", ["provider"], " på ", ["host"]],
+  "5e21f3a8755f865d": "Hantera",
+  "bca1d5056c6db56d": [["resources"], " ledigt"],
+  "8e052dbae6bb304d": "Hur länge",
+  "a58f34fd5523a6b8": "Tillbaka",
+  "98c4241702fd8c7f": "I",
+  "7d460f67fb1fbbd8": ["Sandlådor, ", ["machine"]],
+  "e6ff6b53d52bd4dd": "Kräver administratörsåtkomst",
+  "b02f9542743cf457": [["provider"], " på ", ["machine"]],
+  "a774aa2c6c2279af": "Pris per timme i dollar",
+  "750281e013db36cf": ["Ta bort priset för ", ["product"]],
+  "b9de7d14f4f74836": ["Pris för ", ["sandbox"]],
+  "5254691684294cc0": "Utgiftsgränserna har löpt ut. Spara ett senare datum först.",
+  "71934d243cc4a326": "Spara ett pris först.",
+  "b25fcb75ef8734b7": [
+    "Du behöver administratörsåtkomst för att ändra det här. Använd skrivbordsappen på ",
+    {
+      "i": 1,
+      "k": "machine",
+      "v": "v"
+    },
+    ", eller stoppa T3 Code där, kör ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "t3 serve"
+    },
+    " i en terminal och öppna parkopplingslänken som visas."
+  ],
+  "5f02563057861e1e": "Använd högst, $",
+  "0106f75485fdfd2b": "Till",
+  "f7ee9e475078ca3b": "Priser för nya sandlådor, $ per timme",
+  "44d7289e095e99dd": "Spara gränser",
+  "5f97429c78186aba": "Skapa utan att fråga",
+  "eac9f4d410183ab7": "Trådar med full åtkomst, och trådarna de startar, kan själva skapa sandlådor och arbeta i dem inom gränserna ovan.",
+  "dd244731761249f2": "sandlåda sandbox beräkning docker boat budget utgifter tak pris priser gränser",
+  "e5af8050272decd4": "Sandlåda…",
+  "9ea20e3d3433f19a": "Vad den här tråden får använda",
+  "1ccaa54d7ccba326": ["Nya sandlådor: ", ["products"]],
+  "d80f51442a078aa8": "Kör kommandon på hela datorn",
+  "43041d776fb50b9e": "Läser och ändrar filer, kör ingenting",
+  "fb6e551e3e821845": "Läser filer, kör ingenting",
+  "86790c44300086cf": [
+    "Återkalla åtkomsten till ",
+    ["name"],
+    "?\nAllt som fortfarande körs med den här åtkomsten stoppas, även i trådar som den här tråden har startat. Det kan ta en stund innan det bekräftas."
+  ],
+  "f00dd79d7fb60d14": ["Till ", ["until"]],
+  "fffd9d90c2229579": ["Färdigheter från ", ["repository"], " vid ", ["commit"], ": ", ["skills"]],
+  "2dbf2703ed071cc2": ["Återkalla åtkomsten till ", ["name"]],
+  "00ff6e480b580e07": [["machine"], ", själva datorn"],
+  "374d5a6dbe7efca5": "Ge den här tråden åtkomst",
+  "3db17b150b481221": ["Tillåt kommandon på ", ["machine"]],
+  "cba58f5e2d6d594b": "Ge åtkomst",
+  "7173b1841a5e3a04": "Åtkomst till",
+  "440a700c3ab2f5c4": "Ingen sandlåda som körs och ingen länkad dator",
+  "739e0af3c1d747d9": "Vad tråden får göra där",
+  "34fbbeab251021d0": [
+    "Kommandon körs som användaren som kör T3 Code på ",
+    ["machine"],
+    " och kan läsa, ändra eller ta bort allt som den användaren kan. Mapparna nedan begränsar dem inte. Trådar som den här startar med full åtkomst får samma sak."
+  ],
+  "afb537569a4c256b": ["Mappar under ", ["home"], ", en per rad"],
+  "c827aebafc46df29": "Mappar, en per rad",
+  "b3d4e521b8e628a1": "Repo med färdigheterna",
+  "81b5b5ceb47304bb": "Inget projekt här har en Git-fjärr",
+  "5bc2d24a95a4f0ca": "Ge åtkomst…",
+  "0f94bc680024ab17": "Inga sandlådor och inga andra datorer.",
+  "2978d4520f6f6087": "Återkalla",
+  "eb213dee3b48a2b3": "Läsa filer",
+  "50ec331e2d73329a": "Läsa och ändra filer",
+  "2a5527fa01dcbda7": "Köra kommandon",
+  "100a3d7dc2048761": "Hela datorn",
+  "24dd2427e0a82bdf": "Det här kan inte köra några kommandon.",
+  "e413815bcc0195a8": "Skicka testkörningar dit medan arbetet sker någon annanstans",
+  "84be72734307d12f": "Reservera den, vilket kan kosta pengar",
+  "c2e0ca785847f277": "Stoppa den",
+  "32960d3c4af89549": "Använd färdigheter från ett repo",
+  "866cecc561d501f9": "Commit, hela hashen",
+  "ba0d621ecf6c2e7c": "Färdigheter och filerna de behöver, en per rad",
+  "1985556666eb4e8a": "Kör i en sandlåda",
+  "c2e60f56d82c0c52": "Ingen sandlåda körs.",
+  "7e7c36c9d3a8ee40": "Ingen sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
+  "9f82e3aaa086c191": "Körs, utan åtkomst",
+  "597a2dbab28dc273": ["Ge åtkomst till ", ["sandbox"]],
+  "349a0ac3761b5717": "Sandlådor som startar",
+  "ee4780e75f6d2869": ["Reserverad till ", ["until"], " för högst ", ["price"]],
+  "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
+  "33ce349b220ef384": "Ingen än. En flytt kräver en.",
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["at"], ", ", ["count"], " ändrad fil"],
+        "other": [["at"], ", ", ["count"], " ändrade filer"]
+      }
+    ]
+  ],
+  "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"],
+  "185a4b1a24eabbac": "Ta med filerna i ögonblicksbilden?",
+  "eeab50854085cc43": "Flytta till en annan sandlåda",
+  "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
+  "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
+  "c957b01f1d42b921": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Filer som ändrats i sandlådan stannar i sandlådan."
+  ],
+  "672685c2763f1515": "Agentens kommandon och filändringar och den här trådens terminaler flyttas till sandlådan. Konversationen stannar här.",
+  "88839b88ef94c075": "Åtkomst",
+  "fd2ebf595561d0f1": "Använd den här sandlådan",
+  "cd0b6f6d8b609d22": "Reservera…",
+  "6449dae5aecc19fd": "Stoppa…",
+  "27b769c70e767413": "Skapa en sandlåda…",
+  "7b5c76d217b7e4da": "För att skapa en behöver du först slå på en leverantör och spara utgiftsgränser.",
+  "0d77317043269532": "Öppna inställningar",
+  "fbef88b9aac20aa4": "Mappar",
+  "9e3146a978674bd9": "Släpp",
+  "3fb1e5934faa3b86": "Status",
+  "b8bf8b2aa3ae800a": "Namn",
+  "1e11e4180f2a83a3": "Leverantör",
+  "1c073837192ba96e": "Körs på",
+  "bfa5124be12107ff": "Senaste ögonblicksbild",
+  "ad2e74b35126a43b": "Ta ögonblicksbild",
+  "ea9701a295dd2604": "Flytta till en annan sandlåda…",
+  "8274649e8f0500ce": "Stoppa sandlådan",
+  "c0bf8d98471d1971": "Ingen tråd kan använda den efteråt. Den kan inte startas igen härifrån.",
+  "1087755eb545a70d": "Ögonblicksbilder får inte spara de här filerna på egen hand. Ditt svar gäller exakt de här filerna som de är nu.",
+  "f11dbb811dcbab9d": "Ta med och ta ögonblicksbild",
+  "78d041e7faab4f71": "Den nya sandlådan börjar från den senaste ögonblicksbilden. Kommandon och terminaler som körs avslutas.",
+  "1193d16f4eb0caf2": "Flytta",
+  "c93d97f6fb31d9f1": "Ingen annan sandlåda är redo för den här tråden.",
+  "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
+  "98b33cb86baa13d8": "Förlora ändringarna som gjorts sedan den ögonblicksbilden",
+  "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
+  "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
+  "d33e80c428053b38": [["agent"], " ber om att få köra kommandon på ", ["machine"]],
+  "21889300c6d5d2bd": [
+    "Kommandon körs som användaren som T3 Code körs som på ",
+    ["machine"],
+    " och når allt den användaren når. De startar i:"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " ber om att få läsa filer på ", ["machine"]],
+  "50c5ede6420baa16": "Den kan läsa de här mapparna, men inte ändra eller köra något:",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Tillåt i ", ["days"], " dag"],
+        "other": ["Tillåt i ", ["days"], " dagar"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Tillåt i ", ["hours"], " timme"],
+        "other": ["Tillåt i ", ["hours"], " timmar"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Tillåt i ", ["minutes"], " minut"],
+        "other": ["Tillåt i ", ["minutes"], " minuter"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Bara en administratör för ", ["machine"], " kan tillåta detta."],
+  "150096d4e4d9e941": "Den här förfrågan är inte längre öppen.",
+  "2df8816af84c97ae": "Den här tråden har inte längre Full åtkomst. Växla tillbaka och försök igen.",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad ändring blir kvar"],
+        "other": [["shown"], " ocommittade ändringar blir kvar"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " blir kvar"],
+        "other": [["shown"], " blir kvar"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["och ", ["rest"], " till"],
+  "7b3629da2f6dd16d": "Committa dem för att få med dem.",
+  "12a2866108b77a09": "Avslutad",
+  "929a1ae45397cfb5": "Ansluter",
+  "f6575b6ed9c44295": "Inget svar",
+  "2fe205c0faf6753d": "Kontrollerar",
+  "e580e017cff4a0da": "Återansluter till sandlådan",
+  "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
+  "123db36a7facd2a8": "Sandlådan har avslutats",
+  "81988266c964a2e5": "Den här sandlådan svarar inte",
+  "b3d5959f38959d97": "Den kanske fortfarande körs. Det finns ingen ögonblicksbild av dess filer.",
+  "732f4361f43b4ee6": [
+    "Den kanske fortfarande körs. Dess filer är sparade fram till ",
+    ["time"],
+    "."
+  ],
+  "7d761d9c26b5742e": "Utgiftsgränserna har gått ut",
+  "d341b987aa7f64d2": "Det finns inte plats för en till sandlåda",
+  "1917eb2be237fefe": "Utgiftsgränsen är nådd",
+  "133d5146c6edbcc4": "Inte tillgängligt för den här tråden",
+  "902110bf15a5da4a": "Ditt nästa meddelande startar en ny.",
+  "a60092cb75f09de6": "Dess filer är sparade.",
+  "7ed80d7a0352d87d": "Ditt nästa meddelande startar en ny. Inga av dess filer sparades.",
+  "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
+  "6493fb9c132a3d44": ["Ditt nästa meddelande startar en ny med filerna från ", ["time"], "."],
+  "b9c7280c5641e79a": [
+    "Dess filer är sparade fram till ",
+    ["time"],
+    ". Senare ändringar är förlorade."
+  ],
+  "1f817b97337cbb80": "T3 Code stoppade den inte.",
+  "b9c9b7fe0602fb16": ["Stoppades ", ["time"], " vid sin tidsgräns."],
+  "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
+  "9b3f4da5650c4eca": ["Stoppades ", ["time"], " i T3 Code."],
+  "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
+  "fa9c4fc3506bab15": [["minutes"], " min kvar"],
+  "649ae71a167b27d1": [["hours"], " tim ", ["minutes"], " min kvar"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "one": ["Delas med ", ["others"], " annan tråd"],
+        "other": ["Delas med ", ["others"], " andra trådar"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["Delas med ", ["title"]],
+  "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
+  "e953b05bfec4827f": "Inga skills i den här sandlådan",
+  "94eb25cf803e7007": "Inte från en sandlåda",
+  "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
+  "e097e8fb5337e02d": [
+    "Det finns inte plats för den. Alla sandlådor tillsammans får använda ",
+    ["limit"],
+    ", och ",
+    ["inUse"],
+    " används. Den här behöver ",
+    ["asked"],
+    "."
+  ],
+  "2d5a8f8892eb78be": "Den sandlådan innehåller redan en annan tråds filer.",
+  "ae2f6df44eb584eb": "Ny sandlåda",
+  "146383b2e0d8d552": "Endast Codex och Claude",
+  "b819cb41cf8e4dc8": "Kräver en nyare Codex",
+  "d0affc656f713e9d": ["Kräver Codex ", ["version"], " eller senare"],
+  "a399d366309d62aa": "Kräver en API-nyckel eller en token",
+  "bb5974dfb898bb6e": ["Inte i ", ["mode"]],
+  "1c77d7322f52f372": "Inte i planläge",
+  "a1d8d8d6db9babad": "Kräver ett Git-repo",
+  "0270c948591b5cf3": "Kräver en första commit",
+  "6a610553c231bfa0": "Inte med Git-undermoduler",
+  "609ca6c067258cb9": "Endast ett repos översta mapp",
+  "31f7174f9ad464b3": ["Utgiftsgränserna gick ut ", ["day"]],
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "Sandlådeleverantören",
+  "9754a05005797367": "Skapa sandlåda",
+  "16e73dea6ac14140": "Återställ filer",
+  "1c1f6a7782fe141d": "Kopiera projektet",
+  "f39cd41fb306c90f": ["Kopiera ", ["branch"]],
+  "fd9f22f821fc72e3": ["Ny sandlåda klar · filer från ", ["time"]],
+  "10e1f71186a33649": "Ny sandlåda klar · osparat arbete är borta",
+  "0b9356f3d96dddc2": "Ny sandlåda klar · arbetet i den gamla är borta",
+  "85084a869b90f29c": "Sandlådan är klar",
+  "47791ef5f246e6a4": "Skapar en sandlåda",
+  "20da0db983614a70": "Sandlådan avbröts",
+  "b93d541398c19563": "Sandlådan skapades inte",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " tillåter ",
+    ["disk"],
+    " GB disk för alla sandlådor tillsammans."
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " tillåter ",
+    ["cpu"],
+    " CPU och ",
+    ["memory"],
+    " GB för alla sandlådor tillsammans."
+  ],
+  "e49d5d5a797e3149": [
+    ["used"],
+    " av ",
+    ["limit"],
+    " är förbrukat eller reserverat till ",
+    ["day"],
+    "."
+  ],
+  "fa579b66cc044a65": ["De gick ut ", ["day"], "."],
+  "54cb42617a374258": [["provider"], " är utloggad"],
+  "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
+  "025a19ff3bac49c1": [["provider"], " körs inte"],
+  "7c9f325323cb5878": ["Starta det på ", ["machine"], "."],
+  "bddb7f75d22eff64": [["provider"], " svarade inte"],
+  "01ae4bc2f6ea0a9e": [["provider"], " behöver en inställning"],
+  "58d3be25954cfaee": ["Kör det här på ", ["machine"], ":"],
+  "0856f970c2ae4f87": "Det gick inte att återställa filerna",
+  "0d1d608237d15c25": "Det gick inte att kopiera projektet",
+  "e000e7d0c7c1b778": ["Det gick inte att kopiera ", ["branch"]],
+  "85131faaedecb059": [["agent"], " kan inte köras i en sandlåda"],
+  "b8fe07e5a1ee79fc": "Det kan bara Codex och Claude.",
+  "959f850435cd70af": "Dess inloggning kan inte följa med in i en sandlåda. Lägg till en API-nyckel eller en token i inställningarna.",
+  "49c201af45696f67": "Än så länge kan bara ett repos översta mapp läggas i en sandlåda.",
+  "d802f935285037a1": ["En administratör för ", ["machine"], " kan ändra detta."],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "one": [["sandboxes"], " sandlåda använder allt."],
+        "other": [["sandboxes"], " sandlådor använder allt."]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "Arbetar",
+  "933b66a83d91e2cc": "Inaktiv",
+  "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
+  "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "02f2e77507c17fc2": "Åtkomst till dator",
+  "034c7e16b16c6e4f": "Den här agenten",
+  "93bd3e7a9f0be2ca": "Skapar en sandlåda",
+  "963a6b09890c0169": "Trådar i samma sandlåda kan ändra varandras filer och kommandon som körs.",
+  "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Hämta ", ["count"], " commit…"],
+        "other": ["Hämta ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pusha ", ["count"], " commit…"],
+        "other": ["Pusha ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil"],
+        "other": [["count"], " ocommittade filer"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits från sandlådan",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit från sandlådan"],
+        "other": [["count"], " commits från sandlådan"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Läser in commits",
+  "a58daaf61fb23163": ["Hämta till ", ["machine"]],
+  "8681280df55ea9d4": ["Pusha till ", ["git"]],
+  "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
+  "4aac3df10e042338": "Allt är pushat.",
+  "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
+  "dfa4280847af3996": "Sandlådan har inga nya commits.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil blir kvar i sandlådan"],
+        "other": [["count"], " ocommittade filer blir kvar i sandlådan"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": ["Det gick inte att pusha ", ["branch"]],
+  "e33bd2957b95b10e": ["Det gick inte att hämta ", ["branch"]],
+  "8edf502f870f3691": "Be om en pull request",
+  "873a5052f9f4472c": "Öppna i en worktree",
+  "222755476f7e0bc8": [["branch"], " pushad"],
+  "62e56510442c59bc": [["branch"], " finns på ", ["machine"]],
+  "d5628089e372e490": [["git"], " nekade pushen"],
+  "67033087f8728b3e": [["machine"], " kan inte logga in på ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " når inte ", ["git"]],
+  "0bfb7a6de9751845": ["Grenen finns på ", ["machine"], "."],
+  "b74b9d4e24645978": "De här commitsen ersätter redan hämtade",
+  "deca23a29e5f35ef": "Trådens gren är utcheckad",
+  "fc54f84ccdcf7155": [
+    "Den tidigare grenen lämnas som den är. De här commitsen hamnar i ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "En fil",
+  "4f6a209486e62341": ["Den finns i commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " har andra commits"],
+  "f81f53bc93592045": "Välj ett annat namn.",
+  "38bb5aaf837a0719": [["branch"], " är utcheckad"],
+  "3fcd0106ae7013c0": "Fler än 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "Högst 100 åt gången.",
+  "ae35d955f05b7424": "Be agenten slå ihop dem",
+  "421195a8ef8c5cf3": "Ändringar i submoduler kan inte hämtas",
+  "009ec8347c5e1e51": "Be agenten ångra det",
+  "e12208045c0e9010": "Nya LFS-filer kan inte hämtas",
+  "43930697f52876b0": "De här commitsen kan inte hämtas",
+  "4c93797b1f24ef99": "De bygger inte längre på den commit som sandlådan startade från.",
+  "f6627b01b1ddb97f": "Gits egen kontroll nekar dem.",
+  "4528bd231a5c0cee": "Be agenten göra om dem",
+  "1d942e60f0d7ba72": [["file"], " kan inte lämna sandlådan"],
+  "8c7776a79b30ed03": "Be agenten ta bort den",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Och ", ["count"], " till av samma slag."],
+        "other": ["Och ", ["count"], " till av samma slag."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Be agenten committa",
+  "ce1c953e4161d880": "Be om en pull request",
+  "8e6085787a409721": "Det gick inte att läsa commitsen",
+  "057a3b6e8e2a5bcc": "Stäng",
+  "5da7502a46c1d75d": "Hämtar",
+  "0fbd6d01c7d5c1d6": "Pushar",
+  "d909cc1335ca7bb0": "Gren",
+  "232f6f5fc157165f": "Git-hookar körs inte.",
+  "e0685fd9688a1419": ["Öppna kopian på ", ["machine"]],
+  "edc384b3e5fab116": [
+    "Det här är filerna på ",
+    ["machine"],
+    ". Den här trådens filer finns i dess sandlåda."
+  ],
+  "a6659f0381292ed3": "Den här trådens filer finns i dess sandlåda.",
+  "0c4d5cb2ebc1f038": "Filen finns inte i sandlådan.",
+  "b0852bf093b48b02": ["Reserverad till ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit blir kvar i sandlådan."],
+        "other": [["count"], " commits blir kvar i sandlådan."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Ändringar som gjorts i sandlådan följer inte med."
+  ],
+  "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
+  "4382ef22379bd6f1": "Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
+  "d8c3e5c650d93e02": "Pusha dem först",
+  "f5be9300a44952d7": "Hämta dem först",
+  "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
+  "04278b7bc6735998": "Den sandlådan stoppas strax.",
+  "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],
+  "478c57c99bcac1a1": "Sandlådans förberedelse",
+  "52a9e566676cab87": ["Kör på ", ["machine"]],
+  "8664629518d1d573": "Ändra gränser",
+  "4613958e305723c0": [["more"], " till"],
+  "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
+  "74e10e966c378336": "Sandlåda",
+  "ceb835e7cecd2eab": "Leverantör",
+  "519ec66932ac6e85": "Commit",
+  "b3adaef0181ba1e9": "Hantera sandlådor",
+  "c5d1815fceeb6de9": ["Sandlåda: ", ["state"]],
+  "1a92f659204eb689": ["Filer sparade: ", ["time"]],
+  "b640ef8bf9d50222": "Välj en sandlåda…",
+  "c64ef5b624fb8d22": "Tills den stoppas",
+  "78393691b472db8e": ["Används nu: ", ["resources"], "."],
+  "e3444d767a4de36f": [
+    [
+      "room",
+      "plural",
+      {
+        "one": ["Plats för ", ["room"], " till med 2 CPU och 4 GB, storleken en ny tråd får."],
+        "other": ["Plats för ", ["room"], " till med 2 CPU och 4 GB, storleken en ny tråd får."]
+      }
+    ]
+  ],
+  "7905ca568b9f699d": "Varje tråd du startar får en egen, och du kan välja en annan arbetsyta för den.",
+  "2604cda6c76d03e0": "Slå först på en leverantör ovan.",
+  "89ea6e2e71785f09": "Alla sandlådor tillsammans",
+  "3745af77e98ed10f": "Starta nya trådar i en sandlåda",
+  "19df0160cfbbce63": "Startar",
+  "a21501dbf35f2d7b": "Körs",
+  "4231d44ca8366ed8": "Stoppas",
+  "fcd03c07807a6e6f": "Stoppad",
+  "6e4244c979b3a465": "Misslyckades",
+  "a897e40be854c3fb": "Borttagen",
+  "5549da51d591aa97": "Okänd",
+  "ebc709db9d69dce2": "Inaktiv",
+  "529562804f87ab7e": "Delad",
+  "e4a99ebc172fefa6": "Reserverad",
+  "d397b4c987d030bb": "Svarar inte",
+  "14ec9a682dc943c7": ["sågs för ", ["age"], " sedan"],
+  "202796bbf78e8e80": ["delar ", ["host"]],
+  "6556a9510af2abd8": ["Stoppas ", ["time"]],
+  "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
+  "9ce5b65e946b7361": ["till ", ["until"]],
+  "10c3638d0c60eb2d": "Ingen sandlåda",
+  "d45e37ea292f15a2": "Varje modell startar i sin egen sandlåda.",
+  "ed2a49ba479f0c69": "Varje modell startar i sin egen sandlåda, eller i sin egen worktree om dess agent inte kan köras i en.",
+  "6da7fbd1a94d55d5": "Trådar i den här sandlådan",
+  "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
+  "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
+  "16d131ad0de999e7": "Stoppa sandlådan",
+  "ecbe1d22c00cc6cf": "Inte med flera repon"
 }

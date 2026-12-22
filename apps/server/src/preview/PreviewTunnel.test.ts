@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { HttpRouter, HttpServer } from "effect/http";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -78,7 +79,9 @@ const serveTunnel = (options?: {
     const services = yield* Layer.build(
       HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provideMerge(PreviewTunnel.layer.pipe(Layer.provideMerge(settingsLayer))),
+        Layer.provideMerge(
+          PreviewTunnel.layer.pipe(Layer.provide(layerUnbound), Layer.provideMerge(settingsLayer)),
+        ),
         Layer.provideMerge(layerAuth),
       ),
     );

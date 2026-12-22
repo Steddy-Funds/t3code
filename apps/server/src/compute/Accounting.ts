@@ -1,0 +1,214 @@
+import {
+  ComputeHoldId,
+  type ComputeHold,
+  type ComputeJob,
+  type ComputeTargetRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { Stored } from "./ComputeStore.ts";
+import type { ComputeAuthority } from "./ComputePorts.ts";
+import {
+  admits,
+  failure,
+  lineage,
+  openThread,
+  required,
+  sameTarget,
+  written,
+  type Store,
+} from "./Core.ts";
+import { dimensions, placements, type Observation, type Placement } from "./Placement.ts";
+
+const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
+
+/** What counts against the quota: a create without an answer too, and nothing that has stopped. */
+export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
+  store: Store,
+  now: number,
+) {
+  const inUse = { cpuMillicores: 0, memoryBytes: 0, diskBytes: 0 };
+  let sandboxes = 0;
+  for (const { value } of yield* store.operations.provisions(now)) {
+    const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
+    if (!value.quote || (made && ["stopping", "stopped", "deleted"].includes(made.status)))
+      continue;
+    sandboxes++;
+    for (const key of dimensions) inUse[key] += value.quote.resources[key];
+  }
+  return { inUse, sandboxes };
+});
+
+export const observe = Effect.fn("ComputeController.observe")(function* (store: Store) {
+  const now = yield* Clock.currentTimeMillis;
+  const observation: Observation = {
+    now,
+    adapters: values(yield* store.adapters.all()),
+    targets: values(yield* store.targets.all()),
+    bindings: values(yield* store.bindings.active()),
+    holds: values(yield* store.holds.active()),
+    jobs: values(yield* store.jobs.active()),
+    budget: (yield* store.budget.get(1))?.value ?? null,
+    quotaUse: (yield* quotaUse(store, now)).inUse,
+  };
+  return observation;
+});
+
+export const charge = Effect.fn("ComputeController.charge")(function* (
+  store: Store,
+  amount: number,
+  action: "reserve" | "release" | "commit",
+) {
+  if (amount === 0) return;
+  const { value, version } = yield* required(yield* store.budget.get(1), "cap");
+  const reservedMicros = value.reservedMicros + (action === "reserve" ? amount : -amount);
+  const committedMicros = value.committedMicros + (action === "commit" ? amount : 0);
+  if (
+    reservedMicros < 0 ||
+    !Number.isSafeInteger(reservedMicros + committedMicros) ||
+    reservedMicros + committedMicros > value.policy.capMicros
+  )
+    return yield* failure("budget_exceeded", "cap");
+  yield* written(
+    yield* store.budget.replace({ ...value, reservedMicros, committedMicros }, version),
+  );
+});
+
+export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation")(function* (
+  store: Store,
+  row: Stored<ComputeHold>,
+) {
+  const { value: hold, version } = row;
+  if (hold.state === "released" || hold.state === "draining") return hold;
+  const busy = (yield* store.jobs.forHold(hold.holdId)).length > 0;
+  if (!busy)
+    yield* charge(store, hold.reservedMicros, hold.state === "held" ? "release" : "commit");
+  const next: ComputeHold = { ...hold, state: busy ? "draining" : "released" };
+  yield* written(yield* store.holds.replace(next, version));
+  return next;
+});
+
+/** Whether a reservation came with the sandbox itself, which is paid for until its end. */
+const cameWithSandbox = (store: Store, { operationId }: ComputeHold) =>
+  Effect.map(store.operations.get(operationId), (row) => row?.value.verb === "create");
+
+/** Whether other threads work in a sandbox through the reservation that came with it. */
+export const letsOthersIn = Effect.fn("ComputeController.letsOthersIn")(function* (
+  store: Store,
+  hold: ComputeHold,
+) {
+  if (!(yield* cameWithSandbox(store, hold))) return false;
+  const bound = yield* store.bindings.forTarget(hold.target.targetId);
+  return bound.some(
+    ({ value: { threadId, binding } }) =>
+      threadId !== hold.threadId && binding && sameTarget(binding.target, hold.target),
+  );
+});
+
+/** Keeps what came with a sandbox, unless its thread is deleted and nobody else works there. */
+export const releaseThread = Effect.fn("ComputeController.releaseThread")(function* (
+  store: Store,
+  threadId: ThreadId,
+  deleted = false,
+) {
+  for (const hold of yield* store.holds.forThread(threadId)) {
+    const kept = deleted ? letsOthersIn : cameWithSandbox;
+    if (!(yield* kept(store, hold.value))) yield* releaseAllocation(store, hold);
+  }
+});
+
+export const finishAllocation = Effect.fn("ComputeController.finishAllocation")(function* (
+  store: Store,
+  job: ComputeJob,
+) {
+  if (job.holdId === null || (job.exit === null && job.state !== "not_started")) return;
+  const row = yield* required(yield* store.holds.get(job.holdId), "lease");
+  const { value: hold, version } = row;
+  if (hold.state === "released" || (yield* store.jobs.forHold(hold.holdId)).length > 0) return;
+  const now = yield* Clock.currentTimeMillis;
+  const keep = hold.kind === "exclusive" && hold.state !== "draining" && hold.expiresAtMs > now;
+  if (job.exit !== null || !keep)
+    yield* charge(store, hold.reservedMicros, job.exit !== null ? "commit" : "release");
+  yield* written(
+    yield* store.holds.replace(
+      {
+        ...hold,
+        state: keep ? "held" : "released",
+        reservedMicros: keep && job.exit !== null ? 0 : hold.reservedMicros,
+      },
+      version,
+    ),
+  );
+});
+
+export const reconcileHolds = Effect.fn("ComputeController.reconcileHolds")(function* (
+  store: Store,
+) {
+  for (const row of yield* store.holds.expired(yield* Clock.currentTimeMillis))
+    yield* releaseAllocation(store, row);
+});
+
+export const reserve = Effect.fn("ComputeController.reserve")(function* (
+  store: Store,
+  request: Omit<Placement, "holders">,
+  receipt: ComputeReceipt,
+) {
+  yield* openThread(store, request.authority.threadId);
+  yield* reconcileHolds(store);
+  const observation = yield* observe(store);
+  const { candidates, rejection } = placements(observation, {
+    ...request,
+    holders: yield* lineage(store, request.authority.threadId),
+  });
+  const choice = candidates[0];
+  if (!choice) return yield* rejection;
+  const { targetId, generation } = choice.eligibility.target;
+  const { quote } = choice;
+  yield* charge(store, quote.reservedMicros, "reserve");
+  const hold: ComputeHold = {
+    holdId: ComputeHoldId.make(receipt.operationId),
+    threadId: request.authority.threadId,
+    target: { targetId, generation },
+    kind: request.exclusive ? "exclusive" : "shared",
+    state: "held",
+    resources: quote.resources,
+    reservedMicros: quote.reservedMicros,
+    operationId: receipt.operationId,
+    createdAtMs: observation.now,
+    expiresAtMs: quote.validUntilMs,
+  };
+  yield* written(yield* store.holds.insert(hold));
+  return { hold, quote };
+});
+
+export const ownedHold = Effect.fn("ComputeController.ownedHold")(function* (
+  store: Store,
+  { threadId, grants }: Pick<ComputeAuthority, "threadId" | "grants">,
+  target: ComputeTargetRef,
+  holdId?: ComputeHoldId,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const rows = yield* store.holds.forTarget(target.targetId);
+  const holders = yield* lineage(store, threadId);
+  let selected: Stored<ComputeHold> | null = null;
+  for (const row of rows) {
+    const h = row.value;
+    if (!sameTarget(h.target, target)) continue;
+    if (h.kind === "exclusive" && (!admits(h, holders, grants) || h.state === "draining"))
+      return yield* failure("denied", "lease");
+    if (
+      (h.threadId === threadId || h.kind === "exclusive") &&
+      (holdId === undefined || h.holdId === holdId) &&
+      // One job at a time spends a shared place. A thread's own whole sandbox runs several.
+      (h.state === "held" || (h.kind === "exclusive" && h.state === "consumed")) &&
+      h.expiresAtMs > now &&
+      (!selected || h.kind === "exclusive")
+    )
+      selected = row;
+  }
+  if (holdId !== undefined && !selected) return yield* failure("denied", "lease");
+  return selected;
+});

@@ -1,4 +1,4 @@
-import { type ClusterMachine, SAMPLE_HOLDS_MS } from "./machineCluster.ts";
+import type { ClusterMachine } from "./machineCluster.ts";
 
 /** Room above each group's tiles for the machine's name. */
 export const TILE_NAME_HEIGHT = 16;
@@ -131,7 +131,7 @@ export function coreTilePaths(
       }
       let start: number | null = null;
       let last = 0;
-      let lastMs = 0;
+      let untilMs = 0;
       const close = () => {
         if (start !== null) paths.area += `L${last} ${bottom}L${start} ${bottom}z`;
         start = null;
@@ -143,8 +143,8 @@ export function coreTilePaths(
           close();
           continue;
         }
-        if (sample.atMs - lastMs > SAMPLE_HOLDS_MS) close();
-        lastMs = sample.atMs;
+        if (sample.atMs > untilMs) close();
+        untilMs = sample.untilMs;
         last = at(left + 1 + (1 - Math.max(0, age) / spanMs) * width);
         const point = `${start === null ? "M" : "L"}${last} ${yOf(load)}`;
         start ??= last;

@@ -1,5 +1,32 @@
 import Foundation
 import Network
+import WebKit
+
+/// On a phone WebKit never sends loopback addresses to the proxy, so a page's frames and requests
+/// there would reach this device's own servers. The view moves the page itself to the stand-in
+/// host, so these rules leave top-level navigations alone.
+enum T3DeviceLoopback {
+  private static let hosts = [
+    "localhost", "[^/]*[.]localhost", "127[.][0-9.]*", "0[.]0[.]0[.]0", "[[]::[^/]*",
+  ]
+
+  private static let rules = hosts.flatMap { host -> [String] in
+    let filter = #""url-filter": "^[a-z]+://([^/]*@)?\#(host)[.]?[:/]""#
+    return [
+      #"{"trigger": {\#(filter), "resource-type": ["image", "style-sheet", "script", "font", "raw", "svg-document", "media", "popup"]}, "action": {"type": "block"}}"#,
+      #"{"trigger": {\#(filter), "resource-type": ["document"], "load-context": ["child-frame"]}, "action": {"type": "block"}}"#,
+    ]
+  }.joined(separator: ",")
+
+  /// Answers nil when WebKit rejects the rules; no page may load then.
+  @MainActor
+  static func compileRules(_ completion: @escaping (WKContentRuleList?) -> Void) {
+    guard let store = WKContentRuleListStore.default() else { return completion(nil) }
+    store.compileContentRuleList(
+      forIdentifier: "t3-device-loopback", encodedContentRuleList: "[\(rules)]"
+    ) { list, _ in completion(list) }
+  }
+}
 
 /// A SOCKS5 listener on 127.0.0.1 that carries each loopback CONNECT over one WebSocket to the
 /// environment's /api/preview/tunnel. It never connects anywhere on this device, so a tunnel

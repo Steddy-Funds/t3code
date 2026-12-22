@@ -37,6 +37,8 @@ export const ADD_TO_MACHINE_LABEL_CLASS =
 
 export const EnvMode = Schema.Literals(["local", "worktree"]);
 export type EnvMode = typeof EnvMode.Type;
+/** What the Workspace control offers. A sandbox starts from a base branch, as a worktree does. */
+export type WorkspaceChoice = EnvMode | "sandbox";
 
 const GENERIC_LOCAL_ENVIRONMENT_LABELS = new Set(["local", "local environment"]);
 

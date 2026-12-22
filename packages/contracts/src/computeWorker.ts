@@ -1,0 +1,324 @@
+import * as Schema from "effect/Schema";
+
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  PortSchema,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import {
+  ComputeAdapter,
+  ComputeAdapterId,
+  ComputeCommit,
+  ComputeCreateRequest,
+  ComputeDigest,
+  ComputeExitProof,
+  ComputeFailure,
+  ComputeGrantId,
+  ComputeJobId,
+  ComputeOperationId,
+  ComputeRawGrant,
+  ComputeResourceRequest,
+  ComputeRoots,
+  ComputeSample,
+  ComputeSandboxTarget,
+  ComputeTargetRef,
+  ComputeWorkspaceId,
+} from "./compute.ts";
+import {
+  ComputeCommandOutput,
+  ComputeFileResult,
+  ComputeInlineOperation,
+  ComputeJobEvent,
+  ComputeProcessOperation,
+  ComputeTerminalAction,
+  computeRawPermission,
+} from "./computeOperation.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+import { ComputeCaptureExceptions } from "./computeWorkspace.ts";
+
+export const COMPUTE_WORKER_VERSION = 1;
+export const COMPUTE_CHUNK_MAX_BASE64 = 256 * 1024;
+const Chunk = Schema.String.check(Schema.isMaxLength(COMPUTE_CHUNK_MAX_BASE64), Schema.isBase64());
+const Version = Schema.Literal(COMPUTE_WORKER_VERSION);
+const Author = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+
+// Only the controller can send workspace and skill installation commands.
+export const ComputeWorkspaceCommand = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("capture"),
+    revision: PositiveInt,
+    exceptions: Schema.optionalKey(ComputeCaptureExceptions),
+    /** Branches that end at or before it have nothing of the sandbox's own. */
+    start: Schema.optionalKey(ComputeCommit),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("restore"),
+    revision: PositiveInt,
+    manifest: ComputeDigest,
+    // Beside the manifest, so who commits never changes a snapshot's digest.
+    author: Schema.optionalKey(
+      Schema.Struct({ name: Schema.optionalKey(Author), email: Schema.optionalKey(Author) }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("commits"),
+    start: ComputeCommit,
+    /** Commits of this one are left out too, if it is known there. */
+    tip: Schema.NullOr(ComputeCommit),
+  }),
+  // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
+  Schema.Struct({
+    kind: Schema.Literal("receive"),
+    branch: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    head: ComputeCommit,
+    pack: ComputeDigest,
+  }),
+  Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
+  // Puts a staged blob where jobs can read it, outside every root.
+  Schema.Struct({
+    kind: Schema.Literal("attach"),
+    name: Schema.String.check(Schema.isPattern(/^\w[\w.-]{0,254}$/)),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("fetchBlob"),
+    digest: ComputeDigest,
+    offset: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("stageBlob"),
+    digest: ComputeDigest,
+    offset: NonNegativeInt,
+    base64: Chunk,
+    final: Schema.Boolean,
+  }),
+]);
+export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
+
+export const ComputeWorkerCommand = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("sample") }),
+  Schema.Struct({ kind: Schema.Literal("dispatch"), operation: ComputeInlineOperation }),
+  Schema.Struct({
+    kind: Schema.Literal("dispatch"),
+    operation: ComputeProcessOperation,
+    jobId: ComputeJobId,
+    expiresAtMs: PositiveInt,
+    resources: Schema.NullOr(ComputeResourceRequest),
+  }),
+  Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
+  Schema.Struct({
+    kind: Schema.Literal("terminal"),
+    jobId: ComputeJobId,
+    action: ComputeTerminalAction,
+  }),
+  Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
+  Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  ComputeWorkspaceCommand,
+]);
+export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;
+
+export const ComputeWorkerContext = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: NonNegativeInt,
+  policyRevision: PositiveInt,
+  workspaceId: ComputeWorkspaceId,
+  roots: ComputeRoots,
+});
+export type ComputeWorkerContext = typeof ComputeWorkerContext.Type;
+
+const Correlation = {
+  version: Version,
+  operationId: ComputeOperationId,
+  target: ComputeTargetRef,
+};
+
+export const ComputeWorkerRequest = Schema.Struct({
+  ...Correlation,
+  context: ComputeWorkerContext,
+  command: ComputeWorkerCommand,
+});
+export type ComputeWorkerRequest = typeof ComputeWorkerRequest.Type;
+
+export const ComputeWorkerJobStatus = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("running"),
+    handle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  }),
+  Schema.Struct({
+    state: Schema.Literal("exited"),
+    exit: ComputeExitProof,
+    output: Schema.optionalKey(ComputeCommandOutput),
+  }),
+  Schema.Struct({ state: Schema.Literal("unknown") }),
+]);
+export type ComputeWorkerJobStatus = typeof ComputeWorkerJobStatus.Type;
+
+export const ComputeWorkerResult = Schema.Union([
+  ComputeFileResult,
+  Schema.Struct({
+    kind: Schema.Literal("ack"),
+    /** After a restore: other branches and stashes that did not come back. */
+    refsLost: Schema.optionalKey(NonNegativeInt),
+  }),
+  Schema.Struct({ kind: Schema.Literal("sample"), sample: ComputeSample }),
+  Schema.Struct({
+    kind: Schema.Literal("job"),
+    jobId: ComputeJobId,
+    status: ComputeWorkerJobStatus,
+  }),
+  Schema.Struct({ kind: Schema.Literal("manifest"), digest: ComputeDigest }),
+  Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
+  Schema.Struct({
+    kind: Schema.Literal("commits"),
+    head: Schema.NullOr(ComputeCommit),
+    uncommitted: NonNegativeInt,
+    /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
+    ahead: Schema.NullOr(NonNegativeInt),
+    pack: Schema.NullOr(ComputeDigest),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("received"),
+    /** Null when `HEAD` had them all. */
+    branch: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("blob"),
+    digest: ComputeDigest,
+    offset: NonNegativeInt,
+    base64: Chunk,
+    final: Schema.Boolean,
+  }),
+]);
+export type ComputeWorkerResult = typeof ComputeWorkerResult.Type;
+
+// NDJSON on the supervisor pipe. Correlate every frame before routing bytes to a handle.
+export const ComputeWorkerFrame = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("ready"), version: Version, target: ComputeTargetRef }),
+  Schema.Struct({ kind: Schema.Literal("request"), ...ComputeWorkerRequest.fields }),
+  Schema.Struct({ kind: Schema.Literal("result"), ...Correlation, result: ComputeWorkerResult }),
+  Schema.Struct({ kind: Schema.Literal("event"), ...Correlation, event: ComputeJobEvent }),
+  Schema.Struct({
+    kind: Schema.Literal("data"),
+    ...Correlation,
+    sequence: NonNegativeInt,
+    base64: Chunk,
+  }),
+  Schema.Struct({ kind: Schema.Literal("end"), ...Correlation }),
+  Schema.Struct({ kind: Schema.Literal("failure"), ...Correlation, failure: ComputeFailure }),
+]);
+export type ComputeWorkerFrame = typeof ComputeWorkerFrame.Type;
+
+export const ComputeProvision = Schema.Struct({
+  ...ComputeCreateRequest.fields,
+  operationId: ComputeOperationId,
+  validUntilMs: PositiveInt,
+  policyRevision: PositiveInt,
+});
+export type ComputeProvision = typeof ComputeProvision.Type;
+
+// There is no start, wake, arbitrary URL or host command in the adapter protocol.
+export const ComputeAdapterCommand = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("enrollment") }),
+  Schema.Struct({ kind: Schema.Literal("inventory") }),
+  Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
+  /** What became of a create whose answer was lost. It never creates. */
+  Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
+  Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),
+  Schema.Struct({ kind: Schema.Literal("worker"), request: ComputeWorkerRequest }),
+]);
+export type ComputeAdapterCommand = typeof ComputeAdapterCommand.Type;
+
+export const ComputePeerRequest = Schema.Struct({
+  version: Version,
+  operationId: ComputeOperationId,
+  environmentId: EnvironmentId,
+  adapterId: ComputeAdapterId,
+  namespace: ComputeDigest,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  command: ComputeAdapterCommand,
+}).check(
+  Schema.makeFilter(
+    ({ command, adapterId, operationId }) => {
+      if (command.kind === "create" || command.kind === "recover") {
+        return (
+          command.request.adapterId === adapterId && command.request.operationId === operationId
+        );
+      }
+      if (command.kind !== "worker") return true;
+      const { request } = command;
+      const action = request.command;
+      return (
+        request.operationId === operationId &&
+        request.context.bindingRevision > 0 &&
+        (action.kind !== "dispatch" || !("jobId" in action) || action.resources !== null)
+      );
+    },
+    { expected: "a matching adapter and operation" },
+  ),
+);
+export type ComputePeerRequest = typeof ComputePeerRequest.Type;
+
+export const ComputeAdapterResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("enrollment"), adapter: ComputeAdapter }),
+  Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
+  Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
+  Schema.Struct({ kind: Schema.Literal("stopping") }),
+  Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),
+]);
+export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;
+
+export const ComputePeerResponse = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("result"), result: ComputeAdapterResult }),
+  Schema.Struct({ kind: Schema.Literal("failure"), failure: ComputeFailure }),
+]);
+export type ComputePeerResponse = typeof ComputePeerResponse.Type;
+
+// A separately authorized full link carries raw calls. These fields can only narrow its authority.
+export const ComputeRawPeerRequest = Schema.Struct({
+  namespace: ComputeDigest,
+  grantId: ComputeGrantId,
+  grantRevision: PositiveInt,
+  expiresAtMs: PositiveInt,
+  scope: ComputeRawGrant,
+  request: ComputeWorkerRequest,
+}).check(
+  Schema.makeFilter(
+    ({ scope, request, expiresAtMs }) => {
+      const { command, target, context } = request;
+      if (
+        scope.target.targetId !== target.targetId ||
+        scope.target.generation !== target.generation ||
+        !context.roots.every((root) => scope.roots.includes(root))
+      )
+        return false;
+      switch (command.kind) {
+        case "dispatch": {
+          const permission = computeRawPermission(command.operation);
+          return (
+            permission !== null &&
+            scope.operations.includes(permission) &&
+            (!("jobId" in command) ||
+              (command.resources === null && command.expiresAtMs <= expiresAtMs))
+          );
+        }
+        case "events":
+        case "terminal":
+        case "cancel":
+        case "inspect":
+          return scope.operations.includes("exec");
+        default:
+          return false;
+      }
+    },
+    { expected: "a raw operation within the granted target, roots and permissions" },
+  ),
+);
+export type ComputeRawPeerRequest = typeof ComputeRawPeerRequest.Type;
+
+export const ComputePeerMessage = Schema.Union([ComputePeerRequest, ComputeRawPeerRequest]);
+export type ComputePeerMessage = typeof ComputePeerMessage.Type;

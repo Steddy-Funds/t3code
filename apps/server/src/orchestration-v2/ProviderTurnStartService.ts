@@ -8,6 +8,7 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   CommandId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
@@ -31,8 +32,13 @@ import {
   NodeId,
   threadAutonomy,
   ThreadId,
+  type ChatAttachment,
+  type ComputeFailure,
+  type ComputeFailureCode,
 } from "@t3tools/contracts";
+import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -55,7 +61,11 @@ import { withTurnStartLease, withTurnStartReservation } from "../workspace/works
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -110,6 +120,13 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import { launchBinding, returnedText } from "../compute/Launch.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as SandboxTurnStart from "./SandboxTurnStart.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import { ComputeStore } from "../compute/ComputeStore.ts";
+import { sandboxAttachmentPath } from "../compute/workspace/Attach.ts";
+import { admitRun, type RunAdmission } from "../compute/records/RunRecords.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -432,6 +449,14 @@ const startFailureMessage = (error: Error): string => {
   );
 };
 
+const sandboxAttachmentMessage = (name: string, { code, reason }: ComputeFailure) => {
+  if (code === "not_found")
+    return `“${name}” is no longer on this server, so your message was not run. Attach the file again.`;
+  if (code === "no_capacity" && reason === "quota")
+    return `This thread’s sandbox has no room for “${name}”, so your message was not run. Make room there, or send the message without the file.`;
+  return `“${name}” could not be put in this thread’s sandbox, so your message was not run. Send it again in a moment.`;
+};
+
 export interface ProviderTurnStartServiceV2Shape {
   readonly start: (input: {
     readonly threadId: ThreadId;
@@ -457,6 +482,8 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
   | BackgroundCompactionService.BackgroundCompactions
+  | ComputeService
+  | ComputeStore
   | DelegateLaunches.DelegateLaunches
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
@@ -470,6 +497,7 @@ export const layer: Layer.Layer<
   | ProjectStore.ProjectStoreV2
   | ProjectSetupScriptRunner.ProjectSetupScriptRunner
   | ProviderAuthService.ProviderAuthService
+  | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | RunExecutionService.RunExecutionServiceV2
@@ -477,6 +505,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | WorktreeSetupTracker.WorktreeSetupTracker
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -486,6 +515,7 @@ export const layer: Layer.Layer<
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
@@ -493,6 +523,11 @@ export const layer: Layer.Layer<
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const currentBinding = yield* launchBinding;
+    const { waitForSandbox, waitForNext } = yield* SandboxTurnStart.make;
+    const compute = yield* ComputeService;
+    const computeStore = yield* ComputeStore;
+    const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -960,6 +995,7 @@ export const layer: Layer.Layer<
       admissionValid: Effect.Effect<boolean> | undefined,
     ) {
       const { runId, threadId } = input;
+      const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const run = projection.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
@@ -971,9 +1007,34 @@ export const layer: Layer.Layer<
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
-      const providerThread = projection.providerThreads.find(
+      const storedProviderThread = projection.providerThreads.find(
         (candidate) => candidate.id === run.providerThreadId,
       );
+      const storedSessionId = storedProviderThread?.providerSessionId;
+      if (
+        storedProviderThread &&
+        (yield* waitForSandbox(
+          projection,
+          run,
+          computeBinding !== null,
+          storedProviderThread.driver,
+        ))
+      )
+        return;
+      const sharedSessionId = idAllocator.derive.providerSession(run);
+      const sandboxSessionId = idAllocator.derive.sandboxSession({
+        providerInstanceId: run.providerInstanceId,
+        threadId: input.threadId,
+      });
+      // Only here is it known where the turn runs, so a thread changes sessions here both ways.
+      const [leaves, takes] = computeBinding
+        ? [sharedSessionId, sandboxSessionId]
+        : [sandboxSessionId, sharedSessionId];
+      const changesSession = storedSessionId === leaves;
+      const providerThread =
+        storedProviderThread && changesSession
+          ? { ...storedProviderThread, providerSessionId: takes }
+          : storedProviderThread;
       const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
@@ -1177,6 +1238,7 @@ export const layer: Layer.Layer<
           readonly error: Error;
           readonly message?: string;
           readonly code?: string;
+          readonly class?: "provider_error" | "validation_error";
         }) {
           yield* writeBeforeStart({
             run,
@@ -1194,7 +1256,7 @@ export const layer: Layer.Layer<
               failure: makeProviderFailure({
                 cause: failed.error,
                 message: failed.message ?? startFailureMessage(failed.error),
-                class: "provider_error",
+                class: failed.class ?? "provider_error",
                 code: failed.code,
               }),
             },
@@ -1226,7 +1288,72 @@ export const layer: Layer.Layer<
         });
         return;
       }
+      const recordRun = Effect.fn("ProviderTurnStartService.recordRun")(function* (
+        admission: Pick<RunAdmission, "context" | "denied">,
+        runtimeMode = projection.thread.runtimeMode,
+      ) {
+        if (!computeBinding) return;
+        const instanceId = run.modelSelection.instanceId;
+        const instance = yield* providerInstances.getInstance(instanceId);
+        const version = instance && (yield* instance.snapshot.getSnapshot).version;
+        yield* admitRun(computeStore, {
+          ...admission,
+          attempt,
+          binding: admission.context?.binding ?? computeBinding,
+          runtimeMode,
+          interactionMode: projection.thread.interactionMode,
+          runtime: {
+            adapterVersion: packageJson.version,
+            driver: instance?.driverKind ?? providerThread.driver,
+            instanceId,
+            harnessVersion: version ?? "unknown",
+          },
+          startedAtMs: yield* Clock.currentTimeMillis,
+        });
+      });
+      const blockSandboxStart = Effect.fn("ProviderTurnStartService.blockSandboxStart")(function* (
+        signal: string,
+        denied: ComputeFailureCode,
+        error: Error,
+      ) {
+        yield* recordRun({ context: null, denied }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not record a refused sandbox run", { cause }),
+          ),
+        );
+        yield* settleStartFailure({
+          signal,
+          title: "Sandbox start blocked",
+          error,
+          message: error.message,
+        });
+      });
+      if (run.forSandbox && !computeBinding) {
+        const message =
+          "The thread returned to its machine before this message from another agent started, so it was not run. Send it yourself if the agent should do this here.";
+        yield* settleStartFailure({
+          signal: "left-sandbox",
+          title: "Message not run",
+          error: new Error(message),
+          message,
+          // The provider is fine, so what the user queued goes on.
+          class: "validation_error",
+        });
+        return;
+      }
+      if (computeBinding && isSlashCommandMessage(providerMessage)) {
+        const message =
+          "Native provider commands are unavailable in a sandbox. Use a compute tool in this thread.";
+        yield* settleStartFailure({
+          signal: "compute-provider-command",
+          title: "Unsupported sandbox command",
+          error: new Error(message),
+          message,
+        });
+        return;
+      }
       if (
+        !computeBinding &&
         providerMessage.attachments.length === 0 &&
         providerMessage.text.trimStart().startsWith("/")
       ) {
@@ -1369,7 +1496,9 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
+      const recreateResult = yield* Effect.result(
+        computeBinding ? Effect.undefined : restoreMissingWorktree(projection.thread),
+      );
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
         const { worktreePath } = projection.thread;
@@ -1390,8 +1519,9 @@ export const layer: Layer.Layer<
       }
       if (recreateResult.success !== undefined)
         yield* worktreeRestore.markSetupPending(recreateResult.success.worktreePath);
-      const recreated =
-        recreateResult.success ?? (yield* worktreeRestore.pendingSetup(projection.thread));
+      const recreated = computeBinding
+        ? undefined
+        : (recreateResult.success ?? (yield* worktreeRestore.pendingSetup(projection.thread)));
       if (recreated !== undefined) {
         const { project, worktreePath } = recreated;
         // Opening the setup terminal takes its own workspace lease.
@@ -1475,10 +1605,20 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          openSandbox: true,
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
+        if (error._tag === "RuntimePolicyResolveError" && error.computeFailure) {
+          if (yield* waitForNext(projection, run, providerThread.driver)) return;
+          yield* blockSandboxStart(
+            "compute-start-failure",
+            error.computeCode ?? "unavailable",
+            error,
+          );
+          return;
+        }
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
         yield* settleStartFailure({
           signal: "runtime-mode-above-ceiling",
@@ -1489,6 +1629,61 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
+      // The thread returned to its machine meanwhile. Starting there takes that folder's lease.
+      if (computeBinding && !resolvedRuntimePolicy.compute)
+        return { worktreeSetup: startWithWorkspaceLease(input) };
+      if (resolvedRuntimePolicy.compute?.binding.revision !== computeBinding?.revision) {
+        yield* blockSandboxStart(
+          "compute-binding-changed",
+          "stale_binding",
+          new Error("This thread’s compute binding changed. Start a new turn."),
+        );
+        return;
+      }
+      const attachToSandbox = (attachment: ChatAttachment) =>
+        compute.attach({ kind: "thread", threadId }, { threadId, attachment });
+      /** Those that are in the sandbox now. The person was told of any other with its own message. */
+      const inSandbox = (attachments: ReadonlyArray<ChatAttachment>) =>
+        Effect.filter(
+          attachments,
+          (attachment) =>
+            attachToSandbox(attachment).pipe(
+              Effect.as(true),
+              Effect.catch((error) =>
+                Effect.logWarning("An earlier attachment is not in the sandbox", { error }).pipe(
+                  Effect.as(false),
+                ),
+              ),
+            ),
+          { concurrency: 4 },
+        );
+      if (computeBinding) {
+        const refused = yield* Effect.forEach(
+          providerMessage.attachments,
+          (attachment) =>
+            attachToSandbox(attachment).pipe(
+              Effect.mapError((error) => ({ error, name: attachment.name })),
+            ),
+          { concurrency: 4, discard: true },
+        ).pipe(Effect.flip, Effect.option);
+        if (Option.isSome(refused)) {
+          const { error, name } = refused.value;
+          yield* blockSandboxStart(
+            "compute-attachment-failure",
+            error.code,
+            new Error(sandboxAttachmentMessage(name, error)),
+          );
+          return;
+        }
+      }
+      const previousAttempt = projection.runs.findLast(
+        (prior) =>
+          prior.providerThreadId === providerThread.id &&
+          prior.ordinal < run.ordinal &&
+          prior.startedAt !== null,
+      )?.activeAttemptId;
+      const sandboxed =
+        !!computeBinding || !!(previousAttempt && (yield* computeStore.runs.get(previousAttempt)));
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -1501,7 +1696,7 @@ export const layer: Layer.Layer<
       const abandonedTurn = abandonedTurns.at(-1)?.turn;
       let providerTurns = projection.providerTurns;
       if (abandonedTurn !== undefined) {
-        const liveSession = yield* providerSessions.get(providerSessionId);
+        const liveSession = yield* providerSessions.get(storedSessionId ?? providerSessionId);
         if (Option.isSome(liveSession)) {
           // The run already ended without stopping its provider — a failed start, an
           // ignored Stop, or an interrupt that never confirmed. Recover that exact
@@ -1565,18 +1760,66 @@ export const layer: Layer.Layer<
             .pipe(Effect.orElseSucceed(() => ({ checkpoints: [] }))),
       );
       // Opening a session does not prompt the provider, so the workspace is still unchanged.
-      const baseline = yield* runExecution.forkBaseline({
-        appThread: projection.thread,
-        run,
-        checkpointScope,
-        sourceOrdinalWithinScope,
-      });
+      const baseline = computeBinding
+        ? Effect.void
+        : yield* runExecution.forkBaseline({
+            appThread: projection.thread,
+            run,
+            checkpointScope,
+            sourceOrdinalWithinScope,
+          });
       const brokenNativeThread = providerThread.status === "error";
       // Opened without the broken native id, a session that was not live starts fresh.
       const opensFreshSession =
         brokenNativeThread &&
         providerThread.nativeThreadRef !== null &&
         !(yield* providerSessions.isLive(providerSessionId));
+      if (resolvedRuntimePolicy.compute) {
+        const { compute, runtimeMode } = resolvedRuntimePolicy;
+        const recorded = yield* Effect.result(recordRun({ context: compute }, runtimeMode));
+        if (recorded._tag === "Failure") {
+          yield* settleStartFailure({
+            signal: "compute-record-failure",
+            title: "Sandbox start blocked",
+            error: recorded.failure,
+            message: "T3 Code could not record this sandbox run. Send the message again.",
+          });
+          return;
+        }
+      }
+      if (changesSession) {
+        // First, because it unloads what is stored under the session it leaves.
+        yield* providerSessions
+          .detach({ providerSessionId: leaves, threadId, detail: "The thread moved." })
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not leave the previous provider session", { cause }),
+            ),
+          );
+        const movedAt = yield* DateTime.now;
+        // Before the next session opens: a stop or a restart finds that one by this ID.
+        const moved = yield* eventSink.writeIfRunCurrent({
+          threadId,
+          runId: run.id,
+          activeAttemptId: attempt.id,
+          expectedStatus: "starting",
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: providerThread.driver,
+              providerInstanceId: providerThread.providerInstanceId,
+              occurredAt: movedAt,
+              payload: { ...providerThread, updatedAt: movedAt },
+            },
+          ],
+        });
+        if (!moved.committed) return;
+      }
+      const liveSandbox = computeBinding
+        ? Option.getOrUndefined(yield* providerSessions.get(providerSessionId))
+        : undefined;
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1584,13 +1827,13 @@ export const layer: Layer.Layer<
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
-          ...(existingSessionProjection === undefined
+          ...(sandboxed || existingSessionProjection === undefined
             ? {}
             : { resumeFromSession: existingSessionProjection }),
-          ...(providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
+          ...(sandboxed || providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
             ? {}
             : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+          ...(sandboxed || providerThread.nativeMetadata?.itemIdentityVersion === undefined
             ? {}
             : {
                 initialProviderItemIdentityVersion:
@@ -1612,11 +1855,15 @@ export const layer: Layer.Layer<
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : "computeFailure" in failure
+              ? { message: failure.message }
+              : {}),
         });
         return;
       }
       const session = sessionResult.success;
+      // Another session holds nothing of the conversation, so it gets T3's handoff instead.
+      const freshComputeSession = sandboxed && (brokenNativeThread || session !== liveSandbox);
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
@@ -1753,6 +2000,7 @@ export const layer: Layer.Layer<
         return CUT_TURN_SETTLED;
       }
       const preparedCompaction =
+        sandboxed ||
         session.applyPreparedCompaction === undefined ||
         cutTurn !== undefined ||
         abandonedTurn !== undefined ||
@@ -1981,7 +2229,63 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      // A new session knows nothing of files the thread got before, and a new sandbox lacks them.
+      const earlierAttachments =
+        computeBinding && freshComputeSession
+          ? yield* projectionStore.getTurnStartHistory(threadId).pipe(
+              Effect.map((history) =>
+                history.flatMap((item) =>
+                  item.type === "user_message" &&
+                  item.runId !== run.id &&
+                  projection.runs.find(({ id }) => id === item.runId)?.status !== "rolled_back"
+                    ? item.attachments
+                    : [],
+                ),
+              ),
+              Effect.flatMap((attachments) =>
+                inSandbox([...new Map(attachments.map((file) => [file.id, file])).values()]),
+              ),
+            )
+          : [];
+      const earlierAttachmentsNote =
+        earlierAttachments.length === 0
+          ? ""
+          : yield* providerMessageTextWithAttachmentPaths({
+              text: "Files attached to earlier messages in this thread:",
+              attachments: earlierAttachments
+                .slice(-PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
+                .map((attachment) =>
+                  attachment.type === "image" ? { ...attachment, source: undefined } : attachment,
+                ),
+              agentPath: sandboxAttachmentPath,
+              resolveAttachmentPath: (attachment) =>
+                resolveAttachmentPath({ attachmentsDir, attachment }),
+              resolveExtractedTextPath: (file) =>
+                DocumentText.resolveExtractedTextPath(file).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                ),
+            });
+      const leftSandboxNote = Effect.gen(function* () {
+        if (computeBinding || slashCommandMessageIds.has(run.userMessageId)) return "";
+        // The last turn that could tell the agent where it works. A slash command carries no notes.
+        const told = (prior: OrchestrationV2Run) =>
+          projection.attempts.findLast(
+            ({ id, runId }) => runId === prior.id && deliveredAttemptIds.has(id),
+          );
+        const last = projection.runs.findLast(
+          (prior) =>
+            prior.ordinal <= run.ordinal &&
+            prior.status !== "rolled_back" &&
+            !slashCommandMessageIds.has(prior.userMessageId) &&
+            told(prior) !== undefined,
+        );
+        const attempt = last && told(last);
+        if (!attempt || !(yield* computeStore.runs.get(attempt.id))) return "";
+        return returnedText(yield* compute.returned(threadId), resolvedRuntimePolicy.cwd);
+      });
       const turnContext = [
+        yield* leftSandboxNote,
+        earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE
@@ -2427,6 +2731,7 @@ export const layer: Layer.Layer<
           );
           let nativeForkFailure: string | undefined;
           if (
+            !sandboxed &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(
@@ -2601,6 +2906,38 @@ export const layer: Layer.Layer<
             ],
           });
           return loaded;
+        }
+        if (freshComputeSession && providerThread.nativeThreadRef !== null) {
+          const fresh = yield* loadFromProvider(
+            session.ensureThread({
+              threadId: projection.thread.id,
+              title: projection.thread.title,
+              modelSelection: run.modelSelection,
+              runtimePolicy: resolvedRuntimePolicy,
+              providerSessionId,
+              existingProviderThread: {
+                ...providerThread,
+                nativeThreadRef: null,
+                nativeMetadata: null,
+                forkedFrom: null,
+              },
+              forceNewNativeThread: true,
+            }),
+          );
+          if (!fresh || run.freshContext || !previousAttempt) return fresh;
+          const recovered = yield* recoveryRecords();
+          const written = yield* eventSink.writeIfRunCurrent({
+            threadId: projection.thread.id,
+            runId: run.id,
+            activeAttemptId: attempt.id,
+            expectedStatus: "starting",
+            events: recovered.events,
+          });
+          if (!written.committed) return undefined;
+          effectiveHandoffs = withRecoveryHandoff(recovered.handoff);
+          resumeFellBack = true;
+          recoveryTurnItem = recovered.turnItem;
+          return fresh;
         }
         if (providerThread.nativeThreadRef === null) {
           // Pass the stored provider row for adoption; adapter-minted duplicates make activeProviderThreadId flap.
@@ -3262,13 +3599,14 @@ export const layer: Layer.Layer<
           const startInput = noteContinuation ? promptedInput : turnInput;
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
-          const missedAttachments =
+          const missed =
             compact || slashCommand
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
+          const missedAttachments = computeBinding ? yield* inSandbox(missed) : missed;
           // Like pending history, pending images need a prompt; native resume carries none.
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
@@ -3569,6 +3907,7 @@ export const layer: Layer.Layer<
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
           const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
+          const sandboxed = (yield* currentBinding(input.threadId)) !== null;
           let admission;
           if (input.launchSlot && isDelegatedAppThread(thread)) {
             const { runs, messages } = yield* projectionStore.getThreadRecords(
@@ -3594,15 +3933,18 @@ export const layer: Layer.Layer<
                 run.activeAttemptId,
                 input.launchSlot,
                 run.modelSelection.model,
-                thread.worktreePath === null ? undefined : path.resolve(thread.worktreePath),
+                sandboxed || thread.worktreePath === null
+                  ? undefined
+                  : path.resolve(thread.worktreePath),
               );
             }
           }
-          const cwd =
-            thread.worktreePath ??
-            (yield* projects
-              .get(thread.projectId, { includeDeleted: true })
-              .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
+          const cwd = sandboxed
+            ? undefined
+            : (thread.worktreePath ??
+              (yield* projects
+                .get(thread.projectId, { includeDeleted: true })
+                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
           const startAttempt = start(input, captureStartingRun, admission?.valid);

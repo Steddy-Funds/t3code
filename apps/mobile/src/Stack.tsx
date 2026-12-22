@@ -61,6 +61,7 @@ import {
 } from "./features/keyboard/HardwareKeyboardCommandProvider";
 import { ReviewCommentComposerSheet } from "./features/review/ReviewCommentComposerSheet";
 import { ReviewSheet } from "./features/review/ReviewSheet";
+import { behindSandbox } from "./features/threads/sandbox-copy";
 import { ThreadTerminalRouteScreen } from "./features/terminal/ThreadTerminalRouteScreen";
 import { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
 import { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
@@ -605,6 +606,16 @@ function NotFoundScreen() {
   );
 }
 
+const ThreadReviewBehindSandbox = behindSandbox(ReviewSheet, msg("Review changes"));
+const ThreadFilesBehindSandbox = behindSandbox(
+  ThreadFilesTreeScreen,
+  msg({ context: "screen title, workspace files" })`Files`,
+);
+const ThreadFileBehindSandbox = behindSandbox(
+  ThreadFileScreen,
+  msg({ context: "screen title, workspace files" })`Files`,
+);
+
 const RootStackConfig = createWorkspaceStackNavigator({
   initialRouteName: "Home",
   UNSTABLE_router: workspaceDetailRouter,
@@ -799,7 +810,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: immersiveRoute({ fullWidth: true }),
     }),
     ThreadReview: createNativeStackScreen({
-      screen: ReviewSheet,
+      screen: ThreadReviewBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/review`,
       options: pageRoute(),
     }),
@@ -809,12 +820,12 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: sheetRoute({ detent: 0.55, android: "fullScreen" }),
     }),
     ThreadFiles: createNativeStackScreen({
-      screen: ThreadFilesTreeScreen,
+      screen: ThreadFilesBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/files`,
       options: pageRoute(),
     }),
     ThreadFile: createNativeStackScreen({
-      screen: ThreadFileScreen,
+      screen: ThreadFileBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/files/${FILE_PATH_LINK_PARAM}`,
       options: pageRoute(),
     }),

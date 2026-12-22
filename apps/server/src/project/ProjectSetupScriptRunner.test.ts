@@ -21,6 +21,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
@@ -150,6 +151,7 @@ const makeHarness = Effect.fn(function* (options: {
     Effect.provide(
       Layer.mergeAll(
         Layer.succeedContext(nodeContext),
+        layerUnbound,
         ProcessRunner.layer.pipe(Layer.provide(Layer.succeedContext(nodeContext))),
         Layer.succeed(SpawnExecutableResolution, (command) => command),
       ),

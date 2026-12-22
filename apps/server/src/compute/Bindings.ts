@@ -1,0 +1,534 @@
+import type {
+  ChatAttachment,
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeBindInput,
+  ComputeDigest,
+  ComputeFailure,
+  ComputeOperationId,
+  ComputeReplaceInput,
+  ComputeSnapshotManifest,
+  ComputeThreadInput,
+  ComputeUnbindInput,
+  ComputeWorkspace,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+
+import { releaseThread } from "./Accounting.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { ComputeService } from "./ComputeService.ts";
+import {
+  failure,
+  newReceipt,
+  openThread,
+  publicResult,
+  readBinding,
+  replay,
+  required,
+  sameTarget,
+  ownGrants,
+  sandboxScope,
+  type Store,
+  updateReceipt,
+  written,
+} from "./Core.ts";
+import type { jobs } from "./Jobs.ts";
+import { readEnded } from "./Ended.ts";
+import { connectionOf } from "./Placement.ts";
+import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
+import {
+  checkBound,
+  isGone,
+  matchesWorkspace,
+  verifyAccess,
+  workspaceAccess,
+  workspaceId,
+} from "./WorkspaceAccess.ts";
+
+/** The first bind of a child, to its parent's files. Only the server starts one. */
+type StartFromParent = Omit<ComputeBindInput, "source"> & {
+  readonly parentSnapshot: ComputeDigest;
+};
+type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent;
+
+type Preparing = {
+  readonly next: ComputeBinding;
+  /** The revision the thread keeps until `next` is published. */
+  readonly revision: number;
+  readonly authority: ComputeAuthority;
+  readonly receipt: ComputeReceipt;
+  readonly snapshot: ComputeSnapshotManifest | null;
+  /** The thread worked in a sandbox that has ended. */
+  readonly after: ComputeBindingStatus | null;
+};
+
+/** The thread keeps its branch in another sandbox, without the work of this one. */
+const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
+  work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
+
+/** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
+export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
+  store: Store,
+  { binding, savedAtMs }: ComputeBindingStatus,
+) {
+  if (!binding?.snapshotDigest) return null;
+  const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
+  const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
+  return atMs === undefined ? null : { atMs, refsLeft: snapshot?.refsLeft };
+});
+
+/**
+ * Ends a bind or move that was never published. A move goes back to the binding it started from,
+ * at the same revision, so the jobs, terminals and previews there still belong to it.
+ */
+export const abandon = Effect.fn("ComputeController.abandon")(function* (
+  store: Store,
+  id: ComputeOperationId,
+  error: ComputeFailure,
+) {
+  const receipt = (yield* required(yield* store.operations.get(id), "idempotency")).value;
+  if (receipt.state !== "reserved" || !receipt.binding || !receipt.threadId) return;
+  const { row, status } = yield* readBinding(store, receipt.threadId);
+  const { binding } = status;
+  if (row && binding && status.revision === receipt.binding.revision) {
+    if (binding.state === "replacing")
+      yield* written(yield* store.bindings.replace(receipt.binding, row.version));
+    if (binding.state === "preparing")
+      yield* written(
+        yield* store.bindings.replace(
+          {
+            ...status,
+            binding: receipt.ownMove ? null : { ...binding, state: "blocked", failure: error },
+          },
+          row.version,
+        ),
+      );
+  }
+  yield* updateReceipt(store, id, { state: "failed", failure: error });
+});
+
+export function bindings(
+  ports: ControllerPorts,
+  notRunning: ReturnType<typeof jobs>["notRunning"],
+) {
+  const { store, policy } = ports;
+  const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
+  const onBindingChange = (listener: (threadId: ThreadId) => Effect.Effect<void>) =>
+    Effect.acquireRelease(
+      Effect.sync(() => listeners.add(listener)),
+      () => Effect.sync(() => listeners.delete(listener)),
+    ).pipe(Effect.asVoid);
+  // Also after a failed change: listeners read the state themselves, and missing one would leave
+  // a bound thread with pages of this host.
+  const announce = (threadId: ThreadId) =>
+    Effect.ensuring(
+      Effect.suspend(() =>
+        Effect.forEach([...listeners], (listener) => listener(threadId), { discard: true }),
+      ),
+    );
+  const bound = Effect.fn("ComputeService.bound")(function* (threadId: ThreadId) {
+    return (yield* readBinding(store, threadId)).status.binding !== null;
+  }, publicResult);
+  const working = Effect.fn("ComputeService.working")(function* (threadId: ThreadId) {
+    if (!(yield* bound(threadId))) return false;
+    const jobs = yield* store.jobs.forThread(threadId);
+    return jobs.length > 0 || (yield* store.runs.active(threadId)) !== null;
+  }, publicResult);
+  const binding = Effect.fn("ComputeService.binding")(function* (
+    actor: ComputeActor,
+    { threadId }: ComputeThreadInput,
+  ) {
+    const { status } = yield* readBinding(store, threadId);
+    const holds = (yield* store.holds.forThread(threadId)).map((row) => row.value);
+    // Clients and schedules ask this for every thread, also for one that isn't sent yet or whose
+    // parent is gone. The answer must not depend on compute rights the thread never had.
+    if (!status.binding && !holds.length) {
+      if (actor.kind === "client") yield* ports.verifyClient(actor);
+      return status;
+    }
+    yield* policy.resolve(actor, threadId);
+    const place = status.binding?.target;
+    const target = place && (yield* store.targets.get(place.targetId))?.value;
+    const now = yield* Clock.currentTimeMillis;
+    const connection = place && connectionOf(target, place, now);
+    const ended =
+      place && connection === "stopped" ? yield* readEnded(store, threadId, place, target) : null;
+    const saved = yield* lastSave(store, status);
+    // T3 stops a sandbox only once everything in it is saved.
+    const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
+    const changedSinceSave =
+      place !== undefined &&
+      (Boolean(saved?.refsLeft) ||
+        (!complete &&
+          ((yield* store.runs.active(threadId)) !== null ||
+            (yield* store.lastEnded(place.targetId)) > (saved?.atMs ?? 0))));
+    const sharedWith = (place ? yield* store.bindings.forTarget(place.targetId) : []).flatMap(
+      ({ value }) =>
+        value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
+    );
+    const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
+    return {
+      ...status,
+      ...(connection && { connection }),
+      ...ended,
+      ...(saved && { savedAtMs: saved.atMs }),
+      ...(changedSinceSave && { changedSinceSave }),
+      ...(sharedWith.length && { sharedWith }),
+      ...(target && { targetName: target.name }),
+      ...(adapter && { adapterName: adapter.name }),
+      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
+      ...(holds.length && { holds }),
+    };
+  }, publicResult);
+
+  const authority = (actor: ComputeActor, { threadId }: ComputeThreadInput) =>
+    policy.resolve(actor, threadId);
+  const authorized = Effect.fn("ComputeService.authorized")(function* (
+    actor: ComputeActor,
+    input: ComputeThreadInput,
+  ) {
+    const { grants } = yield* authority(actor, input);
+    const { binding } = (yield* readBinding(store, input.threadId)).status;
+    return ownGrants(grants, binding?.target).map((g) => g.scope);
+  }, publicResult);
+
+  const session = Effect.fn("ComputeService.session")(function* (
+    actor: ComputeActor,
+    { threadId, userInstructions }: Parameters<ComputeService["Service"]["session"]>[1],
+  ) {
+    const { status } = yield* readBinding(store, threadId);
+    if (!status.binding) return null;
+    const authority = yield* policy.resolve(actor, threadId);
+    yield* openThread(store, threadId);
+    const current = yield* checkBound(ports, authority, status.revision);
+    yield* refresh(ports, authority, current.target);
+    yield* awaitConnection(ports, authority, current.target);
+    yield* verifyAccess(ports, authority, current.target);
+    const access = workspaceAccess(ports, actor, authority, current, "bind");
+    const context = yield* ports.workspaces.context(access, current, userInstructions);
+    const live = yield* policy.resolve(actor, threadId);
+    yield* checkBound(ports, live, status.revision);
+    if (
+      live.policyRevision !== authority.policyRevision ||
+      context.skillDigest !== current.skillDigest
+    )
+      return yield* failure("stale_binding", "policy");
+    // After a restart, nothing has asked yet whether the thread's jobs still run.
+    yield* notRunning(yield* store.jobs.forThread(threadId));
+    const endedJobs = (yield* store.jobs.cutOff(threadId)).flatMap(({ value }) =>
+      value.exit
+        ? [{ jobId: value.jobId, kind: value.kind, endedAtMs: value.exit.confirmedAtMs }]
+        : [],
+    );
+    const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
+    const inherited =
+      workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
+    const { continued } = status;
+    const lastRun = continued && (yield* store.runs.latest(threadId))?.value;
+    const { mayAsk, machines } = yield* policy.machines(live);
+    const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
+    const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
+    return {
+      ...(sandbox && { sandboxName: sandbox.name }),
+      ...(host && { hostName: host.name }),
+      machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      ...(inherited && inherited.entries.length && { parentChanges: true }),
+      ...(endedJobs.length && { endedJobs }),
+      ...(continued && (lastRun?.startedAtMs ?? 0) < continued.atMs && { continued }),
+      binding: { ...current, policyRevision: live.policyRevision },
+      grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
+        grantId,
+        revision,
+        scope,
+      })),
+      instructions: context.instructions,
+      skillIndex: context.skillIndex,
+    };
+  }, publicResult);
+
+  const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
+    const { work } = (yield* readBinding(store, threadId)).status;
+    return {
+      machine: yield* policy.thisMachine,
+      ...(work && work.branchState !== "none" && { branch: work.branch }),
+    };
+  }, publicResult);
+
+  const attach = Effect.fn("ComputeService.attach")(function* (
+    actor: ComputeActor,
+    { threadId, attachment }: ComputeThreadInput & { readonly attachment: ChatAttachment },
+  ) {
+    const { status } = yield* readBinding(store, threadId);
+    const authority = yield* policy.resolve(actor, threadId);
+    const current = yield* checkBound(ports, authority, status.revision);
+    const access = workspaceAccess(ports, actor, authority, current, "bind");
+    yield* ports.workspaces.attach(access, attachment);
+  }, publicResult);
+
+  const prepare = Effect.fn("ComputeController.prepare")(function* (
+    actor: ComputeActor,
+    input: AnyBind,
+    receipt: ComputeReceipt,
+  ) {
+    const { threadId, target } = input;
+    const authority = yield* policy.resolve(actor, threadId);
+    const scope = sandboxScope(authority, target, "bind");
+    if (!scope) return yield* failure("denied", "grant");
+    const previous = yield* replay(store, receipt);
+    if (previous?.binding) return { replayed: previous.binding } as const;
+    yield* openThread(store, threadId);
+    const replace = "snapshotDigest" in input;
+    const { status, row } = yield* readBinding(
+      store,
+      threadId,
+      replace ? input.bindingRevision : input.expectedRevision,
+    );
+    const prior = status.binding;
+    const over = prior !== null && (yield* isGone(store, prior));
+    let snapshot: ComputeSnapshotManifest | null = null;
+    const digest = replace
+      ? input.snapshotDigest
+      : "parentSnapshot" in input
+        ? input.parentSnapshot
+        : null;
+    if (digest) {
+      snapshot = (yield* required(yield* store.snapshots.get(digest), "digest")).value;
+      // The folder can have another path there. Entries name it by its place in the list.
+      if (snapshot.bases.length !== scope.roots.length)
+        return yield* failure("snapshot_mismatch", "roots");
+    }
+    if (replace) {
+      if (
+        !prior ||
+        (prior.state !== "bound" && prior.state !== "blocked") ||
+        sameTarget(prior.target, target)
+      )
+        return yield* failure("stale_binding", "workspace");
+      // The right to the old sandbox ended with it.
+      if (!over && !sandboxScope(authority, prior.target, "replace"))
+        return yield* failure("denied", "grant");
+      // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
+      if (prior.snapshotDigest !== input.snapshotDigest)
+        return yield* failure("snapshot_mismatch", "digest");
+      if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
+        return yield* failure("approval_required", "recovery_gap");
+    } else if (
+      prior &&
+      (prior.snapshotDigest ||
+        (!over && (prior.state !== "blocked" || !sameTarget(prior.target, target))))
+    ) {
+      return yield* failure("busy", "workspace");
+    }
+    const checked = yield* verifyAccess(
+      ports,
+      authority,
+      target,
+      "holdId" in input ? input.holdId : undefined,
+    );
+    const revision = status.revision + 1;
+    const next: ComputeBinding = {
+      threadId,
+      revision,
+      state: "preparing",
+      target,
+      provider: checked.target.provider,
+      environmentId: checked.target.environmentId,
+      workspaceId: workspaceId(),
+      roots: scope.roots,
+      policyRevision: authority.policyRevision,
+      snapshotDigest: snapshot?.digest ?? null,
+      skillDigest: null,
+    };
+    const pending: ComputeBindingStatus =
+      prior && (replace || over)
+        ? { ...status, binding: { ...prior, state: "replacing" } }
+        : { ...carried(status), threadId, revision, binding: next };
+    yield* written(
+      row
+        ? yield* store.bindings.replace(pending, row.version)
+        : yield* store.bindings.insert(pending),
+    );
+    yield* written(
+      yield* store.operations.insert({
+        ...receipt,
+        target,
+        binding: replace || over ? status : pending,
+        ...(actor.kind === "thread" && prior === null ? { ownMove: true } : {}),
+      }),
+    );
+    return {
+      preparing: {
+        next,
+        revision: pending.revision,
+        authority,
+        receipt,
+        snapshot,
+        after:
+          prior && over && (yield* store.workspaces.get(prior.workspaceId)) !== null
+            ? status
+            : null,
+      },
+    } satisfies { preparing: Preparing };
+  });
+
+  const publish = Effect.fn("ComputeController.publish")(function* (
+    actor: ComputeActor,
+    state: Preparing,
+    workspace: ComputeWorkspace,
+    skillDigest: string | null,
+  ) {
+    const { next, revision, authority, receipt, snapshot, after } = state;
+    const live = yield* policy.resolve(actor, next.threadId);
+    yield* openThread(store, next.threadId);
+    const { row, status } = yield* readBinding(store, next.threadId, revision);
+    if (
+      !row ||
+      !status.binding ||
+      (status.binding.state !== "preparing" && status.binding.state !== "replacing")
+    )
+      return yield* failure("stale_binding", "workspace");
+    if (
+      live.policyRevision !== authority.policyRevision ||
+      !sandboxScope(live, next.target, "bind")
+    )
+      return yield* failure("denied", "grant");
+    yield* verifyAccess(ports, live, next.target);
+    const saved = snapshot && after ? yield* lastSave(store, after) : null;
+    const from = saved ? { savedAtMs: saved.atMs } : {};
+    const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
+    const continued = after && {
+      ...from,
+      atMs: yield* Clock.currentTimeMillis,
+      ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
+      ...(refsLeft && { refsLeft }),
+    };
+    const result: ComputeBindingStatus = {
+      ...(snapshot && status.work ? { work: status.work } : carried(status)),
+      ...from,
+      ...(continued && { continued }),
+      threadId: next.threadId,
+      revision: next.revision,
+      binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },
+    };
+    yield* written(yield* store.workspaces.insert(workspace));
+    yield* written(yield* store.bindings.replace(result, row.version));
+    yield* updateReceipt(store, receipt.operationId, { state: "succeeded", binding: result });
+    return result;
+  });
+
+  const bindOrReplace = Effect.fn("ComputeController.bindOrReplace")(function* (
+    actor: ComputeActor,
+    input: AnyBind,
+  ) {
+    const initial = yield* policy.resolve(actor, input.threadId);
+    const receipt = yield* newReceipt(
+      initial.namespace,
+      "snapshotDigest" in input ? "replace" : "bind",
+      input,
+    );
+    if (!(yield* replay(store, receipt))) yield* refresh(ports, initial);
+    return yield* Effect.acquireUseRelease(
+      store.transaction(prepare(actor, input, receipt)).pipe(announce(input.threadId)),
+      Effect.fnUntraced(function* (result) {
+        if ("replayed" in result) return result.replayed;
+        const state = result.preparing;
+        const { authority, next, revision, snapshot } = state;
+        // The worker hears of the new revision only once it is published. It refuses older ones
+        // from then on, and after a failed move the thread is still at the old one.
+        const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
+        const workspace =
+          "source" in input
+            ? yield* ports.workspaces.prepare(access, input.source)
+            : snapshot
+              ? yield* ports.workspaces.restore(access, snapshot)
+              : yield* failure("snapshot_mismatch", "digest");
+        if (
+          !matchesWorkspace(next, workspace) ||
+          (snapshot && snapshot.digest !== workspace.snapshotDigest)
+        )
+          return yield* failure("snapshot_mismatch", "workspace");
+        const context = yield* ports.workspaces.context(access, next);
+        const { parentSnapshot } = "parentSnapshot" in input ? input : workspace;
+        const filled = { ...workspace, ...(parentSnapshot && { parentSnapshot }) };
+        return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
+      }, publicResult),
+      (result, exit) => {
+        if ("replayed" in result || Exit.isSuccess(exit)) return Effect.void;
+        const error = Option.getOrElse(Exit.findErrorOption(exit), () =>
+          failure("unavailable", "workspace"),
+        );
+        return store.transaction(abandon(store, receipt.operationId, error));
+      },
+    );
+  }, publicResult);
+
+  const leave = Effect.fn("ComputeController.leave")(function* (
+    actor: ComputeActor,
+    input: ComputeUnbindInput,
+  ) {
+    const { threadId, bindingRevision } = input;
+    const authority = yield* policy.resolve(actor, threadId);
+    const receipt = yield* newReceipt(authority.namespace, "unbind", input);
+    // The person decides to leave. Only work that is known to run asks them to stop it first.
+    const over = yield* notRunning(yield* store.jobs.forThread(threadId));
+    return yield* store
+      .transaction(
+        Effect.gen(function* () {
+          const old = yield* replay(store, receipt);
+          if (old?.binding) return old.binding;
+          const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+          if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
+          if (
+            (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
+            (yield* store.operations.pending()).some(
+              (op) =>
+                !op.value.peerSession &&
+                op.value.threadId === threadId &&
+                !op.value.jobId &&
+                op.value.state !== "unknown" &&
+                (op.value.verb === "dispatch" || op.value.verb === "offload"),
+            )
+          )
+            return yield* failure("busy", "job");
+          yield* releaseThread(store, threadId);
+          const result: ComputeBindingStatus = {
+            ...carried(status),
+            threadId,
+            revision: bindingRevision + 1,
+            binding: null,
+          };
+          yield* written(yield* store.bindings.replace(result, row.version));
+          yield* written(
+            yield* store.operations.insert({ ...receipt, state: "succeeded", binding: result }),
+          );
+          return result;
+        }),
+      )
+      .pipe(announce(threadId));
+  }, publicResult);
+
+  const unbind = (actor: ComputeActor, input: ComputeUnbindInput) =>
+    actor.kind === "client" ? leave(actor, input) : Effect.fail(failure("denied", "permission"));
+
+  return {
+    bound,
+    working,
+    onBindingChange,
+    binding,
+    authority,
+    authorized,
+    session,
+    returned,
+    attach,
+    bind: bindOrReplace,
+    startFromParent: bindOrReplace,
+    replace: bindOrReplace,
+    leave,
+    unbind,
+  };
+}

@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  ComputeStartPlace,
   isListedAppThread,
   ModelSelection,
   NonNegativeInt,
@@ -206,6 +207,8 @@ const ThreadLaunchResult = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
   runId: Schema.NullOr(RunId),
+  place: Schema.optional(ComputeStartPlace),
+  placeReason: Schema.optional(Schema.String),
 });
 
 const toolFailureDetail = (result: typeof ToolResult.Type) => {
@@ -1152,6 +1155,10 @@ const threadStartCommand = Command.make("start", {
     Flag.withDescription("Branch name for the new worktree."),
     Flag.optional,
   ),
+  place: Flag.Literals("place", ComputeStartPlace.literals).pipe(
+    Flag.withDescription("Run in a sandbox or on this machine. Defaults to the server's setting."),
+    Flag.optional,
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1181,9 +1188,12 @@ const threadStartCommand = Command.make("start", {
               ...output,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(modelSelection === undefined ? {} : { modelSelection }),
+              ...Option.match(flags.place, { onNone: () => ({}), onSome: (place) => ({ place }) }),
             },
             ThreadLaunchResult,
           );
+          if (launched.placeReason && !flags.json)
+            yield* Console.error(`Runs on this machine: ${launched.placeReason}`);
           if (flags.wait && launched.runId !== null) {
             if (!flags.json) yield* Console.error(`Thread ${launched.threadId}`);
             return yield* finishRun(tools, {

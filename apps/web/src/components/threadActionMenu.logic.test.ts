@@ -204,6 +204,29 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
+it.each([buildThreadActionMenuItems, buildSidebarThreadMenuItems])(
+  "says why a sandboxed thread cannot leave with this machine's folder",
+  (build) => {
+    const items = build({
+      ...baseState,
+      confirmsDelete: true,
+      sandboxed: true,
+      canMoveWorkspace: true,
+      canTurnIntoProject: true,
+      canContinueElsewhere: true,
+    });
+    const blocked = items
+      .flatMap((item) => [item, ...(item.children ?? [])])
+      .filter((item) => item.detail === "Not from a sandbox");
+    expect(blocked.map((item) => item.id).sort()).toEqual([
+      "continue-elsewhere",
+      "move-workspace",
+      "turn-into-project",
+    ]);
+    expect(blocked.every((item) => item.disabled)).toBe(true);
+  },
+);
+
 describe("buildSidebarThreadMenuItems", () => {
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({

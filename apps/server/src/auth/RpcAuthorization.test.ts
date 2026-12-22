@@ -1,4 +1,6 @@
 import {
+  AuthComputeAdminScope,
+  AuthStandardClientScopes,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -46,6 +48,34 @@ import {
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 
 describe("RPC authorization scopes", () => {
+  it("requires both the administrative grant and every delegated compute privilege", () => {
+    const raw = {
+      clientRequestId: "grant",
+      threadId: "primary",
+      expiresAtMs: 1000,
+      scope: {
+        kind: "raw",
+        environmentId: "peer",
+        roots: ["/project"],
+        operations: ["read", "exec"],
+      },
+    };
+    expect(clientRpcRequiredScopes(WS_METHODS.computeGrant, raw)).toEqual([
+      AuthComputeAdminScope,
+      AuthAccessWriteScope,
+      AuthFilesystemReadScope,
+      AuthTerminalOperateScope,
+    ]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.computeDispatch, {
+        clientRequestId: "op",
+        bindingRevision: 1,
+        threadId: "primary",
+        operation: { kind: "git", cwd: "/project", args: ["status"] },
+      }),
+    ).toEqual([AuthOrchestrationReadScope, AuthSourceControlWriteScope, AuthTerminalOperateScope]);
+  });
+
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
@@ -161,6 +191,30 @@ it("requires operate permission for tool updates even alongside a read-only chec
 });
 
 describe("RPC scope middleware", () => {
+  it.effect("refuses admin inventory to an ordinary paired client before reading any targets", () =>
+    Effect.gen(function* () {
+      const inventory = WS_METHODS.computeSubscribeInventory;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof inventory> =>
+            tag !== inventory,
+        ),
+      );
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(inventory, () => Effect.die("inventory handler must not run")),
+            RpcAuthorization.layer(AuthStandardClientScopes),
+          ),
+        ),
+      );
+      expect(yield* client[inventory]({}).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthComputeAdminScope,
+      });
+    }),
+  );
+
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

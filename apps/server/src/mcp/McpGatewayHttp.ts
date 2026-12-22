@@ -23,7 +23,9 @@ import { requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
+import { isComputeBound } from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import { makeBoundary } from "./ComputeTools.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 import * as McpSignInNotices from "./McpSignInNotices.ts";
 
@@ -88,6 +90,7 @@ const isHandshake = (body: Uint8Array) => {
 };
 
 const makeHandler = Effect.gen(function* () {
+  const computeBoundary = yield* makeBoundary;
   const settings = yield* ServerSettings.ServerSettingsService;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const gateway = yield* McpGateway.McpGateway;
@@ -145,6 +148,11 @@ const makeHandler = Effect.gen(function* () {
         },
       );
     }
+    const allowedInSession = computeBoundary(scope.thread).pipe(
+      Effect.map(({ compute }) => !isComputeBound(compute) && compute !== "restricted"),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!(yield* allowedInSession)) return HttpServerResponse.empty({ status: 403 });
     const route = yield* gateway.upstream(scope, name);
     const allowed =
       route !== undefined && (yield* stillAllowed(scope.thread.threadId, route.upstream));
@@ -228,6 +236,7 @@ const makeHandler = Effect.gen(function* () {
       return (
         current?.thread.providerSessionId === scope.thread.providerSessionId &&
         current.thread.threadId === scope.thread.threadId &&
+        (yield* allowedInSession) &&
         (yield* route.active) &&
         (yield* stillAllowed(scope.thread.threadId, upstream))
       );

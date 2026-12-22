@@ -12,6 +12,7 @@ import {
   readAloudFeedScrolled,
   registerReadAloudFeed,
 } from "../read-aloud/readAloudFollow";
+import { SandboxStartCard } from "./sandbox-start-card";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
@@ -58,6 +59,7 @@ import {
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
 import { LinkRequestCard } from "./LinkRequestCard";
+import { MachineRequestCard } from "./MachineRequestCard";
 import { ReviewNoteCard, ReviewReplyCard } from "./ReviewNoteCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
@@ -304,6 +306,7 @@ import {
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
   isLinkRequestActivityGroup,
+  isMachineRequestActivityGroup,
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isSecretRequestActivityGroup,
@@ -2615,6 +2618,16 @@ function renderFeedEntry(
     );
   }
 
+  if (entry.type === "activity-group" && isMachineRequestActivityGroup(entry)) {
+    return (
+      <MachineRequestCard
+        environmentId={props.environmentId}
+        projectedItem={entry.activities[0]!.projectedItem}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
   if (entry.type === "activity-group" && isLinkRequestActivityGroup(entry)) {
     return (
       <LinkRequestCard
@@ -3980,10 +3993,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     // Safari would open the phone's own localhost, so these open on the device by default.
     const deviceUrl = deviceLoopbackUrl(href);
     if (deviceUrl) {
-      openLocalPreview(
-        { environmentId: String(props.environmentId), threadId: String(props.threadId) },
-        deviceUrl,
-      );
+      openLocalPreview({ environmentId: props.environmentId, threadId: props.threadId }, deviceUrl);
       return;
     }
     if (parseMessageThreadLink(href)) {
@@ -4184,7 +4194,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-on-device") {
           markdownLinkRequest.current?.abort();
           openLocalPreview(
-            { environmentId: String(props.environmentId), threadId: String(props.threadId) },
+            { environmentId: props.environmentId, threadId: props.threadId },
             deviceUrl,
           );
         } else if (actionId === "copy-link") {
@@ -4534,11 +4544,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       expandedTurnIds: new Set(current.expandedTurnIds).add(jumpRunId),
     }));
   }
+  const sandboxStart = props.worktreeSetup?.snapshot.sandbox;
   const setupAnchorIndex = resolveWorktreeSetupAnchorIndex(
     presentedFeed,
-    props.worktreeSetup && worktreeSetupHandedOff(props.worktreeSetup)
-      ? props.worktreeSetup.snapshot
-      : null,
+    props.worktreeSetup?.snapshot ?? null,
+    !!props.worktreeSetup && worktreeSetupHandedOff(props.worktreeSetup),
   );
   // As on web, setup still running after the agent took the turn rides on the live Working row.
   const setupFoldRowId =
@@ -5419,7 +5429,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               workspaceRoot: props.workspaceRoot,
               workflowOpening,
             })}
-            {props.worktreeSetup && info.index === setupAnchorIndex ? (
+            {sandboxStart && props.worktreeSetup && info.index === setupAnchorIndex ? (
+              <SandboxStartCard
+                key={props.threadId}
+                {...props.worktreeSetup}
+                sandbox={sandboxStart}
+              />
+            ) : props.worktreeSetup && info.index === setupAnchorIndex ? (
               <WorktreeSetupCard
                 key={props.threadId}
                 {...props.worktreeSetup}
@@ -5561,7 +5577,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               ListHeaderComponent={
                 <>
                   {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
-                  {setupAnchorIndex < 0 && props.worktreeSetup ? (
+                  {setupAnchorIndex < 0 && props.worktreeSetup && sandboxStart ? (
+                    <SandboxStartCard
+                      key={props.threadId}
+                      {...props.worktreeSetup}
+                      sandbox={sandboxStart}
+                    />
+                  ) : setupAnchorIndex < 0 && props.worktreeSetup ? (
                     <WorktreeSetupCard
                       key={props.threadId}
                       {...props.worktreeSetup}

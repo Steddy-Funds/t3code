@@ -1,4 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -18,6 +19,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useThreadSandboxed } from "../../state/compute";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -46,6 +48,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
   const [error, setError] = useState<string | null>(null);
   // A message in the outbox exists only on this device, and a moved thread refuses it.
   const outboxWaiting = useQueuedThreadKeys().has(scopedThreadKey(environmentId, threadId));
+  const sandboxed = useThreadSandboxed({ environmentId, threadId });
   const close = () => navigation.goBack();
 
   const choose = async (target: EnvironmentId, projectId?: ProjectId) => {
@@ -67,7 +70,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     setError(failure instanceof Error ? failure.message : gt`Could not move the thread.`);
   };
 
-  const options = targets.data?.options ?? [];
+  const options = sandboxed ? [] : (targets.data?.options ?? []);
   const chosen = options.find((option) => option.environmentId === picked);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
@@ -85,17 +88,21 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
       <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
-        <T>
-          The thread moves with its conversation and its code, including commits you have not pushed
-          and uncommitted changes. This copy becomes read-only.
-        </T>
+        {sandboxed ? (
+          m(RETURN_FROM_SANDBOX_FIRST)
+        ) : (
+          <T>
+            The thread moves with its conversation and its code, including commits you have not
+            pushed and uncommitted changes. This copy becomes read-only.
+          </T>
+        )}
       </Text>
       {outboxWaiting ? (
         <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
           <T>A message is still waiting to send from this device. Send or discard it first.</T>
         </Text>
       ) : null}
-      {targets.data === null ? (
+      {sandboxed ? null : targets.data === null ? (
         <Text className="pt-4 text-sm text-foreground-muted">
           {targets.error ?? gt`Asking linked machines…`}
         </Text>

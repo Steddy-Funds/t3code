@@ -4,6 +4,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
@@ -12,6 +13,7 @@ import { getMessages, msg } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 
 import { appAtomRegistry } from "../../state/atom-registry";
+import { confirmThreadSandboxed } from "../../state/compute";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
@@ -35,6 +37,11 @@ export async function turnThreadIntoProject(thread: EnvironmentThreadShell): Pro
   const title = m(msg("Could not turn thread into a project"));
   if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) {
     Dialog.alert(title, m(msg("This connection cannot change threads.")));
+    return;
+  }
+  const threadRef = { environmentId: thread.environmentId, threadId: thread.id };
+  if (await confirmThreadSandboxed(threadRef).catch(() => false)) {
+    Dialog.alert(title, m(RETURN_FROM_SANDBOX_FIRST));
     return;
   }
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

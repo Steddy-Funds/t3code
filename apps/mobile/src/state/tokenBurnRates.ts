@@ -1,6 +1,6 @@
 import { createTokenBurnRateAtoms } from "@t3tools/client-runtime/state/tokenBurnRates";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
@@ -45,4 +45,17 @@ export function useScopeBurnRate(environmentId: EnvironmentId | null): number {
 /** Tokens per minute across one machine's threads; 0 when idle. */
 export function useEnvironmentBurnRate(environmentId: EnvironmentId): number {
   return useAtomValue(tokenBurnRates.environmentRateAtom(environmentId));
+}
+
+/** Tokens per minute across these threads alone; 0 when idle. */
+export function useThreadsBurnRate(
+  environmentId: EnvironmentId,
+  threadIds: ReadonlyArray<ThreadId>,
+): number {
+  return useAtomValue(tokenBurnRates.ownRatesAtom, (rates) =>
+    threadIds.reduce(
+      (total, threadId) => total + (rates.get(threadKey({ environmentId, threadId })) ?? 0),
+      0,
+    ),
+  );
 }

@@ -3,7 +3,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { msg, mSource, type M } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { isPreviewAvailableFor } from "../browser/previewRuntime";
+import { isPreviewAvailableFor, SANDBOX_BROWSER_HINT } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
@@ -31,6 +31,7 @@ import {
   buildSidebarProjectSnapshots,
   resolveSidebarProjectScopeKeys,
 } from "../sidebarProjectGrouping";
+import { readThreadSandboxed } from "../state/compute";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -202,12 +203,17 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         if (!threadRef || (!canOperatePreview(threadRef.environmentId) && !readPreviewOpen())) {
           return;
         }
-        if (!isPreviewAvailableFor(threadRef.environmentId)) {
+        if (!isPreviewAvailableFor(threadRef)) {
+          const sandboxed = readThreadSandboxed(threadRef);
           toastManager.add(
             stackedThreadToast({
               type: "info",
-              title: m(msg("Preview is desktop-only")),
-              description: m(msg("Open T3 Code in the desktop app to use the in-app preview.")),
+              title: m(sandboxed ? msg("Unable to open browser") : msg("Preview is desktop-only")),
+              description: m(
+                sandboxed
+                  ? SANDBOX_BROWSER_HINT
+                  : msg("Open T3 Code in the desktop app to use the in-app preview."),
+              ),
             }),
           );
           return;

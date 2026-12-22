@@ -15,6 +15,7 @@ import {
 import { useCapableMachines } from "./capableMachines";
 import { ClusterTotal } from "./crossMachine/ClusterTotal";
 import { CrossMachineList } from "./crossMachine/CrossMachineList";
+import { FleetSandboxDialog } from "./crossMachine/FleetSandboxDialog";
 
 /** CPU and memory over all of them, then every machine that reports resources and the sandboxes. */
 export function CrossMachineView() {
@@ -47,6 +48,7 @@ export function CrossMachineView() {
     <>
       <ClusterTotal />
       <CrossMachineList />
+      <FleetSandboxDialog />
     </>
   );
 }

@@ -9,10 +9,12 @@ import {
   NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  EventId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -25,6 +27,9 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { runOf, sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -285,6 +290,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         const realEventSink = yield* EventSink.EventSinkV2;
         const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
         const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -404,6 +410,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const realEventSink = yield* EventSink.EventSinkV2;
       const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
       const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,
@@ -494,6 +501,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const realEventSink = yield* EventSink.EventSinkV2;
       const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
       const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,
@@ -599,6 +607,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const realEventSink = yield* EventSink.EventSinkV2;
       const commits = yield* Ref.make(0);
       const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,
@@ -639,6 +648,229 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         DateTime.formatIso(cancelledAt),
       );
     }),
+  );
+
+  it.effect.each(["side-chat", "sandbox", "unstarted sandbox", "just moved"])(
+    "completes a %s run, reading this server's files only if the run changed them",
+    (kind) =>
+      Effect.gen(function* () {
+        const bound = kind !== "side-chat";
+        const attemptId = RunAttemptId.make(`attempt:checkpoint-capture-${kind}`);
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const parentThreadId = ThreadId.make("thread:checkpoint-capture-parent");
+        const sideChatThreadId = ThreadId.make(`thread:checkpoint-capture-${kind}`);
+        const sideChatRunId = RunId.make(`run:checkpoint-capture-${kind}`);
+        const sideChatScopeId = CheckpointScopeId.make(`scope:checkpoint-capture-${kind}`);
+        const sideChatRootNodeId = NodeId.make(`node:checkpoint-capture-${kind}-root`);
+        const sideChatProviderThreadId = ProviderThreadId.make(
+          `provider-thread:checkpoint-capture-${kind}`,
+        );
+        const event = { threadId: sideChatThreadId, occurredAt: now };
+        const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+          {
+            ...event,
+            id: EventId.make(`event:checkpoint-capture-${kind}:thread`),
+            type: "thread.created",
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: sideChatThreadId,
+              projectId,
+              title: "Side chat",
+              providerInstanceId,
+              modelSelection,
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: "/repo",
+              activeProviderThreadId: null,
+              lineage:
+                kind === "side-chat"
+                  ? {
+                      parentThreadId,
+                      relationshipToParent: "fork",
+                      rootThreadId: parentThreadId,
+                      sideChat: true,
+                    }
+                  : {
+                      parentThreadId: null,
+                      relationshipToParent: null,
+                      rootThreadId: sideChatThreadId,
+                    },
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          },
+          {
+            ...event,
+            id: EventId.make(`event:checkpoint-capture-${kind}:provider-thread`),
+            type: "provider-thread.updated",
+            driver,
+            providerInstanceId,
+            payload: {
+              id: sideChatProviderThreadId,
+              driver,
+              providerInstanceId,
+              providerSessionId: null,
+              appThreadId: sideChatThreadId,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              lastRunOrdinal: 1,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            ...event,
+            id: EventId.make(`event:checkpoint-capture-${kind}:run`),
+            type: "run.updated",
+            runId: sideChatRunId,
+            payload: {
+              id: sideChatRunId,
+              threadId: sideChatThreadId,
+              ordinal: 1,
+              providerInstanceId,
+              modelSelection,
+              providerThreadId: sideChatProviderThreadId,
+              userMessageId: MessageId.make(`message:checkpoint-capture-${kind}`),
+              rootNodeId: sideChatRootNodeId,
+              activeAttemptId: attemptId,
+              status: "waiting",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+          {
+            ...event,
+            id: EventId.make(`event:checkpoint-capture-${kind}:node`),
+            type: "node.updated",
+            runId: sideChatRunId,
+            nodeId: sideChatRootNodeId,
+            payload: {
+              id: sideChatRootNodeId,
+              threadId: sideChatThreadId,
+              runId: sideChatRunId,
+              parentNodeId: null,
+              rootNodeId: sideChatRootNodeId,
+              kind: "root_turn",
+              status: "waiting",
+              countsForRun: true,
+              providerThreadId: sideChatProviderThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: null,
+              checkpointScopeId: sideChatScopeId,
+              startedAt: kind === "unstarted sandbox" ? null : now,
+              completedAt: null,
+            },
+          },
+          {
+            ...event,
+            id: EventId.make(`event:checkpoint-capture-${kind}:scope`),
+            type: "checkpoint-scope.created",
+            runId: sideChatRunId,
+            nodeId: sideChatRootNodeId,
+            payload: {
+              id: sideChatScopeId,
+              threadId: sideChatThreadId,
+              runId: sideChatRunId,
+              nodeId: sideChatRootNodeId,
+              parentScopeId: null,
+              providerThreadId: sideChatProviderThreadId,
+              kind: "root_run",
+              ordinalWithinParent: 0,
+              advancesAppRunCount: true,
+              cwd: "/repo",
+              createdAt: now,
+            },
+          },
+        ];
+        yield* Effect.forEach(events, (candidate) => projectionStore.apply(candidate));
+        const compute = yield* ComputeStore.make;
+        if (bound) yield* compute.bindings.insert(sandboxBinding(sideChatThreadId));
+        if (kind === "sandbox")
+          yield* compute.runs.insert(runOf(sideChatThreadId, { runId: sideChatRunId, attemptId }));
+        let filesRead = false;
+        const gitUnavailable = () => Effect.die("this folder is not a repository");
+        const saved = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
+        const layerCapture = Layer.fresh(CheckpointCaptureService.layer).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ComputeStore.ComputeStore, compute),
+              // A slow sandbox never holds up the run.
+              layerStub({
+                capture: (_, input) =>
+                  Ref.update(saved, (ids) => [...ids, input.threadId]).pipe(
+                    Effect.andThen(Effect.never),
+                  ),
+              }),
+              IdAllocator.layer,
+              Layer.fresh(CheckpointService.layer).pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    IdAllocator.layer,
+                    workspaceFoldersTestLayer({
+                      forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+                      submodules: () => Effect.succeed([]),
+                    }),
+                    checkpointStoreTestLayer({
+                      isGitRepository: () =>
+                        Effect.sync(() => {
+                          filesRead = true;
+                          return false;
+                        }),
+                      captureCheckpoint: gitUnavailable,
+                      hasCheckpointRef: gitUnavailable,
+                    }),
+                  ),
+                ),
+              ),
+              Layer.succeed(EventSink.EventSinkV2, {
+                ...(yield* EventSink.EventSinkV2),
+                commitCommand: (input) =>
+                  Effect.forEach(input.events, (committed) =>
+                    projectionStore.apply(committed),
+                  ).pipe(Effect.as({ committed: true } as never), Effect.orDie),
+              }),
+            ),
+          ),
+        );
+
+        yield* CheckpointCaptureService.CheckpointCaptureServiceV2.use((service) =>
+          service
+            .execute({
+              threadId: sideChatThreadId,
+              runId: sideChatRunId,
+              scopeId: sideChatScopeId,
+            })
+            .pipe(Effect.andThen(Effect.yieldNow)),
+        ).pipe(Effect.provide(layerCapture));
+        assert.deepEqual(yield* Ref.get(saved), bound ? [sideChatThreadId] : []);
+
+        const { checkpoints, runs } = yield* projectionStore.getThreadRecords(sideChatThreadId, [
+          "runs",
+          "checkpoints",
+        ]);
+        assert.equal(runs[0]?.status, "completed");
+        const checkpoint = checkpoints.find((candidate) => candidate.id === runs[0]?.checkpointId);
+        assert.equal(checkpoint?.status, "missing");
+        assert.equal(filesRead, kind === "just moved");
+      }),
   );
 
   // A thread on real Git checkouts: `folders` is what the project tracks, read at each turn.
@@ -725,6 +957,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         layerVcsProcess,
         layerCheckpointService,
         Layer.fresh(CheckpointCaptureService.layer).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,

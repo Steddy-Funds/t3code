@@ -1,6 +1,7 @@
 import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { changeThreadPromotion } from "./threadPromotion";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -22,6 +23,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useNavigation } from "@react-navigation/native";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { useOpenThreadSandboxed } from "../../state/compute";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import {
@@ -87,6 +89,10 @@ export function ThreadHeader(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
+  // Files, Git and editors act on this machine's checkout, not on the thread's sandbox.
+  const sandboxed = useOpenThreadSandboxed(
+    props.thread && !props.draft ? scopeThreadRef(environmentId, props.thread.id) : null,
+  );
   const triage = useThreadListActions();
   const [customFor, setCustomFor] = useState<string | null>(null);
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -237,7 +243,7 @@ export function ThreadHeader(props: {
     { id: "place", inline: true, items: placeItems },
     { id: "edit", inline: true, items: editItems },
   ].filter(({ items }) => items.length > 0);
-  if (props.hasThreadCwd) {
+  if (props.hasThreadCwd && !sandboxed) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
       icon: "folder",
@@ -247,7 +253,7 @@ export function ThreadHeader(props: {
       onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
     });
   }
-  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
+  if (props.cwd && !sandboxed && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
       accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
       icon: "desktopcomputer",
@@ -267,10 +273,11 @@ export function ThreadHeader(props: {
       },
     });
   }
+  const checkoutMenu = sandboxed ? null : gitMenu;
   const threadMenu =
-    gitMenu && props.activityMenu
-      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
-      : (gitMenu ?? props.activityMenu);
+    checkoutMenu && props.activityMenu
+      ? { ...checkoutMenu, items: [...props.activityMenu.items, ...checkoutMenu.items] }
+      : (checkoutMenu ?? props.activityMenu);
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
 
   const bar = (

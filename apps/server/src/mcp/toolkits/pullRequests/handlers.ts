@@ -34,6 +34,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
+import { ComputeStore } from "../../../compute/ComputeStore.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -447,6 +448,7 @@ const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
   const git = yield* GitManager.GitManager;
+  const { bindings } = yield* ComputeStore;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -746,6 +748,55 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
+  /** The only branch a thread in a sandbox has pull requests for. Undefined for any other thread. */
+  const sandboxBranch = Effect.fn("PullRequestsToolkit.sandboxBranch")(function* (
+    threadId: ThreadId,
+  ) {
+    const { compute } = yield* McpInvocationContext.McpInvocationContext;
+    if (!McpInvocationContext.isComputeBound(compute)) return undefined;
+    const work = yield* bindings.get(threadId).pipe(
+      Effect.map((row) => row?.value.work),
+      Effect.mapError((cause) => new PullRequestForgeError({ cause })),
+    );
+    if (work?.named) return work.branch;
+    return yield* new PullRequestForgeError({
+      local: "sandbox-branch",
+      detail:
+        "This thread's commits are still only in its sandbox. Commit there, then call push_compute_commits, then try again.",
+    });
+  });
+
+  /** The thread's pull request for its sandbox's branch. No other is within its reach. */
+  const locateOwn = Effect.fn("PullRequestsToolkit.locateOwn")(function* (
+    thread: OrchestrationV2ThreadShell,
+    branch: string,
+    input: ThreadPullRequestInput,
+  ) {
+    const repository = input.repository?.toLowerCase();
+    const links = threadPullRequestsOf(thread).filter(
+      (link) =>
+        link.source !== "stack-dismissed" &&
+        (link.snapshot === null || link.snapshot.headBranch === branch) &&
+        (input.number === undefined || link.number === input.number) &&
+        (repository === undefined || link.repository.toLowerCase() === repository),
+    );
+    for (const { host, repository, number, url, snapshot } of links.toReversed()) {
+      const ref: PullRequestRef = { projectId: thread.projectId, host, repository, number };
+      const headBranch =
+        snapshot?.headBranch ??
+        (yield* pullRequests.summary(ref).pipe(Effect.mapError(forgeFailure))).headBranch;
+      if (headBranch === branch) return { target: { host, repository, number, url }, ref };
+    }
+    return yield* new PullRequestForgeError({
+      local: "sandbox-branch",
+      detail: `A thread in a sandbox only reaches the pull request of its own branch, ${branch}. ${
+        input.number === undefined
+          ? "There is none yet: open it with pull_request_create."
+          : "Leave out number and repository to use that one."
+      }`,
+    });
+  });
+
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
   const locate = Effect.fn("PullRequestsToolkit.locate")(function* (input: ThreadPullRequestInput) {
     const thread = yield* requireThread(PullRequestForgeError, undefined);
@@ -753,6 +804,8 @@ const make = Effect.gen(function* () {
     if (project === undefined) {
       return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
     }
+    const own = yield* sandboxBranch(thread.id);
+    if (own !== undefined) return { thread, project, ...(yield* locateOwn(thread, own, input)) };
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.
     const links = threadPullRequestsOf(thread);
@@ -1393,6 +1446,16 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
+        const pushedBranch = yield* sandboxBranch(thread.id);
+        if (
+          pushedBranch !== undefined &&
+          (input.private === true || (input.head ?? pushedBranch) !== pushedBranch)
+        ) {
+          return yield* new PullRequestForgeError({
+            local: "sandbox-branch",
+            detail: `A thread in a sandbox opens its pull request from its own branch, ${pushedBranch}, as push_compute_commits pushed it. Leave out head and private.`,
+          });
+        }
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1401,7 +1464,7 @@ const make = Effect.gen(function* () {
           git
             .createPullRequest({
               cwd,
-              headBranch: input.head,
+              ...(pushedBranch === undefined ? { headBranch: input.head } : { pushedBranch }),
               projectId: project.id,
               title: input.title,
               body: input.body,
@@ -1475,7 +1538,8 @@ const make = Effect.gen(function* () {
               : pushHooksRefused(answer);
           }
         });
-        const created = yield* fullAccess
+        // Nothing is pushed for a sandbox's branch, so no hook runs.
+        const created = yield* fullAccess || pushedBranch !== undefined
           ? create().pipe(Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }))
           : createOnceApproved;
         if (created.url === undefined) {

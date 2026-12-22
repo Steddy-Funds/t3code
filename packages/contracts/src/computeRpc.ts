@@ -1,0 +1,363 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  RunAttemptId,
+  ThreadId,
+  TurnItemId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import {
+  ComputeAdapter,
+  ComputeBindingStatus,
+  ComputeBudget,
+  ComputeBudgetPolicy,
+  ComputeClientRequestId,
+  ComputeCommit,
+  ComputeDigest,
+  ComputeEligibility,
+  ComputeFailure,
+  ComputeGrant,
+  ComputeGrantId,
+  ComputeCreateGrant,
+  ComputeCreateRequest,
+  ComputeSandboxGrant,
+  ComputeHold,
+  ComputeHoldId,
+  ComputeInventory,
+  ComputeMachineRequest,
+  ComputeProvider,
+  ComputeProviderInstanceId,
+  ComputeRawScope,
+  ComputeResourceRequest,
+  ComputeRoots,
+  ComputeSandboxTarget,
+  ComputeStartPlace,
+  ComputeStartProblem,
+  ComputeTargetRef,
+} from "./compute.ts";
+import {
+  ComputeDispatchInput,
+  ComputeDispatchResult,
+  ComputeJobInput,
+  ComputeProcessOperation,
+} from "./computeOperation.ts";
+import {
+  ComputeCaptureExceptions,
+  ComputeCaptureResult,
+  ComputeCommits,
+  ComputeSnapshotEntry,
+  ComputeSnapshotSummary,
+  ComputeWithheldFile,
+  ComputeWorkspaceSource,
+} from "./computeWorkspace.ts";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+
+export const ComputeThreadInput = Schema.Struct({ threadId: ThreadId });
+export type ComputeThreadInput = typeof ComputeThreadInput.Type;
+
+const Request = {
+  threadId: ThreadId,
+  clientRequestId: ComputeClientRequestId,
+};
+const BoundRequest = { ...Request, bindingRevision: PositiveInt };
+
+export const ComputeListInput = Schema.Struct({
+  threadId: ThreadId,
+  resources: Schema.optionalKey(ComputeResourceRequest),
+  ttlSeconds: Schema.optionalKey(PositiveInt),
+});
+export type ComputeListInput = typeof ComputeListInput.Type;
+
+export const ComputePlaceInput = Schema.Struct({
+  ...Request,
+  resources: ComputeResourceRequest,
+  ttlSeconds: PositiveInt,
+  target: Schema.optionalKey(ComputeTargetRef),
+});
+export type ComputePlaceInput = typeof ComputePlaceInput.Type;
+
+export const ComputeBindInput = Schema.Struct({
+  ...Request,
+  expectedRevision: NonNegativeInt,
+  target: ComputeTargetRef,
+  source: ComputeWorkspaceSource,
+  holdId: Schema.optionalKey(ComputeHoldId),
+});
+export type ComputeBindInput = typeof ComputeBindInput.Type;
+
+export const ComputeUnbindInput = Schema.Struct(BoundRequest);
+export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
+
+export const ComputeCreateInput = Schema.Struct({
+  ...Request,
+  ...ComputeCreateRequest.fields,
+});
+export type ComputeCreateInput = typeof ComputeCreateInput.Type;
+
+export const ComputeLeaseInput = Schema.Struct({
+  ...Request,
+  target: ComputeTargetRef,
+  ttlSeconds: PositiveInt,
+  maxCostMicros: NonNegativeInt,
+});
+export type ComputeLeaseInput = typeof ComputeLeaseInput.Type;
+
+export const ComputeReleaseInput = Schema.Struct({ ...Request, holdId: ComputeHoldId });
+export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
+export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
+export type ComputeStopInput = typeof ComputeStopInput.Type;
+
+/** An administrator ends a sandbox, also one that threads still use. */
+export const ComputeStopSandboxInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  target: ComputeTargetRef,
+});
+export type ComputeStopSandboxInput = typeof ComputeStopSandboxInput.Type;
+
+// Resolve the current link incarnation at issuance. A client cannot supply it.
+export const ComputeGrantInput = Schema.Struct({
+  ...Request,
+  expiresAtMs: PositiveInt,
+  scope: Schema.Union([
+    ComputeSandboxGrant,
+    ComputeCreateGrant,
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
+  ]),
+});
+export type ComputeGrantInput = typeof ComputeGrantInput.Type;
+
+export const ComputeRevokeInput = Schema.Struct({
+  ...Request,
+  grantId: ComputeGrantId,
+  expectedRevision: PositiveInt,
+});
+export type ComputeRevokeInput = typeof ComputeRevokeInput.Type;
+
+/** Asks the user for a machine, by its name or environment ID. */
+export const ComputeAskMachineInput = Schema.Struct({
+  ...Request,
+  /** Without one, the machine this server runs on. */
+  machine: Schema.optionalKey(TrimmedNonEmptyString),
+  reason: ComputeMachineRequest.fields.reason,
+  access: ComputeMachineRequest.fields.access,
+  folders: Schema.optionalKey(ComputeRoots),
+  minutes: Schema.optionalKey(PositiveInt),
+});
+export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
+
+/** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
+export const ComputeAnswerMachineInput = Schema.Struct({
+  ...Request,
+  turnItemId: TurnItemId,
+  answer: Schema.Literals(["allow", "decline"]),
+});
+export type ComputeAnswerMachineInput = typeof ComputeAnswerMachineInput.Type;
+
+export const ComputeSetBudgetInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  expectedRevision: NonNegativeInt,
+  policy: ComputeBudgetPolicy,
+});
+export type ComputeSetBudgetInput = typeof ComputeSetBudgetInput.Type;
+
+export const ComputeConfigureAdapterInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  expectedRevision: NonNegativeInt,
+  environmentId: EnvironmentId,
+  provider: ComputeProvider,
+  instanceId: ComputeProviderInstanceId,
+  enabled: Schema.Boolean,
+});
+export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
+
+export const ComputeThreadStartInput = Schema.Struct({
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
+
+/** What the server is set to, and why this thread can't have a sandbox although it is. */
+export const ComputeThreadStart = Schema.Struct({
+  default: ComputeStartPlace,
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeThreadStart = typeof ComputeThreadStart.Type;
+
+export const ComputeCaptureInput = Schema.Struct({
+  ...BoundRequest,
+  exceptions: Schema.optionalKey(ComputeCaptureExceptions),
+});
+export type ComputeCaptureInput = typeof ComputeCaptureInput.Type;
+
+export const ComputeSnapshotInput = Schema.Struct({
+  threadId: ThreadId,
+  digest: ComputeDigest,
+  offset: NonNegativeInt,
+  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(256)),
+});
+export type ComputeSnapshotInput = typeof ComputeSnapshotInput.Type;
+export const ComputeSnapshotPage = Schema.Struct({
+  snapshot: ComputeSnapshotSummary,
+  entries: Schema.Array(ComputeSnapshotEntry).check(Schema.isMaxLength(256)),
+  /** The first withheld files on every page; the summary counts them all. */
+  withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
+});
+export type ComputeSnapshotPage = typeof ComputeSnapshotPage.Type;
+
+export const ComputeOffloadInput = Schema.Struct({
+  ...BoundRequest,
+  snapshotDigest: ComputeDigest,
+  target: ComputeTargetRef,
+  holdId: Schema.optionalKey(ComputeHoldId),
+  operation: ComputeProcessOperation,
+});
+export type ComputeOffloadInput = typeof ComputeOffloadInput.Type;
+
+export const ComputeReplaceInput = Schema.Struct({
+  ...BoundRequest,
+  snapshotDigest: ComputeDigest,
+  target: ComputeTargetRef,
+  acceptRecoveryGap: Schema.optionalKey(Schema.Boolean),
+});
+export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
+
+export const ComputeCommitsInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+  /** Default: the thread's own branch. A thread can only choose names under `t3/`. */
+  branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
+
+/** A repeated call only pushes: commits that already came out stay as they are. */
+export const ComputeBringCommitsInput = Schema.Struct({
+  ...BoundRequest,
+  /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
+  expectedHead: ComputeCommit,
+  /** The `branch` that was shown, or one a person typed. */
+  branch: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  push: Schema.Boolean,
+});
+export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
+
+export const ComputeRunInput = Schema.Struct({ threadId: ThreadId, attemptId: RunAttemptId });
+export type ComputeRunInput = typeof ComputeRunInput.Type;
+export const ComputeJobEventsInput = Schema.Struct({
+  ...ComputeJobInput.fields,
+  after: NonNegativeInt,
+});
+export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
+
+export const COMPUTE_WS_METHODS = {
+  computeBinding: "compute.binding",
+  computeThreadStart: "compute.threadStart",
+  computeList: "compute.list",
+  computeBind: "compute.bind",
+  computeUnbind: "compute.unbind",
+  computeGrant: "compute.grant",
+  computeGrants: "compute.grants",
+  computeRevoke: "compute.revoke",
+  computeAnswerMachine: "compute.answerMachine",
+  computeSetBudget: "compute.setBudget",
+  computeConfigureAdapter: "compute.configureAdapter",
+  computeSubscribeInventory: "compute.subscribeInventory",
+  computeCreate: "compute.create",
+  computeLease: "compute.lease",
+  computeRelease: "compute.release",
+  computeStop: "compute.stop",
+  computeStopSandbox: "compute.stopSandbox",
+  computeDispatch: "compute.dispatch",
+  computeCapture: "compute.capture",
+  computeCommits: "compute.commits",
+  computeBringCommits: "compute.bringCommits",
+  computeSnapshot: "compute.snapshot",
+  computeReplace: "compute.replace",
+} as const;
+
+const M = COMPUTE_WS_METHODS;
+const error = Schema.Union([ComputeFailure, EnvironmentAuthorizationError]);
+const Empty = Schema.Struct({});
+export const WsComputeRpcs = [
+  Rpc.make(M.computeBinding, { payload: ComputeThreadInput, success: ComputeBindingStatus, error }),
+  // Null where no sandbox can be made without asking, so that nothing there changes.
+  Rpc.make(M.computeThreadStart, {
+    payload: ComputeThreadStartInput,
+    success: Schema.NullOr(ComputeThreadStart),
+    error,
+  }),
+  Rpc.make(M.computeList, {
+    payload: ComputeListInput,
+    success: Schema.Array(ComputeEligibility),
+    error,
+  }),
+  Rpc.make(M.computeBind, { payload: ComputeBindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeUnbind, { payload: ComputeUnbindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeGrant, { payload: ComputeGrantInput, success: ComputeGrant, error }),
+  Rpc.make(M.computeGrants, {
+    payload: ComputeThreadInput,
+    success: Schema.Array(ComputeGrant),
+    error,
+  }),
+  Rpc.make(M.computeRevoke, { payload: ComputeRevokeInput, success: ComputeGrant, error }),
+  Rpc.make(M.computeAnswerMachine, {
+    payload: ComputeAnswerMachineInput,
+    success: Schema.Void,
+    error,
+  }),
+  Rpc.make(M.computeSetBudget, { payload: ComputeSetBudgetInput, success: ComputeBudget, error }),
+  Rpc.make(M.computeConfigureAdapter, {
+    payload: ComputeConfigureAdapterInput,
+    success: ComputeAdapter,
+    error,
+  }),
+  Rpc.make(M.computeSubscribeInventory, {
+    payload: Empty,
+    success: ComputeInventory,
+    error,
+    stream: true,
+  }),
+  Rpc.make(M.computeCreate, { payload: ComputeCreateInput, success: ComputeSandboxTarget, error }),
+  Rpc.make(M.computeLease, { payload: ComputeLeaseInput, success: ComputeHold, error }),
+  Rpc.make(M.computeRelease, { payload: ComputeReleaseInput, success: ComputeHold, error }),
+  Rpc.make(M.computeStop, { payload: ComputeStopInput, success: Schema.Void, error }),
+  Rpc.make(M.computeStopSandbox, {
+    payload: ComputeStopSandboxInput,
+    success: Schema.Void,
+    error,
+  }),
+  Rpc.make(M.computeDispatch, {
+    payload: ComputeDispatchInput,
+    success: ComputeDispatchResult,
+    error,
+  }),
+  Rpc.make(M.computeCapture, {
+    payload: ComputeCaptureInput,
+    success: ComputeCaptureResult,
+    error,
+  }),
+  Rpc.make(M.computeCommits, { payload: ComputeCommitsInput, success: ComputeCommits, error }),
+  Rpc.make(M.computeBringCommits, {
+    payload: ComputeBringCommitsInput,
+    success: ComputeCommits,
+    error,
+  }),
+  Rpc.make(M.computeSnapshot, {
+    payload: ComputeSnapshotInput,
+    success: ComputeSnapshotPage,
+    error,
+  }),
+  Rpc.make(M.computeReplace, {
+    payload: ComputeReplaceInput,
+    success: ComputeBindingStatus,
+    error,
+  }),
+] as const;

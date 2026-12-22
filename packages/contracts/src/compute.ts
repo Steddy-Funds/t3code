@@ -1,0 +1,707 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import {
+  EnvironmentId,
+  NonBlankString,
+  NonNegativeInt,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { ProviderSlug } from "./providerInstance.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+
+const Id = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+export const ComputeAdapterId = Id.pipe(Schema.brand("ComputeAdapterId"));
+export type ComputeAdapterId = typeof ComputeAdapterId.Type;
+export const ComputeTargetId = Id.pipe(Schema.brand("ComputeTargetId"));
+export type ComputeTargetId = typeof ComputeTargetId.Type;
+export const ComputeWorkspaceId = Id.pipe(Schema.brand("ComputeWorkspaceId"));
+export type ComputeWorkspaceId = typeof ComputeWorkspaceId.Type;
+export const ComputeGrantId = Id.pipe(Schema.brand("ComputeGrantId"));
+export type ComputeGrantId = typeof ComputeGrantId.Type;
+export const ComputeJobId = Id.pipe(Schema.brand("ComputeJobId"));
+export type ComputeJobId = typeof ComputeJobId.Type;
+export const ComputeHoldId = Id.pipe(Schema.brand("ComputeHoldId"));
+export type ComputeHoldId = typeof ComputeHoldId.Type;
+export const ComputeOperationId = Id.pipe(Schema.brand("ComputeOperationId"));
+export type ComputeOperationId = typeof ComputeOperationId.Type;
+export const ComputeDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export type ComputeDigest = typeof ComputeDigest.Type;
+export const ComputePath = NonBlankString.check(Schema.isMaxLength(4096));
+export const ComputeClientRequestId = Id;
+
+export const ComputeFailureCode = Schema.Literals([
+  "denied",
+  "no_capacity",
+  "unavailable",
+  "unsupported_surface",
+  "stale_binding",
+  "request_conflict",
+  "budget_exceeded",
+  "outcome_unknown",
+  "snapshot_mismatch",
+  "approval_required",
+  "invalid_request",
+  "not_found",
+  "busy",
+]);
+export type ComputeFailureCode = typeof ComputeFailureCode.Type;
+
+export const ComputeFailureReason = Schema.Literals([
+  "permission",
+  "grant",
+  "link",
+  "policy",
+  "roots",
+  "expired",
+  "native_tools",
+  "startup_reads",
+  "protocol",
+  "channel",
+  "generation",
+  "workspace",
+  "recovery_gap",
+  "skill_bundle",
+  "provider",
+  "storage",
+  "stale_sample",
+  "quota",
+  "unknown_cost",
+  "rate",
+  "ttl",
+  "cap",
+  "lease",
+  "job",
+  "idempotency",
+  "digest",
+  /** The provider's own client on this machine isn't signed in. */
+  "signed_out",
+  /** T3 keeps a file of this name back, whatever it holds. */
+  "withheld",
+]);
+export type ComputeFailureReason = typeof ComputeFailureReason.Type;
+
+export const ComputeResources = Schema.Struct({
+  cpuMillicores: NonNegativeInt,
+  memoryBytes: NonNegativeInt,
+  diskBytes: NonNegativeInt,
+});
+export type ComputeResources = typeof ComputeResources.Type;
+
+/** Why the quota, a total over all sandboxes, has no room. */
+export const ComputeQuotaUse = Schema.Struct({
+  asked: ComputeResources,
+  inUse: ComputeResources,
+  limit: ComputeResources,
+  sandboxes: NonNegativeInt,
+});
+export type ComputeQuotaUse = typeof ComputeQuotaUse.Type;
+
+// Only bounded categories cross the transport. Provider errors may contain credentials or output.
+export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
+  code: ComputeFailureCode,
+  reason: Schema.optionalKey(ComputeFailureReason),
+  operationId: Schema.optionalKey(ComputeOperationId),
+  quota: Schema.optionalKey(ComputeQuotaUse),
+}) {
+  override get message(): string {
+    return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
+  }
+}
+
+/** A kind of provider, such as `sbx`. A client that doesn't know one shows the adapter's name. */
+export const ComputeProvider = ProviderSlug;
+export type ComputeProvider = typeof ComputeProvider.Type;
+/** One account or installation of a kind. The default one is named like its kind. */
+export const ComputeProviderInstanceId = ProviderSlug.pipe(
+  Schema.brand("ComputeProviderInstanceId"),
+);
+export type ComputeProviderInstanceId = typeof ComputeProviderInstanceId.Type;
+
+/** Where a new thread works: in a sandbox made for it, or on this machine. */
+export const ComputeStartPlace = Schema.Literals(["sandbox", "machine"]);
+export type ComputeStartPlace = typeof ComputeStartPlace.Type;
+
+/** Why a new thread gets no sandbox. Those up to `limits_ended` are known before it is sent. */
+export const ComputeStartProblem = Schema.Struct({
+  reason: Schema.Literals([
+    "agent",
+    "agent_version",
+    "agent_login",
+    "access_mode",
+    "interaction_mode",
+    "no_repository",
+    "no_commit",
+    "submodules",
+    "repositories",
+    "subfolder",
+    "limits_ended",
+    "no_room",
+    "spending_cap",
+    "signed_out",
+    "not_running",
+    "no_answer",
+    "needs_setting",
+    "copy",
+    "other",
+    // A stored thread must stay readable to an app that doesn't know a later reason.
+  ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
+  /** `agent_version`: the first version that works. */
+  minimumVersion: Schema.optionalKey(Id),
+  /** `no_room` */
+  quota: Schema.optionalKey(ComputeQuotaUse),
+  /** `spending_cap` */
+  spend: Schema.optionalKey(
+    Schema.Struct({ usedMicros: NonNegativeInt, limitMicros: NonNegativeInt }),
+  ),
+  /** `spending_cap` and `limits_ended`: when the spending limits end, or ended. */
+  limitsEndAtMs: Schema.optionalKey(PositiveInt),
+  /** `needs_setting`: what to run on the machine. */
+  command: Schema.optionalKey(Id),
+});
+export type ComputeStartProblem = typeof ComputeStartProblem.Type;
+
+/** What is known so far of the sandbox a new thread starts in. */
+export const ComputeSandboxStart = Schema.Struct({
+  provider: Schema.optionalKey(ComputeProvider),
+  adapterName: Schema.optionalKey(Id),
+  targetName: Schema.optionalKey(Id),
+  commit: Schema.optionalKey(Id),
+  /** The thread's earlier sandbox ended, and it goes on in this one. */
+  continues: Schema.optionalKey(Schema.Literal(true)),
+  /** When the files it got were saved. */
+  restoredAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
+  startedFrom: Schema.optionalKey(Schema.Literals(["branch", "start"])),
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
+
+export const ComputeAdapter = Schema.Struct({
+  /** Opaque: never build or read one from the provider. */
+  adapterId: ComputeAdapterId,
+  environmentId: EnvironmentId,
+  linkId: Schema.NullOr(Id),
+  provider: ComputeProvider,
+  instanceId: ComputeProviderInstanceId,
+  revision: PositiveInt,
+  name: Id,
+  enabled: Schema.Boolean,
+  capabilities: Schema.Array(Schema.Literals(["inventory", "channel", "create", "stop"])),
+});
+export type ComputeAdapter = typeof ComputeAdapter.Type;
+
+export const ComputeTargetRef = Schema.Struct({
+  targetId: ComputeTargetId,
+  generation: PositiveInt,
+});
+export type ComputeTargetRef = typeof ComputeTargetRef.Type;
+
+export const ComputeResourceRequest = Schema.Struct({
+  cpuMillicores: PositiveInt,
+  memoryBytes: PositiveInt,
+  diskBytes: PositiveInt,
+});
+export type ComputeResourceRequest = typeof ComputeResourceRequest.Type;
+
+export const ComputeSample = Schema.Struct({
+  sampledAtMs: NonNegativeInt,
+  receivedAtMs: NonNegativeInt,
+  total: ComputeResourceRequest,
+  available: ComputeResources,
+});
+export type ComputeSample = typeof ComputeSample.Type;
+
+// Supplied by trusted policy for this running generation. An absent quote never means free.
+export const ComputeReuseQuote = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("included"),
+    policyRevision: PositiveInt,
+    validUntilMs: PositiveInt,
+    maxTtlSeconds: PositiveInt,
+    quota: ComputeResourceRequest,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("metered"),
+    rateRevision: PositiveInt,
+    hourlyMicros: PositiveInt,
+    validUntilMs: PositiveInt,
+  }),
+]);
+export type ComputeReuseQuote = typeof ComputeReuseQuote.Type;
+export const ComputeReuseCost = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unknown") }),
+  ComputeReuseQuote,
+]);
+export type ComputeReuseCost = typeof ComputeReuseCost.Type;
+
+export const ComputeBudgetPolicy = Schema.Struct({
+  revision: PositiveInt,
+  capMicros: NonNegativeInt,
+  startsAtMs: NonNegativeInt,
+  endsAtMs: PositiveInt,
+  maxTtlSeconds: PositiveInt,
+  quota: ComputeResourceRequest,
+  rates: Schema.Array(
+    Schema.Struct({
+      adapterId: ComputeAdapterId,
+      product: Id,
+      hourlyMicros: NonNegativeInt,
+    }),
+  ).check(Schema.isMaxLength(256)),
+  /** Adapters whose priced products full-access threads may create and use without a grant. */
+  createWithoutAsking: Schema.optionalKey(
+    Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
+  ),
+  /** Whether new threads start in a sandbox while `createWithoutAsking` allows one. Absent: yes. */
+  startInSandbox: Schema.optionalKey(Schema.Boolean),
+});
+export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
+
+export const ComputeBudget = Schema.Struct({
+  policy: ComputeBudgetPolicy,
+  reservedMicros: NonNegativeInt,
+  committedMicros: NonNegativeInt,
+});
+export type ComputeBudget = typeof ComputeBudget.Type;
+
+export const ComputeSandboxTarget = Schema.Struct({
+  ...ComputeTargetRef.fields,
+  kind: Schema.Literal("sandbox"),
+  adapterId: ComputeAdapterId,
+  environmentId: EnvironmentId,
+  provider: ComputeProvider,
+  resourceId: Id,
+  product: Id,
+  name: Id,
+  status: Schema.Literals([
+    "starting",
+    "running",
+    "stopping",
+    "stopped",
+    "unknown",
+    "failed",
+    "deleted",
+  ]),
+  channelReady: Schema.Boolean,
+  /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
+  connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
+  lastPingAtMs: Schema.NullOr(NonNegativeInt),
+  expiresAtMs: Schema.NullOr(PositiveInt),
+  sample: Schema.NullOr(ComputeSample),
+  cost: ComputeReuseCost,
+});
+export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
+
+/** Only trusted coverage for an already running target can authorize reuse without a rate table. */
+export function computeReuseIsIncluded(
+  target: ComputeSandboxTarget,
+  resources: ComputeResourceRequest,
+  ttlSeconds: number,
+  nowMs: number,
+): boolean {
+  const { cost } = target;
+  const until = nowMs + ttlSeconds * 1000;
+  return (
+    target.status === "running" &&
+    target.channelReady &&
+    cost.kind === "included" &&
+    Number.isSafeInteger(ttlSeconds) &&
+    ttlSeconds > 0 &&
+    Number.isSafeInteger(until) &&
+    ttlSeconds <= cost.maxTtlSeconds &&
+    until <= cost.validUntilMs &&
+    (target.expiresAtMs === null || until <= target.expiresAtMs) &&
+    resources.cpuMillicores <= cost.quota.cpuMillicores &&
+    resources.memoryBytes <= cost.quota.memoryBytes &&
+    resources.diskBytes <= cost.quota.diskBytes
+  );
+}
+
+export const ComputeRawTarget = Schema.Struct({
+  ...ComputeTargetRef.fields,
+  kind: Schema.Literal("raw"),
+  environmentId: EnvironmentId,
+  linkId: Id,
+  name: Id,
+});
+export type ComputeRawTarget = typeof ComputeRawTarget.Type;
+
+export const ComputeRoots = Schema.Array(ComputePath).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+);
+export type ComputeRoots = typeof ComputeRoots.Type;
+
+export const ComputeSandboxPermission = Schema.Literals([
+  "bind",
+  "read",
+  "write",
+  "git",
+  "exec",
+  "terminal",
+  "service",
+  "preview",
+  "lease",
+  "stop",
+  "capture",
+  "offload",
+  "replace",
+  "skills",
+]);
+export type ComputeSandboxPermission = typeof ComputeSandboxPermission.Type;
+
+export const ComputeCreateRequest = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  product: Id,
+  resources: ComputeResourceRequest,
+  ttlSeconds: PositiveInt,
+  maxCostMicros: NonNegativeInt,
+});
+
+// A raw exec grant is a shell as the peer's OS user. Roots constrain only file operations.
+export const ComputeRawPermission = Schema.Literals(["read", "write", "exec"]);
+export type ComputeRawPermission = typeof ComputeRawPermission.Type;
+
+export const ComputeCommit = Schema.String.check(
+  Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+);
+export const ComputeSkillSource = Schema.Struct({
+  repository: TrimmedNonEmptyString,
+  commit: ComputeCommit,
+  selection: Schema.Array(ComputePath).check(Schema.isMaxLength(4096)),
+});
+export type ComputeSkillSource = typeof ComputeSkillSource.Type;
+
+export const ComputeSandboxGrant = Schema.Struct({
+  kind: Schema.Literal("sandbox"),
+  target: ComputeTargetRef,
+  roots: ComputeRoots,
+  operations: Schema.Array(ComputeSandboxPermission).check(Schema.isMinLength(1)),
+  skills: Schema.optionalKey(ComputeSkillSource),
+}).check(
+  Schema.makeFilter(
+    ({ skills, operations }) => skills === undefined || operations.includes("skills"),
+    { expected: "skills permission for an approved skill source" },
+  ),
+);
+
+export const ComputeCreateGrant = Schema.Struct({
+  kind: Schema.Literal("create"),
+  adapterId: ComputeAdapterId,
+  products: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+});
+
+export const ComputeRawScope = Schema.Struct({
+  kind: Schema.Literal("raw"),
+  roots: ComputeRoots,
+  operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
+});
+export const ComputeRawGrant = Schema.Struct({
+  ...ComputeRawScope.fields,
+  target: ComputeRawTarget,
+});
+export type ComputeRawGrant = typeof ComputeRawGrant.Type;
+
+export const ComputeGrantScope = Schema.Union([
+  ComputeSandboxGrant,
+  ComputeCreateGrant,
+  ComputeRawGrant,
+]);
+export type ComputeGrantScope = typeof ComputeGrantScope.Type;
+
+/** A machine beside the sandboxes, and what a thread may do on it now. */
+export const ComputeMachine = Schema.Struct({
+  environmentId: EnvironmentId,
+  name: Id,
+  access: Schema.NullOr(
+    Schema.Struct({
+      target: ComputeTargetRef,
+      operations: ComputeRawScope.fields.operations,
+      folders: ComputeRoots,
+      expiresAtMs: PositiveInt,
+    }),
+  ),
+});
+export type ComputeMachine = typeof ComputeMachine.Type;
+
+/** What a thread asked a machine for. The request itself gives nothing. */
+export const ComputeMachineRequest = Schema.Struct({
+  /** This server's own id means the machine it runs on. */
+  environmentId: EnvironmentId,
+  machineName: Id,
+  /** What for, in the agent's words. */
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  /** `run` is a shell as the user T3 runs as there, and reaches everything that user can. */
+  access: Schema.Literals(["read", "run"]),
+  /** The only folders `read` opens. `run` starts in them and can leave them. */
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineRequestStatus = Schema.Literals([
+  "pending",
+  "allowed",
+  "declined",
+  "cancelled",
+]);
+export type ComputeMachineRequestStatus = typeof ComputeMachineRequestStatus.Type;
+
+export const ComputeGrant = Schema.Struct({
+  grantId: ComputeGrantId,
+  threadId: ThreadId,
+  issuer: Id,
+  revision: PositiveInt,
+  scope: ComputeGrantScope,
+  expiresAtMs: PositiveInt,
+  revokedAtMs: Schema.NullOr(NonNegativeInt),
+});
+export type ComputeGrant = typeof ComputeGrant.Type;
+
+// A child inherits references to the parent's effective grants, never primary status.
+export const ComputeDelegation = Schema.Struct({
+  threadId: ThreadId,
+  parentThreadId: ThreadId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  inheritedGrantIds: Schema.Array(ComputeGrantId),
+  /** A fork is a thread of its own. A subagent or side chat only works for its parent. */
+  fork: Schema.optionalKey(Schema.Boolean),
+  createdAtMs: NonNegativeInt,
+});
+export type ComputeDelegation = typeof ComputeDelegation.Type;
+
+export const ComputeBinding = Schema.Struct({
+  threadId: ThreadId,
+  revision: PositiveInt,
+  state: Schema.Literals(["preparing", "bound", "blocked", "replacing"]),
+  target: ComputeTargetRef,
+  provider: ComputeProvider,
+  environmentId: EnvironmentId,
+  workspaceId: ComputeWorkspaceId,
+  roots: ComputeRoots,
+  policyRevision: PositiveInt,
+  snapshotDigest: Schema.NullOr(ComputeDigest),
+  skillDigest: Schema.NullOr(ComputeDigest),
+  failure: Schema.optionalKey(ComputeFailure),
+});
+export type ComputeBinding = typeof ComputeBinding.Type;
+
+export const ComputeHold = Schema.Struct({
+  holdId: ComputeHoldId,
+  threadId: ThreadId,
+  target: ComputeTargetRef,
+  kind: Schema.Literals(["shared", "exclusive"]),
+  state: Schema.Literals(["held", "consumed", "draining", "released"]),
+  resources: ComputeResourceRequest,
+  reservedMicros: NonNegativeInt,
+  operationId: ComputeOperationId,
+  createdAtMs: NonNegativeInt,
+  expiresAtMs: PositiveInt,
+});
+export type ComputeHold = typeof ComputeHold.Type;
+
+/** What a thread's sandbox has committed, read after each turn and each time commits came out. */
+export const ComputeWork = Schema.Struct({
+  /** Commits that are not on `branch`. */
+  newCommits: NonNegativeInt,
+  /** Changed files that are in no commit. */
+  uncommitted: NonNegativeInt,
+  /** The thread's own branch in the project. */
+  branch: Id,
+  /** Its first commits came out, so the name stays, whatever becomes of the title or the branch. */
+  named: Schema.optionalKey(Schema.Literal(true)),
+  /** `here` is this machine's repository. `pushed` means the remote has all of it. */
+  branchState: Schema.Literals(["none", "here", "pushed"]),
+  /** Where the branch goes when it is pushed, as `host/owner/repository`. */
+  remote: Schema.NullOr(Id),
+});
+export type ComputeWork = typeof ComputeWork.Type;
+
+const ComputeContinued = Schema.Struct({
+  atMs: NonNegativeInt,
+  /** When the files it has were saved. Absent where nothing was. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Files left out of the snapshot for their credential names. */
+  withheldCount: Schema.optionalKey(NonNegativeInt),
+  /** Other branches and stashes that did not fit in it or did not come back. */
+  refsLeft: Schema.optionalKey(NonNegativeInt),
+});
+
+// Retaining the last revision after unbind fences retries from earlier sessions.
+export const ComputeBindingStatus = Schema.Struct({
+  threadId: ThreadId,
+  revision: NonNegativeInt,
+  binding: Schema.NullOr(ComputeBinding),
+  work: Schema.optionalKey(ComputeWork),
+  /** When a snapshot last had every file, whether or not one had changed. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** The thread went on here after its last sandbox ended. Its agent is told once. */
+  continued: Schema.optionalKey(ComputeContinued),
+  /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
+  connection: Schema.optionalKey(
+    Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
+  ),
+  /** Only `compute.binding` returns the fields below. */
+  targetName: Schema.optionalKey(Id),
+  adapterName: Schema.optionalKey(Id),
+  /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
+  expiresAtMs: Schema.optionalKey(PositiveInt),
+  holds: Schema.optionalKey(Schema.Array(ComputeHold)),
+  /** Why the sandbox is `stopped`: its time was over, T3 or a person stopped it, or T3 can't tell. */
+  ended: Schema.optionalKey(
+    Schema.Struct({
+      reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
+      atMs: Schema.optionalKey(NonNegativeInt),
+    }),
+  ),
+  /** The sandbox ended, and the thread's next message makes a new one by itself. */
+  continues: Schema.optionalKey(Schema.Boolean),
+  /** It would, but for this. A message sent now gives the failed start. */
+  cannotContinue: Schema.optionalKey(ComputeStartProblem),
+  /**
+   * Not everything is saved: files may have changed after `savedAtMs`, or since the start where
+   * nothing was, or the snapshot had no room for some branches or stashes.
+   */
+  changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
+  /** The other threads in the same sandbox. */
+  sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
+}).check(
+  Schema.makeFilter(
+    ({ threadId, revision, binding }) =>
+      binding === null || (binding.threadId === threadId && binding.revision === revision),
+    { expected: "the binding owner and revision" },
+  ),
+);
+export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
+
+const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
+
+export const ComputeSessionContext = Schema.Struct({
+  binding: ComputeBinding,
+  /** What the thread may do now, at the revisions a run is admitted with. */
+  grants: Schema.Array(
+    Schema.Struct({
+      grantId: ComputeGrantId,
+      revision: PositiveInt,
+      scope: ComputeGrantScope,
+    }),
+  ),
+  instructions: Schema.String.check(Schema.isMaxLength(262144)),
+  skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
+  /** The sandbox started with uncommitted changes of the thread's parent. */
+  parentChanges: Schema.optionalKey(Schema.Boolean),
+  /** What the user calls the sandbox and the machine that runs it. */
+  sandboxName: Schema.optionalKey(Id),
+  hostName: Schema.optionalKey(Id),
+  /** Those the thread may use now, and those it may ask for. */
+  machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** Set until the thread's first run in the new sandbox. */
+  continued: Schema.optionalKey(ComputeContinued),
+  /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
+  endedJobs: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        jobId: ComputeJobId,
+        kind: ComputeJobKind,
+        endedAtMs: NonNegativeInt,
+      }),
+    ),
+  ),
+});
+export type ComputeSessionContext = typeof ComputeSessionContext.Type;
+
+export const ComputeExitProof = Schema.Struct({
+  kind: Schema.Literals(["exited", "terminated"]),
+  confirmedAtMs: NonNegativeInt,
+  exitCode: Schema.NullOr(Schema.Int),
+  signal: Schema.NullOr(Id),
+});
+export type ComputeExitProof = typeof ComputeExitProof.Type;
+
+export const ComputeJob = Schema.Struct({
+  jobId: ComputeJobId,
+  threadId: ThreadId,
+  target: ComputeTargetRef,
+  bindingRevision: NonNegativeInt,
+  workspaceId: ComputeWorkspaceId,
+  holdId: Schema.NullOr(ComputeHoldId),
+  operationId: ComputeOperationId,
+  kind: ComputeJobKind,
+  sourceSnapshotDigest: Schema.optionalKey(ComputeDigest),
+  state: Schema.Literals([
+    "reserved",
+    "not_started",
+    "dispatching",
+    "running",
+    "unknown",
+    "cancel_requested",
+    "succeeded",
+    "failed",
+    "cancelled",
+  ]),
+  handle: Schema.NullOr(Id),
+  startedAtMs: NonNegativeInt,
+  expiresAtMs: PositiveInt,
+  exit: Schema.NullOr(ComputeExitProof),
+}).check(
+  Schema.makeFilter(
+    ({ state, exit, handle }) => {
+      if (state === "not_started") return handle === null && exit === null;
+      const finished = state === "succeeded" || state === "failed" || state === "cancelled";
+      return finished === (exit !== null);
+    },
+    { expected: "exit evidence for a finished job" },
+  ),
+);
+export type ComputeJob = typeof ComputeJob.Type;
+
+export const ComputeInventoryItem = Schema.Struct({
+  target: ComputeSandboxTarget,
+  stale: Schema.Boolean,
+  reserved: ComputeResources,
+  activeJobs: NonNegativeInt,
+  distinctThreads: NonNegativeInt,
+  threadIds: Schema.Array(ThreadId),
+  /** When the last run or job in it ended. Absent while one goes on. */
+  idleSinceMs: Schema.optionalKey(NonNegativeInt),
+  holds: Schema.Array(ComputeHold),
+});
+export type ComputeInventoryItem = typeof ComputeInventoryItem.Type;
+
+export const ComputeInventory = Schema.Struct({
+  observedAtMs: NonNegativeInt,
+  items: Schema.Array(ComputeInventoryItem),
+  adapters: Schema.Array(ComputeAdapter),
+  budget: Schema.NullOr(ComputeBudget),
+  /** What counts against the quota now, a create without an answer included. */
+  inUse: ComputeResources,
+});
+export type ComputeInventory = typeof ComputeInventory.Type;
+
+export const ComputeEligibleTarget = Schema.Struct({
+  ...ComputeSandboxTarget.fields,
+  status: Schema.Literal("running"),
+  channelReady: Schema.Literal(true),
+  sample: ComputeSample,
+  lastPingAtMs: NonNegativeInt,
+  cost: ComputeReuseQuote,
+});
+export type ComputeEligibleTarget = typeof ComputeEligibleTarget.Type;
+
+export const ComputeEligibility = Schema.Struct({
+  target: ComputeEligibleTarget,
+  /** The folders a binding to this target would get. */
+  roots: ComputeRoots,
+  available: ComputeResources,
+  reserved: ComputeResources,
+  activeJobs: NonNegativeInt,
+  distinctThreads: NonNegativeInt,
+  operations: Schema.Array(ComputeSandboxPermission),
+  /** T3 made it for another thread. It is used as it is, files included, and needs no reservation. */
+  shared: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeEligibility = typeof ComputeEligibility.Type;

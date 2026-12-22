@@ -1,0 +1,471 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share these Git readers.
+import type {
+  ComputeCommitProblem,
+  ComputeCommits,
+  ComputeDigest,
+  ComputeSnapshotEntry,
+  ComputeSnapshotManifest,
+  ComputeWorkerResult,
+  ComputeWorkspaceCommand,
+} from "@t3tools/contracts";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+
+import { failure, fingerprint } from "../Core.ts";
+import type { Blobs } from "./Blobs.ts";
+import {
+  git,
+  gitBlobs,
+  gitLine,
+  gitRecords,
+  gitText,
+  objectSizes,
+  packObjects,
+  type GitOptions,
+} from "./Git.ts";
+import { readAuthor } from "./Import.ts";
+import { readBase, sortEntries } from "./Manifest.ts";
+import { namePolicy, safeLink, validPath } from "./Policy.ts";
+import { applyIndex } from "./Restore.ts";
+import { headEntries } from "./Tree.ts";
+
+const commitLimit = 100;
+const problemLimit = 50;
+const gitlink = "160000";
+const symlink = "120000";
+const absent = "000000";
+/** Larger blobs are neither a link T3 accepts nor an LFS pointer. */
+const smallBlob = 4096;
+const lfsPointer = "version https://git-lfs.github.com/spec/v1\n";
+const ciFile =
+  /^(?:\.(?:github|gitea|forgejo)\/(?:workflows|actions)\/|\.(?:circleci|buildkite|woodpecker|gitlab)\/|\.(?:gitlab-ci|travis|drone|woodpecker|cirrus)\.ya?ml$|(?:azure|bitbucket)-pipelines[^/]*\.ya?ml$|Jenkinsfile)/;
+
+interface Introduced {
+  readonly commit: string;
+  /** Null when it is not valid UTF-8. */
+  readonly path: string | null;
+  readonly before: readonly string[];
+  readonly mode: string;
+  readonly object: string;
+}
+
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+const decodePath = (latin1: string) => {
+  try {
+    return strictUtf8.decode(Buffer.from(latin1, "latin1"));
+  } catch {
+    return null;
+  }
+};
+
+/** What each commit has at a path that none of its parents has there. Null if a tree is missing. */
+async function introduced(commits: readonly string[], options: GitOptions) {
+  const output = await git(
+    ["diff-tree", "--stdin", "-c", "-r", "-z", "--root", "--no-renames", "--raw", "--no-abbrev"],
+    { ...options, input: `${commits.join("\n")}\n`, allow: [128] },
+  );
+  if (!output) return null;
+  const found: Introduced[] = [];
+  const tokens = output.toString("latin1").split("\0");
+  let commit = "";
+  for (let at = 0; at < tokens.length; at++) {
+    const token = tokens[at] ?? "";
+    if (!token.startsWith(":")) {
+      commit = token || commit;
+      continue;
+    }
+    const parents = token.lastIndexOf(":") + 1;
+    const fields = token.slice(parents).split(" ");
+    found.push({
+      commit,
+      path: decodePath(tokens[++at] ?? ""),
+      before: fields.slice(0, parents),
+      mode: fields[parents] ?? "",
+      object: fields[parents * 2 + 1] ?? "",
+    });
+  }
+  return found;
+}
+
+const count = async (range: readonly string[], options: GitOptions) =>
+  Number(await gitLine(["rev-list", "--count", ...range], options));
+
+const descends = async (commit: string, from: string, options: GitOptions) =>
+  (await git(["merge-base", "--is-ancestor", from, commit], { ...options, allow: [1, 128] })) !==
+  null;
+
+/**
+ * Runs in the sandbox. Packs what the commits after `start` and `tip` add, without uncommitted
+ * changes and without the content of files T3 never copies.
+ */
+export async function exportCommits(
+  options: GitOptions,
+  { start, tip }: { readonly start: string; readonly tip: string | null },
+  blobs: Blobs,
+): Promise<Extract<ComputeWorkerResult, { kind: "commits" }>> {
+  const head = await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
+    ...options,
+    allow: [1],
+  });
+  const changed = await gitRecords(["status", "--porcelain", "-z", "--no-renames"], options);
+  const uncommitted = changed.filter(
+    (record) => namePolicy(record.slice(3).replace(/\/$/, "")) !== "withheld",
+  ).length;
+  if (!head || !(await descends(head, start, options)))
+    return { kind: "commits", head, uncommitted, ahead: null, pack: null };
+  const known = await git(["cat-file", "-e", `${tip ?? start}^{commit}`], {
+    ...options,
+    allow: [1, 128],
+  });
+  const range = [head, `^${start}`, ...(tip && known ? [`^${tip}`] : [])];
+  const ahead = await count(range, options);
+  const result = { kind: "commits" as const, head, uncommitted, ahead };
+  if (!ahead || ahead > commitLimit) return { ...result, pack: null };
+  const commits = ((await gitText(["rev-list", ...range], options)) ?? "").split("\n").slice(0, -1);
+  const trees = await gitText(
+    ["rev-list", "--objects", "--filter=blob:none", "--missing=allow-any", ...range],
+    options,
+  );
+  const files = (await introduced(commits, options)) ?? [];
+  const wanted = new Set(
+    files.flatMap(({ path, mode, object }) =>
+      mode === absent || mode === gitlink || (path && namePolicy(path) === "withheld")
+        ? []
+        : [object],
+    ),
+  );
+  // Asking for a file that was kept back fails here, so ask what there is.
+  const present = await objectSizes(["--batch-all-objects"], options);
+  const ids = (trees ?? "").split("\n").map((line) => line.split(" ", 1)[0] ?? "");
+  const packed = [...ids.filter(Boolean), ...[...wanted].filter((id) => present.has(id))];
+  const { digest } = await blobs.create((temporary) => packObjects(packed, options, temporary));
+  return { ...result, pack: digest };
+}
+
+export interface CommitImport {
+  readonly cwd: string;
+  /** An empty folder for this import alone. */
+  readonly scratch: string;
+  /** The commit the sandbox started from. */
+  readonly start: string;
+  readonly branch: string;
+  /** Where the branch is now. */
+  readonly tip: string | null;
+  readonly apply: boolean;
+  /** Returns the checked commits as a pack. */
+  readonly packed?: boolean | undefined;
+  readonly received: {
+    readonly head: string;
+    readonly uncommitted: number;
+    readonly ahead: number | null;
+    readonly pack: ComputeDigest | null;
+    /** The pack may lack older commits. */
+    readonly cut?: boolean;
+    /** Uncommitted changes to bring as one more commit. */
+    readonly changes: readonly ComputeSnapshotEntry[];
+  };
+}
+
+export async function branchTip(options: GitOptions, branch: string) {
+  const ref = `refs/heads/${branch}`;
+  if (!(await git(["check-ref-format", ref], { ...options, allow: [1] })))
+    throw failure("invalid_request", "workspace");
+  const tip = await gitLine(["rev-parse", "-q", "--verify", `${ref}^{commit}`], {
+    ...options,
+    allow: [1],
+  });
+  return tip || null;
+}
+
+const isCheckedOut = async (options: GitOptions, branch: string) =>
+  Boolean(
+    await gitLine(["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`], options),
+  );
+
+/** Without the changes a child found at its start and left as they were. */
+function ownChanges(
+  entries: readonly ComputeSnapshotEntry[],
+  inherited: readonly ComputeSnapshotEntry[],
+) {
+  // One path can have a staged state and another one in the worktree.
+  const states = (all: readonly ComputeSnapshotEntry[]) => {
+    const byPath = new Map<string, string>();
+    for (const { path, layer, value } of sortEntries(all))
+      byPath.set(path, `${byPath.get(path) ?? ""}${fingerprint([layer, value])}`);
+    return byPath;
+  };
+  const [now, before] = [states(entries), states(inherited)];
+  return entries.filter(({ path }) => now.get(path) !== before.get(path));
+}
+
+/** What a snapshot says of the commits. Its pack also holds the ones before the start. */
+export async function savedCommits(
+  { bases, entries }: ComputeSnapshotManifest,
+  blobs: Blobs,
+  inherited: readonly ComputeSnapshotEntry[] = [],
+) {
+  const [saved, ...others] = bases;
+  if (!saved || others.length) throw failure("unsupported_surface", "roots");
+  const { commit: head, pack, shallow } = readBase(await blobs.read(saved.treeDigest));
+  const changes = ownChanges(entries, inherited);
+  const uncommitted = new Set(changes.map(({ path }) => path)).size;
+  const cut = shallow.length > 0;
+  const found = { head, uncommitted, ahead: 0, pack: pack?.digest ?? null, cut };
+  return { kind: "commits" as const, ...found, changes };
+}
+
+/** Commits what a snapshot has beside `head`, staged or not. */
+async function commitChanges(
+  repository: GitOptions,
+  head: string,
+  entries: readonly ComputeSnapshotEntry[],
+  author: Awaited<ReturnType<typeof readAuthor>>,
+  blobs: Blobs,
+) {
+  // Of a file with both layers, the worktree's comes last and is what the file has now.
+  const latest = new Map(sortEntries(entries).map((entry) => [entry.path, entry]));
+  await applyIndex(repository, { commit: head }, [...latest.values()], blobs);
+  const tree = await gitLine(["write-tree", "--missing-ok"], repository);
+  if (!tree || tree === (await gitLine(["rev-parse", `${head}^{tree}`], repository))) return head;
+  const { name = "T3 Code", email = "t3-code@localhost" } = author;
+  const who = ["-c", `user.name=${name}`, "-c", `user.email=${email}`];
+  const message = "Uncommitted changes";
+  const commit = ["commit-tree", tree, "-p", head, "-m", message];
+  return (await gitLine([...who, ...commit], repository)) ?? head;
+}
+
+/** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
+export async function receiveCommits(
+  options: GitOptions,
+  {
+    branch,
+    head,
+    pack,
+  }: Pick<Extract<ComputeWorkspaceCommand, { kind: "receive" }>, "branch" | "head" | "pack">,
+  blobs: Blobs,
+) {
+  await blobs.verify(pack);
+  const input = NodeFS.createReadStream(blobs.path(pack));
+  await git(["index-pack", "--stdin"], { ...options, input });
+  if (await descends("HEAD", head, options)) return null;
+  for (let at = 1; at < 100; at++) {
+    const name = at === 1 ? branch : `${branch}-${at}`;
+    const tip = await branchTip(options, name);
+    if (tip === head) return name;
+    if (tip && (!(await descends(head, tip, options)) || (await isCheckedOut(options, name))))
+      continue;
+    const from = tip ?? "0".repeat(head.length);
+    if (
+      await git(["update-ref", `refs/heads/${name}`, head, from], { ...options, allow: [1, 128] })
+    )
+      return name;
+    throw failure("busy", "workspace");
+  }
+  throw failure("busy", "workspace");
+}
+
+/**
+ * Checks commits a sandbox sent, in scratch repositories beside the project. Only when all of them
+ * pass and `apply` is set does the project get their objects and its branch the new commit. No file
+ * is checked out and no hook runs.
+ */
+export async function importCommits(
+  input: CommitImport,
+  blobs: Blobs,
+): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
+  const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
+  const { uncommitted, ahead, pack, cut, changes } = received;
+  let { head } = received;
+  const project: GitOptions = { cwd };
+  const problems: ComputeCommitProblem[] = [];
+  const outcome = {
+    branch,
+    base: start,
+    head,
+    applied: tip === head,
+    commits: [] as ComputeCommits["commits"],
+    ciFiles: [] as readonly string[],
+    uncommitted,
+    problems,
+  };
+  const refuse = (rule: ComputeCommitProblem["rule"], commit = head, total?: number) => ({
+    ...outcome,
+    problems: [{ rule, commit, ...(total === undefined ? {} : { count: total }) }],
+  });
+  if (ahead === null) return refuse("history", start);
+  if (ahead > commitLimit) return refuse("too_many", head, ahead);
+
+  const format = (await gitLine(["rev-parse", "--show-object-format"], project)) ?? "sha1";
+  const gitPath = async (name: string) =>
+    NodePath.resolve(cwd, (await gitLine(["rev-parse", "--git-path", name], project)) ?? name);
+  const objects = await gitPath("objects");
+  const shallow = await NodeFSP.readFile(await gitPath("shallow")).catch(() => null);
+  const open = async (name: string, alternates: readonly string[]): Promise<GitOptions> => {
+    const folder = NodePath.join(scratch, name);
+    const args = ["init", "-q", "--bare", "--template=", `--object-format=${format}`, folder];
+    await git(args, { cwd: scratch });
+    if (alternates.length) {
+      const list = `${alternates.map((path) => JSON.stringify(path)).join("\n")}\n`;
+      await NodeFSP.mkdir(NodePath.join(folder, "objects", "info"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(folder, "objects", "info", "alternates"), list);
+      if (shallow) await NodeFSP.writeFile(NodePath.join(folder, "shallow"), shallow);
+    }
+    return { cwd: folder };
+  };
+  // Holds only what the sandbox sent, so it shows what the sandbox really has.
+  const sent = await open("sent", []);
+  if (pack) {
+    const stream = NodeFS.createReadStream(blobs.path(pack));
+    await git(["index-pack", "--stdin"], { ...sent, input: stream });
+  }
+  const view = await open("view", [NodePath.join(sent.cwd, "objects"), objects]);
+  if (!(await descends(head, start, view)))
+    return cut ? refuse("too_many") : refuse("history", start);
+  if (tip && !(await descends(head, tip, view))) return refuse("diverged", tip);
+  const sizes = await objectSizes(["--batch-all-objects"], sent);
+  if (changes.length) {
+    const before = head;
+    head = await commitChanges(view, before, changes, await readAuthor(cwd), blobs);
+    const made = await gitText(["rev-list", "--objects", head, `^${before}`], view);
+    const ids = (made ?? "").replace(/ .*$/gm, "");
+    for (const [id, size] of await objectSizes([], { ...view, input: ids })) sizes.set(id, size);
+    Object.assign(outcome, { head, uncommitted: 0, applied: tip === head });
+  }
+  const range = [head, `^${start}`, ...(tip ? [`^${tip}`] : [])];
+  const total = await count(range, view);
+  if (total > commitLimit) return refuse("too_many", head, total);
+  const listed = await gitText(
+    ["log", "-z", "--topo-order", "--format=%H%x1f%an%x1f%at%x1f%s", ...range],
+    view,
+  );
+  const plain = (text = "") =>
+    text
+      .replace(/\p{Cc}/gu, " ")
+      .trim()
+      .slice(0, 256);
+  const commits = (listed ?? "")
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => {
+      const [id = "", author, seconds, ...subject] = record.split("\x1f");
+      const atMs = Math.max(0, Number(seconds) || 0) * 1000;
+      return { id, subject: plain(subject.join(" ")), author: plain(author), atMs };
+    });
+  const files = await introduced(
+    commits.map(({ id }) => id),
+    view,
+  );
+  const changed = new Map<string, number>();
+  for (const { commit } of files ?? []) changed.set(commit, (changed.get(commit) ?? 0) + 1);
+  outcome.commits = commits.map((commit) => ({ ...commit, files: changed.get(commit.id) ?? 0 }));
+  if (!files) return refuse("missing_content");
+  const report = (rule: ComputeCommitProblem["rule"], { commit, path }: Introduced) =>
+    problems.push({ rule, commit, ...(path ? { path } : {}) });
+  const small = new Map<string, Introduced[]>();
+  for (const file of files) {
+    const { path, mode, before, object } = file;
+    if (mode === gitlink || before.includes(gitlink) || path === ".gitmodules")
+      report("submodule", file);
+    else if (mode === absent) continue;
+    else if (path === null || !validPath(path)) report("invalid_path", file);
+    else if (namePolicy(path) === "withheld") report("withheld_file", file);
+    else {
+      // The sandbox knows the IDs of files it never got. Naming one would publish that file.
+      const size = sizes.get(object) ?? -1;
+      if (size < 0) report("missing_content", file);
+      else if (size <= smallBlob) small.set(object, [...(small.get(object) ?? []), file]);
+      else if (mode === symlink) report("unsafe_link", file);
+    }
+  }
+  let known: Set<string> | null = null;
+  await gitBlobs([...small.keys()], view, async (id, _size, content) => {
+    const chunks: Buffer[] = [];
+    for await (const bytes of content) chunks.push(bytes);
+    const text = Buffer.concat(chunks).toString("utf8");
+    for (const file of small.get(id) ?? []) {
+      if (file.mode === symlink) {
+        if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
+      } else if (text.startsWith(lfsPointer)) {
+        // The file behind a new pointer is only in the sandbox. A moved pointer's is not.
+        known ??= new Set([...(await headEntries(start, project)).values()].map((e) => e.object));
+        if (!known.has(id)) report("lfs_pointer", file);
+      }
+    }
+  });
+  if (problems.length) return { ...outcome, problems: problems.slice(0, problemLimit) };
+
+  const between = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", start, head];
+  outcome.ciFiles = (await gitRecords(between, view)).filter((path) => ciFile.test(path));
+  if (!commits.length) return outcome;
+
+  // Only what the checked commits need, whatever else was sent.
+  const needed = await gitText(["rev-list", "--objects", ...range], view);
+  const ids = (needed ?? "").split("\n").map((line) => line.split(" ", 1)[0] ?? "");
+  const clean = NodePath.join(scratch, "clean.pack");
+  await packObjects(
+    ids.filter((id) => sizes.has(id)),
+    view,
+    clean,
+  );
+  const index = (options: GitOptions) =>
+    git(["index-pack", "--strict", "--stdin"], {
+      ...options,
+      input: NodeFS.createReadStream(clean),
+      allow: [1, 128],
+    });
+  if (!(await index(await open("check", [objects])))) return refuse("invalid_object");
+  if (packed) {
+    const { digest } = await blobs.create((path) => NodeFSP.copyFile(clean, path));
+    return { ...outcome, pack: digest };
+  }
+  if (await isCheckedOut(project, branch)) return refuse("checked_out");
+  if (!apply) return outcome;
+  if (!(await index(project))) throw failure("unavailable", "storage");
+  // Fails if the branch moved since it was read.
+  const moved = await git(
+    ["update-ref", `refs/heads/${branch}`, head, tip ?? "0".repeat(head.length)],
+    {
+      ...project,
+      allow: [1, 128],
+    },
+  );
+  if (!moved) throw failure("busy", "workspace");
+  return { ...outcome, applied: true };
+}
+
+/** What is wrong and what to change, for whoever made the commits. */
+export function problemText(
+  { rule, commit, path, count: total }: ComputeCommitProblem,
+  { branch, base, commits }: Pick<ComputeCommits, "branch" | "base" | "commits">,
+): string {
+  const id = commit.slice(0, 12);
+  const subject = commits.find((c) => c.id === commit)?.subject;
+  const where = subject ? `Commit ${id} ("${subject}")` : `Commit ${id}`;
+  const file = path ? `\`${path}\`` : "a file";
+  const rewrite = `Change that commit itself, for example with a fixup commit and \`git rebase -i --autosquash\`. A later commit on top does not help.`;
+  switch (rule) {
+    case "history":
+      return `HEAD no longer builds on ${id}, the commit this sandbox started from. Run \`git reset --soft ${id}\` and commit your work again.`;
+    case "diverged":
+      return `Branch ${branch} is at ${id}, and HEAD no longer builds on it. T3 only adds commits to that branch. Run \`git reset --soft ${id}\` and commit your newer changes on top.`;
+    case "too_many":
+      return `${total ?? `More than ${commitLimit}`} commits are not on ${branch} yet, and T3 takes at most ${commitLimit} at once. Combine some of them, for example with \`git rebase -i ${base.slice(0, 12)}\`.`;
+    case "checked_out":
+      return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
+    case "withheld_file":
+      return `${where} adds or changes ${file}. Files with this name can hold credentials, so T3 never takes them out of a sandbox. Leave the file out. ${rewrite}`;
+    case "missing_content":
+      return `${where} contains ${file}, but its content is not in this sandbox, because the user's machine kept it back. Leave the file out. ${rewrite}`;
+    case "submodule":
+      return `${where} adds, changes or removes a submodule (${file}). T3 can't take submodule changes out of a sandbox yet. Leave them out. ${rewrite}`;
+    case "lfs_pointer":
+      return `${where} adds ${file} as a Git LFS pointer. The file behind it exists only in this sandbox. Leave it out, or commit the file without LFS. ${rewrite}`;
+    case "unsafe_link":
+      return `${where} contains the symbolic link ${file}, which points outside the repository or at a file T3 keeps back. Remove it or point it at a file in the repository. ${rewrite}`;
+    case "invalid_path":
+      return `${where} contains ${file}, whose name T3 can't use: a name must be valid UTF-8 without a backslash. Rename it. ${rewrite}`;
+    case "invalid_object":
+      return `Git's own check refuses an object in the commits up to ${id}. Run \`git reset --soft ${base.slice(0, 12)}\` and make the commits again with normal Git commands.`;
+  }
+}

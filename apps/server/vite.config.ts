@@ -12,6 +12,7 @@ import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.t
 
 // NSIS install time tracks file count, not bytes.
 import { cliAssets } from "../../scripts/lib/cli-assets.ts";
+import { computeWorkerPack } from "../../scripts/lib/compute-worker-pack.ts";
 import {
   isExternalCliDependency,
   shouldBundleCliDependency,
@@ -170,6 +171,7 @@ export default mergeConfig(
           ),
         },
       },
+      ...(packBootstrap ? [] : [computeWorkerPack(packExecutable ? cliAssetDir : "dist")]),
       // One self-contained file pods can mount: node:* plus host totals and the verdict.
       ...(packExecutable
         ? []

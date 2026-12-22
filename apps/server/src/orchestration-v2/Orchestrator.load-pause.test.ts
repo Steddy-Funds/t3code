@@ -556,6 +556,36 @@ it.effect("clearing a pause whose run already ended releases the queue now, idem
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
+it.effect("a set while the run's sandbox is made is rejected; once it stands, it pauses", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:load-pause-making-sandbox");
+    yield* createThread(threadId);
+    yield* userSend(threadId, "active", "start_immediately");
+    const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const become = (status: "preparing" | "starting") =>
+      Effect.gen(function* () {
+        yield* projections.apply({
+          id: EventId.make(`event:${threadId}:${status}`),
+          type: "run.updated",
+          threadId,
+          runId: run!.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...run!, status, place: "sandbox" },
+        });
+      });
+    yield* become("preparing");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(pause(threadId, run!.id))));
+    assert.deepEqual(yield* runState(threadId), ["active:preparing"]);
+
+    yield* become("starting");
+    yield* pause(threadId, run!.id, "episode:2");
+    const { thread } = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(thread.loadPause?.runId, run!.id);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
 it.effect("a set for a run that already ended is rejected and leaves the thread unpaused", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

@@ -1,3 +1,6 @@
+import { layerBound, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { runOf } from "../compute/workspace/Workspaces.testkit.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
@@ -399,7 +402,7 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
 );
 
 const layerTest = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   layerProjectionReplayTest,
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
@@ -411,7 +414,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -419,7 +422,10 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionReplayTest).pipe(
+const layerLegacyImportTest = Layer.merge(
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  layerProjectionReplayTest,
+).pipe(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
@@ -440,7 +446,7 @@ const layerTerminalManagerTest = Layer.effect(
       ptyAdapter: { spawn: () => Effect.die("unused pty") },
     }),
   ),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide([ProcessRunner.layer, layerUnbound]));
 const bootedSimulatorReady: DeviceHost.DeviceHostAgentReady = {
   nodePath: process.execPath,
   hub: { origin: "http://device.test" },
@@ -487,6 +493,7 @@ const bootedSimulatorHost = DeviceHost.DeviceHost.of({
   stop: Effect.void,
 });
 const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.mergeAll(
       layerProjectSetupScriptRunnerNoScript,
@@ -499,7 +506,7 @@ const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
 );
 
 const layerBaseRuntime = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
   EffectOutbox.layer,
@@ -508,6 +515,7 @@ const layerBaseRuntime = Layer.mergeAll(
 );
 
 const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -528,7 +536,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
       Layer.provide(LoadPauseDocker.layer.pipe(Layer.provide(ProcessRunner.layer))),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(layerUnbound))),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),
@@ -4111,11 +4119,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
+      const send = (
+        key: string,
+        createdBy: "user" | "agent",
+        start: boolean,
+        from: { readonly senderThreadId?: ThreadId; readonly steerFollowUpOfRunId?: RunId } = {},
+      ) =>
         orchestrator.dispatch({
           type: "message.dispatch",
           createdBy,
-          creationSource: createdBy === "user" ? "web" : "server",
+          creationSource: createdBy === "user" ? "web" : from.senderThreadId ? "mcp" : "server",
+          ...from,
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
           messageId: MessageId.make(`${threadId}:message:${key}`),
@@ -4285,6 +4299,90 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         .pipe(Effect.flip);
       assert.include(String(resume.cause), "Retry worktree setup");
       assert.isTrue((yield* dispatcher.runFor("issue")).queueHeld);
+    }),
+  );
+
+  it.effect("marks what other agents write for a sandbox until a person lets it through", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-layer-leave-sandbox");
+      const senderThreadId = ThreadId.make("runtime-layer-leave-sandbox-sender");
+      const { send, runFor } = yield* queueTestThread(threadId);
+      const waiting = Effect.gen(function* () {
+        const { runs } = yield* orchestrator.getThreadProjection(threadId);
+        assert.isEmpty(runs.filter((run) => run.queueHeld === true));
+        return runs
+          .filter((run) => run.forSandbox)
+          .map((run) => run.userMessageId.slice(`${threadId}:message:`.length));
+      });
+      const store = yield* ComputeStore.make;
+      const place = Effect.fnUntraced(function* (where: "sandbox" | "machine") {
+        const row = yield* store.bindings.get(threadId);
+        const revision = (row?.value.revision ?? 0) + 1;
+        const binding = where === "sandbox" ? { ...sandboxBinding(threadId), revision } : null;
+        const status = { threadId, revision, binding };
+        const { insert, replace } = store.bindings;
+        assert.isTrue(yield* row ? replace(status, row.version) : insert(status));
+      });
+      yield* send("before", "agent", true, { senderThreadId });
+      yield* place("sandbox");
+      yield* send("agent", "agent", false, { senderThreadId });
+      yield* send("user", "user", false);
+      // What T3 says once a task of this thread is done.
+      yield* send("wake", "agent", false);
+      const active = yield* runFor("before");
+      assert.isNotNull(active.activeAttemptId);
+      yield* store.runs.insert({
+        ...runOf(threadId),
+        runId: active.id,
+        attemptId: active.activeAttemptId,
+      });
+
+      yield* place("machine");
+      // Its turn ended before the agent read this one.
+      const { messages } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:steer`),
+            type: "message.updated",
+            threadId,
+            runId: active.id,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...messages.find((message) => message.runId === active.id)!,
+              id: MessageId.make(`${threadId}:message:steer`),
+            },
+          },
+        ],
+      });
+      yield* send("steer", "agent", false, { senderThreadId, steerFollowUpOfRunId: active.id });
+      yield* send("after", "agent", false, { senderThreadId });
+      assert.deepEqual(yield* waiting, ["agent", "steer"]);
+
+      const release = (attempt: number) =>
+        orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make(`${threadId}:resume:${attempt}`),
+          threadId,
+        });
+      yield* place("sandbox");
+      yield* release(1);
+      assert.deepEqual(yield* waiting, ["agent", "steer"]);
+      yield* place("machine");
+      yield* release(2);
+      assert.isEmpty(yield* waiting);
+
+      const other = ThreadId.make("runtime-layer-start-in-sandbox");
+      const started = yield* queueTestThread(other);
+      yield* store.bindings.insert({
+        threadId: other,
+        revision: 1,
+        binding: sandboxBinding(other),
+      });
+      yield* started.send("first", "agent", true, { senderThreadId });
+      assert.deepInclude(yield* started.runFor("first"), { status: "starting", forSandbox: true });
     }),
   );
 
@@ -5082,7 +5180,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
 
 const SCRATCH_ROOT = "/tmp/runtime-layer-promotion-scratch";
 const SCRATCH_PROJECT_ID = ProjectId.make("runtime-layer-promotion-scratch");
+const sandboxed = new Set<ThreadId>();
 const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
+  Layer.provide(layerBound(sandboxed)),
   Layer.provide(
     Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
       scratchRoot: Effect.succeedSome(SCRATCH_ROOT),
@@ -5166,6 +5266,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         threadId: siblingId,
       });
 
+      sandboxed.add(threadId);
+      const refused = yield* promotion.promote({ threadId }).pipe(Effect.flip);
+      assert.match(refused.message, /Return it to its machine first/);
+      sandboxed.delete(threadId);
       const { projectId } = yield* promotion.promote({ threadId });
 
       const project = yield* projects.getById(projectId);
@@ -5216,6 +5320,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         creationSource: "web",
       });
       const target = { type: "project", projectId: newProjectId } as const;
+      sandboxed.add(threadId);
+      const refused = yield* workspace.moveWorkspace({ threadId, target }).pipe(Effect.flip);
+      assert.match(refused.message, /Return it to its machine first/);
+      sandboxed.delete(threadId);
       const moved = yield* workspace.moveWorkspace({ threadId, target });
       assert.deepEqual(moved, { projectId: newProjectId, cwd: destination });
       const shell = yield* shellOf(threadId);
@@ -5976,7 +6084,7 @@ const queueResumeDisabledInstanceProjectId = ProjectId.make(
 );
 
 const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,

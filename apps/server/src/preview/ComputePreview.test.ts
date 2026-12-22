@@ -1,0 +1,472 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The previews reach a real service process.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeWS from "@effect/platform-node/NodeWS";
+import { assert, it } from "@effect/vitest";
+import {
+  AuthAdministrativeClientScopes,
+  AuthOrchestrationReadScope,
+  ComputeJobId,
+  type AuthEnvironmentScope,
+  type PreviewService,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
+import { HttpRouter, HttpServer } from "effect/http";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import { failure } from "../compute/Core.ts";
+import { makeWorkers } from "../compute/Workers.testkit.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
+import * as PreviewManager from "./Manager.ts";
+import * as PreviewTunnel from "./PreviewTunnel.ts";
+
+const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
+
+/** Serves HTTP and answers a WebSocket like a dev server's HMR socket; logs what it sees. */
+const SERVICE = `
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+const served = "worker " + process.argv[2];
+const frame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buffer.from(text)]);
+createServer((request, response) => {
+  if (request.url !== "/stream") return response.end(served + " as " + request.headers.host);
+  response.write("first");
+  response.on("close", () => console.log("stream closed"));
+}).on("upgrade", (request, socket) => {
+  const accept = createHash("sha1")
+    .update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    .digest("base64");
+  socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
+  socket.on("error", () => {});
+  let received = Buffer.alloc(0);
+  socket.on("data", (data) => {
+    received = Buffer.concat([received, data]);
+    if (received.length < 6 || received.length < 6 + (received[1] & 0x7f)) return;
+    const mask = received.subarray(2, 6);
+    socket.write(frame(served + " " + received.subarray(6).map((byte, index) => byte ^ mask[index % 4])));
+  });
+}).listen(Number(process.argv[2]), "127.0.0.1", () => console.log("up"));
+`;
+
+/** A page of main's own. On ::1 it can share the port number with the service on 127.0.0.1. */
+const listenOnMain = (port: number) =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<{ server: NodeHttp.Server; port: number; connections: () => number }>(
+          (resolve) => {
+            let connections = 0;
+            const server = NodeHttp.createServer((_, response) => response.end("main"))
+              .on("connection", () => connections++)
+              .listen(port, "::1", () =>
+                resolve({
+                  server,
+                  port: (server.address() as NodeNet.AddressInfo).port,
+                  connections: () => connections,
+                }),
+              );
+          },
+        ),
+    ),
+    ({ server }) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections();
+            server.close(() => resolve());
+          }),
+      ),
+  );
+
+type Query = Record<string, string | number>;
+
+const setup = Effect.gen(function* () {
+  const workers = yield* makeWorkers;
+  const { service: compute, client, threadId, root, revision: bindingRevision } = workers;
+  yield* Effect.promise(() => NodeFSP.writeFile(`${root}/service.mjs`, SERVICE));
+  const loggedBy = ({ threadId, serviceJobId }: PreviewService, text: string) =>
+    compute.jobEvents(client, { threadId, jobId: serviceJobId, after: 0 }).pipe(
+      Stream.takeUntil((event) => event.kind === "output" && event.data.includes(text)),
+      Stream.runDrain,
+    );
+  const startService = Effect.fnUntraced(function* (threadId: ThreadId, bindingRevision: number) {
+    const { port } = yield* Effect.scoped(listenOnMain(0));
+    const started = yield* compute.dispatch(client, {
+      threadId,
+      bindingRevision,
+      clientRequestId: `service ${port}`,
+      operation: {
+        kind: "service",
+        command: `exec '${process.execPath}' service.mjs ${port}`,
+        cwd: root,
+        port,
+      },
+    });
+    assert(started.kind === "job");
+    const service: PreviewService = { threadId, serviceJobId: started.job.jobId, port };
+    yield* loggedBy(service, "up");
+    // Only now, since a worker refuses a service on a port that something already answers.
+    return { service, main: yield* listenOnMain(port) };
+  });
+  const { service, main } = yield* startService(threadId, bindingRevision);
+  const { port } = service;
+  const logged = (text: string) => loggedBy(service, text);
+
+  const binding = { unreadable: false };
+  const services = yield* Layer.build(
+    HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provide(PreviewTunnel.layer),
+      Layer.provideMerge(PreviewManager.layer),
+      Layer.provideMerge(EnvironmentAuth.layer),
+      Layer.provide([
+        Layer.succeed(ComputeService, {
+          ...compute,
+          bound: (id) =>
+            binding.unreadable
+              ? Effect.fail(failure("unavailable", "workspace"))
+              : compute.bound(id),
+        }),
+        ServerSettings.layerTest(),
+        ManagedPolicy.layerTest(),
+        SqlitePersistence.layerMemory,
+        ServerSecretStore.layer,
+        ServerEnvironment.layerIdentity,
+      ]),
+      Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-compute-preview-" })),
+      Layer.provide(NodeCrypto.layer),
+    ),
+  );
+  const { host } = new URL(
+    HttpServer.formatAddress(Context.get(services, HttpServer.HttpServer).address),
+  );
+  const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+  const signIn = Effect.fnUntraced(function* (scopes: ReadonlyArray<AuthEnvironmentScope>) {
+    const session = yield* auth.issueSession({ scopes });
+    const { ticket } = yield* auth.issueWebSocketTicket(session, { use: "media" });
+    return { sessionId: session.sessionId, wsTicket: Redacted.value(ticket) };
+  });
+  const operator = yield* signIn(AuthAdministrativeClientScopes);
+  const signOut = auth.revokeSession(operator.sessionId);
+  const tunnelUrl = (query: Query) => {
+    const url = new URL(`ws://${host}/api/preview/tunnel`);
+    for (const [name, value] of Object.entries({ wsTicket: operator.wsTicket, ...query }))
+      url.searchParams.set(name, String(value));
+    return url;
+  };
+  /** One browser connection to the service, as the desktop's listener carries it. */
+  const connect = (query: Query = service) =>
+    Effect.acquireRelease(
+      Effect.sync(() =>
+        NodeWS.createWebSocketStream(new NodeWS.WebSocket(tunnelUrl(query))).on("error", () => {}),
+      ),
+      (connection) => Effect.sync(() => connection.destroy()),
+    );
+  const get = Effect.fnUntraced(function* (path: string, query: Query = service) {
+    const connection = yield* connect(query);
+    const closed = new Promise<void>((resolve) => connection.once("close", () => resolve()));
+    const response = yield* Effect.callback<NodeHttp.IncomingMessage, "closed">((resume) => {
+      NodeHttp.get({
+        host: "localhost",
+        port: query.port,
+        path,
+        createConnection: () => connection,
+      })
+        .on("response", (response) => resume(Effect.succeed(response)))
+        .on("error", () => resume(Effect.fail("closed")));
+    });
+    const firstChunk = yield* Effect.promise(
+      () =>
+        new Promise<string>((resolve) =>
+          response.on("error", () => {}).once("data", (chunk: Buffer) => resolve(chunk.toString())),
+        ),
+    );
+    return { firstChunk, connection, closed: Effect.promise(() => closed) };
+  });
+  /** What the service on the other end answers to a WebSocket message, as an HMR client sends it. */
+  const hot = Effect.fnUntraced(function* (query: Query = service) {
+    const connection = yield* connect(query);
+    return yield* Effect.promise(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          const socket = new NodeWS.WebSocket(`ws://localhost:${query.port}/hmr`, {
+            createConnection: () => connection as NodeNet.Socket,
+          });
+          socket
+            .on("open", () => socket.send("hot"))
+            .on("message", (data: Buffer) => resolve(data.toString()))
+            .on("error", reject);
+        }),
+    );
+  });
+  /** The status that turned the tunnel down before it opened. */
+  const refused = (query: Query = service) =>
+    Effect.promise(
+      () =>
+        new Promise<number | undefined>((resolve, reject) =>
+          new NodeWS.WebSocket(tunnelUrl(query))
+            .on("unexpected-response", (_, response) => resolve(response.statusCode))
+            .on("open", () => reject(new Error("the tunnel opened")))
+            .on("error", reject),
+        ),
+    );
+  const manager = Context.get(services, PreviewManager.PreviewManager);
+  return {
+    ...workers,
+    compute,
+    binding,
+    main,
+    port,
+    service,
+    startService,
+    logged,
+    hot,
+    get,
+    refused,
+    manager,
+    signIn,
+    signOut,
+  };
+});
+
+it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
+  it.effect("carries HTTP and WebSocket to the service, not to main's page on its port", () =>
+    Effect.gen(function* () {
+      const { main, port, get, hot, commands, logged } = yield* setup;
+      assert.equal((yield* get("/")).firstChunk, `worker ${port} as localhost:${port}`);
+      assert.equal(yield* hot(), `worker ${port} hot`);
+
+      const streaming = yield* get("/stream");
+      streaming.connection.destroy();
+      yield* logged("stream closed");
+
+      assert.equal(main.connections(), 0);
+      assert.lengthOf(
+        commands.filter((command) => command === "worker-a tunnel"),
+        3,
+      );
+      assert.isFalse(commands.some((command) => command.startsWith("worker-b ")));
+    }),
+  );
+
+  it.effect("closes an open tunnel when access is revoked and opens no other", () =>
+    Effect.gen(function* () {
+      const { main, state, get, refused, manager, threadId, port } = yield* setup;
+      const streaming = yield* get("/stream");
+      assert.equal(streaming.firstChunk, "first");
+      state.revoked = true;
+      yield* streaming.closed;
+      assert.equal(yield* refused(), 403);
+      const error = yield* manager
+        .open({ threadId, url: `http://localhost:${port}/` })
+        .pipe(Effect.flip);
+      assert.deepInclude(error, { _tag: "PreviewServiceError", port });
+      assert.equal(main.connections(), 0);
+    }),
+  );
+
+  it.effect("closes an open tunnel when its client's session ends", () =>
+    Effect.gen(function* () {
+      const { get, refused, signOut, logged } = yield* setup;
+      const streaming = yield* get("/stream");
+      yield* signOut;
+      yield* streaming.closed;
+      yield* logged("stream closed");
+      assert.equal(yield* refused(), 401);
+    }),
+  );
+
+  it.effect("leaves the old service behind when its thread moves to another worker", () =>
+    Effect.gen(function* () {
+      const { main, get, refused, manager, threadId, port, moveToSecond } = yield* setup;
+      const streaming = yield* get("/stream");
+      yield* moveToSecond;
+      yield* streaming.closed;
+      assert.equal(yield* refused(), 404);
+      const error = yield* manager.open({ threadId, url: `localhost:${port}` }).pipe(Effect.flip);
+      assert.equal(error._tag, "PreviewServiceError");
+      assert.equal(main.connections(), 0);
+    }),
+  );
+
+  it.effect("lets a page reach its sandbox's other services and nothing else on localhost", () =>
+    Effect.gen(function* () {
+      const { service, threadId, revision, startService, bind, moveToSecond, ...rest } =
+        yield* setup;
+      const { get, hot, refused, commands, main } = rest;
+      const api = yield* startService(threadId, revision);
+      const onApi = { ...service, port: api.service.port };
+      const { port } = onApi;
+      assert.equal((yield* get("/", onApi)).firstChunk, `worker ${port} as localhost:${port}`);
+      assert.equal(yield* hot(onApi), `worker ${port} hot`);
+
+      const other = yield* bind(ThreadId.make("other"));
+      const foreign = yield* startService(other.threadId, other.revision);
+      const plain = yield* listenOnMain(0);
+      const tunnels = () => commands.filter((command) => command.endsWith(" tunnel")).length;
+      const before = tunnels();
+      assert.equal(yield* refused({ ...service, port: foreign.service.port }), 404);
+      assert.equal(yield* refused({ ...foreign.service, threadId }), 404);
+      assert.equal(yield* refused({ ...service, port: plain.port }), 404);
+
+      const moved = yield* moveToSecond;
+      const next = yield* startService(threadId, moved.revision);
+      assert.equal(yield* refused({ ...service, port: next.service.port }), 404);
+      assert.equal(yield* refused({ ...next.service, port }), 404);
+      assert.equal(tunnels(), before);
+      assert.equal(yield* hot(next.service), `worker ${next.service.port} hot`);
+      for (const decoy of [main, api.main, foreign.main, plain, next.main])
+        assert.equal(decoy.connections(), 0);
+    }),
+  );
+
+  it.effect("turns down every other thread, job, port and session", () =>
+    Effect.gen(function* () {
+      const { main, state, service, port, threadId, refused, get, commands, signIn } = yield* setup;
+      const { serviceJobId } = service;
+      assert.equal(yield* refused({ ...service, port: port === 1 ? 2 : port - 1 }), 404);
+      assert.equal(yield* refused({ ...service, serviceJobId: ComputeJobId.make("other") }), 404);
+      assert.equal(yield* refused({ ...service, threadId: ThreadId.make("unbound") }), 404);
+      assert.equal(yield* refused({ port, threadId }), 400);
+      assert.equal(yield* refused({ port, serviceJobId }), 400);
+      const { wsTicket } = yield* signIn([AuthOrchestrationReadScope]);
+      assert.equal(yield* refused({ ...service, wsTicket }), 403);
+      state.down.add("worker-a");
+      assert.equal(yield* get("/").pipe(Effect.flip), "closed");
+      assert.equal(main.connections(), 0);
+      assert.isFalse(commands.some((command) => command.endsWith(" tunnel")));
+    }),
+  );
+
+  it.effect("never hands a client main's own address for a sandbox page", () =>
+    Effect.gen(function* () {
+      const { service, port, threadId, manager } = yield* setup;
+      const events = yield* manager.subscribeEvents;
+      const url = `http://localhost:${port}/app`;
+      const opened = yield* manager.open({ threadId, url });
+      assert.deepEqual(opened.service, service);
+      yield* manager.reportStatus({
+        threadId,
+        tabId: opened.tabId,
+        navStatus: { _tag: "Success", url, title: "App" },
+        canGoBack: false,
+        canGoForward: false,
+      });
+      const sent = JSON.stringify([
+        opened,
+        yield* manager.list({ threadId }),
+        yield* PubSub.takeUpTo(events, 10),
+      ]);
+      assert.include(sent, `http://sandbox.invalid:${port}/app`);
+      assert.notInclude(sent, "localhost");
+
+      for (const host of ["127.0.0.1", "[::1]", "0.0.0.0", "app.localhost", "[::ffff:127.0.0.1]"]) {
+        const tab = yield* manager.open({ threadId, url: `http://${host}:${port}/` });
+        assert.deepEqual(tab.service, service, host);
+      }
+      const site = yield* manager.open({ threadId, url: "https://example.com/" });
+      assert.isUndefined(site.service);
+      assert.isTrue(site.sandboxed);
+      const failed = Effect.fnUntraced(function* (tabId: string) {
+        yield* manager.reportStatus({
+          threadId,
+          tabId,
+          navStatus: {
+            _tag: "LoadFailed",
+            url: `http://localhost:${port - 1}/`,
+            title: "",
+            code: -120,
+            description: "ERR_SOCKS_CONNECTION_FAILED",
+          },
+          canGoBack: false,
+          canGoForward: false,
+        });
+        const { sessions } = yield* manager.list({ threadId });
+        return sessions.find((session) => session.tabId === tabId)?.navStatus;
+      });
+      for (const [tabId, reason] of [
+        [site.tabId, "runs in a sandbox"],
+        [opened.tabId, `no service this tab may open on port ${port - 1}`],
+      ] as const) {
+        const navStatus = yield* failed(tabId);
+        assert(navStatus?._tag === "LoadFailed");
+        assert.equal(navStatus.url, `http://sandbox.invalid:${port - 1}/`);
+        assert.include(navStatus.description, reason);
+      }
+    }),
+  );
+
+  it.effect("gives a thread no tabs in the server's browser while it is bound", () =>
+    Effect.gen(function* () {
+      const { compute, client, bind, binding, manager } = yield* setup;
+      const threadId = ThreadId.make("bound later");
+      const other = ThreadId.make("never bound");
+      const url = "https://example.com/";
+      const openOnServer = (id: ThreadId, to?: string) =>
+        manager.open({ threadId: id, url: to, runtime: "server" });
+      const refusal = (to?: string) => openOnServer(threadId, to).pipe(Effect.flip);
+      const before = yield* openOnServer(threadId, "http://localhost:3000/");
+      const kept = yield* openOnServer(other, url);
+      const own = yield* manager.open({ threadId, url: "http://localhost:3000/" });
+      const events = yield* manager.subscribeEvents;
+
+      const { revision } = yield* bind(threadId);
+      const closed = (yield* PubSub.takeUpTo(events, 10)).filter(({ type }) => type === "closed");
+      assert.lengthOf(closed, 1);
+      assert.deepInclude(closed[0], { tabId: before.tabId, reason: "sandboxed" });
+      const { sessions } = yield* manager.list({ threadId });
+      assert.lengthOf(sessions, 1);
+      assert.deepInclude(sessions[0], { tabId: own.tabId, sandboxed: true });
+      assert.notInclude(JSON.stringify(sessions), "localhost");
+      assert.equal((yield* manager.list({ threadId: other })).sessions[0]?.tabId, kept.tabId);
+      for (const to of [url, "http://localhost:3000/", undefined])
+        assert.deepInclude(yield* refusal(to), { _tag: "PreviewSandboxedError", reason: "bound" });
+
+      yield* compute.unbind(client, {
+        threadId,
+        bindingRevision: revision,
+        clientRequestId: "unbind",
+      });
+      yield* openOnServer(threadId, url);
+      const [again] = (yield* manager.list({ threadId })).sessions;
+      assert.deepInclude(again, { tabId: own.tabId, sandboxed: false });
+      assert.deepInclude(again?.navStatus, { url: "http://localhost:3000/" });
+
+      binding.unreadable = true;
+      assert.deepInclude(yield* refusal(url), { reason: "unknown" });
+      const onClient = yield* manager.open({ threadId, url }).pipe(Effect.flip);
+      assert.deepInclude(onClient, { reason: "unknown" });
+    }),
+  );
+
+  it.effect("keeps an unbound thread's previews on main", () =>
+    Effect.gen(function* () {
+      const { main, port, manager, commands } = yield* setup;
+      const threadId = ThreadId.make("unbound");
+      const url = `http://localhost:${port}/`;
+      const { navStatus, service, sandboxed } = yield* manager.open({ threadId, url });
+      assert.deepInclude(navStatus, { url });
+      assert.isUndefined(service);
+      assert.isUndefined(sandboxed);
+      assert.equal(main.connections(), 0);
+      assert.isFalse(commands.some((command) => command.endsWith(" tunnel")));
+    }),
+  );
+});

@@ -20,7 +20,8 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -54,7 +55,7 @@ const serviceLayer = (
     });
   const dependencies = Layer.mergeAll(
     ManagedPolicy.layerTest(policy),
-    Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+    layerOnMachine({
       launch: (input) =>
         record("launch")(input).pipe(
           Effect.as({ threadId: ThreadId.make("thread:launched"), resumed: false } as never),
@@ -78,7 +79,7 @@ const serviceLayer = (
     NodeCrypto.layer,
     Scheduler.layer,
   );
-  return ScheduledTaskService.layer.pipe(Layer.provide(dependencies));
+  return ScheduledTaskService.layer.pipe(Layer.provide(layerUnbound), Layer.provide(dependencies));
 };
 
 const withService = <A, E>(

@@ -7,6 +7,7 @@ import {
   handoffRequestTarget,
 } from "@t3tools/client-runtime/handoff-request";
 import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -25,6 +26,7 @@ import { useRef, useState } from "react";
 
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
+import { useThreadSandboxed } from "~/state/compute";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { canMoveThreadsAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
@@ -71,6 +73,10 @@ function PendingHandoffRequest(props: {
   const m = useMessages();
   const { item } = props;
   const canMove = useAtomValue(canMoveThreadsAtom(props.environmentId));
+  const sandboxed = useThreadSandboxed({
+    environmentId: props.environmentId,
+    threadId: item.threadId,
+  });
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
       environmentId: props.environmentId,
@@ -98,6 +104,7 @@ function PendingHandoffRequest(props: {
   const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
   const linkable = candidates.filter(
     (machine) =>
+      !sandboxed &&
       targets.data !== null &&
       mayLinkHere &&
       mayLink.has(machine.environmentId) &&
@@ -110,6 +117,7 @@ function PendingHandoffRequest(props: {
   const suggestedProject =
     target?.environmentId === item.environmentId ? item.projectId : undefined;
   const needsProject =
+    !sandboxed &&
     suggestedProject === undefined &&
     (toLink !== undefined
       ? targets.data?.scratch !== true
@@ -205,14 +213,18 @@ function PendingHandoffRequest(props: {
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
         <p className="min-w-0 px-1 text-xs text-muted-foreground">
-          <T>
-            It moves with its conversation and its code, uncommitted changes included. This copy
-            becomes read-only.
-          </T>
+          {sandboxed ? (
+            m(RETURN_FROM_SANDBOX_FIRST)
+          ) : (
+            <T>
+              It moves with its conversation and its code, uncommitted changes included. This copy
+              becomes read-only.
+            </T>
+          )}
         </p>
         <Select
           value={target?.environmentId ?? null}
-          disabled={disabled || (options.length === 0 && linkable.length === 0)}
+          disabled={disabled || sandboxed || (options.length === 0 && linkable.length === 0)}
           onValueChange={(value) => {
             if (value) setPicked(value);
           }}
@@ -272,6 +284,7 @@ function PendingHandoffRequest(props: {
             type="button"
             disabled={
               disabled ||
+              sandboxed ||
               target === undefined ||
               (needsProject && !project.projectId && !project.clone)
             }

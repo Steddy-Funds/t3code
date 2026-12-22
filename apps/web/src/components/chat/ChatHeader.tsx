@@ -56,6 +56,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
+import { SandboxBadge } from "../compute/SandboxStatus";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -412,7 +413,10 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem
+          current
+          className="min-w-10 flex-1 has-[[data-sandbox-badge]]:max-sm:min-w-32"
+        >
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -478,6 +482,9 @@ export const ChatHeader = memo(function ChatHeader({
               threadId={activeThreadId}
               offerNormal={loadPauseOfferNormal}
             />
+          ) : null}
+          {renamingTitle === null && isServerThread ? (
+            <SandboxBadge threadRef={activeThreadRef} />
           ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger

@@ -9,7 +9,9 @@ import type {
   ElicitationRequest,
   ElicitationResult,
   Query as ClaudeQuery,
+  SDKControlGetContextUsageResponse,
   SDKMessage,
+  SDKUserMessage,
   SessionCronSummary,
   SpawnedProcess,
   SpawnOptions,
@@ -31,6 +33,9 @@ import {
   ChatImageAttachment,
   CheckpointId,
   ClaudeSettings,
+  type ComputeSessionContext,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -103,6 +108,7 @@ import * as ProviderInstallationGate from "../../provider/ProviderInstallationGa
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
+import * as ComputeClaude from "./ComputeClaude.ts";
 import {
   ClaudeSdkFrames,
   claudeRunnerError,
@@ -4921,47 +4927,51 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           }),
         ).pipe(Effect.provide(layerAdapterTest));
 
-        // Gateway sign-in vs generic MCP startup failure
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const sessions = yield* McpProviderSessions.McpProviderSessions;
-            const h = yield* makeClaudeHarness({
-              query: {
-                mcp: {
-                  mcpServerStatus: Effect.succeed([
+        // Gateway sign-in vs generic MCP startup failure; a turn in a sandbox reports neither
+        for (const inSandbox of [false, true])
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const sessions = yield* McpProviderSessions.McpProviderSessions;
+              const h = yield* makeClaudeHarness({
+                query: {
+                  mcp: {
+                    mcpServerStatus: Effect.succeed([
+                      { name: "logs", status: "failed" },
+                      { name: "other", status: "failed" },
+                    ]),
+                  },
+                },
+              });
+              yield* sessions.set(
+                makeMcpSession(h.threadId, {
+                  gatewaySignInRequired: (server) => Effect.succeed(server === "logs"),
+                  inSandbox: Effect.succeed(inSandbox),
+                }),
+              );
+              yield* h.startTurn("Read the logs");
+              yield* h.claude.emitAndWait(
+                F.init({
+                  mcp_servers: [
                     { name: "logs", status: "failed" },
                     { name: "other", status: "failed" },
-                  ]),
-                },
-              },
-            });
-            yield* sessions.set(
-              makeMcpSession(h.threadId, {
-                gatewaySignInRequired: (server) => Effect.succeed(server === "logs"),
-              }),
-            );
-            yield* h.startTurn("Read the logs");
-            yield* h.claude.emitAndWait(
-              F.init({
-                mcp_servers: [
-                  { name: "logs", status: "failed" },
-                  { name: "other", status: "failed" },
-                ],
-              }),
-            );
-            yield* h.finishTurn();
-            assert.deepEqual(
-              (yield* sessions.startupFailures).map(({ name, signIn }) => [
-                name,
-                signIn !== undefined,
-              ]),
-              [
-                ["logs", true],
-                ["other", false],
-              ],
-            );
-          }),
-        ).pipe(Effect.provide(layerAdapterTest));
+                  ],
+                }),
+              );
+              yield* h.finishTurn();
+              assert.deepEqual(
+                (yield* sessions.startupFailures).map(({ name, signIn }) => [
+                  name,
+                  signIn !== undefined,
+                ]),
+                inSandbox
+                  ? []
+                  : [
+                      ["logs", true],
+                      ["other", false],
+                    ],
+              );
+            }),
+          ).pipe(Effect.provide(layerAdapterTest));
 
         // A server left out after a stalled registration is reported by name
         yield* Effect.scoped(
@@ -11166,4 +11176,234 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
         }).pipe(Effect.provide(layerAdapterTest)),
     );
   });
+});
+
+describe("ClaudeAdapter sandbox threads", () => {
+  const threadId = ThreadId.make("thread-claude-sandbox");
+  const compute: ComputeSessionContext = {
+    binding: {
+      threadId,
+      revision: 5,
+      state: "bound",
+      provider: "sbx",
+      environmentId: EnvironmentId.make("adapter-host"),
+      target: { targetId: ComputeTargetId.make("worker-only"), generation: 2 },
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: ["/guest"],
+      policyRevision: 10,
+      snapshotDigest: null,
+      skillDigest: null,
+    },
+    grants: [],
+    instructions: "guest instructions",
+    skillIndex: "guest skill index",
+  };
+  const sandboxServer = {
+    name: "t3-code",
+    status: "connected" as const,
+    tools: [{ name: "compute_read" }, { name: "delegate_task" }],
+  };
+  type Surface = Pick<ClaudeAdapter.ClaudeAgentSdkQuerySession, "mcpServerStatus"> & {
+    readonly context: string;
+  };
+
+  const startBound = Effect.fn(function* (surface: Surface) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-main-" });
+    yield* fileSystem.writeFileString(
+      `${home}/.credentials.json`,
+      '{"claudeAiOauth":{"accessToken":"main-access","refreshToken":"main-refresh","expiresAt":3600000}}',
+    );
+    const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
+    const offered: Array<SDKUserMessage> = [];
+    let closed = 0;
+    const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
+      instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+      settings: {
+        ...DEFAULT_CLAUDE_SETTINGS,
+        homePath: home,
+        launchArgs: "--add-dir /host --permission-mode bypassPermissions",
+      },
+      environment: { UNRELATED_SECRET: "host-secret" },
+      attachmentsDir: home,
+      fileSystem,
+      path: yield* Path.Path,
+      random: yield* SecureRandom.SecureRandom,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      queryRunner: {
+        allocateSessionId: Effect.succeed("native-thread-claude-sandbox"),
+        open: (input) =>
+          Effect.sync(() => {
+            opened.push(input.options);
+            return {
+              messages: Stream.never,
+              offer: (message) => Effect.sync(() => void offered.push(message)),
+              setModel: () => Effect.void,
+              applyFlagSettings: () => Effect.void,
+              setPermissionMode: () => Effect.die("unexpected permission mode change"),
+              renameSession: () => Effect.void,
+              backgroundTasks: () => Effect.succeed(false),
+              mcpServerStatus: surface.mcpServerStatus,
+              contextUsage: Effect.succeed({
+                categories: [{ id: surface.context, kind: "used" }],
+              } as SDKControlGetContextUsageResponse),
+              readMcpResource: () => Effect.die("unexpected MCP resource read"),
+              callMcpTool: () => Effect.die("unexpected MCP tool call"),
+              mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+              mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+              reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+              listPermissionRules: Effect.die("unexpected permission rules read"),
+              stopTask: () => Effect.void,
+              interrupt: Effect.void,
+              close: Effect.sync(() => void closed++),
+            };
+          }),
+        forkSession: () => Effect.die("unused"),
+        subagentLaunchToolUseId: () => Effect.succeed(null),
+        subagentModel: () => Effect.succeed(null),
+        assertComplete: Effect.void,
+      },
+    });
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: null,
+      compute,
+    });
+    const session = {
+      threadId,
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      runtimePolicy,
+    };
+    const sessionScope = yield* Scope.fork(yield* Effect.scope);
+    const runtime = yield* adapter
+      .openSession({
+        ...session,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-sandbox"),
+      })
+      .pipe(Scope.provide(sessionScope));
+    const providerThread = yield* runtime.ensureThread(session);
+    const attemptId = RunAttemptId.make("attempt-claude-sandbox");
+    const input: ProviderAdapter.ProviderAdapterTurnInput = {
+      appThread: AdapterHarness.appThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        now: yield* DateTime.now,
+        activeProviderThreadId: providerThread.id,
+      }),
+      threadId,
+      runId: RunId.make(`run-${attemptId}`),
+      runOrdinal: 1,
+      providerTurnOrdinal: 1,
+      attemptId,
+      rootNodeId: NodeId.make(`node-${attemptId}`),
+      providerThread,
+      message: {
+        createdBy: "user",
+        creationSource: "web",
+        messageId: MessageId.make(`message-${attemptId}`),
+        text: "/init",
+        attachments: [
+          {
+            type: "file",
+            id: "thread-claude-sandbox-data",
+            name: "data.csv",
+            mimeType: "text/csv",
+            sizeBytes: 3,
+          },
+        ],
+      },
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      runtimePolicy,
+    };
+    return { runtime, input, session, sessionScope, opened, offered, closed: () => closed };
+  });
+
+  it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
+    Effect.gen(function* () {
+      const { runtime, input, opened, offered } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const { env, systemPrompt, cwd, settings, ...options } = opened[0]!;
+      assert.deepInclude(options, {
+        tools: [],
+        allowedTools: ["mcp__t3-code__*"],
+        permissionMode: "dontAsk",
+        settingSources: [],
+        skills: [],
+        plugins: [],
+        strictMcpConfig: true,
+      });
+      for (const native of ["canUseTool", "hooks", "additionalDirectories", "extraArgs"])
+        assert.notProperty(options, native);
+      assert.deepInclude(settings, { disableAllHooks: true, autoMemoryEnabled: false });
+      assert.include(systemPrompt, "guest skill index");
+      assert.include(cwd, "t3-isolated-");
+      assert.include(env?.CLAUDE_CONFIG_DIR, "t3-isolated-");
+      // Neither the sign-in nor another host secret travels in the options.
+      assert.notMatch(JSON.stringify(opened), /main-access|main-refresh|host-secret/);
+      const withChrome = { ...opened[0]!, env: { ...env, CLAUDE_CODE_ENABLE_CFC: "1" } };
+      assert.deepEqual(ComputeClaude.isolatedOptions(withChrome, { cwd: cwd! }, compute).env, env);
+
+      const sent = JSON.stringify(offered[0]?.message.content);
+      assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);
+      assert.include(sent, "saved at: /opt/t3-compute/attachments/thread-claude-sandbox-data.csv]");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("goes on in its conversation until the login copy is close to its end", () =>
+    Effect.gen(function* () {
+      const { runtime, input, session } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      const { providerThread } = input;
+      yield* runtime.startTurn(input);
+      assert.isTrue(yield* runtime.continuesCompute!(session));
+      assert.equal(yield* runtime.resumeThread({ ...session, providerThread }), providerThread);
+      yield* runtime
+        .resumeThread({ ...session, providerThread: { ...providerThread, nativeThreadRef: null } })
+        .pipe(Effect.flip);
+      yield* TestClock.adjust("55 minutes");
+      assert.isFalse(yield* runtime.continuesCompute!(session));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("takes Claude and the login copy away with its session", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { runtime, input, sessionScope, opened, closed } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const profile = opened[0]!.env!.CLAUDE_CONFIG_DIR!;
+      assert.deepEqual([yield* fileSystem.exists(profile), closed()], [true, 0]);
+      yield* Scope.close(sessionScope, Exit.void);
+      assert.deepEqual([yield* fileSystem.exists(profile), closed()], [false, 1]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("sends nothing to a Claude that loaded anything else", () =>
+    Effect.gen(function* () {
+      const extraTool = { ...sandboxServer, tools: [...sandboxServer.tools, { name: "shell" }] };
+      const surfaces: ReadonlyArray<Surface> = [
+        { mcpServerStatus: Effect.succeed([]), context: "mcp_tools" },
+        { mcpServerStatus: Effect.succeed([extraTool]), context: "mcp_tools" },
+        {
+          mcpServerStatus: Effect.succeed([sandboxServer, { name: "x", status: "failed" }]),
+          context: "mcp_tools",
+        },
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "memory_files" },
+      ];
+      for (const surface of surfaces) {
+        const { runtime, input, session, offered, closed } = yield* startBound(surface);
+        yield* runtime.startTurn(input).pipe(Effect.flip);
+        assert.deepEqual([offered.length, closed()], [0, 1]);
+        assert.isFalse(yield* runtime.continuesCompute!(session));
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 });

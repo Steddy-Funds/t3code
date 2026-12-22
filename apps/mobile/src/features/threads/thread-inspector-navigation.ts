@@ -1,4 +1,5 @@
 import { StackActions, useNavigation, type NavigationState } from "@react-navigation/native";
+import type { PreviewService } from "@t3tools/contracts";
 import { createContext, use } from "react";
 
 import { resolveMobileSideThreadPresentation } from "@t3tools/client-runtime/side-thread";
@@ -22,6 +23,8 @@ export type ThreadInspectorTarget = {
   readonly deviceKey?: string;
   /** The environment's localhost page a "localPreview" shows. */
   readonly url?: string;
+  /** The sandbox job whose localhost it is, instead of the environment's. */
+  readonly service?: PreviewService | undefined;
 };
 
 export const ThreadInspectorNavigationContext = createContext<

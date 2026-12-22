@@ -1,0 +1,841 @@
+import {
+  type ComputeBinding,
+  type ComputeBindingStatus,
+  type ComputeBudgetPolicy,
+  type ComputeEligibleTarget,
+  ComputeFailure,
+  ComputeFailureCode,
+  ComputeFailureReason,
+  type ComputeInventory,
+  type ComputeProvider,
+  type ComputeResources,
+  type ComputeReuseCost,
+  type ComputeTargetRef,
+  type ComputeThreadStartInput,
+  type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
+  type OrchestrationV2Run,
+  type ScopedThreadRef,
+  type ThreadId,
+  type VcsStatusResult,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { type M, msg, part, plural } from "gt-i18n";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import type * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts";
+import { errorDisplayMessage } from "../errors/translatable.ts";
+import {
+  type EnvironmentRpcInput,
+  type EnvironmentUnaryRpcTag,
+  isLostTransportCause,
+} from "../rpc/client.ts";
+import { ACTIVE_RUN, threadInSandbox } from "../worktreeSetup.ts";
+import { createCommandPermissions } from "./commandPermissions.ts";
+import { formatGiB } from "./machineFormat.ts";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  createGuardedEnvironmentRpcQueryAtomFamily,
+} from "./runtime.ts";
+
+const isComputeFailure = Schema.is(ComputeFailure);
+const carriesComputeFailure = Schema.is(
+  Schema.Struct({
+    _tag: Schema.Literals(["ComputeFailure", "TerminalComputeError"]),
+    code: ComputeFailureCode,
+    reason: Schema.optionalKey(ComputeFailureReason),
+  }),
+);
+const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
+
+/** The first attempt may have been applied, so only the same request id is safe to send again. */
+export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
+  if (isLostTransportCause(cause)) return true;
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return (
+    isComputeFailure(error) &&
+    (error.code === "outcome_unknown" || (error.code === "busy" && error.reason === "idempotency"))
+  );
+}
+
+/**
+ * Gives each request its id. One whose outcome is unknown keeps its id, so sending the same input
+ * again asks about the first attempt instead of creating, leasing or binding twice.
+ */
+export function createComputeRequestIds(newId: () => string) {
+  const unsettled = new Map<string, string>();
+  return {
+    idFor(key: string): string {
+      const id = unsettled.get(key) ?? newId();
+      unsettled.set(key, id);
+      return id;
+    },
+    settled(key: string, exit: Exit.Exit<unknown, unknown>) {
+      if (exit._tag === "Success" || !computeOutcomeUnknown(exit.cause)) unsettled.delete(key);
+    },
+  };
+}
+
+type WithoutRequestId<Input> = Input extends unknown ? Omit<Input, "clientRequestId"> : never;
+interface Target<Input> {
+  readonly environmentId: EnvironmentId;
+  readonly input: Input;
+}
+
+export function createComputeEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  options: { readonly newId: () => string },
+) {
+  const requestIds = createComputeRequestIds(options.newId);
+  const scheduler = createAtomCommandScheduler();
+
+  // No stream carries bindings, so an open thread rereads its own: an agent or another device can
+  // change it.
+  const binding = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:binding",
+    tag: WS_METHODS.computeBinding,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 20_000,
+  });
+  const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:thread-start",
+    tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
+  const targets = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:targets",
+    tag: WS_METHODS.computeList,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const grants = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:grants",
+    tag: WS_METHODS.computeGrants,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const snapshot = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:snapshot",
+    tag: WS_METHODS.computeSnapshot,
+    idleTtlMs: 0,
+  });
+  // A sandbox's agent goes on committing, so what was shown before is no longer it.
+  const commits = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:commits",
+    tag: WS_METHODS.computeCommits,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  // The server records no reads, so every one may carry the same request id.
+  const readFile = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:read-file",
+    tag: WS_METHODS.computeDispatch,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  // Sandbox-wide data for administrators only, so nothing of it outlives the view.
+  const inventory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "compute:inventory",
+    tag: WS_METHODS.computeSubscribeInventory,
+    idleTtlMs: 0,
+  });
+
+  const command = <
+    TTag extends EnvironmentUnaryRpcTag,
+    Input extends EnvironmentRpcInput<TTag> & { readonly clientRequestId: string },
+  >(
+    tag: TTag,
+  ) => {
+    const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {
+      label: tag,
+      tag,
+      scheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          requestKey(
+            environmentId,
+            "threadId" in input
+              ? input.threadId
+              : // Stopping one sandbox can take minutes and holds no other up.
+                tag === WS_METHODS.computeStopSandbox && "target" in input
+                ? input.target
+                : tag,
+          ),
+      },
+      onSettled: ({ environmentId, input }, registry) =>
+        Effect.sync(() => {
+          // The stream resends only now and then, but starts with the current state.
+          registry.refresh(inventory({ environmentId, input: {} }));
+          if (!("threadId" in input)) return;
+          const target = { environmentId, input: { threadId: input.threadId as ThreadId } };
+          registry.refresh(binding(target));
+          registry.refresh(targets(target));
+          if (
+            tag === WS_METHODS.computeGrant ||
+            tag === WS_METHODS.computeRevoke ||
+            tag === WS_METHODS.computeAnswerMachine ||
+            tag === WS_METHODS.computeCreate
+          )
+            registry.refresh(grants(target));
+        }),
+    });
+    type Request = Target<WithoutRequestId<Input>>;
+    const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
+      Effect.suspend(() => {
+        const key = requestKey(tag, environmentId, input);
+        return base
+          .run(registry, {
+            environmentId,
+            input: { ...input, clientRequestId: requestIds.idFor(key) } as unknown as Input,
+          })
+          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit))));
+      });
+    return { label: base.label, run, permissionAtom: base.permissionAtom };
+  };
+
+  return {
+    binding,
+    threadStart,
+    targets,
+    grants,
+    snapshot,
+    commits,
+    readFile,
+    inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
+    /** Whether this connection administers sandboxes there: the inventory's own scopes. */
+    adminAtom: (environmentId: EnvironmentId | null) =>
+      createCommandPermissions(runtime, WS_METHODS.computeSubscribeInventory).permissionAtom(
+        environmentId,
+      ),
+    bind: command(WS_METHODS.computeBind),
+    unbind: command(WS_METHODS.computeUnbind),
+    replace: command(WS_METHODS.computeReplace),
+    capture: command(WS_METHODS.computeCapture),
+    bringCommits: command(WS_METHODS.computeBringCommits),
+    create: command(WS_METHODS.computeCreate),
+    lease: command(WS_METHODS.computeLease),
+    release: command(WS_METHODS.computeRelease),
+    stop: command(WS_METHODS.computeStop),
+    stopSandbox: command(WS_METHODS.computeStopSandbox),
+    grant: command(WS_METHODS.computeGrant),
+    revoke: command(WS_METHODS.computeRevoke),
+    answerMachine: command(WS_METHODS.computeAnswerMachine),
+    setBudget: command(WS_METHODS.computeSetBudget),
+    configureAdapter: command(WS_METHODS.computeConfigureAdapter),
+  };
+}
+
+export const sameComputeTarget = (a: ComputeTargetRef, b: ComputeTargetRef) =>
+  a.targetId === b.targetId && a.generation === b.generation;
+
+/** T3 Code names the sandboxes it creates with 32 random digits; lists show the first eight. */
+export const computeShortName = (name: string): string =>
+  name.replace(/^(t3-[0-9a-f]{8})[0-9a-f]{24}$/, "$1");
+
+/** A kind this client doesn't know goes by its adapter's name. */
+export function computeProviderName(
+  provider: ComputeProvider,
+  resolve: M,
+  adapterName: string = provider,
+): string {
+  switch (provider) {
+    case "sbx":
+      return resolve(msg({ context: "product name" })`Docker Sandboxes`);
+    case "boat":
+      return resolve(msg({ context: "product name" })`Boat`);
+    default:
+      return adapterName;
+  }
+}
+
+/** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
+export function formatMicros(micros: number): string {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: micros > 0 && micros < 10_000 ? 6 : 2,
+  }).format(micros / 1_000_000);
+}
+
+/** What `ttlSeconds` costs at an hourly rate, rounded up as the server charges it. */
+export function computeCostMicros(hourlyMicros: number, ttlSeconds: number): number {
+  return Math.ceil((hourlyMicros * ttlSeconds) / 3600);
+}
+
+// The server counts from the moment every provider has listed its sandboxes, up to 15 seconds later.
+const LEASE_DELAY_SECONDS = 20;
+
+/** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
+export function computeLeaseSeconds(
+  { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
+  policy: ComputeBudgetPolicy | undefined,
+  nowMs: number,
+): { readonly max: number; readonly untilStop: number | null } {
+  const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
+  const untilStop = expiresAtMs === null ? null : until(expiresAtMs);
+  const limits =
+    cost.kind === "included"
+      ? [cost.maxTtlSeconds]
+      : policy
+        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+        : [];
+  return {
+    max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),
+    untilStop,
+  };
+}
+
+export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {
+  switch (cost.kind) {
+    case "included":
+      return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
+    case "metered":
+      return resolve(msg`${{ price: formatMicros(cost.hourlyMicros) }} an hour`);
+    case "unknown":
+      return resolve(msg("Cost unknown"));
+  }
+}
+
+/** A size in GB, without the zero of a whole one. */
+export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
+
+export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
+  return resolve(
+    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB memory · ${{ disk: computeGiB(resources.diskBytes) }} GB disk`,
+  );
+}
+
+/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+export function computeUncommitted(
+  status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
+  base: string | null,
+): { readonly count: number; readonly paths: readonly string[] } | null {
+  if (status === null || (base !== null && base !== status.refName)) return null;
+  const { files, fileCount = files.length } = status.workingTree;
+  return fileCount === 0
+    ? null
+    : { count: fileCount, paths: files.slice(0, 8).map(({ path }) => path) };
+}
+
+export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
+
+export const computeUncommittedLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} uncommitted change stays behind`,
+        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+      },
+    )}`,
+  );
+
+/** `computeUncommittedLabel` where a line is short. */
+export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} stays behind`,
+        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
+      },
+    )}`,
+  );
+
+/** The files that stay behind, one a line, and what brings them along. */
+export const computeUncommittedDetail = (
+  { count, paths }: { readonly count: number; readonly paths: readonly string[] },
+  resolve: M,
+): readonly string[] => [
+  ...paths,
+  ...(paths.length > 0 && count > paths.length
+    ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
+    : []),
+  resolve(msg("Commit them to bring them along.")),
+];
+
+/** What the thread's sandbox is doing. A binding alone never says that it still runs. */
+export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
+
+type SandboxStatus = Pick<
+  ComputeBindingStatus,
+  "connection" | "continues" | "cannotContinue" | "savedAtMs" | "changedSinceSave"
+>;
+
+/** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
+export function computeNeedsAttention(
+  { state, failure }: Pick<ComputeBinding, "state" | "failure">,
+  { connection, changedSinceSave }: SandboxStatus,
+): boolean {
+  if (connection === "stopped") return changedSinceSave === true;
+  return state !== "bound" || failure !== undefined || connection === "unreachable";
+}
+
+export function computeStateLabel(
+  { state }: Pick<ComputeBinding, "state">,
+  connection: ComputeConnection | undefined,
+  resolve: M,
+): string {
+  if (connection === "stopped" && (state === "bound" || state === "blocked"))
+    return resolve(msg({ context: "sandbox state" })`Ended`);
+  switch (state) {
+    case "preparing":
+      return resolve(msg({ context: "sandbox state" })`Preparing`);
+    case "bound":
+      switch (connection) {
+        case "ready":
+          return resolve(msg({ context: "sandbox state" })`Ready`);
+        case "connecting":
+          return resolve(msg({ context: "sandbox state" })`Connecting`);
+        case "unreachable":
+          return resolve(msg({ context: "sandbox state" })`No answer`);
+        default:
+          return resolve(msg({ context: "sandbox state, not known yet" })`Checking`);
+      }
+    case "blocked":
+      return resolve(msg({ context: "sandbox state" })`Blocked`);
+    case "replacing":
+      return resolve(msg({ context: "sandbox state, moving to another one" })`Moving`);
+  }
+}
+
+/**
+ * What happened to a sandbox that is not ready, and up to when its files are saved. `formatTime`
+ * writes a time in the reader's format.
+ */
+export function computeConnectionNote(
+  { state }: Pick<ComputeBinding, "state">,
+  status: SandboxStatus,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): { readonly title: string; readonly detail: string } | null {
+  const { connection, savedAtMs } = status;
+  if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
+  const time = savedAtMs === undefined ? null : formatTime(savedAtMs);
+  switch (connection) {
+    case "connecting":
+      return {
+        title: resolve(msg("Reconnecting to the sandbox")),
+        detail: resolve(msg("A message you send now waits a moment for it.")),
+      };
+    case "stopped":
+      return { title: resolve(msg("Sandbox ended")), detail: endedDetail(status, time, resolve) };
+    case "unreachable":
+      return {
+        title: resolve(msg("This sandbox doesn’t answer")),
+        detail:
+          time === null
+            ? resolve(msg("It may still be running. It has no snapshot of its files."))
+            : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
+      };
+    default:
+      return null;
+  }
+}
+
+function endedDetail(
+  { continues, cannotContinue, changedSinceSave }: SandboxStatus,
+  time: string | null,
+  resolve: M,
+): string {
+  switch (cannotContinue?.reason) {
+    case undefined:
+      break;
+    case "limits_ended":
+      return resolve(msg("Spending limits ended"));
+    case "no_room":
+      return resolve(msg("No room for another sandbox"));
+    case "spending_cap":
+      return resolve(msg("Spending limit reached"));
+    default:
+      return resolve(msg("Not available for this thread"));
+  }
+  if (!changedSinceSave)
+    return continues
+      ? resolve(msg("Your next message starts a new one."))
+      : resolve(msg("Its files are saved."));
+  if (time === null)
+    return continues
+      ? resolve(msg("Your next message starts a new one. None of its files were saved."))
+      : resolve(msg("It has no snapshot, so the changes made there are lost."));
+  return continues
+    ? resolve(msg`Your next message starts a new one with the files of ${{ time }}.`)
+    : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
+}
+
+/** Why the sandbox ended, or null when that isn't known. */
+export function computeEndReason(
+  { reason, atMs }: NonNullable<ComputeBindingStatus["ended"]>,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  if (reason === "gone") return resolve(msg("T3 Code didn’t stop it."));
+  if (atMs === undefined) return null;
+  const time = formatTime(atMs);
+  switch (reason) {
+    case "time":
+      return resolve(msg`Stopped ${{ time }} at its time limit.`);
+    case "idle":
+      return resolve(msg`Stopped ${{ time }} because nobody used it.`);
+    case "stopped":
+      return resolve(msg`Stopped ${{ time }} in T3 Code.`);
+    case "settled":
+      return resolve(msg`Stopped ${{ time }} when its threads were settled.`);
+  }
+}
+
+/** When a sandbox's files were saved, or when it stopped, on the phones. */
+export const savedAtLabel = (atMs: number) =>
+  new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(atMs);
+
+const SOON_MS = 15 * 60_000;
+
+/** How long a running sandbox still has, and whether that is short. Null for one without an end. */
+export function computeTimeLeft(
+  { connection, expiresAtMs }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs">,
+  nowMs: number,
+  resolve: M,
+): { readonly label: string; readonly soon: boolean } | null {
+  if (connection !== "ready" || expiresAtMs === undefined) return null;
+  const left = expiresAtMs - nowMs;
+  const minutes = Math.max(1, Math.floor(left / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return {
+    label:
+      hours === 0
+        ? resolve(msg`${{ minutes }} min left`)
+        : resolve(msg`${{ hours }} h ${{ minutes: minutes % 60 }} min left`),
+    soon: left < SOON_MS,
+  };
+}
+
+/** Who else works in the sandbox. `title` names the first of them, where the client knows it. */
+export function computeSharedLabel(others: number, title: string | undefined, resolve: M): string {
+  if (title === undefined)
+    return resolve(
+      msg`${plural(
+        { others },
+        {
+          one: part`Shared with ${{ others }} other thread`,
+          other: part`Shared with ${{ others }} other threads`,
+        },
+      )}`,
+    );
+  return others === 1
+    ? resolve(msg`Shared with ${{ title }}`)
+    : resolve(msg`Shared with ${{ title }} and ${{ more: others - 1 }} more`);
+}
+
+/** For a thread whose sandbox got none of the machine's skills. */
+export const NO_SANDBOX_SKILLS = msg("No skills in this sandbox");
+
+/** Files a snapshot leaves behind for their credential names. Git status does not miss them. */
+export function computeWithheldLabel(count: number, paths: readonly string[], resolve: M): string {
+  const named = paths.join(", ");
+  const rest = count - paths.length;
+  if (rest > 0)
+    return resolve(
+      msg`${{ count }} files with credentials stay behind: ${{ named }} and ${{ rest }} more`,
+    );
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} file with credentials stays behind: ${{ named }}`,
+        other: part`${{ count }} files with credentials stay behind: ${{ named }}`,
+      },
+    )}`,
+  );
+}
+
+export type ComputeAction = "capture" | "replace" | "unbind";
+
+/** What the server accepts for this binding; anything else is refused there with `stale_binding`. */
+export function computeActions(
+  binding: ComputeBinding,
+  connection: ComputeConnection | undefined,
+): ReadonlySet<ComputeAction> {
+  const actions = new Set<ComputeAction>(["unbind"]);
+  if (binding.state === "bound" && (connection ?? "ready") === "ready") actions.add("capture");
+  if ((binding.state === "bound" || binding.state === "blocked") && binding.snapshotDigest !== null)
+    actions.add("replace");
+  return actions;
+}
+
+type StartRun = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
+
+/** What an app knows of its threads' sandboxes. No server without them is ever asked. */
+export function createThreadSandboxAtoms(options: {
+  readonly compute: ReturnType<typeof createComputeEnvironmentAtoms>;
+  readonly config: (environmentId: EnvironmentId) => Atom.Atom<{
+    readonly environment: {
+      readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "computeV1">;
+    };
+  } | null>;
+  readonly runs: (ref: ScopedThreadRef) => Atom.Atom<ReadonlyArray<StartRun>>;
+  readonly registry: AtomRegistry.AtomRegistry;
+}) {
+  const { compute, registry } = options;
+  const bindingOf = ({ environmentId, threadId }: ScopedThreadRef) =>
+    compute.binding({ environmentId, input: { threadId } });
+
+  /** Whether `environmentId` runs threads in sandboxes. */
+  const supportedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        environmentId !== null &&
+        get(options.config(environmentId))?.environment.capabilities.computeV1 === true,
+    ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
+  );
+
+  /** Whether this connection administers sandboxes there. */
+  const adminAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  const sandboxed = Atom.family((threadKey: string) =>
+    Atom.make((get) => {
+      const ref = parseScopedThreadKey(threadKey);
+      if (ref === null || !get(supportedAtom(ref.environmentId))) return false;
+      // A failed reread keeps the last answer: a dropped connection never puts the thread back here.
+      return Option.exists(
+        AsyncResult.value(get(bindingOf(ref))),
+        ({ binding }) => binding !== null,
+      );
+    }).pipe(Atom.withLabel(`compute:sandboxed:${threadKey}`)),
+  );
+
+  // Mounting it loads the thread's runs. Nothing announces a binding, so each step of a start reads
+  // it again, and so does the end of a turn, whose commits the server counts a few seconds later.
+  const openSandboxed = Atom.family((threadKey: string) => {
+    const ref = parseScopedThreadKey(threadKey);
+    if (ref === null) return Atom.make(false);
+    const binding = bindingOf(ref);
+    const runs = options.runs(ref);
+    const step = Atom.make((get) => {
+      const run = get(runs).findLast(({ status }) => status !== "queued");
+      return run?.place === "sandbox" ? `${run.id}:${run.status}` : null;
+    });
+    const reread = Atom.make((get) => get.subscribe(step, () => get.refresh(binding)));
+    const bound = Atom.make((get) =>
+      Option.exists(AsyncResult.value(get(binding)), (status) => status.binding !== null),
+    );
+    const turnEnded = Atom.make((get) => {
+      const run = get(runs).findLast(({ status }) => status !== "queued");
+      return run && !ACTIVE_RUN.has(run.status) ? run.id : null;
+    });
+    const rereadWork = Atom.make((get) =>
+      get(turnEnded) === null || !get(bound)
+        ? Effect.void
+        : Effect.forEach(
+            ["3 seconds", "7 seconds"] as const,
+            (wait) =>
+              Effect.sleep(wait).pipe(Effect.andThen(Effect.sync(() => get.refresh(binding)))),
+            { discard: true },
+          ),
+    );
+    return Atom.make((get) => {
+      if (!get(supportedAtom(ref.environmentId))) return false;
+      get(reread);
+      get.subscribe(rereadWork, () => {});
+      return threadInSandbox(Option.getOrNull(AsyncResult.value(get(binding))), get(runs));
+    });
+  });
+
+  const keyOf = (ref: ScopedThreadRef | null) => (ref === null ? "" : scopedThreadKey(ref));
+  const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
+  return {
+    supportedAtom,
+    adminAtom,
+    /** Whether the thread works in a sandbox, as far as this client has heard. */
+    sandboxedAtom,
+    /** `sandboxedAtom` for a thread that is open, also while its sandbox is being made. */
+    openSandboxedAtom: (ref: ScopedThreadRef | null) => openSandboxed(keyOf(ref)),
+    /** Where a new thread like this one may run. */
+    startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
+      compute.threadStart({ environmentId, input }),
+    read: (ref: ScopedThreadRef) => registry.get(sandboxedAtom(ref)),
+    /** `read`, after the server's first answer. Rejects when none comes. */
+    confirm: async (ref: ScopedThreadRef) =>
+      registry.get(supportedAtom(ref.environmentId)) && awaitBound(registry, bindingOf(ref)),
+  };
+}
+
+export type ComputeNewThread = ComputeThreadStartInput & { readonly environmentId: EnvironmentId };
+
+/** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
+export const awaitBound = <E>(
+  registry: AtomRegistry.AtomRegistry,
+  binding: Atom.Atom<AsyncResult.AsyncResult<ComputeBindingStatus, E>>,
+): Promise<boolean> => {
+  const result = registry.get(binding);
+  const known = AsyncResult.value(result);
+  if (Option.isSome(known)) return Promise.resolve(known.value.binding !== null);
+  // A failed read stays until the next poll, though the server may answer by now.
+  if (AsyncResult.isFailure(result) && !result.waiting) registry.refresh(binding);
+  return Effect.runPromise(
+    AtomRegistry.getResult(registry, binding, { suspendOnWaiting: true }).pipe(
+      Effect.map((status) => status.binding !== null),
+      Effect.timeout("10 seconds"),
+    ),
+  );
+};
+
+/** Beside a menu entry that would take the server's folder, and not the sandbox's files. */
+export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
+
+/** Where such an action was opened anyway. */
+export const RETURN_FROM_SANDBOX_FIRST = msg(
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+);
+
+/** Sandboxes an administrator could still approve: running and reporting. */
+export function grantableTargets(
+  inventory: ComputeInventory | null,
+  granted: readonly ComputeTargetRef[],
+) {
+  return (inventory?.items ?? []).filter(
+    ({ target, stale }) =>
+      !stale &&
+      target.status === "running" &&
+      !granted.some((other) => sameComputeTarget(other, target)),
+  );
+}
+
+/** Why a sandbox request failed and what to do next, in the active language. */
+export function computeFailureCopy(
+  { code, reason, quota }: Pick<ComputeFailure, "code" | "reason" | "quota">,
+  resolve: M,
+): string {
+  if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
+    return resolve(msg("The server couldn’t read its sandbox records."));
+  switch (code) {
+    case "denied":
+      switch (reason) {
+        case "grant":
+          return resolve(msg("This thread has no access to that sandbox. An admin can grant it."));
+        case "link":
+          return resolve(
+            msg("The link to that machine changed. Link it again in Settings, Connections."),
+          );
+        case "expired":
+          return resolve(msg("The access expired. An admin can grant it again."));
+        case "withheld":
+        case "roots":
+          return resolve(
+            msg(
+              "One of these folders can’t be used. In a sandbox, pick folders below /home/t3-job.",
+            ),
+          );
+        case "generation":
+          return resolve(msg("That sandbox no longer exists."));
+        case "lease":
+          return resolve(msg("Another thread has reserved that sandbox."));
+        // A sandbox could open pages on that machine's desktop, so its server creates none.
+        case "provider":
+          return resolve(
+            msg(
+              "Docker Sandboxes can open a browser on that machine, so nothing was created. Run “sbx settings set browser.enabled false” there and try again.",
+            ),
+          );
+        case "policy":
+          return resolve(
+            msg("The thread is settled or its permissions changed. Reopen it and try again."),
+          );
+        default:
+          return resolve(msg("This connection or this thread isn’t allowed to do that."));
+      }
+    case "no_capacity":
+      switch (reason) {
+        case "stale_sample":
+          return resolve(msg("That sandbox stopped reporting."));
+        case "unknown_cost":
+          return resolve(msg("Nobody has confirmed what that sandbox costs."));
+        case "lease":
+          return resolve(msg("That sandbox has to be reserved first."));
+        case "quota":
+          return resolve(msg("That sandbox has too little CPU, memory or disk free."));
+        case "ttl":
+          return resolve(msg("That sandbox stops before then. Pick a shorter time."));
+        default:
+          return resolve(msg("No running sandbox has room."));
+      }
+    case "unavailable":
+      return resolve(msg("The sandbox can’t be reached."));
+    case "unsupported_surface":
+      return reason === "native_tools" || reason === "startup_reads"
+        ? resolve(msg("This agent can’t run in a sandbox. Switch the thread to Codex or Claude."))
+        : resolve(msg("That doesn’t work in a sandbox."));
+    case "stale_binding":
+      return resolve(msg("The thread’s sandbox changed meanwhile. Check it and try again."));
+    case "request_conflict":
+      return resolve(msg("Someone else changed this meanwhile. Check it and try again."));
+    case "budget_exceeded":
+      switch (reason) {
+        case "rate":
+          return resolve(msg("No price is set for this kind of sandbox."));
+        case "ttl":
+          return resolve(msg("The spending limits don't cover that time."));
+        case "quota":
+          return quota === undefined
+            ? resolve(msg("That is more CPU, memory or disk than the budget allows."))
+            : resolve(
+                msg`No room for it. All sandboxes together may use ${{ limit: computeResourcesLabel(quota.limit, resolve) }}, and ${{ inUse: computeResourcesLabel(quota.inUse, resolve) }} is in use. This one needs ${{ asked: computeResourcesLabel(quota.asked, resolve) }}.`,
+              );
+        default:
+          return resolve(msg("That would pass the spending cap."));
+      }
+    case "outcome_unknown":
+      return resolve(
+        msg("No answer came back, so it may have worked. Trying again checks the first request."),
+      );
+    case "snapshot_mismatch":
+      return resolve(msg("The snapshot no longer matches the files. Take a new one."));
+    case "approval_required":
+      return resolve(msg("This needs your approval first."));
+    case "busy":
+      return reason === "job"
+        ? resolve(msg("Something still runs in the sandbox. Stop it first."))
+        : reason === "lease"
+          ? resolve(msg("Threads still use that sandbox."))
+          : reason === "roots"
+            ? resolve(msg("That sandbox already holds another thread's files."))
+            : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+    case "not_found":
+      return resolve(msg("That no longer exists."));
+    case "invalid_request":
+      return resolve(msg("The server refused these values."));
+  }
+}
+
+/** The sandbox reason inside any error, or null when the error is about something else. */
+export const computeFailureOf = (error: unknown) => (carriesComputeFailure(error) ? error : null);
+
+export function computeErrorCopy(error: unknown, resolve: M): string | null {
+  return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;
+}
+
+export function computeErrorMessage(error: unknown, resolve: M): string {
+  return (
+    computeErrorCopy(error, resolve) ??
+    errorDisplayMessage(error, resolve) ??
+    resolve(msg("The request failed."))
+  );
+}

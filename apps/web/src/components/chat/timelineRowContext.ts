@@ -5,6 +5,7 @@ import type { SendReviewComments } from "../diffs/useReviewCommentDrafts";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
+  ComputeStartPlace,
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
@@ -129,6 +130,8 @@ export interface TimelineRowSharedState {
   retryableWorkspacePreparationRunIds: ReadonlySet<RunId>;
   onRetryWorkspacePreparation: ((runId: RunId) => void) | null;
   onWorktreeSetupWorkLocally: (() => void) | null;
+  /** Makes the thread's sandbox again, or starts on the machine instead. */
+  onStartAgain: ((place?: ComputeStartPlace) => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
 }
@@ -139,6 +142,8 @@ export interface TimelineRowActivityState {
   isRevertingCheckpoint: boolean;
   awaitingUser: boolean;
   isPreparingWorktree: boolean;
+  /** What is prepared is a sandbox. */
+  sandboxed: boolean;
   providerStartingLabel: string | null;
   providerStarting: NonNullable<ThreadRunSummary["providerStarting"]> | null;
   latestRunId: RunId | null;

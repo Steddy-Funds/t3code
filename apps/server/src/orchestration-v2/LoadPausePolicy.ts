@@ -9,6 +9,7 @@ import {
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LoadPause,
   type OrchestrationV2LoadPausedContainer,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   type RunId,
@@ -46,6 +47,10 @@ export type LoadPauseClearCommand = Extract<
   { readonly type: "thread.load-pause.clear" }
 >;
 
+/** A pause here would end the sandbox's start and count as one that a person stopped. */
+export const isMakingSandbox = (run: Pick<OrchestrationV2Run, "status" | "place">) =>
+  run.status === "preparing" && run.place === "sandbox";
+
 export interface LoadPauseCandidate {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
@@ -69,6 +74,7 @@ export interface LoadPauseCandidate {
   /** A live `thread` focus lease from a client. */
   readonly focusLease: boolean;
   readonly lastResumedAtMs: number | undefined;
+  readonly makingSandbox: boolean;
 }
 
 export interface LoadPauseVictim {
@@ -115,6 +121,7 @@ function isPausable(candidate: LoadPauseCandidate, nowMs: number): boolean {
   if (thread.pendingRuntimeRequest !== null) return false;
   if (effectiveThreadPriority(thread) !== "low") return false;
   if (thread.tags?.includes(ORCHESTRATOR_THREAD_TAG)) return false;
+  if (candidate.makingSandbox) return false;
   if (candidate.hasUnsettledDelegateChild) return false;
   if (thread.delegatedFrom !== undefined && candidate.parentWaiting) return false;
   if (candidate.focusLease) return false;

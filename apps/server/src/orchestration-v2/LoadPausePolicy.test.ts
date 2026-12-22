@@ -83,6 +83,7 @@ const candidate = (id: string, share = 0.5, patch: CandidatePatch = {}): LoadPau
   parentWaiting: false,
   focusLease: false,
   lastResumedAtMs: undefined,
+  makingSandbox: false,
   ...patch,
   thread: {
     id: ThreadId.make(id),
@@ -113,6 +114,11 @@ describe("selectLoadPauseVictims", () => {
   it.each<[string, CandidatePatch, boolean]>([
     ["a low-priority running thread", {}, true],
     ["preparing", { thread: { activityRunStatus: "preparing" } }, true],
+    [
+      "while its sandbox is made",
+      { thread: { activityRunStatus: "preparing" }, makingSandbox: true },
+      false,
+    ],
     ["starting", { thread: { activityRunStatus: "starting" } }, true],
     ["waiting on a tool or child", { thread: { activityRunStatus: "waiting" } }, false],
     ["no activity status", { thread: { activityRunStatus: undefined } }, false],

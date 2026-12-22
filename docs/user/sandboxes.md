@@ -148,7 +148,7 @@ A thread can also get access to a machine itself, this one or a linked one, with
 
 With administrator access, you can give a new thread a machine before you send its first message. Choose **No machine access** next to where the thread runs, then pick the machine, what the thread may do there, the folders, and for how long. It works like access you give later: the thread needs **Full access**, and you see and revoke it under **Access**.
 
-The access starts with the thread, not while you write the message or while it waits to be sent, and the time counts from then. If T3 Code can't give it at that moment, for example because the machine is no longer linked, the thread starts without it and asks you in a card. A thread that never starts gets none. If you choose another project for the message, choose the machine again.
+The access starts with the thread, not while you write the message or while it waits to be sent, and the time counts from then. If T3 Code can't give it at that moment, for example because the machine is no longer linked, the thread starts without it and asks you in a card. A thread that never starts gets none. If the start fails and you choose **Try again**, the thread still gets the machine. If someone else does, it asks in a card. If you choose another project for the message, choose the machine again.
 
 ## Watch use and cost
 

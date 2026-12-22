@@ -56,7 +56,7 @@ export function StartAccessControl({
   const hostName = useSandboxHostName(environmentId);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const [open, setOpen] = useState(false);
-  const { chosen, given, machines, problem } = choice;
+  const { chosen, machines, problem } = choice;
   const nameOf = (id: EnvironmentId) =>
     machines.find((machine) => machine.environmentId === id)?.name ?? hostName(id);
   const label = computeAccessLabel(
@@ -65,6 +65,7 @@ export function StartAccessControl({
     runtimeMode,
     m,
   );
+  const detail = computeAccessDetail(choice, m);
   const choose = (machineAccess: ComputeStartAccess | null) => {
     setDraftThreadContext(draftTarget, { machineAccess });
     setOpen(false);
@@ -75,9 +76,9 @@ export function StartAccessControl({
       <SharedTooltipTrigger
         render={<span className={panel ? "flex min-w-0" : "inline-flex min-w-0"} />}
         label={
-          given ? (
+          detail.length > 0 ? (
             <span className="flex flex-col">
-              {[label, ...computeAccessDetail(given, m)].map((line) => (
+              {[label, ...detail].map((line) => (
                 <span key={line} className="wrap-anywhere">
                   {line}
                 </span>
@@ -90,7 +91,7 @@ export function StartAccessControl({
       >
         <Control
           aria-haspopup="dialog"
-          aria-label={given ? `${label}: ${computeAccessDetail(given, m).join(", ")}` : label}
+          aria-label={[label, ...detail].join(", ")}
           disabled={problem !== undefined && !chosen}
           onClick={() => setOpen(true)}
           data-composer-context-control

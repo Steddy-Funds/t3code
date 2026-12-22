@@ -966,11 +966,7 @@ export function NewTaskDraftScreen(props: {
     <View className="min-w-0 shrink">
       <ComposerInlineControl
         accessibilityHint={gt`Chooses a machine this thread may use`}
-        accessibilityLabel={
-          accessChoice.given
-            ? `${accessLabel}: ${computeAccessDetail(accessChoice.given, m).join(", ")}`
-            : accessLabel
-        }
+        accessibilityLabel={[accessLabel, ...computeAccessDetail(accessChoice, m)].join(", ")}
         chevronDirection="right"
         disabled={
           isComposerInteractionLocked ||

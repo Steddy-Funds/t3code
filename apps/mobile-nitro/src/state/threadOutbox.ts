@@ -503,10 +503,12 @@ export async function enqueueNewChat(
   return { queued };
 }
 
-/** Sends a refused chat again. */
-export function retryQueuedChat(messageId: MessageId): Promise<void> {
+/** Sends a refused chat again, `withoutAccess` to the machine it was refused for. */
+export function retryQueuedChat(messageId: MessageId, withoutAccess = false): Promise<void> {
   attempts.delete(messageId);
-  return replaceChat(messageId, ({ failure: _failure, ...chat }) => chat);
+  return replaceChat(messageId, ({ failure: _failure, machineAccess, ...chat }) =>
+    withoutAccess || machineAccess === undefined ? chat : { ...chat, machineAccess },
+  );
 }
 
 /** Keeps an unsent chat from sending, e.g. while its delete is confirmed; returns the release. */

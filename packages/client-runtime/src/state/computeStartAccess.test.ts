@@ -19,7 +19,7 @@ const access = (environmentId: EnvironmentId): ComputeStartAccess => ({
   durationMs: 3_600_000,
 });
 
-it("sends a chosen machine only when the thread can have it and doesn't run there itself", () => {
+it("sends a chosen machine, even an unlinked one, unless the thread can't have any or runs there", () => {
   const given = (input: Partial<Parameters<typeof computeAccessChoice>[0]>) =>
     computeAccessChoice({
       environmentId: own,
@@ -36,7 +36,7 @@ it("sends a chosen machine only when the thread can have it and doesn't run ther
   expect(given({ offer: { ...offer, problem: { reason: "access_mode" } } })).toBeUndefined();
   expect(
     given({ offer: { ...offer, machines: [offer.machines[0]!] }, chosen: access(linked) }),
-  ).toBeUndefined();
+  ).toEqual(access(linked));
 });
 
 it("gives nothing for a folder without its full path", () => {

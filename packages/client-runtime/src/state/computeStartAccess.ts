@@ -21,7 +21,7 @@ export interface ComputeAccessChoice {
   readonly longestMs: number;
   /** What was chosen for this thread, whether or not it can have it. */
   readonly chosen: ComputeStartAccess | undefined;
-  /** Why it starts without any. */
+  /** Why it starts without any. One no longer linked is asked for in a card. */
   readonly problem: ComputeStartProblem | "unlinked" | "several" | undefined;
   /** What is sent with the first message. */
   readonly given: ComputeStartAccess | undefined;
@@ -61,11 +61,11 @@ export function computeAccessChoice({
     longestMs: offer?.longestMs ?? chosen?.durationMs ?? HOUR_MS,
     chosen,
     problem,
-    given: problem ? undefined : chosen,
+    given: problem && problem !== "unlinked" ? undefined : chosen,
   };
 }
 
-/** Said beside where the thread runs: the machine it is given, or that it gets none and why. */
+/** Said beside where the thread runs: what it is given and where, or that it gets none and why. */
 export function computeAccessLabel(
   { chosen, problem }: Pick<ComputeAccessChoice, "chosen" | "problem">,
   machine: string,
@@ -76,7 +76,9 @@ export function computeAccessLabel(
   if (problem === "unlinked") return resolve(msg`${{ machine }} is no longer linked`);
   if (problem === "several") return `${none} · ${resolve(msg("Only with one model"))}`;
   if (problem) return `${none} · ${computePlaceReason(problem, runtimeMode, resolve)}`;
-  return chosen ? resolve(msg`Access to ${{ machine }}`) : none;
+  return chosen
+    ? `${resolve(msg`Access to ${{ machine }}`)} · ${computeAccessLevelLabel(chosen.level, resolve)}`
+    : none;
 }
 
 export function computeAccessLevelLabel(level: ComputeMachineLevel, resolve: M): string {
@@ -110,15 +112,19 @@ export function computeAccessDurationLabel(durationMs: number, resolve: M): stri
       );
 }
 
-/** The whole of what was chosen, a line each. */
+/** What the label leaves out of what the thread is given, a line each. */
 export const computeAccessDetail = (
-  { level, folders, durationMs }: ComputeStartAccess,
+  { chosen, problem }: Pick<ComputeAccessChoice, "chosen" | "problem">,
   resolve: M,
-): readonly string[] => [
-  computeAccessLevelLabel(level, resolve),
-  ...folders,
-  resolve(msg`For ${{ duration: computeAccessDurationLabel(durationMs, resolve) }} from the start`),
-];
+): readonly string[] =>
+  chosen && !problem
+    ? [
+        ...chosen.folders,
+        resolve(
+          msg`For ${{ duration: computeAccessDurationLabel(chosen.durationMs, resolve) }} from the start`,
+        ),
+      ]
+    : [];
 
 /** What a person fills in. Nothing of it counts until they say so. */
 export interface ComputeAccessDraft {

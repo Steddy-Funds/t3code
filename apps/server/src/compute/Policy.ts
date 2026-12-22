@@ -202,6 +202,12 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("unavailable", "storage")),
     );
 
+  const isSideChat = (threadId: ThreadId) =>
+    threads.findThread(threadId).pipe(
+      Effect.map((thread) => thread?.lineage.sideChat === true),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -285,6 +291,7 @@ const make = Effect.gen(function* () {
     grantScope,
     inTurn,
     projectOf,
+    isSideChat,
     machines,
   });
 });

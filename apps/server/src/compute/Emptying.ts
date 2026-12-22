@@ -30,8 +30,14 @@ import { captureQuietly } from "./workspace/AutoCapture.ts";
 import { contentDigest } from "./workspace/Manifest.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
-/** Where a thread is whose folder was deleted. No sandbox has this name, so it reads as ended. */
-const nowhere = { targetId: ComputeTargetId.make("emptied"), generation: 1 };
+/**
+ * Where a thread is whose folder was deleted. No sandbox has this name, so it reads as ended. Only
+ * threads that shared the folder have the same.
+ */
+const nowhere = (id: ComputeWorkspaceId) => ({
+  targetId: ComputeTargetId.make(`emptied:${id}`),
+  generation: 1,
+});
 
 interface Left {
   readonly binding: ComputeBinding;
@@ -86,6 +92,8 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
   ) {
     const { threadId } = binding;
     if (binding.state !== "bound" || (yield* taskParent(store, threadId)) === null) return false;
+    // A person goes on writing there.
+    if (yield* policy.isSideChat(threadId)) return false;
     const endedAtMs = (yield* store.runs.latest(threadId))?.value.endedAtMs ?? null;
     return (
       endedAtMs !== null &&
@@ -228,7 +236,7 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
           saved,
           (binding, before) =>
             sameTarget(binding.target, target) && binding.snapshotDigest === before.snapshotDigest,
-          (binding) => ({ ...binding, target: nowhere, emptiedAtMs }),
+          (binding) => ({ ...binding, target: nowhere(workspaceId), emptiedAtMs }),
         );
       }),
     );

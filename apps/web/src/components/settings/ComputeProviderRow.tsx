@@ -68,10 +68,11 @@ type Setup = NonNullable<ComputeProviderEntry["setup"]>;
 /** Changes one provider, a request at a time. */
 function useProviderChange(
   { environmentId, compute, entry }: Omit<RowProps, "machine">,
-  signInBy = entry.setup?.account?.by ?? "machine",
+  typedSignIn?: ComputeSignIn["by"],
 ) {
   const m = useMessages();
   const requests = useComputeProviderRequests(environmentId);
+  const signInBy = typedSignIn ?? entry.setup?.account?.by ?? "machine";
   const request = useSandboxRequest((failure) =>
     computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
   );

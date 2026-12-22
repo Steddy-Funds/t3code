@@ -61,7 +61,7 @@ import {
 } from "./Controller.ts";
 import { failure, fingerprint, ref } from "./Core.ts";
 import { newsText } from "./Launch.ts";
-import { recordStatus } from "./Jobs.ts";
+import { closeEnded, recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { stopUnused, type Previews } from "./Reclaim.ts";
@@ -894,11 +894,23 @@ it.effect.each(["free", "hourly"] as const)(
       const deleted = { threadId, sequence: 1, settledAtMs: now };
       yield* store.transaction(applySettlement(store, deleted, true));
       yield* run(`${own}/src`);
+      assert.isNotNull(yield* service.session(guest, { threadId: guestId }));
+      yield* service.dispatch(guest, {
+        threadId: guestId,
+        bindingRevision,
+        clientRequestId: "read",
+        operation: { kind: "read", path: `${own}/file` },
+      });
 
       const last = { threadId: guestId, bindingRevision };
       const saved = yield* service.capture(guest, { ...last, clientRequestId: "save" });
       const old = (yield* store.targets.get(target.targetId))!;
+      // It ends with the sandbox, at the latest at its deadline.
+      for (const { value } of yield* store.holds.forTarget(target.targetId))
+        assert.equal(value.expiresAtMs, old.value.expiresAtMs);
       yield* store.targets.replace({ ...old.value, status: "stopped" }, old.version);
+      yield* closeEnded(store);
+      assert.lengthOf(yield* store.holds.forTarget(target.targetId), 0);
       state.targets = [];
       state.createdName = "next";
       const next = yield* service.create(guest, { ...create, threadId: guestId });

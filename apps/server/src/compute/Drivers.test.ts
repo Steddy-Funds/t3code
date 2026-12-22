@@ -175,7 +175,12 @@ process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
   const lines = (held + data).split("\\n");
   held = lines.pop();
   for (const line of lines) {
-    const { version, operationId } = JSON.parse(line);
+    const { version, operationId, command } = JSON.parse(line);
+    // As behind a long copy: the measurement waits, and answers to the copy still come in.
+    if (command?.kind === "sample" && fs.existsSync("busy")) {
+      say({ kind: "result", version, operationId: "copy", target, result: { kind: "ack" } });
+      continue;
+    }
     const total = { cpuMillicores: 1000, memoryBytes: 1024, diskBytes: 1024 };
     const sample = { sampledAtMs: 1, receivedAtMs: 1, total, available: total };
     say({ kind: "result", version, operationId, target, result: { kind: "sample", sample } });
@@ -359,10 +364,24 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("counts a worker as there while a copy holds up its measurement", () =>
+    Effect.gen(function* () {
+      const { attach, write } = yield* interrupted();
+      const { drivers, route, channel } = yield* attach;
+      yield* channel;
+      const [before] = yield* drivers.inventory(route);
+      yield* write("busy", "");
+      const [during] = yield* drivers.inventory(route);
+      assert.deepInclude(during, { channelReady: true, connection: "ready" });
+      assert.deepEqual(during?.sample, before?.sample);
+    }),
+  );
+
   it.effect("says that it is connecting from the start, also while the provider is slow", () =>
     Effect.gen(function* () {
       const { attach, write } = yield* interrupted();
       yield* write("slow", "");
+      yield* write("stuck", "");
       const { drivers, route } = yield* attach;
       const [row] = yield* drivers.inventory(route);
       assert.deepInclude(row, { status: "running", channelReady: false, connection: "connecting" });

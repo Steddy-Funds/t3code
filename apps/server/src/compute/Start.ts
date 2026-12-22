@@ -15,6 +15,7 @@ import {
   type ComputeTargetRef,
   type ComputeThreadStart,
   type ComputeThreadStartInput,
+  isRuntimeModeAbove,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";

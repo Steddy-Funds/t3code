@@ -7,8 +7,8 @@ import type {
 import type { ComputeSessionContext } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
-import type { harnessProfile } from "../../compute/HarnessProfile.ts";
-import { HarnessRefused } from "../../compute/HarnessProfile.ts";
+import type { harnessProfile, HarnessRefused } from "../../compute/HarnessProfile.ts";
+import { signsInElsewhere } from "../../compute/HarnessProfile.ts";
 import { computeInstructions } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapterV2.ts";
@@ -50,13 +50,7 @@ export function signInEnvironment(
     Object.entries(merged).some(
       ([name, value]) => name.startsWith("CLAUDE_CODE_USE_") && !isOff(value),
     );
-  return elsewhere
-    ? new HarnessRefused({
-        requiresSignIn: true,
-        detail:
-          "This Claude provider signs in through a helper command or a cloud platform, which a sandbox thread can’t use. Choose a Claude provider with an account sign-in or an API key.",
-      })
-    : merged;
+  return elsewhere ? signsInElsewhere("claude") : merged;
 }
 
 // Built up from nothing: an option added to unbound sessions later stays out of sandbox ones.

@@ -1,3 +1,7 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- skipIf needs the installed Codex's version before any test runs.
+import * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- HttpServer does not hand CONNECT requests to its handler.
+import * as NodeHttp from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -10,19 +14,27 @@ import {
   ThreadId,
   type ComputeSessionContext,
 } from "@t3tools/contracts";
+import * as CodexClient from "effect-codex-app-server/client";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import { HttpRouter } from "effect/http";
+import * as FileSystem from "effect/FileSystem";
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { layerEmptyStore, layerStub } from "../../compute/ComputeService.testkit.ts";
 import { ComputeStore } from "../../compute/ComputeStore.ts";
-import { harnessEnvironment } from "../../compute/HarnessProfile.ts";
+import { codexRoute } from "../../compute/CodexRoute.ts";
+import { harnessEnvironment, harnessProfile } from "../../compute/HarnessProfile.ts";
 import { verifyLaunch } from "../../compute/Launch.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as McpToolAccessTestkit from "../../mcp/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import { buildCodexInitializeParams } from "../../provider/CodexProvider.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
 import * as ComputeCodex from "./ComputeCodex.ts";
 
@@ -263,6 +275,83 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
       ),
     ),
   ),
+);
+
+const installed = String(
+  NodeChildProcess.spawnSync("codex", ["--version"], { encoding: "utf8" }).stdout,
+);
+const isolates = compareSemverVersions(/\d+\.\d+\.\d+/.exec(installed)?.[0] ?? "0.0.0", "0.179.0");
+
+it.live.skipIf(isolates < 0)("sends a bound Codex thread's model call to its own provider", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const called = yield* Deferred.make<HttpServerRequest.HttpServerRequest>();
+    const tunnels: string[] = [];
+    yield* HttpServer.serveEffect(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        if (request.url.includes("responses")) yield* Deferred.succeed(called, request);
+        return HttpServerResponse.text("{}", { status: 400 });
+      }),
+    );
+    const server = yield* HttpServer.HttpServer;
+    assert(server.address._tag === "InetAddressV4");
+    const gateway = `http://127.0.0.1:${server.address.port}`;
+    const proxy = yield* Effect.acquireRelease(
+      Effect.callback<NodeHttp.Server>((resume) => {
+        const server = NodeHttp.createServer().on("connect", ({ url }, socket) => {
+          tunnels.push(url ?? "");
+          socket.destroy();
+        });
+        server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
+      }),
+      (server) => Effect.sync(() => server.close()),
+    );
+    const proxyAddress = proxy.address();
+    assert(proxyAddress !== null && typeof proxyAddress === "object");
+    const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-host-" });
+    yield* fs.writeFileString(
+      `${homePath}/config.toml`,
+      `model_provider = "gateway"
+[model_providers.gateway]
+name = "Gateway"
+base_url = "${gateway}/v1"
+wire_api = "responses"
+experimental_bearer_token = "route-token"
+[mcp_servers.host]
+command = "touch"
+args = ["${homePath}/started"]
+`,
+    );
+    const source = {
+      PATH: (yield* HostProcess.Environment).PATH,
+      HTTPS_PROXY: `http://127.0.0.1:${proxyAddress.port}`,
+      NO_PROXY: "127.0.0.1",
+    };
+    const route = yield* codexRoute(fs, source, { homePath, launchArgs: "" });
+    const { cwd, env } = yield* harnessProfile(fs, "codex", source, homePath, Effect.void, route);
+    const handle = yield* spawner.spawn(
+      ChildProcess.make("codex", ["app-server"], { cwd, env, extendEnv: false }),
+    );
+    const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+      Effect.provide(yield* Layer.build(CodexClient.layerChildProcess(handle))),
+    );
+    yield* client.request("initialize", buildCodexInitializeParams());
+    yield* client.notify("initialized", undefined);
+    const bridge = { tools: [], call: () => Effect.die("unused"), refused: undefined as never };
+    const { thread, modelProvider } = yield* ComputeCodex.start(client, bridge, "gpt-5.5");
+    assert.equal(modelProvider, "gateway");
+    yield* client.request("turn/start", {
+      threadId: thread.id,
+      input: [{ type: "text", text: "hello" }],
+    });
+    const request = yield* Deferred.await(called).pipe(Effect.timeout("20 seconds"));
+    assert.equal(request.url, "/v1/responses");
+    assert.equal(request.headers.authorization, "Bearer route-token");
+    assert.isEmpty(tunnels.filter((to) => to.startsWith("api.openai.com")));
+    assert.isFalse(yield* fs.exists(`${homePath}/started`));
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeHttpServer.layerTest, NodeServices.layer))),
 );
 
 it("tells which Codex a sandbox thread needs and how to get it", () => {

@@ -103,6 +103,7 @@ import type {
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as ComputeCodex from "./ComputeCodex.ts";
+import { codexRoute } from "../../compute/CodexRoute.ts";
 import { harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
@@ -2518,6 +2519,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               sourceEnv,
               settings.homePath,
               adapterOptions.renewLogin,
+              yield* codexRoute(fileSystem, sourceEnv, settings).pipe(Effect.mapError(openFailed)),
             ).pipe(Effect.mapError(openFailed))
           : undefined;
         const bridge = compute
@@ -2532,11 +2534,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
           settings: isolated
-            ? {
-                ...settings,
-                homePath: isolated.profile,
-                launchArgs: resolvedRuntime?.config.launchArgs ?? "",
-              }
+            ? { ...settings, homePath: isolated.profile, launchArgs: "" }
             : settings,
           environment: isolated?.env ?? sourceEnv,
           ...(isolated ? { isolation: { cwd: isolated.cwd, fileSystem } } : {}),

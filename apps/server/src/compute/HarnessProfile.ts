@@ -21,7 +21,7 @@ export class HarnessRefused extends Schema.TaggedError<HarnessRefused>()("Harnes
     return this.detail;
   }
 }
-const isRefused = Schema.is(HarnessRefused);
+export const isRefused = Schema.is(HarnessRefused);
 
 /** An open failure whose cause is the refusal's own text, which the thread shows. */
 export const harnessOpenError = (
@@ -42,18 +42,50 @@ const readsHost = () =>
       "Agent settings on this server would apply inside the sandbox session, so it can’t start there.",
   });
 
+export const signsInElsewhere = (provider: Harness) =>
+  new HarnessRefused({
+    requiresSignIn: true,
+    detail: `This ${label[provider]} provider signs in through a helper command or a cloud platform, which a sandbox thread can’t use. Choose a ${label[provider]} provider with an account sign-in or an API key.`,
+  });
+
+// Codex's app-server reads no key variable of its own; its model route names the ones it needs.
 const loginVariables = {
-  codex: ["OPENAI_API_KEY", "CODEX_API_KEY"],
+  codex: [],
   claude: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
 };
+const routeVariables = {
+  codex: ["CODEX_CA_CERTIFICATE"],
+  claude: ["ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"],
+};
+const proxyVariables = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
 
-export function harnessEnvironment(source: NodeJS.ProcessEnv, home: string, provider: Harness) {
-  const env: NodeJS.ProcessEnv = {
-    HOME: home,
-    USERPROFILE: home,
-    XDG_CONFIG_HOME: NodePath.join(home, ".config"),
-  };
+/** What a harness needs of its provider's model route beyond its own variables. */
+interface ModelRoute {
+  readonly config?: string;
+  readonly variables: ReadonlyArray<string>;
+  readonly needsLogin: boolean;
+}
+
+const homeFolder = { codex: ".codex", claude: ".claude" };
+
+export const harnessHome = (
+  provider: Harness,
+  source: NodeJS.ProcessEnv,
+  configuredHome: string | undefined,
+) =>
+  configuredHome ||
+  (provider === "codex" ? source.CODEX_HOME : source.CLAUDE_CONFIG_DIR) ||
+  (source.HOME ? NodePath.join(source.HOME, homeFolder[provider]) : undefined);
+
+export function harnessEnvironment(
+  source: NodeJS.ProcessEnv,
+  home: string,
+  provider: Harness,
+  variables: ReadonlyArray<string> = [],
+) {
+  const env: NodeJS.ProcessEnv = {};
   for (const variable of [
+    ...variables,
     "PATH",
     "USER",
     "LOGNAME",
@@ -63,10 +95,15 @@ export function harnessEnvironment(source: NodeJS.ProcessEnv, home: string, prov
     "SSL_CERT_FILE",
     "NODE_EXTRA_CA_CERTS",
     ...loginVariables[provider],
-    provider === "codex" ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL",
+    ...routeVariables[provider],
+    ...proxyVariables,
+    ...proxyVariables.map((name) => name.toLowerCase()),
   ]) {
     if (source[variable]) env[variable] = source[variable];
   }
+  env.HOME = home;
+  env.USERPROFILE = home;
+  env.XDG_CONFIG_HOME = NodePath.join(home, ".config");
   if (provider === "codex") env.CODEX_HOME = NodePath.join(home, ".codex");
   else env.CLAUDE_CONFIG_DIR = NodePath.join(home, ".claude");
   return env;
@@ -186,7 +223,7 @@ const copyLogin = Effect.fn("Compute.copyLogin")(function* (
   });
 });
 
-// One disposable profile per harness. No settings, instructions, plugins, homes, session stores
+// One disposable profile per harness. Beyond the model route, no settings, instructions, plugins, homes, session stores
 // or provider tokens go to the worker.
 export const harnessProfile = Effect.fn("Compute.harnessProfile")(
   function* (
@@ -196,18 +233,16 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
     configuredHome: string | undefined,
     /** The provider's own status check, which renews the main login under the harness's lock. */
     renewLogin: Effect.Effect<unknown> = Effect.void,
+    route: ModelRoute = { variables: [], needsLogin: true },
   ) {
     if ((yield* HostProcess.Platform) === "win32") return yield* readsHost();
     for (const file of managed[provider]) if (yield* fs.exists(file)) return yield* readsHost();
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-isolated-" });
     const cwd = NodePath.join(home, "workspace");
-    const env = harnessEnvironment(source, home, provider);
-    const folder = provider === "codex" ? ".codex" : ".claude";
+    const env = harnessEnvironment(source, home, provider, route.variables);
+    const folder = homeFolder[provider];
     const profile = NodePath.join(home, folder);
-    const existing =
-      configuredHome ||
-      (provider === "codex" ? source.CODEX_HOME : source.CLAUDE_CONFIG_DIR) ||
-      (source.HOME ? NodePath.join(source.HOME, folder) : undefined);
+    const existing = harnessHome(provider, source, configuredHome);
     yield* fs.makeDirectory(cwd, { mode: 0o700 });
     yield* fs.makeDirectory(profile, { mode: 0o700 });
     for (let parent = NodePath.dirname(home); ; parent = NodePath.dirname(parent)) {
@@ -216,6 +251,11 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
       }
       if (parent === NodePath.dirname(parent)) break;
     }
+    if (route.config !== undefined)
+      yield* fs.writeFileString(NodePath.join(profile, "config.toml"), route.config, {
+        mode: 0o600,
+      });
+    if (!route.needsLogin) return { cwd, profile, env, signedInUntilMs: Infinity };
     const login = provider === "codex" ? "auth.json" : ".credentials.json";
     const signedInUntilMs = yield* copyLogin(
       fs,

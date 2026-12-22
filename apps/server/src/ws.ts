@@ -131,6 +131,7 @@ import {
   usageLimitSourceCheckStamps,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
+  AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
@@ -353,12 +354,13 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
+import { ComputeService } from "./compute/ComputeService.ts";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
-import { computeHandlers } from "./wsHandlers/compute.ts";
+import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
@@ -3633,6 +3635,7 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const compute = yield* ComputeService;
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* threadHandlers),
           ...(yield* codeIntelHandlers),
@@ -4764,6 +4767,18 @@ const layerWsRpc = (
                   !isNetworkPath(input.resource.path))
               ) {
                 return yield* issueAssetUrl({ resource: input.resource });
+              }
+              if (input.resource._tag === "compute-run-file") {
+                const { resource } = input;
+                const runFile = yield* compute
+                  .runFile(computeActorOf(currentSession), resource)
+                  .pipe(
+                    Effect.tapError(({ code, reason }) =>
+                      Effect.logInfo("No file of that sandbox run", { code, reason }),
+                    ),
+                    Effect.mapError(() => new AssetWorkspaceAssetNotFoundError({ resource })),
+                  );
+                return yield* issueAssetUrl({ resource, runFile });
               }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({

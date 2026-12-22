@@ -110,7 +110,7 @@ Agents can do the same. Ask one to look at an earlier run, for example "find out
 
 Only your own threads with full access can look at another thread's runs. Subagents, threads with fewer permissions, guests' threads and threads sent from another machine see only their own and those of threads they started. An agent in a sandbox can't open a log while other work shares that sandbox, because a log can hold whatever a command printed.
 
-T3 Code keeps the files of an ended run for 14 days, and its log until you delete the thread. When files and logs reach 5 GB together, the oldest files go first, and logs only when no files are left. Without its files you can't run it again, but its other details stay.
+T3 Code keeps the files of an ended run for 14 days, and its log until you delete the thread. When files and logs reach 5 GB together, the oldest files go first, and logs only when no files are left. Without its files you can't run it again, but its other details stay. An agent you ask to try it again can start from the commit the run was based on, if your project still has it, and tells you that the uncommitted changes are missing.
 
 ## Bring commits out
 

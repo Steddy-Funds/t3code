@@ -275,7 +275,7 @@ export const computeTools = [
   ),
   tool(
     "read_compute_run",
-    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it. `log` and `instructions` give a size. Name them in `open` to get their paths, and search a log there instead of reading all of it: it has one JSON message a line, and may hold keys a command printed, so don't repeat those. It opens those of the newest attempt unless you pass another `attemptId`. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
+    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it; for files, t3_thread_launch with `fromRun` then names the commit they were changes on. `log` and `instructions` give a size. Name them in `open` to get their paths, and search a log there instead of reading all of it: it has one JSON message a line, and may hold keys a command printed, so don't repeat those. It opens those of the newest attempt unless you pass another `attemptId`. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
     Schema.Struct({
       runId: ComputeRunInput.fields.runId,
       threadId: Schema.optionalKey(ThreadId),

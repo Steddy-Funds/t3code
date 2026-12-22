@@ -53,6 +53,7 @@ import {
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import { ComputeService } from "../../../compute/ComputeService.ts";
+import type { SandboxRunError } from "../../../orchestration-v2/SandboxThreadStart.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
@@ -324,6 +325,13 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
 
 const FROM_RUN_NOTE =
   "(This thread starts from an earlier run. Its files, with uncommitted changes, and its skills are as they were then. Permissions, the user's own instructions, the agent's version, installed packages and the web are as they are now.)";
+
+const runCheckHint = ({ reason, commit }: SandboxRunError) => {
+  if (reason === "project") return " Pass the projectId of that run's thread.";
+  return commit
+    ? ` To start from it, pass that run's message, place "sandbox" and workspaceStrategy {type: "worktree", baseRef: "${commit}"}, and tell the user that the run's uncommitted changes are missing.`
+    : "";
+};
 
 /** What an earlier run was asked, for a thread that may read it. */
 const runRequest = Effect.fn("mcp.runRequest")(function* (
@@ -722,12 +730,10 @@ const launchesThread = McpToolAccess.startsThreads(
           })
           .pipe(
             Effect.mapError(
-              ({ message, reason }) =>
+              (error) =>
                 new OrchestratorMcpFailure({
                   code: "invalid_request",
-                  message: `${message} No thread was created.${
-                    reason === "project" ? " Pass the projectId of that run's thread." : ""
-                  }`,
+                  message: `${error.message} No thread was created.${runCheckHint(error)}`,
                 }),
             ),
           );

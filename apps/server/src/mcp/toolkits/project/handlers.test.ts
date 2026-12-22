@@ -591,7 +591,9 @@ it.effect("a thread starts another from a run it may read, with that run's messa
             });
           },
           checkRun: () =>
-            kept ? Effect.void : Effect.fail(new SandboxRunError({ reason: "removed" })),
+            kept
+              ? Effect.void
+              : Effect.fail(new SandboxRunError({ reason: "removed", commit: "c".repeat(40) })),
         },
       });
       const launch = (
@@ -647,7 +649,10 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         { code: "capability_denied" },
         { code: "invalid_request", message: expect.stringContaining("only files") },
         { code: "invalid_request", message: expect.stringContaining("Omit environmentId") },
-        { code: "invalid_request", message: expect.stringContaining("no longer kept") },
+        {
+          code: "invalid_request",
+          message: expect.stringContaining(`baseRef: "${"c".repeat(40)}"`),
+        },
       ]);
       expect(launched).toHaveLength(2);
     }),

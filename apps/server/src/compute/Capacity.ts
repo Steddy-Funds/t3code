@@ -352,7 +352,10 @@ export function capacity(
     Effect.fn("ComputeController.payStart")(function* (none) {
       yield* store.transaction(
         Effect.gen(function* () {
-          const { value, version } = yield* required(yield* store.operations.get(id), "idempotency");
+          const { value, version } = yield* required(
+            yield* store.operations.get(id),
+            "idempotency",
+          );
           const { quote, adapterId } = value;
           if (value.state !== "dispatched" || !quote || quote.start || !adapterId)
             return yield* failure("busy", "storage");

@@ -26890,6 +26890,32 @@
   "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
   "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
   "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
+  "4235d1a56df17965": ["Następne uruchomienie kosztuje ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ", a limit na jedno wynosi ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". W tym miesiącu na dodatkowe uruchomienia wydano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
+  "abdc042d0769bc77": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". Wydano lub zarezerwowano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
   "0fe5d3853d3ecbba": "Przygotowywanie",
   "595d9869a41b4e95": "Gotowe",
@@ -27500,6 +27526,17 @@
   "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Najwyżej ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " za godzinę przez ",
+    ["duration"],
+    " oraz do ",
+    ["start"],
+    " za uruchomienie, jeśli w planie nie ma już uruchomień"
+  ],
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
   "52a9e566676cab87": ["Uruchom na ", ["machine"]],
   "8664629518d1d573": "Zmień limity",
@@ -27763,6 +27800,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["następne uruchomienie kosztuje ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -27849,6 +27887,12 @@
   "44b35526644a4fe0": "Zastąp",
   "d253b9898166cedc": "Zmień",
   "f7d14c96c5d91e13": "Zapisz",
+  "b15992010c4b43b6": "Używaj dodatkowych płatnych uruchomień",
+  "4a0ba2ad5147fc4c": "Gdy w planie nie ma już uruchomień, nowe piaskownice są opłacane z portfela tego konta.",
+  "45a082cf9b1b7d25": ["Wydano ", ["used"], " z ", ["cap"], " w tym miesiącu"],
+  "bff6fd32338d47dc": ["Wydano ", ["used"], " w tym miesiącu"],
+  "512617d484c474c4": "Limit na jedno uruchomienie",
+  "276003a6b0f2b4cb": "Limit na miesiąc",
   "40e725e1215be625": ["do ", ["day"]],
   "8ef3aa554a1e2330": "razem z całością",
   "b9c3a5637be6f951": "Usuń…",

@@ -996,9 +996,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* Effect.forEach(
         ["create-1", "create-2"],
         (id) =>
-          Effect.flatMap(
-            provision("boat", { operationId: ComputeOperationId.make(id) }),
-            (input) => drivers.create(route, input, pay),
+          Effect.flatMap(provision("boat", { operationId: ComputeOperationId.make(id) }), (input) =>
+            drivers.create(route, input, pay),
           ).pipe(Effect.ignore),
         { concurrency: 2 },
       );

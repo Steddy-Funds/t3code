@@ -30,13 +30,7 @@ import * as Struct from "effect/Struct";
 
 import { currentBudget, quotaUse, settleEnded, SILENT_MS } from "./Accounting.ts";
 import { administrator, monthStart, unsavedWork, withPolicy } from "./Administration.ts";
-import {
-  extraStartsSpent,
-  limitExtraStart,
-  priceOf,
-  renewalOf,
-  sellsStarts,
-} from "./Allowance.ts";
+import { extraStartsSpent, limitExtraStart, priceOf, renewalOf, sellsStarts } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
@@ -597,7 +591,12 @@ export function providers(
             },
             // What it spent stays part of the total, so its entry stays too.
             providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
-              const { capMicros: _cap, monthlyFromMs: _month, extraStarts: _extra, ...counted } = one;
+              const {
+                capMicros: _cap,
+                monthlyFromMs: _month,
+                extraStarts: _extra,
+                ...counted
+              } = one;
               return one.adapterId === adapterId ? counted : one;
             }),
           });

@@ -25282,6 +25282,32 @@
     " n’a plus de démarrages jusqu’à ",
     ["time"]
   ],
+  "4235d1a56df17965": ["Le prochain démarrage coûte ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Le prochain démarrage coûte ",
+    ["price"],
+    ", et le maximum pour un démarrage est de ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "Le prochain démarrage coûte ",
+    ["price"],
+    ". Ce mois-ci, ",
+    ["used"],
+    " sur ",
+    ["most"],
+    " ont été dépensés pour des démarrages supplémentaires."
+  ],
+  "abdc042d0769bc77": [
+    "Le prochain démarrage coûte ",
+    ["price"],
+    ". ",
+    ["used"],
+    " sur ",
+    ["most"],
+    " sont dépensés ou réservés."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25890,6 +25916,17 @@
   "d8d73d1a96f8b7c2": ["Aurait dû s’arrêter : ", ["time"]],
   "04278b7bc6735998": "Ce bac à sable est sur le point de s’arrêter.",
   "528118b3d676901f": ["Au plus ", ["total"], " : ", ["hourly"], " par heure jusqu’au ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Au maximum ",
+    ["total"],
+    " : ",
+    ["hourly"],
+    " par heure pendant ",
+    ["duration"],
+    ", et jusqu’à ",
+    ["start"],
+    " pour le démarrer si le forfait n’a plus de démarrages"
+  ],
   "478c57c99bcac1a1": "Préparation du bac à sable",
   "52a9e566676cab87": ["Exécuter sur ", ["machine"]],
   "8664629518d1d573": "Modifier les limites",
@@ -26129,6 +26166,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["le prochain démarrage coûte ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -26211,6 +26249,12 @@
   "44b35526644a4fe0": "Remplacer",
   "d253b9898166cedc": "Modifier",
   "f7d14c96c5d91e13": "Enregistrer",
+  "b15992010c4b43b6": "Utiliser des démarrages supplémentaires payants",
+  "4a0ba2ad5147fc4c": "Quand le forfait n’a plus de démarrages, les nouveaux bacs à sable sont payés avec le solde de ce compte.",
+  "45a082cf9b1b7d25": [["used"], " sur ", ["cap"], " dépensés ce mois-ci"],
+  "bff6fd32338d47dc": [["used"], " dépensés ce mois-ci"],
+  "512617d484c474c4": "Maximum par démarrage",
+  "276003a6b0f2b4cb": "Maximum par mois",
   "40e725e1215be625": ["jusqu’au ", ["day"]],
   "8ef3aa554a1e2330": "avec l’ensemble",
   "b9c3a5637be6f951": "Retirer…",

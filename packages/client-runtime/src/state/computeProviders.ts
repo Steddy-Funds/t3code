@@ -286,7 +286,13 @@ export const computeStartsInSandbox = (compute: ComputeProviders) =>
 
 /** What is left of an account's plan, or null where it has none. */
 export function computePlanLeft(
-  { startsLeft, extraStartMicros, hoursLeft, hoursRunOutAtMs, hoursRenewAtMs }: ComputeProviderCheck,
+  {
+    startsLeft,
+    extraStartMicros,
+    hoursLeft,
+    hoursRunOutAtMs,
+    hoursRenewAtMs,
+  }: ComputeProviderCheck,
   formatDay: (atMs: number) => string,
   resolve: M,
 ): string | null {

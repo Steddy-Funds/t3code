@@ -436,10 +436,7 @@ export function computeNoStartsLabel(
 }
 
 /** What a start past the plan costs, and which limit is in its way. */
-export function computeExtraStartLabel(
-  { micros, limit }: ComputeExtraStart,
-  resolve: M,
-): string {
+export function computeExtraStartLabel({ micros, limit }: ComputeExtraStart, resolve: M): string {
   const price = formatMicros(micros);
   if (limit === undefined) return resolve(msg`The next start costs ${{ price }}.`);
   const [used, most] = [formatMicros(limit.usedMicros), formatMicros(limit.limitMicros)];

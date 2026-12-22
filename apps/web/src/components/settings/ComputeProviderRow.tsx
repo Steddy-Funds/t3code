@@ -1,6 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { computeOverdueOf, computeUnsavedOf, formatMicros } from "@t3tools/client-runtime/state/compute";
+import {
+  computeOverdueOf,
+  computeUnsavedOf,
+  formatMicros,
+} from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   COMPUTE_FIRST_EXTRA_STARTS,
@@ -605,7 +609,12 @@ function ExtraStartsRow({
 }) {
   const gt = useGT();
   const used = formatMicros(usedMicros);
-  const amount = (label: string, micros: number, least: 0 | 1, onAmount: (next: number) => void) => (
+  const amount = (
+    label: string,
+    micros: number,
+    least: 0 | 1,
+    onAmount: (next: number) => void,
+  ) => (
     <label className="flex items-center gap-2">
       <span className="text-muted-foreground">{label}</span>
       <span className="flex items-center gap-1.5">

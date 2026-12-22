@@ -25177,6 +25177,32 @@
   "6e08f19e9577bcc0": ["O plano do ", ["provider"], " não permite nenhuma inicialização agora"],
   "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
   "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
+  "4235d1a56df17965": ["A próxima inicialização custa ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ", e o máximo para uma é ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ". Neste mês, ",
+    ["used"],
+    " de ",
+    ["most"],
+    " para inicializações extras foram gastos."
+  ],
+  "abdc042d0769bc77": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ". ",
+    ["used"],
+    " de ",
+    ["most"],
+    " estão gastos ou reservados."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25776,6 +25802,17 @@
   "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "No máximo ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " por hora durante ",
+    ["duration"],
+    ", e até ",
+    ["start"],
+    " para iniciá-lo se o plano não tiver mais inicializações"
+  ],
   "478c57c99bcac1a1": "Preparação do sandbox",
   "52a9e566676cab87": ["Executar em ", ["machine"]],
   "8664629518d1d573": "Alterar limites",
@@ -26015,6 +26052,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["a próxima inicialização custa ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -26097,6 +26135,12 @@
   "44b35526644a4fe0": "Substituir",
   "d253b9898166cedc": "Alterar",
   "f7d14c96c5d91e13": "Salvar",
+  "b15992010c4b43b6": "Usar inicializações extras que custam dinheiro",
+  "4a0ba2ad5147fc4c": "Quando o plano não tem mais inicializações, os novos sandboxes são pagos com o saldo desta conta.",
+  "45a082cf9b1b7d25": [["used"], " de ", ["cap"], " gastos neste mês"],
+  "bff6fd32338d47dc": [["used"], " gastos neste mês"],
+  "512617d484c474c4": "Máximo por inicialização",
+  "276003a6b0f2b4cb": "Máximo por mês",
   "40e725e1215be625": ["até ", ["day"]],
   "8ef3aa554a1e2330": "junto com o total",
   "b9c3a5637be6f951": "Remover…",

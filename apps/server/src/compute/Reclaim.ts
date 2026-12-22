@@ -105,6 +105,15 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   );
 });
 
+/** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
+export const idleSince = Effect.fn("ComputeReclaim.idleSince")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  if (yield* inUse(store, target)) return null;
+  return (yield* store.lastEnded(target.targetId)) || null;
+});
+
 /** Since when everyone a sandbox was made for or is used by is settled or deleted. */
 const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
   store: Store,

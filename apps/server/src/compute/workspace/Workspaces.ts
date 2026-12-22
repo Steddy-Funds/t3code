@@ -167,7 +167,9 @@ const make = Effect.gen(function* () {
     const imported =
       source.kind === "revision"
         ? yield* projectFolder(threadId).pipe(
-            Effect.flatMap((cwd) => attempt(() => importRevision(cwd, source.commit, blobs))),
+            Effect.flatMap((cwd) =>
+              attempt(() => importRevision(cwd, source.commit, blobs, source.branch)),
+            ),
           )
         : yield* checkpointSource(threadId, source).pipe(
             Effect.flatMap(({ cwd, ref }) => attempt(() => importCheckpoint(cwd, ref, blobs))),

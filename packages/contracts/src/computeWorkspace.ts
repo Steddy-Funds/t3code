@@ -30,6 +30,8 @@ export const ComputeWorkspaceSource = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("revision"),
     commit: Schema.Union([ComputeCommit, Schema.Literal("HEAD")]),
+    /** The branch to be on there. Without one, only `HEAD` keeps its branch. */
+    branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
   }),
   Schema.Struct({ kind: Schema.Literal("checkpoint"), checkpointId: CheckpointId }),
 ]);

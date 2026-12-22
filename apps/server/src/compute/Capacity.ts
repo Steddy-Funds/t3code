@@ -27,7 +27,6 @@ import {
   reserve,
 } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
-import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
   isFailure,

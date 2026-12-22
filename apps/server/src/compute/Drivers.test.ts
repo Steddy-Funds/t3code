@@ -426,16 +426,21 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("does not adopt a name collision or an ID that came back", () =>
     Effect.gen(function* () {
       const { start, write, calls } = yield* host();
-      // It has nothing to clean up, so no stop in the background puts the old list back.
       yield* write("asleep", "");
+      const { name } = yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const input = yield* provision("sbx");
+        const target = yield* drivers.create(route, input);
+        const again = yield* failed(drivers.create(route, input));
+        assert.deepEqual(again, { code: "request_conflict", reason: "idempotency" });
+        return target;
+      }).pipe(Effect.scoped);
+      assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
+      // Only a new sandbox is cleaned up in the background, which would put the old list back.
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "sbx");
-      const input = yield* provision("sbx");
-      const target = yield* drivers.create(route, input);
-      const again = yield* failed(drivers.create(route, input));
-      assert.deepEqual(again, { code: "request_conflict", reason: "idempotency" });
-      assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
-      const row = { id: "sb-new", name: target.name, status: "running" };
+      const row = { id: "sb-new", name, status: "running" };
       yield* write("sbx.json", [{ ...row, created_at: "2026-12-21T23:00:00Z" }]);
       assert.deepEqual(yield* drivers.inventory(route), []);
     }),
@@ -573,12 +578,16 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("rejects an incomplete or incompatible listing", () =>
     Effect.gen(function* () {
       const { start, write, script } = yield* host();
+      const refused = { code: "unavailable", reason: "protocol" } as const;
+      yield* write("asleep", "");
+      const { name } = yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        return yield* drivers.create(yield* routeTo(drivers, "sbx"), yield* provision("sbx"));
+      }).pipe(Effect.scoped);
+      // Only a new sandbox is cleaned up in the background, which would put the old list back.
       const drivers = yield* start;
       const sbx = yield* routeTo(drivers, "sbx");
       const boat = yield* routeTo(drivers, "boat");
-      const refused = { code: "unavailable", reason: "protocol" } as const;
-      yield* write("asleep", "");
-      const { name } = yield* drivers.create(sbx, yield* provision("sbx"));
       const row = { id: "sb-new", name, status: "Running", created_at: "2026-12-21T22:00:00Z" };
       for (const [status, shown] of [
         ["Running", "running"],

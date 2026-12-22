@@ -159,7 +159,7 @@ export const make = Effect.gen(function* () {
     if (!place) return null;
     const problem =
       (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
-    const start: ComputeThreadStart = { default: place.default, ...(problem && { problem }) };
+    const start: ComputeThreadStart = { ...place, ...(problem && { problem }) };
     return start;
   });
 
@@ -343,8 +343,10 @@ export const make = Effect.gen(function* () {
               ),
             )
           : null;
+      const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
       const starting = compute.startSandbox({
         threadId,
+        ...(only && { only }),
         source: snapshotDigest
           ? { snapshotDigest }
           : // One that worked in a sandbox goes on with what that one left.

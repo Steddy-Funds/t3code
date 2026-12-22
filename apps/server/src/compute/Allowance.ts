@@ -94,28 +94,37 @@ export const capProblem = (
   return spend ? { reason: "spending_cap", spend, limitsEndAtMs: policy.endsAtMs } : null;
 };
 
+/** How long a sandbox made now runs at most, and what it costs until then. */
+export const longest = (
+  { maxTtlSeconds, endsAtMs }: ComputeBudget["policy"],
+  { hourlyMicros }: ComputeBudget["policy"]["rates"][number],
+  now: number,
+) => {
+  const ttlSeconds = Math.min(
+    MAX_TTL_SECONDS,
+    maxTtlSeconds,
+    Math.floor((endsAtMs - now) / 1000) - SPARE_SECONDS,
+  );
+  return { ttlSeconds, maxCostMicros: Math.ceil((hourlyMicros * ttlSeconds) / 3600) };
+};
+
 /** What T3 would make for the thread now, or which limit is in the way. */
 export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
   threadId: ThreadId,
   budget: ComputeBudget,
   { provider, adapterId }: Pick<ComputeAdapter, "provider" | "adapterId">,
-  { hourlyMicros, product }: ComputeBudget["policy"]["rates"][number],
+  rate: ComputeBudget["policy"]["rates"][number],
 ) {
   const { policy: limits } = budget;
   const no = (problem: ComputeStartProblem) => ({ problem });
   const now = yield* Clock.currentTimeMillis;
-  const ttlSeconds = Math.min(
-    MAX_TTL_SECONDS,
-    limits.maxTtlSeconds,
-    Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
-  );
+  const { ttlSeconds, maxCostMicros } = longest(limits, rate, now);
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
-  const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
   // Before the room, because no room that is made helps against it.
   const overCap = capProblem(budget, adapterId, maxCostMicros);
   if (overCap) return no(overCap);
-  const size = productSize(provider, product);
+  const size = productSize(provider, rate.product);
   const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
   const least = { ...LEAST, ...size };
   const { inUse, sandboxes } = yield* quotaUse(store, now);

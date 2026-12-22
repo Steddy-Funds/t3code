@@ -9,6 +9,7 @@ import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   WORKTREE_SETUP_STAGE_ORDER,
   type ChatAttachment,
+  type ComputeAdapterId,
   type ComputeRunInput,
   type ComputeStartPlace,
   type MessageId,
@@ -91,6 +92,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly branch?: string | undefined;
       /** A sandbox gets the files and skills this run started with. */
       readonly fromRun?: ComputeRunInput | undefined;
+      readonly sandboxAdapterId?: ComputeAdapterId | undefined;
     }
   | {
       readonly type: "existing_worktree";
@@ -104,6 +106,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly sandboxAdapterId?: ComputeAdapterId | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {

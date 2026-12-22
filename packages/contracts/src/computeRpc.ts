@@ -278,10 +278,22 @@ export const ComputeThreadStartInput = Schema.Struct({
 });
 export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
 
+/** A provider a new sandbox can be made at without asking, and the most one costs there. */
+export const ComputeStartChoice = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  provider: ComputeProvider,
+  name: TrimmedNonEmptyString,
+  maxCostMicros: NonNegativeInt,
+  ttlSeconds: PositiveInt,
+});
+export type ComputeStartChoice = typeof ComputeStartChoice.Type;
+
 /** What the server is set to, and why this thread can't have a sandbox although it is. */
 export const ComputeThreadStart = Schema.Struct({
   default: ComputeStartPlace,
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** In the order they are tried. */
+  choices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 

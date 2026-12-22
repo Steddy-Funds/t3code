@@ -1481,6 +1481,27 @@ it.effect("makes room for a new thread by stopping one that has been quiet for a
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("starts a thread at the provider picked for it, or not at all", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { service, store, calls } = made;
+    const start = service.startSandbox({
+      threadId: thirdId,
+      source: { commit: "a".repeat(40) },
+      only: boat.adapterId,
+      onProgress: () => Effect.void,
+    });
+    const row = (yield* store.budget.get(1))!;
+    const policy = { ...row.value.policy, createWithoutAsking: [docker.adapterId] };
+    yield* store.budget.replace({ ...row.value, policy }, row.version);
+    const before = calls.length;
+    yield* Effect.flip(start);
+    assert.notInclude(calls.slice(before), "create");
+    yield* store.budget.replace(row.value, row.version + 1);
+    assert.equal((yield* start).provider, "boat");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("adds a second account of a provider, and never tells or keeps its key", () =>
   Effect.gen(function* () {
     const { service, store, added } = yield* fixture([]);
@@ -1740,7 +1761,14 @@ it.effect("empties a provider once its threads are quiet and can go on at anothe
         const emptying = { reason: "emptying" } as const;
         assert.deepEqual(yield* service.startPlace(), { default: "sandbox", problem: emptying });
         yield* useOnly(docker, boat);
-        assert.deepEqual(yield* service.startPlace(), { default: "sandbox" });
+        const place = yield* service.startPlace();
+        assert.deepInclude(place?.choices?.[0], {
+          adapterId: boat.adapterId,
+          provider: "boat",
+          maxCostMicros: 1,
+          ttlSeconds: 3000,
+        });
+        assert.notProperty(place, "problem");
         yield* pass(1);
         assert.equal(yield* old, "stopping");
         assert.isTrue((yield* status).continues);

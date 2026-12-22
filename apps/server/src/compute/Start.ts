@@ -21,7 +21,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { allowance, capProblem, readChoices } from "./Allowance.ts";
+import { allowance, capProblem, longest, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -140,6 +140,8 @@ export interface ComputeStartInput {
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
+  /** Only at this provider. */
+  readonly only?: ComputeAdapterId;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -181,10 +183,7 @@ const createProblem = (
   return { reason: refused(error) && code !== "not_found" ? "other" : "no_answer" };
 };
 
-type MakeInput = Pick<ComputeStartInput, "threadId" | "onProgress"> & {
-  /** Only at this provider. */
-  readonly only?: ComputeAdapterId;
-};
+type MakeInput = Pick<ComputeStartInput, "threadId" | "onProgress" | "only">;
 
 /** Makes the sandbox a thread starts in, or goes on in once its earlier one has ended. */
 export function starts(
@@ -216,9 +215,14 @@ export function starts(
         : found.choices.length
           ? null
           : { reason: "emptying" };
+    const choices = found.choices.flatMap(({ adapter: { adapterId, provider, name }, rate }) => {
+      const most = longest(found.budget.policy, rate, now);
+      return most.ttlSeconds > 0 ? [{ adapterId, provider, name, ...most }] : [];
+    });
     const place: ComputeThreadStart = {
       default: startInSandbox === false ? "machine" : "sandbox",
       ...(problem && { problem }),
+      ...(choices.length && { choices }),
     };
     return place;
   }, publicResult);
@@ -501,12 +505,17 @@ export function starts(
   const startSandbox = Effect.fn("ComputeService.startSandbox")(function* (
     input: ComputeStartInput,
   ) {
-    const { threadId, source, onProgress } = input;
+    const { threadId, source, onProgress, only } = input;
     const commit: ComputeSandboxStart =
       source && "commit" in source ? { commit: source.commit } : {};
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const { target, start } = yield* obtain(input, commit, restore);
+        const { target, start } = yield* obtain(
+          input,
+          commit,
+          restore,
+          (made) => !only || made.adapterId === only,
+        );
         const here: ComputeSandboxStart = { ...start, targetName: target.name };
         const { status } = yield* readBinding(store, threadId).pipe(
           Effect.mapError(() => cannotStart({ reason: "other" }, here)),

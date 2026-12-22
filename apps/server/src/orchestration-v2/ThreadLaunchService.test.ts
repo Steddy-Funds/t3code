@@ -2,6 +2,7 @@ import { assert, expect, it, vi } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CommandId,
+  type ComputeAdapterId,
   type ComputeDigest,
   EventId,
   MessageId,
@@ -985,8 +986,11 @@ const awaitRunStatus = Effect.fn(function* (threadId: ThreadId, status: string) 
 
 it.effect("starts a thread in its sandbox, and again for the next message after a failure", () => {
   const sources: Array<unknown> = [];
-  const compute = layerStarts(({ source }) => {
+  const sandboxAdapterId = "adapter:docker" as ComputeAdapterId;
+  const picked: Array<unknown> = [];
+  const compute = layerStarts(({ source, only }) => {
     sources.push(source);
+    picked.push(only);
     return sources.length === 1
       ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
       : Effect.succeed({ adapterName: "Docker Sandboxes" });
@@ -1004,7 +1008,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
         command: "command:launch:sandbox",
         thread: "thread:launch:sandbox",
         message: "First message",
-        workspace: { type: "worktree", baseRef: "main" },
+        workspace: { type: "worktree", baseRef: "main", sandboxAdapterId },
       }),
       place: "sandbox",
     });
@@ -1041,6 +1045,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
       { commit: "a".repeat(40), branch: "main" },
     ]);
+    assert.deepEqual(picked, [sandboxAdapterId, sandboxAdapterId]);
     assert.isNull(started.thread.worktreePath);
   }).pipe(Effect.provide(harness.layer));
 });

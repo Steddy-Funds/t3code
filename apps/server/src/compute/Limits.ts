@@ -1,9 +1,11 @@
 /**
- * How long a sandbox runs that T3 starts, and how many threads share it. All of it stands here, so
- * that it can be changed in one place. The spending limits of the settings can only make it less.
+ * How long a sandbox runs that T3 starts, how large it is, and how many threads share it. All of it
+ * stands here, so that it can be changed in one place. The spending limits of the settings can only
+ * make it less.
  */
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const GIB = 1024 ** 3;
 
 /** The first time it is paid for. */
 export const FIRST_TTL_SECONDS = (4 * HOUR) / 1000;
@@ -28,3 +30,18 @@ export const retryAfter = 5 * MINUTE;
 
 /** One that ends sooner takes no new thread, which would soon have to go on in another. */
 export const LASTS = HOUR;
+
+/** What T3 makes for a thread, so that others can join it. */
+export const SHARED_SIZE = { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 10 * GIB };
+/** What it makes where no other thread joins, or where the limits don't allow the larger one. */
+export const OWN_SIZE = { ...SHARED_SIZE, cpuMillicores: 2000, memoryBytes: 4 * GIB };
+/** The least a thread can work with, and what one that works counts for. */
+export const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
+/** What a thread that waits for its next message keeps of that. */
+export const IDLE_SHARE = 1 / 4;
+/** What Boat's agent and its snapshots of new files take of a sandbox. */
+export const BOATS_OWN_MEMORY = 1.5 * GIB;
+/** What stays free on the disk beside a new copy, for what the thread installs and builds. */
+export const SPARE_DISK = 3 * GIB;
+/** Room is what was free over about this long, so an install of two minutes doesn't fill one. */
+export const AVERAGE_OVER = 5 * MINUTE;

@@ -40,6 +40,7 @@ import {
   threadRoot,
   updateReceipt,
 } from "./Core.ts";
+import { SHARED_SIZE } from "./Limits.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
@@ -47,12 +48,12 @@ import type { sharing } from "./Sharing.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
-const AMOUNT = {
+export const AMOUNT = {
   cpuMillicores: (millicores: number) => millicores / 1000,
   memoryBytes: toGib,
   diskBytes: toGib,
 };
-const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
+export const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {
@@ -339,8 +340,9 @@ export function starts(
     let firstRefusal: ComputeStartFailure | null = null;
     let full: ComputeQuotaUse | undefined;
     const tryAll = Effect.gen(function* () {
-      for (const { adapter, rate } of found.choices) {
+      for (const choice of found.choices) {
         if (stopped()) return null;
+        const { adapter } = choice;
         const { provider, name: adapterName, adapterId } = adapter;
         if (only && adapterId !== only) continue;
         const here = { ...start, provider, adapterName };
@@ -350,7 +352,7 @@ export function starts(
           firstRefusal ??= no({ reason: "no_answer" });
           continue;
         }
-        const allowed = yield* allowance(store, found.budget, adapter, rate).pipe(
+        const allowed = yield* allowance(store, SHARED_SIZE, found.budget, choice).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {
@@ -358,7 +360,7 @@ export function starts(
           firstRefusal ??= no(allowed.problem);
           continue;
         }
-        const { plan } = allowed;
+        const { rate, plan } = allowed;
         const earlier = yield* startReceipts(threadId).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );

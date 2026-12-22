@@ -346,6 +346,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
+  /** An average of `available` over the last minutes. A server reckons its own. */
+  recentlyFree: Schema.optionalKey(ComputeResources),
   cost: ComputeReuseCost,
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;

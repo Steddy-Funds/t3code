@@ -259,15 +259,17 @@ const fixture = Effect.fn("compute.fixture")(function* (
     whileCreating: Effect.void,
     createdName: "created",
     createdSample: sample,
+    sizedAsAsked: false,
     projects: new Map<ThreadId, ProjectId>(),
-    tasks: new Set([otherId]),
+    /** The thread that gave each. */
+    tasks: new Map([[otherId, threadId]]),
     sideChat: null as ThreadId | null,
     stops: false,
     skills: null as ComputeSkillSource | null,
     keptBytes: 1 as number | null,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
-    inTurn: false,
+    inTurn: false as boolean | ReadonlySet<ThreadId>,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
     whilePreparing: Effect.void as Effect.Effect<void>,
@@ -337,8 +339,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
         const made = target(state.createdName, provider);
         const created: ComputeSandboxTarget = {
           ...made,
+          product: input.product,
           expiresAtMs: validUntilMs,
-          sample: state.createdSample,
+          sample: state.sizedAsAsked
+            ? { ...sample, total: input.resources, available: input.resources }
+            : state.createdSample,
           ...(made.cost.kind === "included" && { cost: { ...made.cost, validUntilMs } }),
           ...(hourlyMicros !== null && {
             cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
@@ -470,7 +475,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
           };
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
-      inTurn: () => Effect.sync(() => state.inTurn),
+      inTurn: (id) =>
+        Effect.sync(() =>
+          typeof state.inTurn === "boolean" ? state.inTurn : state.inTurn.has(id),
+        ),
       projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
       isSideChat: (id) => Effect.sync(() => state.sideChat === id),
       thisMachine: Effect.succeed("Workshop"),
@@ -842,10 +850,11 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     snoozedAt: null,
     lastVisitedAt: null,
   };
-  const task: OrchestrationV2AppThread["lineage"] = {
-    ...thread.lineage,
-    parentThreadId: threadId,
-    relationshipToParent: "subagent",
+  const lineageOf = (id: ThreadId): OrchestrationV2AppThread["lineage"] => {
+    const parentThreadId = state.tasks.get(id);
+    return parentThreadId
+      ? { rootThreadId: parentThreadId, parentThreadId, relationshipToParent: "subagent" }
+      : { ...thread.lineage, rootThreadId: id };
   };
   const threads = {
     findThread: (id: ThreadId) =>
@@ -853,7 +862,7 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
         ...thread,
         id,
         runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
-        lineage: state.tasks.has(id) ? task : { ...thread.lineage, rootThreadId: id },
+        lineage: lineageOf(id),
       }),
   };
   const ports: ControllerPorts = {
@@ -871,7 +880,7 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
       capMicros: 10,
       endsAtMs: now + 600_000,
       maxTtlSeconds: 300,
-      quota: { cpuMillicores: 3000, memoryBytes: 6 * GIB, diskBytes: 100 * GIB },
+      quota: { cpuMillicores: 5000, memoryBytes: 10 * GIB, diskBytes: 100 * GIB },
       createWithoutAsking: [docker.adapterId],
     },
   });
@@ -987,7 +996,8 @@ it.effect.each(["free", "hourly"] as const)(
       // Its commands use what is free, so a full one is not offered.
       assert.deepEqual(yield* list, []);
       const large = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
-      const reading = { sampledAtMs: now + 1, receivedAtMs: now, total: large, available: large };
+      const sampledAtMs = now + 3_600_000;
+      const reading = { sampledAtMs, receivedAtMs: now, total: large, available: large };
       state.targets = state.targets.map((row) => ({ ...row, sample: reading }));
       const [offered, ...others] = yield* list;
       assert.lengthOf(others, 0);
@@ -1128,7 +1138,7 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
         ...nextBudget.policy,
         capMicros: 10,
         endsAtMs: now + 600_000,
-        quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
+        quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB },
         rates: [...policy.rates, { ...policy.rates[0]!, adapterId: boat.adapterId }],
         createWithoutAsking: [docker.adapterId, boat.adapterId],
       },
@@ -1149,9 +1159,13 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
     );
     assert.sameDeepMembers(
       (yield* store.operations.provisions(now)).map(({ value }) => value.quote?.resources),
-      [10, 10, 5].map((disk) => ({
-        cpuMillicores: 2000,
-        memoryBytes: 4 * GIB,
+      [
+        [4, 10],
+        [2, 10],
+        [2, 5],
+      ].map(([cpu = 0, disk = 0]) => ({
+        cpuMillicores: cpu * 1000,
+        memoryBytes: cpu * 2 * GIB,
         diskBytes: disk * GIB,
       })),
     );
@@ -1240,6 +1254,119 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+const childOf = (parentThreadId: ThreadId, child: ThreadId) => ({
+  threadId: child,
+  parentThreadId,
+  runtimeMode: "full-access" as const,
+  interactionMode: "default" as const,
+  inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
+  createdAtMs: now,
+});
+
+it.effect.each(["sbx", "boat"] as const)(
+  "has ten threads with tasks of their own share one or two %s sandboxes",
+  (provider) =>
+    Effect.gen(function* () {
+      const { service, start, state, store, calls } = yield* roomy;
+      const { adapterId } = provider === "sbx" ? docker : boat;
+      const { policy } = (yield* store.budget.get(1))!.value;
+      const rate = { adapterId, product: "default", hourlyMicros: 2 };
+      yield* service.setBudget(admin, {
+        clientRequestId: "provider",
+        expectedRevision: 2,
+        policy: { ...policy, revision: 3, rates: [rate], createWithoutAsking: [adapterId] },
+      });
+      state.sizedAsAsked = true;
+      let before = threadId;
+      for (let i = 0; i < 10; i++) {
+        const thread = ThreadId.make(`thread ${i}`);
+        const task = ThreadId.make(`task ${i}`);
+        state.inTurn = new Set([before, thread]);
+        yield* start(thread);
+        state.tasks.set(task, thread);
+        yield* store.delegations.insert({
+          ...childOf(thread, task),
+          inheritedGrantIds: [ComputeGrantId.make(`setting:${adapterId}`)],
+        });
+        state.inTurn = new Set([before, thread, task]);
+        yield* start(task);
+        before = thread;
+      }
+      assert.equal(calls.filter((call) => call === "create").length, 2);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["whole", {}, "default"],
+  ["the cap", { capMicros: 40 }, "small"],
+  [
+    "the CPUs",
+    { quota: { cpuMillicores: 3000, memoryBytes: 8 * GIB, diskBytes: 100 * GIB } },
+    "small",
+  ],
+] as const)(
+  "makes a sandbox for several threads, or a smaller one where the limits need it: %s",
+  ([, limits, product]) =>
+    Effect.gen(function* () {
+      const { service, start, store } = yield* roomy;
+      const { policy } = (yield* store.budget.get(1))!.value;
+      const { adapterId } = boat;
+      yield* service.setBudget(admin, {
+        clientRequestId: "sizes",
+        expectedRevision: 2,
+        policy: {
+          ...policy,
+          ...limits,
+          revision: 3,
+          rates: [
+            { adapterId, product: "default", hourlyMicros: 20 },
+            { adapterId, product: "small", hourlyMicros: 10 },
+          ],
+          createWithoutAsking: [adapterId],
+        },
+      });
+      // An agent's own has the smaller size, since no other thread is sent there.
+      const { new: own } = yield* service.advise(owner, { threadId });
+      assert.deepInclude(own, { product: "small" });
+      yield* start(threadId);
+      const [made] = yield* store.operations.provisions(now);
+      assert.equal(made?.value.product, product);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("sends threads elsewhere when memory stays used, not while an install runs", () =>
+  Effect.gen(function* () {
+    const { service, start, state } = yield* roomy;
+    yield* start(threadId);
+    const { total } = state.createdSample;
+    const guest: ComputeActor = { kind: "thread", threadId: thirdId };
+    const used = Effect.fnUntraced(function* (cpuMillicores: number, minutes: number) {
+      for (let i = 0; i < minutes * 2; i++) {
+        yield* TestClock.adjust("30 seconds");
+        const at = yield* Clock.currentTimeMillis;
+        const available = { ...total, cpuMillicores, memoryBytes: GIB };
+        const seen = { sampledAtMs: at, receivedAtMs: at, total, available };
+        state.targets = state.targets.map(answeringAt(at, seen));
+        yield* service.list(owner, { threadId });
+      }
+      return yield* service.advise(guest, { threadId: thirdId });
+    });
+    const installing = yield* used(0, 2);
+    assert.lengthOf(installing.sandboxes, 1);
+    assert.notProperty(installing, "full");
+    const later = yield* used(2000, 4);
+    assert.lengthOf(later.sandboxes, 0);
+    assert.deepEqual(later.full, [
+      {
+        name: "box 1",
+        provider: "sbx",
+        reason: "Only 1.8 of 3.8 GB of memory are free there, and another thread needs 2.",
+      },
+    ]);
+    assert.equal(yield* start(thirdId), "box 2");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starts a task in its parent's sandbox, also when another one is fuller", () =>
   Effect.gen(function* () {
     const { start, state, store } = yield* roomy;
@@ -1254,14 +1381,7 @@ it.effect("starts a task in its parent's sandbox, also when another one is fulle
     state.inTurn = false;
     const settled = { threadId: thirdId, sequence: 1, settledAtMs: now };
     yield* store.transaction(applySettlement(store, settled));
-    yield* store.delegations.insert({
-      threadId: otherId,
-      parentThreadId: threadId,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
-      createdAtMs: now,
-    });
+    yield* store.delegations.insert(childOf(threadId, otherId));
     assert.equal(yield* start(otherId), "box 1");
     assert.equal(yield* start(ThreadId.make("sixth")), "box 2");
   }).pipe(Effect.provide(layer)),
@@ -1292,7 +1412,7 @@ it.effect.each([
         };
         state.targets = state.targets.map((row) => ({
           ...row,
-          sample: { sampledAtMs: now + 1, receivedAtMs: now, total, available },
+          sample: { sampledAtMs: now + 3_600_000, receivedAtMs: now, total, available },
         }));
       }
       if (why === "ends soon")
@@ -1449,7 +1569,7 @@ it.effect.each([
       const run = runOf(otherId, { endedAtMs: now + 60_000, outcome: "succeeded" });
       yield* store.runs.insert({ ...run, target });
       if (how === "over") {
-        state.tasks.add(thirdId);
+        state.tasks.set(thirdId, threadId);
         yield* childOf(thirdId, threadId);
         yield* start(thirdId);
         yield* store.runs.insert({
@@ -1740,7 +1860,7 @@ const movable = Effect.gen(function* () {
       capMicros: 10,
       endsAtMs: now + 3_600_000,
       maxTtlSeconds: 3000,
-      quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
+      quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB },
       rates: [docker, boat].map(({ adapterId }) => ({ ...budget.policy.rates[0]!, adapterId })),
       createWithoutAsking: [docker.adapterId, boat.adapterId],
     },
@@ -3298,11 +3418,11 @@ it.effect("starts a task from its parent's files, in a sandbox of what is left",
       });
       sizes.push(receipt?.value.quote?.resources.cpuMillicores);
     }
-    assert.deepEqual(sizes, [2000, 1000]);
+    assert.deepEqual(sizes, [4000, 1000]);
 
     // A thread of the user's that starts from a run has the same files, but no parent.
     const row = (yield* store.budget.get(1))!;
-    const quota = { ...row.value.policy.quota, cpuMillicores: 5000, memoryBytes: 10 * GIB };
+    const quota = { ...row.value.policy.quota, cpuMillicores: 7000, memoryBytes: 14 * GIB };
     const policy = { ...row.value.policy, quota };
     yield* store.budget.replace({ ...row.value, policy }, row.version);
     state.createdName = "again";

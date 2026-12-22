@@ -43,13 +43,14 @@ function makeAll(
     emptyLater,
     refusals,
   );
+  const shared = sharing(ports, arrivals);
   const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture, refusals);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
-    sharing(ports, arrivals),
+    shared,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
@@ -64,7 +65,7 @@ function makeAll(
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,
-    ...advice(ports, sandboxes.list),
+    ...advice(ports, sandboxes.list, shared),
     ...bound,
     startPlace,
     startSandbox,

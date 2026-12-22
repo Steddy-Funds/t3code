@@ -53,6 +53,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,
+    thisMachine: ports.policy.thisMachine,
     startPlace,
     startSandbox,
     dropSandbox,

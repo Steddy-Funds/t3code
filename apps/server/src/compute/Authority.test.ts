@@ -487,6 +487,15 @@ it.effect("lets full-access threads create without a grant only while the budget
       assert.deepEqual(yield* scopes(id), []);
       assert.isUndefined(yield* access(id));
     }
+    // What its refusal tells the agent: a person can still give such a thread access.
+    yield* store.grants.insert({
+      ...grant,
+      threadId: linked,
+      grantId: ComputeGrantId.make("given to linked"),
+      scope: allowed,
+    });
+    assert.deepEqual(yield* scopes(linked), [allowed]);
+    assert.equal(yield* access(linked), "open");
     // A fork is a thread of its own, also once its source is gone. A side chat is not.
     const lineage = {
       rootThreadId: launched,

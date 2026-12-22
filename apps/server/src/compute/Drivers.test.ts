@@ -20,6 +20,8 @@ import {
   type ComputeProvision,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -523,26 +525,40 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
-  it.effect("stops a new sandbox between two tries, and tries nothing after that", () =>
+  it.effect("ends the tries for a new sandbox that is stopped between two of them", () =>
     Effect.gen(function* () {
-      const { start, write, calls, called } = yield* host();
+      const { start, write, calls } = yield* host();
       yield* write("worker.mjs", WORKER);
       yield* write("boot", bootOf("7"));
       yield* write("says", "Hello\n".repeat(9));
-      const drivers = yield* start;
-      const route = yield* routeTo(drivers, "sbx");
-      const target = yield* drivers.create(route, yield* provision("sbx"));
-      yield* called("released go 6 0");
-      yield* drivers.stop(route, target);
-      const tried = (all: readonly string[]) => all.filter((call) => call.includes(" exec "));
-      const before = tried(yield* calls).length;
-      const [row] = yield* drivers.inventory(route);
-      assert.deepInclude(row, { status: "stopped", connection: "lost" });
-      assert.equal((yield* failed(drivers.channel(route, target))).reason, "generation");
-      yield* Effect.sleep("1 second");
-      assert.equal(tried(yield* calls).length, before);
-      assert.isBelow(before, 4);
-      assert.equal(count(yield* calls, `sbx --no-input stop ${target.name} --json`), 1);
+      const clock = yield* Clock.Clock;
+      const pausing = yield* Deferred.make<void>();
+      let ended = false;
+      // The pause before the second try lasts until something ends it.
+      const pause = Deferred.succeed(pausing, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Effect.sync(() => (ended = true))),
+      );
+      yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const target = yield* drivers.create(route, yield* provision("sbx"));
+        yield* Deferred.await(pausing);
+        yield* drivers.stop(route, target);
+        assert.isTrue(ended);
+        const [row] = yield* drivers.inventory(route);
+        assert.deepInclude(row, { status: "stopped", connection: "lost" });
+        assert.equal((yield* failed(drivers.channel(route, target))).reason, "generation");
+        const all = yield* calls;
+        assert.equal(all.filter((call) => call.includes(" exec ")).length, 1);
+        assert.equal(count(all, `sbx --no-input stop ${target.name} --json`), 1);
+      }).pipe(
+        Effect.provideService(Clock.Clock, {
+          ...clock,
+          sleep: (duration) =>
+            Duration.toMillis(duration) === 500 ? pause : clock.sleep(duration),
+        }),
+      );
     }),
   );
 

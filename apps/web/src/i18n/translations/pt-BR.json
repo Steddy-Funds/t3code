@@ -5728,6 +5728,8 @@
   "54c8274338c255ec": "Alterar o controle de versão",
   "f66e29b8b0fff02b": "Fazer commit e push, gerenciar branches e repositórios e alterar pull requests.",
   "1d97fd51ea7cfe62": "Ler arquivos",
+  "f519495f9431e9ee": "Ler e alterar arquivos",
+  "a50810e722b2aefc": "Executar comandos",
   "58d242340f308726": "Navegar pelos arquivos do host, pesquisar workspaces e inspecionar alterações locais.",
   "96abb2b9f5588524": "Gravar arquivos",
   "47767104cca3319b": "Editar arquivos do workspace e salvar planos no disco.",
@@ -25313,6 +25315,10 @@
   "8e052dbae6bb304d": "Por quanto tempo",
   "a58f34fd5523a6b8": "Voltar",
   "98c4241702fd8c7f": "Durante",
+  "8221aa7c2381772d": "Iniciar sem acesso",
+  "648c8b91fbe776bf": "Começa com o thread, e o tempo conta a partir daí.",
+  "d2d4964ed8dddda7": "Remover acesso",
+  "3f40642ec2959169": "Pastas com o caminho completo, uma por linha",
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Requer acesso de administrador",
   "b02f9542743cf457": [["provider"], " em ", ["machine"]],
@@ -25369,6 +25375,28 @@
     ["machine"],
     " e podem ler, alterar ou excluir tudo o que esse usuário pode. As pastas abaixo não os limitam. Threads que este iniciar com acesso total recebem o mesmo."
   ],
+  "1282bad97364c04f": "Isto não pode executar nenhum comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dia"],
+        "other": [["days"], " dias"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],
   "afb537569a4c256b": ["Pastas dentro de ", ["home"], ", uma por linha"],
   "c827aebafc46df29": "Pastas, uma por linha",
   "b3d4e521b8e628a1": "Repositório com as skills",
@@ -25376,11 +25404,7 @@
   "5bc2d24a95a4f0ca": "Dar acesso…",
   "0f94bc680024ab17": "Nenhum sandbox e nenhuma outra máquina.",
   "2978d4520f6f6087": "Revogar",
-  "eb213dee3b48a2b3": "Ler arquivos",
-  "50ec331e2d73329a": "Ler e alterar arquivos",
-  "2a5527fa01dcbda7": "Executar comandos",
   "100a3d7dc2048761": "Máquina inteira",
-  "24dd2427e0a82bdf": "Isto não pode executar nenhum comando.",
   "e413815bcc0195a8": "Enviar testes para ele enquanto trabalha em outro lugar",
   "84be72734307d12f": "Reservá-lo, o que pode custar dinheiro",
   "c2e0ca785847f277": "Pará-lo",
@@ -25442,12 +25466,16 @@
   "98b33cb86baa13d8": "Perder as alterações feitas desde esse snapshot",
   "57b19d739297b46b": ["Permitido em ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido em ", ["machine"], " até ", ["time"]],
+  "805e6f047ba03724": ["Este thread deveria iniciar com acesso a ", ["machine"]],
+  "b28b88e1adafa241": "Ele não o tem. Você ainda pode permitir.",
   "d33e80c428053b38": [["agent"], " pede para executar comandos em ", ["machine"]],
   "21889300c6d5d2bd": [
     "Os comandos são executados como o usuário do T3 Code em ",
     ["machine"],
     " e alcançam tudo o que esse usuário alcança. Eles começam em:"
   ],
+  "161f06c68e1bffd2": [["agent"], " pede para alterar arquivos em ", ["machine"]],
+  "80cc64d9358a8857": "Ele pode ler e alterar estas pastas, sem executar nada:",
   "b68de7e6a32aa81b": [["agent"], " pede para ler arquivos em ", ["machine"]],
   "50c5ede6420baa16": "Ele pode ler estas pastas, sem alterar nem executar nada:",
   "4dfd1f88906849f0": [
@@ -25642,6 +25670,10 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "936e77801abf5aeb": "Sem acesso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " não está mais vinculado"],
+  "be9c5f3a5dcc14dd": "Somente com um modelo",
+  "95cc03ba702ece06": ["Acesso a ", ["machine"]],
   "02f2e77507c17fc2": "Acesso à máquina",
   "034c7e16b16c6e4f": "Este agente",
   "93bd3e7a9f0be2ca": "Criando um sandbox",

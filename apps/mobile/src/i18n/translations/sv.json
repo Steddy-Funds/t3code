@@ -10181,6 +10181,35 @@
   "54c8274338c255ec": "Ändra versionshantering",
   "f66e29b8b0fff02b": "Committa, pusha, hantera grenar och repon och ändra pull requests.",
   "1d97fd51ea7cfe62": "Läsa filer",
+  "f519495f9431e9ee": "Läsa och ändra filer",
+  "a50810e722b2aefc": "Köra kommandon",
+  "34fbbeab251021d0": [
+    "Kommandon körs som användaren som kör T3 Code på ",
+    ["machine"],
+    " och kan läsa, ändra eller ta bort allt som den användaren kan. Mapparna nedan begränsar dem inte. Trådar som den här startar med full åtkomst får samma sak."
+  ],
+  "1282bad97364c04f": "Det här kan inte köra några kommandon.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dag"],
+        "other": [["days"], " dagar"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme"],
+        "other": [["hours"], " timmar"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],
   "58d242340f308726": "Bläddra bland värdens filer, söka i arbetsytor och granska lokala ändringar.",
   "96abb2b9f5588524": "Skriva filer",
   "47767104cca3319b": "Redigera filer i arbetsytan och spara planer på disk.",
@@ -12826,6 +12855,7 @@
   "b36dbdd5a03a16ad": "Vänta tills det delade innehållet har importerats.",
   "e6c73e602ae27cbf": "Öppnar projektväljaren",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
+  "7f2708dbb3b11f9f": "Väljer en dator som den här tråden får använda",
   "38b8880647a409b9": "Byter till en ny worktree",
   "7c5f3c52380bc996": "Byter till den aktuella utcheckningen",
   "53d01f19a9e8e793": "Väljer vilka repon den nya worktreen innehåller",
@@ -12844,6 +12874,8 @@
     " har ingen tillgänglig modell. Installera eller logga in hos en leverantör där för att välja en."
   ],
   "3a3930717d8d73b4": "Ditt utkast är sparat på den här enheten. Anslut till en miljö för att välja dess första modell.",
+  "648c8b91fbe776bf": "Den börjar med tråden, och tiden räknas från då.",
+  "3f40642ec2959169": "Mappar med fullständig sökväg, en per rad",
   "8110118e77641eb1": "Lägg till en miljö innan du skapar en uppgift.",
   "bcac0eb9a240997a": "Läser in projekt från den sparade miljön.",
   "ead55509946ea5e7": "Välj ett projekt för det du delade",
@@ -13889,6 +13921,15 @@
   "330909a8f9f827e3": [["project"], ", arbetar"],
   "ef49c6f22f633457": "Fästa",
   "aeb972e11dbabcdc": "Andra miljöer",
+  "d36adbdd35fcfcbd": "Starta utan åtkomst",
+  "266f227d16e92a81": "Den börjar med tråden, och tiden räknas från då.",
+  "7173b1841a5e3a04": "Åtkomst till",
+  "739e0af3c1d747d9": "Vad tråden får göra där",
+  "eed49a1d0a9aa436": "Mappar med fullständig sökväg, en per rad",
+  "2794f530040042ef": "Hur länge",
+  "3db17b150b481221": ["Tillåt kommandon på ", ["machine"]],
+  "cba58f5e2d6d594b": "Ge åtkomst",
+  "d6bf7cdef23d49f4": "Ta bort åtkomst",
   "58781dc210c29b9b": "Fäst",
   "7e5ae6b7615b70f6": "Fästa miljöer visas först i miljöväljare.",
   "5ad6230195833b32": ["Lossa ", ["environment"]],
@@ -15127,12 +15168,16 @@
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
   "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
+  "805e6f047ba03724": ["Den här tråden skulle starta med åtkomst till ", ["machine"]],
+  "b28b88e1adafa241": "Den har den inte. Du kan fortfarande tillåta den.",
   "d33e80c428053b38": [["agent"], " ber om att få köra kommandon på ", ["machine"]],
   "21889300c6d5d2bd": [
     "Kommandon körs som användaren som T3 Code körs som på ",
     ["machine"],
     " och når allt den användaren når. De startar i:"
   ],
+  "161f06c68e1bffd2": [["agent"], " ber om att få ändra filer på ", ["machine"]],
+  "80cc64d9358a8857": "Den kan läsa och ändra de här mapparna, men inte köra något:",
   "b68de7e6a32aa81b": [["agent"], " ber om att få läsa filer på ", ["machine"]],
   "50c5ede6420baa16": "Den kan läsa de här mapparna, men inte ändra eller köra något:",
   "4dfd1f88906849f0": [
@@ -15329,6 +15374,10 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "936e77801abf5aeb": "Ingen datoråtkomst",
+  "5b232c2672f5cc7a": [["machine"], " är inte längre länkad"],
+  "be9c5f3a5dcc14dd": "Endast med en modell",
+  "95cc03ba702ece06": ["Åtkomst till ", ["machine"]],
   "6c0f803ddd9a0880": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "478c57c99bcac1a1": "Sandlådans förberedelse",
   "19df0160cfbbce63": "Startar",

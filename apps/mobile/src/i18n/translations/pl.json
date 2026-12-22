@@ -11034,6 +11034,39 @@
   "54c8274338c255ec": "Zmienianie kontroli wersji",
   "f66e29b8b0fff02b": "Commitowanie, wypychanie, zarządzanie gałęziami i repozytoriami oraz zmienianie pull requestów.",
   "1d97fd51ea7cfe62": "Odczyt plików",
+  "f519495f9431e9ee": "Odczyt i zmiana plików",
+  "a50810e722b2aefc": "Uruchamianie poleceń",
+  "34fbbeab251021d0": [
+    "Polecenia działają jako użytkownik, który uruchamia T3 Code na ",
+    ["machine"],
+    ", i mogą odczytać, zmienić lub usunąć wszystko, co może ten użytkownik. Poniższe foldery ich nie ograniczają. Wątki uruchomione przez ten wątek z pełnym dostępem dostają to samo."
+  ],
+  "1282bad97364c04f": "To nie może uruchomić żadnego polecenia.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "few": [["days"], " dni"],
+        "many": [["days"], " dni"],
+        "one": [["days"], " dzień"],
+        "other": [["days"], " dnia"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "few": [["hours"], " godz."],
+        "many": [["hours"], " godz."],
+        "one": [["hours"], " godz."],
+        "other": [["hours"], " godz."]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],
   "58d242340f308726": "Przeglądanie plików hosta, przeszukiwanie obszarów roboczych i sprawdzanie lokalnych zmian.",
   "96abb2b9f5588524": "Zapis plików",
   "47767104cca3319b": "Edytowanie plików obszaru roboczego i zapisywanie planów na dysku.",
@@ -13982,6 +14015,7 @@
   "b36dbdd5a03a16ad": "Poczekaj, aż zakończy się importowanie udostępnionej treści.",
   "e6c73e602ae27cbf": "Otwiera selektor projektów",
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
+  "7f2708dbb3b11f9f": "Wybiera komputer, z którego ten wątek może korzystać",
   "38b8880647a409b9": "Przełącza na nowy worktree",
   "7c5f3c52380bc996": "Przełącza na bieżący checkout",
   "53d01f19a9e8e793": "Wybiera repozytoria zawarte w nowym worktree",
@@ -14000,6 +14034,8 @@
     " nie ma dostępnego modelu. Zainstaluj lub zaloguj się tam do dostawcy, aby wybrać model."
   ],
   "3a3930717d8d73b4": "Twój szkic jest zapisany na tym urządzeniu. Połącz się ze środowiskiem, aby wybrać jego pierwszy model.",
+  "648c8b91fbe776bf": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "3f40642ec2959169": "Foldery z pełną ścieżką, po jednym w wierszu",
   "8110118e77641eb1": "Dodaj środowisko przed utworzeniem zadania.",
   "bcac0eb9a240997a": "Ładowanie projektów z zapisanego środowiska.",
   "ead55509946ea5e7": "Wybierz projekt dla udostępnionej treści",
@@ -15106,6 +15142,15 @@
   "330909a8f9f827e3": [["project"], ", pracuje"],
   "ef49c6f22f633457": "Przypięte",
   "aeb972e11dbabcdc": "Pozostałe środowiska",
+  "d36adbdd35fcfcbd": "Rozpocznij bez dostępu",
+  "266f227d16e92a81": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "7173b1841a5e3a04": "Dostęp do",
+  "739e0af3c1d747d9": "Co wątek może tam robić",
+  "eed49a1d0a9aa436": "Foldery z pełną ścieżką, po jednym w wierszu",
+  "2794f530040042ef": "Na jak długo",
+  "3db17b150b481221": ["Zezwól na polecenia na ", ["machine"]],
+  "cba58f5e2d6d594b": "Daj dostęp",
+  "d6bf7cdef23d49f4": "Usuń dostęp",
   "58781dc210c29b9b": "Przypnij",
   "7e5ae6b7615b70f6": "Przypięte środowiska są pierwsze w selektorach środowisk.",
   "5ad6230195833b32": ["Odepnij ", ["environment"]],
@@ -16418,12 +16463,16 @@
   "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
   "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
+  "805e6f047ba03724": ["Ten wątek miał się rozpocząć z dostępem do ", ["machine"]],
+  "b28b88e1adafa241": "Nie ma go. Nadal możesz na to zezwolić.",
   "d33e80c428053b38": [["agent"], " prosi o możliwość wykonywania poleceń na ", ["machine"]],
   "21889300c6d5d2bd": [
     "Polecenia działają jako użytkownik, na którym T3 Code działa na ",
     ["machine"],
     ", i mają dostęp do wszystkiego, do czego ma on dostęp. Zaczynają w:"
   ],
+  "161f06c68e1bffd2": [["agent"], " prosi o możliwość zmiany plików na ", ["machine"]],
+  "80cc64d9358a8857": "Może czytać i zmieniać te foldery, ale niczego nie uruchomi:",
   "b68de7e6a32aa81b": [["agent"], " prosi o możliwość odczytu plików na ", ["machine"]],
   "50c5ede6420baa16": "Może czytać te foldery, ale niczego nie zmieni ani nie uruchomi:",
   "4dfd1f88906849f0": [
@@ -16619,6 +16668,10 @@
   "933b66a83d91e2cc": "Bezczynna",
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
+  "936e77801abf5aeb": "Bez dostępu do komputera",
+  "5b232c2672f5cc7a": [["machine"], " nie jest już powiązane"],
+  "be9c5f3a5dcc14dd": "Tylko z jednym modelem",
+  "95cc03ba702ece06": ["Dostęp do ", ["machine"]],
   "6c0f803ddd9a0880": "Aby kontynuować, przenieś lub przywróć wątek w T3 Code w przeglądarce lub na komputerze.",
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
   "19df0160cfbbce63": "Uruchamianie",

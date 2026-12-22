@@ -5751,6 +5751,8 @@
   "54c8274338c255ec": "Modifier la gestion de versions",
   "f66e29b8b0fff02b": "Commiter, pousser, gérer les branches et les dépôts, et modifier les pull requests.",
   "1d97fd51ea7cfe62": "Lire les fichiers",
+  "f519495f9431e9ee": "Lire et modifier des fichiers",
+  "a50810e722b2aefc": "Exécuter des commandes",
   "58d242340f308726": "Parcourir les fichiers de l’hôte, rechercher dans les espaces de travail et inspecter les modifications locales.",
   "96abb2b9f5588524": "Écrire des fichiers",
   "47767104cca3319b": "Modifier les fichiers de l’espace de travail et enregistrer les plans sur le disque.",
@@ -25418,6 +25420,10 @@
   "8e052dbae6bb304d": "Combien de temps",
   "a58f34fd5523a6b8": "Retour",
   "98c4241702fd8c7f": "Pendant",
+  "8221aa7c2381772d": "Démarrer sans accès",
+  "648c8b91fbe776bf": "Il commence avec le fil, et la durée compte à partir de ce moment.",
+  "d2d4964ed8dddda7": "Retirer l’accès",
+  "3f40642ec2959169": "Dossiers avec leur chemin complet, un par ligne",
   "7d460f67fb1fbbd8": ["Bacs à sable, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Accès administrateur requis",
   "b02f9542743cf457": [["provider"], " sur ", ["machine"]],
@@ -25474,6 +25480,28 @@
     ["machine"],
     " et peuvent lire, modifier ou supprimer tout ce que cet utilisateur peut atteindre. Les dossiers ci-dessous ne les limitent pas. Les fils que celui-ci lance avec un accès complet obtiennent la même chose."
   ],
+  "1282bad97364c04f": "Cela ne permet d’exécuter aucune commande.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " jour"],
+        "other": [["days"], " jours"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure"],
+        "other": [["hours"], " heures"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Pendant ", ["duration"], " à partir du démarrage"],
   "afb537569a4c256b": ["Dossiers sous ", ["home"], ", un par ligne"],
   "c827aebafc46df29": "Dossiers, un par ligne",
   "b3d4e521b8e628a1": "Dépôt contenant les skills",
@@ -25481,11 +25509,7 @@
   "5bc2d24a95a4f0ca": "Donner accès…",
   "0f94bc680024ab17": "Aucun bac à sable et aucune autre machine.",
   "2978d4520f6f6087": "Révoquer",
-  "eb213dee3b48a2b3": "Lire des fichiers",
-  "50ec331e2d73329a": "Lire et modifier des fichiers",
-  "2a5527fa01dcbda7": "Exécuter des commandes",
   "100a3d7dc2048761": "Toute la machine",
-  "24dd2427e0a82bdf": "Cela ne permet d’exécuter aucune commande.",
   "e413815bcc0195a8": "Y envoyer des tests tout en travaillant ailleurs",
   "84be72734307d12f": "Le réserver, ce qui peut coûter de l’argent",
   "c2e0ca785847f277": "L’arrêter",
@@ -25547,12 +25571,16 @@
   "98b33cb86baa13d8": "Perdre les modifications faites depuis cet instantané",
   "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
   "a32f5dc685d8f177": ["Autorisé sur ", ["machine"], " jusqu’à ", ["time"]],
+  "805e6f047ba03724": ["Ce fil devait démarrer avec un accès à ", ["machine"]],
+  "b28b88e1adafa241": "Il ne l’a pas. Vous pouvez encore l’autoriser.",
   "d33e80c428053b38": [["agent"], " demande à exécuter des commandes sur ", ["machine"]],
   "21889300c6d5d2bd": [
     "Les commandes s’exécutent avec l’utilisateur de T3 Code sur ",
     ["machine"],
     " et accèdent à tout ce à quoi il a accès. Elles démarrent dans :"
   ],
+  "161f06c68e1bffd2": [["agent"], " demande à modifier des fichiers sur ", ["machine"]],
+  "80cc64d9358a8857": "Il peut lire et modifier ces dossiers, sans rien exécuter :",
   "b68de7e6a32aa81b": [["agent"], " demande à lire des fichiers sur ", ["machine"]],
   "50c5ede6420baa16": "Il peut lire ces dossiers, sans rien modifier ni exécuter :",
   "4dfd1f88906849f0": [
@@ -25751,6 +25779,10 @@
   "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
+  "936e77801abf5aeb": "Aucun accès à une machine",
+  "5b232c2672f5cc7a": [["machine"], " n’est plus associé"],
+  "be9c5f3a5dcc14dd": "Seulement avec un seul modèle",
+  "95cc03ba702ece06": ["Accès à ", ["machine"]],
   "02f2e77507c17fc2": "Accès à la machine",
   "034c7e16b16c6e4f": "Cet agent",
   "93bd3e7a9f0be2ca": "Création d’un bac à sable",

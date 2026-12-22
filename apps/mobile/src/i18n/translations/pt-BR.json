@@ -10258,6 +10258,35 @@
   "54c8274338c255ec": "Alterar o controle de versão",
   "f66e29b8b0fff02b": "Fazer commit e push, gerenciar branches e repositórios e alterar pull requests.",
   "1d97fd51ea7cfe62": "Ler arquivos",
+  "f519495f9431e9ee": "Ler e alterar arquivos",
+  "a50810e722b2aefc": "Executar comandos",
+  "34fbbeab251021d0": [
+    "Os comandos rodam como o usuário que executa o T3 Code em ",
+    ["machine"],
+    " e podem ler, alterar ou excluir tudo o que esse usuário pode. As pastas abaixo não os limitam. Threads que este iniciar com acesso total recebem o mesmo."
+  ],
+  "1282bad97364c04f": "Isto não pode executar nenhum comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dia"],
+        "other": [["days"], " dias"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],
   "58d242340f308726": "Navegar pelos arquivos do host, pesquisar workspaces e inspecionar alterações locais.",
   "96abb2b9f5588524": "Gravar arquivos",
   "47767104cca3319b": "Editar arquivos do workspace e salvar planos no disco.",
@@ -12929,6 +12958,7 @@
   "b36dbdd5a03a16ad": "Aguarde o conteúdo compartilhado terminar de ser importado.",
   "e6c73e602ae27cbf": "Abre o seletor de projetos",
   "55c1f1fbda09abfe": ["Projeto: ", ["project"]],
+  "7f2708dbb3b11f9f": "Escolhe uma máquina que este thread pode usar",
   "38b8880647a409b9": "Muda para um novo worktree",
   "7c5f3c52380bc996": "Muda para o checkout atual",
   "53d01f19a9e8e793": "Escolhe os repositórios que o novo worktree contém",
@@ -12947,6 +12977,8 @@
     " não tem nenhum modelo disponível. Instale um provedor ou entre em um lá para escolher um."
   ],
   "3a3930717d8d73b4": "Seu rascunho está salvo neste dispositivo. Conecte-se a um ambiente para escolher o primeiro modelo.",
+  "648c8b91fbe776bf": "Começa com o thread, e o tempo conta a partir daí.",
+  "3f40642ec2959169": "Pastas com o caminho completo, uma por linha",
   "8110118e77641eb1": "Adicione um ambiente antes de criar uma tarefa.",
   "bcac0eb9a240997a": "Carregando projetos do ambiente salvo.",
   "ead55509946ea5e7": "Escolha um projeto para o que você compartilhou",
@@ -14010,6 +14042,15 @@
   "330909a8f9f827e3": [["project"], ", trabalhando"],
   "ef49c6f22f633457": "Fixados",
   "aeb972e11dbabcdc": "Outros ambientes",
+  "d36adbdd35fcfcbd": "Iniciar sem acesso",
+  "266f227d16e92a81": "Começa com o thread, e o tempo conta a partir daí.",
+  "7173b1841a5e3a04": "Acesso a",
+  "739e0af3c1d747d9": "O que o thread pode fazer lá",
+  "eed49a1d0a9aa436": "Pastas com o caminho completo, uma por linha",
+  "2794f530040042ef": "Por quanto tempo",
+  "3db17b150b481221": ["Permitir comandos em ", ["machine"]],
+  "cba58f5e2d6d594b": "Dar acesso",
+  "d6bf7cdef23d49f4": "Remover acesso",
   "58781dc210c29b9b": "Fixar",
   "7e5ae6b7615b70f6": "Os ambientes fixados aparecem primeiro nos seletores de ambiente.",
   "5ad6230195833b32": ["Desafixar ", ["environment"]],
@@ -15264,12 +15305,16 @@
   "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
   "57b19d739297b46b": ["Permitido em ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido em ", ["machine"], " até ", ["time"]],
+  "805e6f047ba03724": ["Este thread deveria iniciar com acesso a ", ["machine"]],
+  "b28b88e1adafa241": "Ele não o tem. Você ainda pode permitir.",
   "d33e80c428053b38": [["agent"], " pede para executar comandos em ", ["machine"]],
   "21889300c6d5d2bd": [
     "Os comandos são executados como o usuário do T3 Code em ",
     ["machine"],
     " e alcançam tudo o que esse usuário alcança. Eles começam em:"
   ],
+  "161f06c68e1bffd2": [["agent"], " pede para alterar arquivos em ", ["machine"]],
+  "80cc64d9358a8857": "Ele pode ler e alterar estas pastas, sem executar nada:",
   "b68de7e6a32aa81b": [["agent"], " pede para ler arquivos em ", ["machine"]],
   "50c5ede6420baa16": "Ele pode ler estas pastas, sem alterar nem executar nada:",
   "4dfd1f88906849f0": [
@@ -15466,6 +15511,10 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "936e77801abf5aeb": "Sem acesso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " não está mais vinculado"],
+  "be9c5f3a5dcc14dd": "Somente com um modelo",
+  "95cc03ba702ece06": ["Acesso a ", ["machine"]],
   "6c0f803ddd9a0880": "Para continuar, mova ou devolva a thread no T3 Code na web ou no desktop.",
   "478c57c99bcac1a1": "Preparação do sandbox",
   "19df0160cfbbce63": "Iniciando",

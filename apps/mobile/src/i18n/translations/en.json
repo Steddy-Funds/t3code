@@ -10083,6 +10083,35 @@
   "54c8274338c255ec": "Change source control",
   "f66e29b8b0fff02b": "Commit, push, manage branches and repositories, and change pull requests.",
   "1d97fd51ea7cfe62": "Read files",
+  "f519495f9431e9ee": "Read and change files",
+  "a50810e722b2aefc": "Run commands",
+  "34fbbeab251021d0": [
+    "Commands run as the user T3 Code runs as on ",
+    ["machine"],
+    " and can read, change or delete anything that user can. The folders below do not limit them. Threads this one starts with full access get the same."
+  ],
+  "1282bad97364c04f": "This cannot run any command.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour"],
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],
   "58d242340f308726": "Browse host files, search workspaces, and inspect local changes.",
   "96abb2b9f5588524": "Write files",
   "47767104cca3319b": "Edit workspace files and save plans to disk.",
@@ -12725,6 +12754,7 @@
   "b36dbdd5a03a16ad": "Wait for shared content to finish importing.",
   "e6c73e602ae27cbf": "Opens the project picker",
   "55c1f1fbda09abfe": ["Project: ", ["project"]],
+  "7f2708dbb3b11f9f": "Chooses a machine this thread may use",
   "38b8880647a409b9": "Switches to a new worktree",
   "7c5f3c52380bc996": "Switches to the current checkout",
   "53d01f19a9e8e793": "Chooses the repositories the new worktree holds",
@@ -12743,6 +12773,8 @@
     " has no model available. Install or sign in to a provider there to choose one."
   ],
   "3a3930717d8d73b4": "Your draft is saved on this device. Connect to an environment to choose its first model.",
+  "648c8b91fbe776bf": "It starts with the thread, and the time counts from then.",
+  "3f40642ec2959169": "Folders with their full path, one a line",
   "8110118e77641eb1": "Add an environment before creating a task.",
   "bcac0eb9a240997a": "Loading projects from the saved environment.",
   "ead55509946ea5e7": "Choose a project for what you shared",
@@ -13778,6 +13810,15 @@
   "330909a8f9f827e3": [["project"], ", working"],
   "ef49c6f22f633457": "Pinned",
   "aeb972e11dbabcdc": "Other environments",
+  "d36adbdd35fcfcbd": "Start without access",
+  "266f227d16e92a81": "It starts with the thread, and the time counts from then.",
+  "7173b1841a5e3a04": "Access to",
+  "739e0af3c1d747d9": "What the thread may do there",
+  "eed49a1d0a9aa436": "Folders with their full path, one a line",
+  "2794f530040042ef": "For how long",
+  "3db17b150b481221": ["Allow commands on ", ["machine"]],
+  "cba58f5e2d6d594b": "Give access",
+  "d6bf7cdef23d49f4": "Remove access",
   "58781dc210c29b9b": "Pin",
   "7e5ae6b7615b70f6": "Pinned environments come first in environment pickers.",
   "5ad6230195833b32": ["Unpin ", ["environment"]],
@@ -15028,12 +15069,16 @@
   "1a92f659204eb689": ["Files saved ", ["time"]],
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
+  "805e6f047ba03724": ["This thread was to start with access to ", ["machine"]],
+  "b28b88e1adafa241": "It doesn’t have it. You can still allow it.",
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
   "21889300c6d5d2bd": [
     "Commands run as the user T3 Code runs as on ",
     ["machine"],
     ", and reach everything that user can. They start in:"
   ],
+  "161f06c68e1bffd2": [["agent"], " asks to change files on ", ["machine"]],
+  "80cc64d9358a8857": "It can read and change these folders, and run nothing:",
   "b68de7e6a32aa81b": [["agent"], " asks to read files on ", ["machine"]],
   "50c5ede6420baa16": "It can read these folders, change nothing and run nothing:",
   "4dfd1f88906849f0": [
@@ -15215,6 +15260,10 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "936e77801abf5aeb": "No machine access",
+  "5b232c2672f5cc7a": [["machine"], " is no longer linked"],
+  "be9c5f3a5dcc14dd": "Only with one model",
+  "95cc03ba702ece06": ["Access to ", ["machine"]],
   "6c0f803ddd9a0880": "To go on, move or return the thread in T3 Code on the web or desktop.",
   "478c57c99bcac1a1": "Sandbox setup",
   "19df0160cfbbce63": "Starting",

@@ -5722,6 +5722,8 @@
   "54c8274338c255ec": "Cambiar el control de versiones",
   "f66e29b8b0fff02b": "Hacer commit y push, gestionar ramas y repositorios y modificar pull requests.",
   "1d97fd51ea7cfe62": "Leer archivos",
+  "f519495f9431e9ee": "Leer y cambiar archivos",
+  "a50810e722b2aefc": "Ejecutar comandos",
   "58d242340f308726": "Explorar archivos del host, buscar en espacios de trabajo e inspeccionar cambios locales.",
   "96abb2b9f5588524": "Escribir archivos",
   "47767104cca3319b": "Editar archivos del espacio de trabajo y guardar planes en disco.",
@@ -25310,6 +25312,10 @@
   "8e052dbae6bb304d": "Cuánto tiempo",
   "a58f34fd5523a6b8": "Atrás",
   "98c4241702fd8c7f": "Durante",
+  "8221aa7c2381772d": "Iniciar sin acceso",
+  "648c8b91fbe776bf": "Empieza con el hilo, y el tiempo cuenta desde entonces.",
+  "d2d4964ed8dddda7": "Quitar acceso",
+  "3f40642ec2959169": "Carpetas con su ruta completa, una por línea",
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Requiere acceso de administrador",
   "b02f9542743cf457": [["provider"], " en ", ["machine"]],
@@ -25366,6 +25372,28 @@
     ["machine"],
     " y pueden leer, cambiar o eliminar todo lo que pueda ese usuario. Las carpetas de abajo no los limitan. Los hilos que este inicie con acceso completo obtienen lo mismo."
   ],
+  "1282bad97364c04f": "Esto no puede ejecutar ningún comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " día"],
+        "other": [["days"], " días"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Durante ", ["duration"], " desde el inicio"],
   "afb537569a4c256b": ["Carpetas dentro de ", ["home"], ", una por línea"],
   "c827aebafc46df29": "Carpetas, una por línea",
   "b3d4e521b8e628a1": "Repositorio con las skills",
@@ -25373,11 +25401,7 @@
   "5bc2d24a95a4f0ca": "Dar acceso…",
   "0f94bc680024ab17": "No hay sandboxes ni otras máquinas.",
   "2978d4520f6f6087": "Revocar",
-  "eb213dee3b48a2b3": "Leer archivos",
-  "50ec331e2d73329a": "Leer y cambiar archivos",
-  "2a5527fa01dcbda7": "Ejecutar comandos",
   "100a3d7dc2048761": "Toda la máquina",
-  "24dd2427e0a82bdf": "Esto no puede ejecutar ningún comando.",
   "e413815bcc0195a8": "Enviarle pruebas mientras trabaja en otro sitio",
   "84be72734307d12f": "Reservarlo, lo que puede costar dinero",
   "c2e0ca785847f277": "Detenerlo",
@@ -25439,12 +25463,16 @@
   "98b33cb86baa13d8": "Perder los cambios hechos desde esa instantánea",
   "57b19d739297b46b": ["Permitido en ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido en ", ["machine"], " hasta ", ["time"]],
+  "805e6f047ba03724": ["Este hilo debía iniciarse con acceso a ", ["machine"]],
+  "b28b88e1adafa241": "No lo tiene. Aún puedes permitirlo.",
   "d33e80c428053b38": [["agent"], " pide ejecutar comandos en ", ["machine"]],
   "21889300c6d5d2bd": [
     "Los comandos se ejecutan como el usuario con el que T3 Code se ejecuta en ",
     ["machine"],
     " y llegan a todo lo que ese usuario puede. Empiezan en:"
   ],
+  "161f06c68e1bffd2": [["agent"], " pide cambiar archivos en ", ["machine"]],
+  "80cc64d9358a8857": "Puede leer y cambiar estas carpetas, sin ejecutar nada:",
   "b68de7e6a32aa81b": [["agent"], " pide leer archivos en ", ["machine"]],
   "50c5ede6420baa16": "Puede leer estas carpetas, sin cambiar ni ejecutar nada:",
   "4dfd1f88906849f0": [
@@ -25639,6 +25667,10 @@
   "933b66a83d91e2cc": "Inactivo",
   "6520d0d272ea69a0": ["Inactivo ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactivo ", ["hours"], " h"],
+  "936e77801abf5aeb": "Sin acceso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " ya no está vinculado"],
+  "be9c5f3a5dcc14dd": "Solo con un modelo",
+  "95cc03ba702ece06": ["Acceso a ", ["machine"]],
   "02f2e77507c17fc2": "Acceso al equipo",
   "034c7e16b16c6e4f": "Este agente",
   "93bd3e7a9f0be2ca": "Creando un sandbox",

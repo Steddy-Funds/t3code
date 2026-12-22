@@ -965,6 +965,12 @@ function MoveSandbox({
           <LastSnapshot threadRef={threadRef} digest={snapshotDigest} />
         </Fact>
       </dl>
+      <p>
+        <T>
+          Only the current branch comes along, with its last 100 commits. Other branches and stashes
+          stay behind.
+        </T>
+      </p>
       <label className="flex cursor-pointer items-start gap-2.5">
         <Checkbox
           className="mt-0.5"

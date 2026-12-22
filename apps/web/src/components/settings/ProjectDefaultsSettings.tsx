@@ -1,5 +1,10 @@
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
+import {
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
   type WorktreeSubmodules,
@@ -369,6 +374,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          <NewThreadPlaceRow />
           {workspaceRow}
         </>
       ) : category === "general" ? (
@@ -447,6 +453,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               </Select>
             }
           />
+          <NewThreadPlaceRow />
           {workspaceRow}
         </>
       ) : (
@@ -573,6 +580,66 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         </>
       )}
     </SettingsSection>
+  );
+}
+
+function NewThreadPlaceRow() {
+  const searchableSetting = useSearchableSetting();
+  const { connectedEnvironments } = useSettingsScope();
+  const gt = useGT();
+  const m = useMessages();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["newThreadPlace"]);
+  if (
+    !connectedEnvironments.some(
+      ({ serverConfig }) => serverConfig?.environment.capabilities.computeV1 === true,
+    )
+  )
+    return null;
+  const choices = newThreadPlaceChoices(m);
+  const { newThreadPlace: initial } = DEFAULT_SERVER_SETTINGS;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["newThreadPlace"]}
+      mixed={mixed}
+      {...searchableSetting("new-thread-place")}
+      description={m(NEW_THREAD_PLACE_NOTE)}
+      resetAction={
+        settings.newThreadPlace !== initial ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset where new threads start to default`}
+            onClick={() => updateSettings({ newThreadPlace: initial })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={mixed ? null : settings.newThreadPlace}
+          onValueChange={(value) => {
+            if (value) updateSettings({ newThreadPlace: value });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={m(NEW_THREAD_PLACE_TITLE)}>
+            <SelectValue>
+              {(value: string | null) =>
+                choices.find((choice) => choice.value === value)?.title ??
+                gt({ context: "values differ across targets" })`Mixed`
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {choices.map(({ value, title }) => (
+              <SelectItem key={value} value={value}>
+                {title}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 

@@ -182,7 +182,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           {draftPlace ? (
             <SelectItem value="sandbox" disabled={draftPlace.offer.problem !== undefined}>
               <SandboxItemContent
-                problem={draftPlace.offer.problem}
+                offer={draftPlace.offer}
                 runtimeMode={draftPlace.runtimeMode}
               />
             </SelectItem>

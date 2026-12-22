@@ -11,6 +11,7 @@ import {
   type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -20,7 +21,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { ComputeService } from "../compute/ComputeService.ts";
-import { isFailure } from "../compute/Core.ts";
+import { failure, isFailure } from "../compute/Core.ts";
 import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -159,7 +160,20 @@ export const make = Effect.gen(function* () {
     if (!place) return null;
     const problem =
       (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
-    const start: ComputeThreadStart = { default: place.default, ...(problem && { problem }) };
+    const { settings: saved, sources } = yield* settings.getSettings.pipe(
+      Effect.map((all) => resolveProjectSettings(all, input.projectId)),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+    const { newThreadPlace } = saved;
+    const start: ComputeThreadStart = {
+      ...(newThreadPlace === "server"
+        ? { default: place.default }
+        : {
+            default: newThreadPlace,
+            setBy: sources.newThreadPlace === "project" ? "project" : "projects",
+          }),
+      ...(problem && { problem }),
+    };
     return start;
   });
 

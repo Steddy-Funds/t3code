@@ -196,9 +196,11 @@ export const ComputeThreadStartInput = Schema.Struct({
 });
 export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
 
-/** What the server is set to, and why this thread can't have a sandbox although it is. */
+/** Where the thread starts by default, and why it can't have a sandbox although it should. */
 export const ComputeThreadStart = Schema.Struct({
   default: ComputeStartPlace,
+  /** Whether its project or the setting for all projects says so. Absent for the budget's own. */
+  setBy: Schema.optionalKey(Schema.Literals(["project", "projects"])),
   problem: Schema.optionalKey(ComputeStartProblem),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;

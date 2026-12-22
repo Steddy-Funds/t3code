@@ -3,7 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
-  computePlaceReason,
+  computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
   computeUncommittedDetail,
@@ -983,12 +983,8 @@ export function NewTaskDraftScreen(props: {
               title: computeNewSandboxLabel(m),
               image: "cube",
               state: inSandbox ? "on" : "off",
-              ...(placeOffer.problem
-                ? {
-                    subtitle: computePlaceReason(placeOffer.problem, flow.runtimeMode, m),
-                    attributes: { disabled: true },
-                  }
-                : {}),
+              subtitle: computePlaceNote(placeOffer, flow.runtimeMode, m),
+              ...(placeOffer.problem ? { attributes: { disabled: true } } : {}),
             },
             {
               id: "local",

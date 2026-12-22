@@ -1,4 +1,9 @@
 import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
+import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
   projectToolApprovals,
@@ -67,6 +72,7 @@ export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = 
 
 const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
+    "newThreadPlace",
     "defaultThreadEnvMode",
     "defaultRuntimeMode",
     "responseStreamingMode",
@@ -88,7 +94,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
 interface Choice<T> {
   readonly value: T;
   readonly title: string | Msg;
-  readonly description: string | Msg;
+  readonly description?: string | Msg;
 }
 
 const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
@@ -621,6 +627,7 @@ export function ServerSettingsScreen() {
     title: string,
     options: ReadonlyArray<Choice<ServerSettings[K]>>,
     nullable = false,
+    note?: string,
   ) => {
     const mixed = !pending && (nullable ? isMixed(key) : uniform(key) === null);
     const filtered =
@@ -628,13 +635,13 @@ export function ServerSettingsScreen() {
     return (
       <GroupedSection
         title={mixed ? `${title} · ${m(msg("Mixed"))}` : title}
-        {...footerOf(managed(key))}
+        {...footerOf(managed(key) ?? note)}
       >
         {filtered.map((option) => (
           <ChoiceRow
             key={String(option.value)}
             title={m(option.title)}
-            description={m(option.description)}
+            {...(option.description !== undefined && { description: m(option.description) })}
             selected={!(nullable && isMixed(key)) && uniform(key) === option.value}
             disabled={disabledFor(key)}
             onPress={() => write({ [key]: option.value } as ServerSettingsPatch)}
@@ -714,6 +721,18 @@ export function ServerSettingsScreen() {
 
         {page === "threads" ? (
           <>
+            {targets.some(
+              ({ environment }) =>
+                environment.serverConfig.environment.capabilities.computeV1 === true,
+            )
+              ? choices(
+                  "newThreadPlace",
+                  m(NEW_THREAD_PLACE_TITLE),
+                  newThreadPlaceChoices(m),
+                  false,
+                  m(NEW_THREAD_PLACE_NOTE),
+                )
+              : null}
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}

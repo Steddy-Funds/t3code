@@ -122,15 +122,29 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   );
 });
 
+/** What a thread and its subagents run in its workspace. A fork there keeps its own when they move. */
+export const ownJobs = Effect.fn("ComputeReclaim.ownJobs")(function* (
+  store: Store,
+  { threadId, target, workspaceId }: ComputeBinding,
+) {
+  const there = (yield* store.jobs.forTarget(target.targetId)).filter(
+    ({ value }) => value.workspaceId === workspaceId,
+  );
+  return yield* Effect.filter(there, ({ value }) =>
+    Effect.map(lineage(store, value.threadId, "fork"), (family) => family.has(threadId)),
+  );
+});
+
 /**
  * Whether nobody works in a thread's workspace. With `sinceMs`, that also nobody has since then: a
- * snapshot begun at that time has everything.
+ * snapshot begun at that time has everything that the thread did.
  */
 export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   { store, policy }: Pick<ControllerPorts, "store" | "policy">,
-  { target, workspaceId }: ComputeBinding,
+  binding: ComputeBinding,
   sinceMs?: number,
 ) {
+  const { target, workspaceId } = binding;
   // A subagent can work in the same files.
   for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
     if (value.binding?.workspaceId !== workspaceId) continue;
@@ -139,12 +153,7 @@ export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
     if (sinceMs === undefined) continue;
     if ((yield* store.operations.sentSince(threadId, sinceMs)).length > 0) return false;
   }
-  return (
-    sinceMs === undefined ||
-    !(yield* store.jobs.forTarget(target.targetId)).some(
-      ({ value }) => value.workspaceId === workspaceId,
-    )
-  );
+  return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
 
 /** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */

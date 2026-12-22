@@ -34,7 +34,7 @@ import {
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { isQuiet } from "./Reclaim.ts";
+import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import type { ComputeStartFailure, starts } from "./Start.ts";
 import { checkBound, isGone, isTaken } from "./WorkspaceAccess.ts";
@@ -189,11 +189,7 @@ export function moves(
       if (!(yield* current(threadId, id))) return null;
       if (!(yield* isQuiet(ports, binding))) continue;
       yield* update(threadId, id, { stage: "copying" });
-      yield* endJobs(
-        (yield* store.jobs.forTarget(binding.target.targetId)).filter(
-          ({ value }) => value.workspaceId === binding.workspaceId,
-        ),
-      );
+      yield* endJobs(yield* ownJobs(store, binding));
       const quietSinceMs = yield* Clock.currentTimeMillis;
       const last = yield* save(actor, binding);
       if ("failed" in last) return last;

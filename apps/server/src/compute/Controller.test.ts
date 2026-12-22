@@ -10,6 +10,8 @@ import {
   AuthSessionId,
   ComputeAdapterId,
   ComputeGrantId,
+  ComputeJobId,
+  ComputeOperationId,
   ComputeTargetId,
   EnvironmentId,
   ProviderDriverKind,
@@ -1256,6 +1258,26 @@ it.effect("moves a thread after its turn, with what it did meanwhile, and stops 
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "moved this thread to another sandbox: next (boat");
     assert.lengthOf(news.match(/- service/g) ?? [], 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("moves a thread without ending what its fork runs in the same folder", () =>
+  Effect.gen(function* () {
+    const { store, status, binding, old, ask, send } = yield* movable;
+    const forkId = ThreadId.make("fork");
+    const fork = { ...binding, threadId: forkId };
+    yield* store.bindings.insert({ threadId: forkId, revision: binding.revision, binding: fork });
+    yield* send("server");
+    const [own] = yield* store.jobs.forThread(threadId);
+    const jobId = ComputeJobId.make("fork's server");
+    const operationId = ComputeOperationId.make(jobId);
+    yield* store.jobs.insert({ ...own!.value, jobId, operationId, threadId: forkId });
+
+    yield* ask;
+    yield* eventually(Effect.map(status, ({ binding }) => binding?.provider === "boat"));
+    assert.equal((yield* store.jobs.get(own!.value.jobId))?.value.state, "failed");
+    assert.equal((yield* store.jobs.get(jobId))?.value.state, "running");
+    assert.equal(yield* old, "running");
   }).pipe(Effect.provide(layer)),
 );
 

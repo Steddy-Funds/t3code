@@ -119,7 +119,7 @@ export class ComputeStore extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* ensureComputeTables.pipe(sql.withTransaction, Effect.orDie);
+  yield* ensureComputeTables.pipe(Effect.orDie);
 
   const table = <A, I, K extends string | number>(
     name: string,

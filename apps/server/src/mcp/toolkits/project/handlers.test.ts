@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
@@ -603,7 +604,7 @@ it.effect("a thread starts another from a run it may read, with that run's messa
       const launch = (
         fromRun: ReturnType<typeof run>,
         input: {
-          readonly workspaceStrategy?: (typeof ProjectToolkit.tools.t3_thread_launch.parametersSchema.Type)["workspaceStrategy"];
+          readonly workspaceStrategy?: Schema.Json;
           readonly message?: string;
           readonly modelSelection?: ModelSelection;
           readonly place?: "machine";

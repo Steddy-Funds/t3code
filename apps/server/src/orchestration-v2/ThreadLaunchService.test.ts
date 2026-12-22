@@ -1054,7 +1054,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       place: "sandbox",
     });
     yield* awaitRunStatus(onCommit.threadId, "starting");
-    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40), branch: null });
+    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40) });
   }).pipe(Effect.provide(harness.layer));
 });
 

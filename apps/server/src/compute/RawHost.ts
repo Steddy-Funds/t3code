@@ -63,7 +63,8 @@ export function rawHost(
             command.kind === "deliver")
         )
           return (
-            deploy?.(principal, folder, command) ?? Effect.fail(failure("unsupported_surface", "workspace"))
+            deploy?.(principal, folder, command) ??
+            Effect.fail(failure("unsupported_surface", "workspace"))
           );
         return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
       },

@@ -157,11 +157,7 @@ export const layer = routes(
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       store: yield* ComputeStore,
       drivers: yield* ComputeDrivers,
-      raw: rawHost(
-        processJobs,
-        supervisor.channel,
-        deployHost((yield* ServerConfig).stateDir),
-      ),
+      raw: rawHost(processJobs, supervisor.channel, deployHost((yield* ServerConfig).stateDir)),
     };
   }),
 );

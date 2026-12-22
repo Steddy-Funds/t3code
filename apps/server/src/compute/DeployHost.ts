@@ -61,7 +61,10 @@ const below = (path: string) => (path === "." ? "" : path.replace(/^\.\//, "").r
 
 /** Everything in an archive, or a refusal of all of it: nothing may land outside the folder. */
 async function inspect(file: string) {
-  const entries = new Map<string, { readonly link?: string; readonly folder: boolean }>();
+  const entries = new Map<
+    string,
+    { readonly link?: string; readonly folder: boolean; readonly size: number }
+  >();
   let bytes = 0;
   let problem: ReturnType<typeof failure> | undefined;
   await Tar.list({
@@ -83,7 +86,7 @@ async function inspect(file: string) {
         entries.has(path)
       )
         problem = unsafe();
-      else entries.set(path, { folder, ...(link && { link }) });
+      else entries.set(path, { folder, size, ...(link && { link }) });
     },
   });
   if (problem) throw problem;
@@ -108,6 +111,10 @@ async function unpack(file: string, folder: string) {
       return true;
     },
   });
+  // On a disk that fills up, tar can end a file early and report success.
+  for (const [path, { folder: isFolder, link, size }] of entries)
+    if (!isFolder && !link && (await NodeFSP.lstat(NodePath.join(folder, path))).size !== size)
+      throw failure("no_capacity", "quota");
   // Links come last, so no file is ever written through one.
   const links = [...entries].flatMap(([path, { link }]) => (link ? [{ path, link }] : []));
   for (const { path, link } of links) {
@@ -270,7 +277,10 @@ export function deployHost(stateDir: string) {
       const { digest: content, files } = await contentOf(staging);
       // A disk that takes `Read.me` and `read.me` for one file keeps only the last of them.
       if (files !== sent) throw failure("invalid_request", "workspace");
-      const made = { identity: identityOf(await NodeFSP.lstat(staging, { bigint: true })), content };
+      const made = {
+        identity: identityOf(await NodeFSP.lstat(staging, { bigint: true })),
+        content,
+      };
       // Unpacking can take minutes, so what is there now decides.
       const last = await check(folder, deliveries);
       const stamp = DateTime.formatIso(DateTime.nowUnsafe()).replace(/[:.]/g, "-");

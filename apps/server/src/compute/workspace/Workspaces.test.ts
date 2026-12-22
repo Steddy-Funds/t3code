@@ -1628,9 +1628,9 @@ describe("a delivery to a machine", () => {
       const home = NodePath.join(dir, "mac");
       const folder = NodePath.join(home, "notes");
       write(home, "secret/key", "private");
-      const request = yield* machine(dir, folder);
       type Entry = Pick<Tar.HeaderData, "path" | "type" | "linkpath">;
-      const deliver = Effect.fn(function* (entries: readonly Entry[], to = folder, by = request) {
+      const deliver = Effect.fn(function* (entries: readonly Entry[], to = folder, granted = folder) {
+        const request = yield* machine(dir, granted);
         const content = Buffer.from("planted");
         const bytes = Buffer.concat([
           ...entries.flatMap((entry) => {
@@ -1644,8 +1644,8 @@ describe("a delivery to a machine", () => {
         ]);
         const id = digest(bytes);
         const base64 = bytes.toString("base64");
-        yield* by({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
-        const { code, reason } = yield* by({ kind: "deliver", digest: id, folder: to }).pipe(
+        yield* request({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
+        const { code, reason } = yield* request({ kind: "deliver", digest: id, folder: to }).pipe(
           Effect.flip,
         );
         return `${code} ${reason}`;
@@ -1669,10 +1669,7 @@ describe("a delivery to a machine", () => {
       assert.equal(yield* deliver([{ path: "ok" }], NodePath.join(home, "secret")), "denied grant");
       // Where T3 remembers which folders it may replace.
       const own = NodePath.join(dir, "t3", "compute", "deploys", "more");
-      assert.equal(
-        yield* deliver([{ path: "ok" }], own, yield* machine(dir, own)),
-        "invalid_request roots",
-      );
+      assert.equal(yield* deliver([{ path: "ok" }], own, own), "invalid_request roots");
       assert.deepEqual(NodeFS.readdirSync(home), ["secret"]);
       assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "secret")), ["key"]);
     }).pipe(Effect.scoped),

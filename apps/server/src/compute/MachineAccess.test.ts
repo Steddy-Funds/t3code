@@ -506,7 +506,10 @@ it.live("deploys for the user's own thread while it has full access, and for no 
       Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "app.js"), "utf8"));
     assert.equal(yield* read(), "built");
     const both = yield* Effect.all([deploy(), deploy()], { concurrency: 2 });
-    assert.deepEqual(both.map(({ files }) => files), [1, 1]);
+    assert.deepEqual(
+      both.map(({ files }) => files),
+      [1, 1],
+    );
     assert.deepEqual(yield* cards, []);
     assert.lengthOf(yield* live, rights);
     assert.equal(yield* refusal("elsewhere"), "not_found link");

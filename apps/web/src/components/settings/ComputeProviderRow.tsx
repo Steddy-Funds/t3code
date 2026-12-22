@@ -27,6 +27,7 @@ import { useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useComputeProviderRequests } from "~/state/computeProviders";
+import { useSandboxHostName } from "~/state/compute";
 import { formatLastDay } from "~/timestampFormat";
 import { parseAmount } from "../compute/sandbox.logic";
 import { UnsavedThreads } from "../compute/UnsavedThreads";
@@ -120,7 +121,12 @@ export function ComputeProviderRow({
     transition,
     isDragging,
   } = useSortable({ id: entry.adapterId, disabled: !sortable });
-  const title = computeProviderTitle(entry, m);
+  const hostName = useSandboxHostName(props.environmentId);
+  const own = entry.environmentId === props.environmentId;
+  const name = computeProviderTitle(entry, m);
+  const title = own
+    ? name
+    : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
   const facts = (
     <>
@@ -129,19 +135,19 @@ export function ComputeProviderRow({
         className="size-4 shrink-0 text-muted-foreground"
       />
       <SharedTooltipTrigger
-        render={<span className="min-w-0 flex-1 truncate text-sm font-medium" />}
+        render={<span className="w-60 min-w-0 shrink truncate text-sm font-medium" />}
         label={title}
       >
         {title}
       </SharedTooltipTrigger>
       {trouble ? (
-        <span className="min-w-0 flex-[2] truncate text-sm text-destructive">{trouble}</span>
+        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{trouble}</span>
       ) : (
-        <span className="flex min-w-0 flex-[2] flex-wrap gap-x-4 text-sm text-muted-foreground">
+        <span className="flex min-w-0 flex-1 gap-x-4 text-sm text-muted-foreground">
           {setup ? (
-            <span className="min-w-0 flex-[2] truncate">{computeProviderCost(setup, m)}</span>
+            <span className="min-w-0 flex-1 truncate">{computeProviderCost(setup, m)}</span>
           ) : null}
-          <span className="flex-1 truncate">
+          <span className="w-24 shrink-0 truncate">
             {entry.running > 0 ? gt`${{ count: entry.running }} running` : null}
           </span>
         </span>
@@ -185,11 +191,18 @@ export function ComputeProviderRow({
         )}
         {setup ? (
           <>
-            {entry.state === "signed_out" && !open ? (
+            {open || trouble === null ? null : entry.state === "signed_out" ||
+              entry.state === "needs_setting" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
-                {setup.account?.by === "key" ? gt`Replace key` : gt`Sign in`}
+                {entry.state === "needs_setting"
+                  ? gt`Show command`
+                  : setup.account?.by === "key"
+                    ? gt`Replace key`
+                    : gt`Sign in`}
               </Button>
-            ) : null}
+            ) : (
+              <CheckAgain {...props} />
+            )}
             <Switch
               aria-label={title}
               checked={entry.enabled}
@@ -214,18 +227,36 @@ export function ComputeProviderRow({
       ) : null}
       {setup && open ? (
         <div id={panelId} className="px-1 pb-3 sm:ps-8">
-          <ProviderEditor {...props} setup={setup} title={title} />
+          <ProviderEditor {...props} setup={setup} title={title} own={own} />
         </div>
       ) : null}
     </div>
   );
 }
 
+/** The row itself says whether that helped. */
+function CheckAgain({ environmentId, entry }: RowProps) {
+  const gt = useGT();
+  const { testProvider } = useComputeProviderRequests(environmentId);
+  const { pending, send } = useSandboxRequest();
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={pending}
+      onClick={() => void send(testProvider({ adapterId: entry.adapterId }))}
+    >
+      {pending ? gt`Checking…` : gt`Check again`}
+    </Button>
+  );
+}
+
 function ProviderEditor({
   setup,
   title,
+  own,
   ...props
-}: RowProps & { readonly setup: Setup; readonly title: string }) {
+}: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
   const { pending, error, save, offered } = useProviderChange(props);
@@ -259,16 +290,19 @@ function ProviderEditor({
             </code>
           }
           control={
-            <MessageCopyButton
-              text={entry.command}
-              label={gt`Copy command`}
-              size="icon-xs"
-              variant="ghost"
-            />
+            <>
+              <MessageCopyButton
+                text={entry.command}
+                label={gt`Copy command`}
+                size="icon-xs"
+                variant="ghost"
+              />
+              <CheckAgain {...props} />
+            </>
           }
         />
       ) : null}
-      {kind?.accounts ? (
+      {own && kind?.accounts ? (
         <AccountRow {...props} setup={setup} machineAccount={kind.machineAccount} />
       ) : null}
       <SettingsRow title={gt`Sizes`}>

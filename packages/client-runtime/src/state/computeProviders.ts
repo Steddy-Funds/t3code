@@ -20,6 +20,7 @@ import {
 export const COMPUTE_MICROS = 1_000_000;
 
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+type Kind = NonNullable<ComputeProviders["setup"]>["kinds"][number];
 export type ComputeProviderSave = Omit<ComputeSaveProviderInput, "clientRequestId">;
 
 /** A new sign-in on its way to the server, which never gives a key back. */
@@ -71,10 +72,36 @@ export const computeChosenSizes = (
     on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
   );
 
+/** A new provider, as the server takes it. The first one brings the limits for everything. */
+export function computeNewProvider(
+  kind: Pick<Kind, "provider" | "accounts">,
+  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking"> & {
+    readonly sizes: readonly ComputeSizeChoice[];
+    readonly signIn: ComputeSignIn;
+    readonly capMicros: number | null;
+  },
+  hasLimits: boolean,
+  nowMs: number,
+): ComputeProviderSave {
+  const { name, createWithoutAsking, sizes, signIn, capMicros } = input;
+  const first = computeFirstLimits(nowMs);
+  return {
+    expectedRevision: 0,
+    provider: kind.provider,
+    name: name.trim(),
+    enabled: true,
+    ...(kind.accounts && { account: signIn }),
+    sizes: computeChosenSizes(sizes),
+    createWithoutAsking,
+    ...(capMicros !== null && { capMicros }),
+    ...(!hasLimits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+  };
+}
+
 /** What a provider offers: as it last said, or as its kind does while it doesn't answer. */
 export const computeOfferedSizes = (
   { provider, setup }: ComputeProviderEntry,
-  kinds: NonNullable<ComputeProviders["setup"]>["kinds"],
+  kinds: readonly Kind[],
 ): readonly ComputeSize[] =>
   setup?.check?.sizes ?? kinds.find((kind) => kind.provider === provider)?.sizes ?? [];
 
@@ -159,6 +186,13 @@ export function computeProviderCost(
     ? resolve(msg`${{ price }} · ${{ spent }} spent`)
     : resolve(msg`${{ price }} · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
 }
+
+/** Whether a provider may give new threads a sandbox unasked, which starting them in one needs. */
+export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "providers">) =>
+  providers.some(({ enabled, setup }) => enabled && setup?.createWithoutAsking);
+
+export const computeStartsInSandbox = (compute: ComputeProviders) =>
+  computeCreatesUnasked(compute) && compute.setup?.budget?.policy.startInSandbox !== false;
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(

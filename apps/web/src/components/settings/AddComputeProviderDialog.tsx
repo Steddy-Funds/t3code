@@ -3,9 +3,9 @@ import { computeProviderName, formatMicros } from "@t3tools/client-runtime/state
 import {
   COMPUTE_MICROS,
   type ComputeSignIn,
-  computeChosenSizes,
   computeFirstLimits,
   computeFirstSizes,
+  computeNewProvider,
   computeProviderFailureCopy,
   computeProviderNewName,
 } from "@t3tools/client-runtime/state/compute-providers";
@@ -103,19 +103,15 @@ export function AddComputeProviderDialog({
   const add = () => {
     if (!kind || !ready || pending) return;
     const known = new Set(providers.map(({ adapterId }) => adapterId));
-    const first = limits ? null : computeFirstLimits(Date.now());
     void send(
-      saveProvider({
-        expectedRevision: 0,
-        provider: kind.provider,
-        name: name.trim(),
-        enabled: true,
-        ...(kind.accounts && { account: signIn }),
-        sizes: computeChosenSizes(sizes),
-        createWithoutAsking,
-        ...(capMicros !== null && { capMicros }),
-        ...(first && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
-      }),
+      saveProvider(
+        computeNewProvider(
+          kind,
+          { name, signIn, sizes, createWithoutAsking, capMicros },
+          limits !== undefined,
+          Date.now(),
+        ),
+      ),
       (saved) => {
         const added = saved.providers.find(({ adapterId }) => !known.has(adapterId));
         if (kind.accounts && added?.setup?.check) setCheck(added.setup.check);

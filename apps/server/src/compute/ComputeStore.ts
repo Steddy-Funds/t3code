@@ -4,7 +4,7 @@ import {
   ComputeBindingStatus,
   ComputeBudget,
   ComputeDelegation,
-  type ComputeDigest,
+  ComputeDigest,
   ComputeGrant,
   type ComputeGrantId,
   ComputeHold,
@@ -19,7 +19,8 @@ import {
   type ComputeTargetId,
   ComputeWorkspace,
   type ComputeWorkspaceId,
-  type RunAttemptId,
+  RunAttemptId,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -65,6 +66,15 @@ interface Active<A> {
   readonly forThread: (threadId: ThreadId) => Rows<A>;
   readonly forTarget: (targetId: ComputeTargetId) => Rows<A>;
 }
+
+const KeptRun = Schema.Struct({
+  attemptId: RunAttemptId,
+  endedAtMs: Schema.NullOr(Schema.Number),
+  /** What each of its starts got. */
+  snapshots: Schema.fromJsonString(Schema.Array(ComputeDigest)),
+});
+type KeptRun = typeof KeptRun.Type;
+const decodeKeptRuns = Schema.decodeUnknownEffect(Schema.Array(KeptRun));
 
 export class ComputeStore extends Context.Service<
   ComputeStore,
@@ -128,6 +138,16 @@ export class ComputeStore extends Context.Service<
       readonly active: (threadId: ThreadId) => Read<ComputeRunRecord>;
       /** The last one that reached its agent. */
       readonly latest: (threadId: ThreadId) => Read<ComputeRunRecord>;
+      /** The attempts of one run, the newest first. */
+      readonly attempts: (threadId: ThreadId, runId: RunId) => Rows<ComputeRunRecord>;
+      /** Those of the thread and of the threads that do a task for it, the newest first. */
+      readonly family: (
+        threadId: ThreadId,
+        beforeMs: number,
+        limit: number,
+      ) => Rows<ComputeRunRecord>;
+      /** Every attempt in a thread that still exists: first those that go on, then the last to end. */
+      readonly kept: () => Effect.Effect<ReadonlyArray<KeptRun>, ComputeStoreError>;
       /** Every instruction text a run started with. */
       readonly instructions: () => Effect.Effect<ReadonlyArray<ComputeDigest>, ComputeStoreError>;
     };
@@ -239,6 +259,8 @@ export const make = Effect.gen(function* () {
   const runSnapshots = sql`SELECT named.value
     FROM compute_runs, json_tree(compute_runs.record_json) AS named
     WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL`;
+  const inThread = sql`json_extract(compute_runs.record_json, '$.threadId') NOT IN (
+    SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)`;
   const reachedAgent = sql`json_extract(record_json, '$.outcome') NOT IN ('admitted', 'denied')`;
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
@@ -377,6 +399,30 @@ export const make = Effect.gen(function* () {
         runs.one(sql`json_extract(record_json, '$.threadId') = ${id}
           AND ${reachedAgent}
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
+      attempts: (threadId, runId) =>
+        runs.select(sql`json_extract(record_json, '$.threadId') = ${threadId}
+          AND json_extract(record_json, '$.runId') = ${runId}
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC`),
+      family: (threadId, beforeMs, limit) =>
+        runs.select(sql`json_extract(record_json, '$.threadId') IN (
+            WITH RECURSIVE family(id) AS (
+              SELECT ${threadId} UNION
+              SELECT thread_id FROM compute_delegations JOIN family ON parent_id = family.id
+              WHERE coalesce(json_extract(record_json, '$.fork'), 0) = 0)
+            SELECT id FROM family)
+          AND json_extract(record_json, '$.startedAtMs') < ${beforeMs} AND ${inThread}
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT ${limit}`),
+      kept: Effect.fn("ComputeStore.keptRuns")(function* () {
+        const rows = yield* sql`
+          SELECT attempt_id AS attemptId, json_extract(record_json, '$.endedAtMs') AS endedAtMs,
+            (SELECT json_group_array(named.value) FROM json_tree(record_json) AS named
+              WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL) AS snapshots
+          FROM compute_runs WHERE ${inThread} ORDER BY endedAtMs IS NOT NULL, endedAtMs DESC
+        `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_runs")));
+        return yield* decodeKeptRuns(rows).pipe(
+          Effect.mapError(toPersistenceDecodeError("compute_runs")),
+        );
+      }),
       instructions: Effect.fn("ComputeStore.runInstructions")(function* () {
         const rows = yield* sql<{ readonly digest: ComputeDigest }>`
           SELECT DISTINCT named.value AS digest

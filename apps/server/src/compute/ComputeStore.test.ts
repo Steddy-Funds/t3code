@@ -288,6 +288,61 @@ layer("ComputeStore", (it) => {
         version: 3,
         value: { ...done, costMicros: 6 },
       });
+
+      // Another try of the same run, and what a task of this thread ran.
+      const digest = "b".repeat(64);
+      const second: ComputeRunRecord = {
+        ...record,
+        attemptId: RunAttemptId.make("second"),
+        startedAtMs: 20,
+        snapshotDigest: digest,
+      };
+      const child = ThreadId.make("child");
+      const childRun: ComputeRunRecord = {
+        ...record,
+        threadId: child,
+        runId: RunId.make("child-run"),
+        attemptId: RunAttemptId.make("child-attempt"),
+        startedAtMs: 30,
+      };
+      yield* store.runs.insert(second);
+      yield* store.runs.insert(childRun);
+      const ids = (rows: ReadonlyArray<{ readonly value: ComputeRunRecord }>) =>
+        rows.map(({ value }) => String(value.attemptId));
+      assert.deepStrictEqual(ids(yield* store.runs.attempts(threadId, record.runId)), [
+        "second",
+        "attempt",
+      ]);
+      assert.deepStrictEqual(ids(yield* store.runs.family(threadId, 100, 5)), [
+        "second",
+        "attempt",
+      ]);
+      yield* store.delegations.insert({
+        threadId: child,
+        parentThreadId: threadId,
+        runtimeMode: "auto",
+        interactionMode: "default",
+        inheritedGrantIds: [],
+        createdAtMs: 1,
+      });
+      assert.deepStrictEqual(ids(yield* store.runs.family(threadId, 100, 2)), [
+        "child-attempt",
+        "second",
+      ]);
+      assert.deepStrictEqual(ids(yield* store.runs.family(threadId, 20, 5)), ["attempt"]);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO orchestration_v2_projection_threads
+        (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at,
+          updated_at, deleted_at, payload_json)
+        VALUES (${child}, 'p', 't', 'codex', 'auto', 'default', '', '', 'now', '{}')`;
+      const kept = (yield* store.runs.kept()).filter(
+        ({ attemptId }) => attemptId !== childRun.attemptId,
+      );
+      assert.deepStrictEqual(kept, yield* store.runs.kept());
+      assert.deepStrictEqual(kept, [
+        { attemptId: second.attemptId, endedAtMs: null, snapshots: [digest] },
+        { attemptId: record.attemptId, endedAtMs: 10, snapshots: [] },
+      ]);
     }),
   );
 

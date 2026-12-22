@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
+  AuthStandardClientScopes,
   AuthSessionId,
   ComputeAdapterId,
   ComputeGrantId,
@@ -23,7 +24,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
-  type ComputeFailure,
+  ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHoldId,
@@ -628,6 +629,57 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("shows sandboxes without their money, and asks a provider once for all open pages", () =>
+  Effect.gen(function* () {
+    const stopped = { ...target("ended", "boat"), status: "stopped" as const };
+    const { service, calls } = yield* fixture([docker, stopped]);
+    yield* service.lease(owner, {
+      threadId,
+      clientRequestId: "lease",
+      ttlSeconds: 60,
+      maxCostMicros: 0,
+      target: ref(docker),
+    });
+    calls.length = 0;
+    const operator: ComputeActor = { ...admin, scopes: AuthStandardClientScopes };
+    const pages = Effect.all(
+      [
+        service.subscribeSandboxes(operator).pipe(Stream.take(1), Stream.runCollect),
+        service.subscribeSandboxes(operator).pipe(Stream.take(1), Stream.runCollect),
+        service.subscribeInventory(admin).pipe(Stream.take(1), Stream.runCollect),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const [[seen]] = yield* pages;
+    assert.deepEqual(calls, ["inventory", "inventory"]);
+    const { targetId, generation, environmentId, provider, name, status, lastPingAtMs } = docker;
+    const { sample } = docker;
+    assert.deepEqual(seen?.items, [
+      {
+        stale: false,
+        activeJobs: 0,
+        threadIds: [threadId],
+        target: {
+          targetId,
+          generation,
+          environmentId,
+          provider,
+          name,
+          status,
+          lastPingAtMs,
+          sample,
+        },
+        emptying: false,
+      },
+    ]);
+    yield* TestClock.adjust("30 seconds");
+    yield* pages;
+    assert.lengthOf(calls, 4);
+    const refused = yield* service.subscribeSandboxes(owner).pipe(Stream.runDrain, Effect.flip);
+    assert.equal(refused.code, "denied");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("lists stopped sandboxes and never places a thread in one", () =>
   Effect.gen(function* () {
     const { service, calls } = yield* fixture(
@@ -1045,6 +1097,14 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
         createWithoutAsking: [docker.adapterId, boat.adapterId],
       },
     });
+    const startsAgainAtMs = now + 60_000;
+    state.providerRefuses = new ComputeFailure({ code: "busy", reason: "rate", startsAgainAtMs });
+    const none = yield* start.pipe(Effect.flip);
+    assert.deepEqual(none.start.problem, { reason: "no_starts", startsAgainAtMs });
+    assert.include(none.message, DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs)));
+    assert.lengthOf(calls.splice(0), 2);
+    assert.lengthOf(yield* store.operations.pending(), 0);
+    state.providerRefuses = null;
     state.silent = "sbx";
     assert.deepInclude(yield* start, { provider: "boat", targetName: "created" });
     assert.lengthOf(yield* store.operations.pending(), 1);
@@ -1543,6 +1603,12 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     const seen = yield* read({ ...admin, scopes: ["orchestration:read"] });
     assert.notProperty(seen, "setup");
     for (const entry of seen.providers) assert.notProperty(entry, "setup");
+    added.used.set(key, now + 60_000);
+    assert.deepInclude(
+      (yield* read(admin)).providers.find((entry) => entry.name === "Work"),
+      { state: "no_starts", startsAgainAtMs: now + 60_000 },
+    );
+    added.used.clear();
 
     // Here the account's name is its key, so only the name may hold it.
     const { value } = (yield* store.adapters.get(work.adapterId))!;

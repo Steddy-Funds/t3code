@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -40,7 +41,7 @@ import {
   type Store,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
-import { inventoryView } from "./Placement.ts";
+import { inventoryView, sandboxesView } from "./Placement.ts";
 import { idleSince, ownJobs } from "./Reclaim.ts";
 import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
@@ -147,10 +148,25 @@ export function administration(
   const { store, policy } = ports;
   const authenticate = (actor: ComputeActor) => administrator(ports, actor);
 
-  const inventory = Effect.fn("ComputeService.inventory")(function* (actor: ComputeActor) {
-    const namespace = yield* authenticate(actor);
-    yield* refresh(ports, { namespace, runtimeMode: "full-access", interactionMode: "default" });
-    yield* authenticate(actor);
+  const askProviders = refresh(ports, {
+    namespace: fingerprint(["compute-pages", ports.environmentId]),
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  });
+  // All open pages share it, so that ten of them don't ask every provider ten times.
+  const [askTogether, askAnew] = Effect.runSync(
+    Effect.cachedInvalidateWithTTL(askProviders, (exit) =>
+      Exit.isSuccess(exit) ? "30 seconds" : 0,
+    ),
+  );
+
+  const look = Effect.fn("ComputeController.look")(function* (
+    allowed: Effect.Effect<unknown, ComputeFailure>,
+    asked: typeof askProviders,
+  ) {
+    yield* allowed;
+    yield* asked;
+    yield* allowed;
     return yield* store.transaction(
       Effect.gen(function* () {
         yield* reconcileHolds(store);
@@ -166,8 +182,20 @@ export function administration(
     );
   }, publicResult);
 
+  const inventory = (actor: ComputeActor) => look(authenticate(actor), askProviders);
   const subscribeInventory = (actor: ComputeActor) =>
-    Stream.fromEffect(inventory(actor)).pipe(Stream.repeat(Schedule.spaced("30 seconds")));
+    Stream.fromEffect(look(authenticate(actor), askTogether)).pipe(
+      Stream.repeat(Schedule.spaced("30 seconds")),
+    );
+  const subscribeSandboxes = (actor: ComputeActor) =>
+    Stream.fromEffect(
+      look(
+        actor.kind === "client"
+          ? ports.verifyClient(actor)
+          : Effect.fail(failure("denied", "permission")),
+        askTogether,
+      ),
+    ).pipe(Stream.map(sandboxesView), Stream.repeat(Schedule.spaced("30 seconds")));
 
   const configureAdapter = Effect.fn("ComputeService.configureAdapter")(function* (
     actor: ComputeActor,
@@ -400,7 +428,9 @@ export function administration(
   return {
     inventory,
     subscribeInventory,
-    configureAdapter,
+    subscribeSandboxes,
+    configureAdapter: (actor: ComputeActor, input: ComputeConfigureAdapterInput) =>
+      Effect.ensuring(configureAdapter(actor, input), askAnew),
     setBudget,
     grants,
     grant,

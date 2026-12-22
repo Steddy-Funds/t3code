@@ -1,6 +1,13 @@
 // Boat, through its CLI, as the account that `env` names, or else as the CLI's own. `boat new` sends its request once, without an idempotency key, so
 // a create carries our operation ID as a label: a lost answer is looked up by it, never sent again.
-import type { ComputeProviderCheck, ComputeSandboxTarget, ComputeSize } from "@t3tools/contracts";
+import {
+  ComputeFailure,
+  type ComputeProviderCheck,
+  type ComputeSandboxTarget,
+  type ComputeSize,
+  NonNegativeInt,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -55,7 +62,23 @@ const Listing = Schema.Struct({
   ),
 });
 const Limits = Schema.Struct({
-  nextStartDollars: Schema.Number,
+  /** Null when nothing can start now, whatever `canStart` says. */
+  nextStartDollars: Schema.NullOr(Schema.Number),
+  startWindowFull: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ freesAt: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  ),
+  starts: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        unlimited: Schema.optionalKey(Schema.Boolean),
+        day: Schema.optionalKey(
+          Schema.NullOr(
+            Schema.Struct({ remaining: Schema.optionalKey(Schema.NullOr(NonNegativeInt)) }),
+          ),
+        ),
+      }),
+    ),
+  ),
   canStart: Schema.optionalKey(Schema.Boolean),
   activeSandboxes: Schema.optionalKey(Schema.Number),
   maxActiveSandboxes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
@@ -74,7 +97,11 @@ const Status = Schema.Struct({
     identifier: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 });
-const Refusal = Schema.Struct({ event: Schema.Literal("error"), status: Schema.Number });
+const Refusal = Schema.Struct({
+  event: Schema.Literal("error"),
+  code: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.Number),
+});
 
 const readListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
 const readLimits = Schema.decodeEffect(Schema.fromJsonString(Limits));
@@ -103,6 +130,23 @@ const rowOf = ({ id, name, state, type, createdAt, labels }: typeof Sandbox.Type
   product: type ?? "unknown",
   claim: labels?.[LABEL] ?? null,
 });
+
+/**
+ * When the plan has starts again, if all it includes are used. Null: Boat doesn't say. Past those,
+ * Boat may charge for the start itself, which no quote covers.
+ */
+const startsAgainAtMs = ({ nextStartDollars, startWindowFull }: typeof Limits.Type) => {
+  if (nextStartDollars === 0 && !startWindowFull) return undefined;
+  const at = Option.map(DateTime.make(startWindowFull?.freesAt ?? ""), DateTime.toEpochMillis);
+  return Option.getOrNull(at);
+};
+
+const noStarts = (againAtMs: number | null) =>
+  new ComputeFailure({
+    code: "busy",
+    reason: "rate",
+    ...(againAtMs !== null && { startsAgainAtMs: againAtMs }),
+  });
 
 const protocol = () => failure("unavailable", "protocol");
 
@@ -167,14 +211,18 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     if (!account.signedIn) return yield* failure("unavailable", "signed_out");
     const { maxActiveSandboxes: most, activeSandboxes = 0 } = plan;
     const offered = new Map(plan.machineTypes?.map(({ type, available }) => [type, available]));
+    const againAtMs = startsAgainAtMs(plan);
+    const startsLeft = plan.starts?.unlimited ? null : plan.starts?.day?.remaining;
     const checked: ComputeProviderCheck = {
       ...(account.identifier && { account: account.identifier.slice(0, 256) }),
       canStart:
-        plan.canStart === false || plan.nextStartDollars > 0
+        plan.canStart === false || againAtMs !== undefined
           ? 0
           : typeof most === "number"
             ? Math.max(0, Math.floor(most - activeSandboxes))
             : null,
+      ...(againAtMs !== undefined && { startsAgainAtMs: againAtMs }),
+      ...(typeof startsLeft === "number" && { startsLeft }),
       hoursLeft: plan.planIncluded?.vmHoursRemaining ?? null,
       sizes: SIZES.map((size) =>
         offered.get(size.product) === false ? { ...size, unavailable: true } : size,
@@ -213,8 +261,8 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       );
       const [earlier, plan] = yield* Effect.all([claimed, limits], { concurrency: 2 });
       if (earlier.length) return yield* failure("request_conflict", "idempotency");
-      // Past the plan's included starts, Boat charges for the start itself. No quote covers that.
-      if (plan.nextStartDollars > 0) return yield* failure("budget_exceeded", "cap");
+      const againAtMs = startsAgainAtMs(plan);
+      if (againAtMs !== undefined) return yield* noStarts(againAtMs);
       yield* claim(operationId);
       const answer = yield* runner
         .run({
@@ -243,9 +291,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
         ? yield* readRefusal(answer.value.stdout.trim()).pipe(Effect.option)
         : Option.none();
       if (Option.isSome(refusal)) {
-        const { status } = refusal.value;
+        const { status = 0, code } = refusal.value;
         if (status === 401) return yield* failure("unavailable", "signed_out");
-        if (status === 429) return yield* failure("busy", "rate");
+        if (status === 429 || code === "rate_limited") return yield* noStarts(null);
         if (status >= 400 && status < 500 && status !== 408 && status !== 409)
           return yield* failure("unavailable", "quota");
       }

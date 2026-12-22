@@ -20,7 +20,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { computeAdminAtom, computeEnvironment } from "../../state/compute";
+import { allSandboxesAtom } from "../../state/compute";
 import { machineIndicator, machineResources } from "../../state/machineResources";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { environmentThreadShells } from "../../state/threads";
@@ -126,14 +126,13 @@ export const orderedMachinesAtom = Atom.make((get): ReadonlyArray<OrderedMachine
   ),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-ordered-machines"));
 
-/** The cards below the machines, with what they may cost. */
+/** The cards below the machines. */
 export const sandboxFleetAtom = createSandboxFleetAtom({
   serversAtom: capableMachinesAtom,
-  asks: computeAdminAtom,
   unreachable: Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(machineIndicator.machineIndicatorAtom(environmentId)).unreachable),
   ),
-  inventory: computeEnvironment.inventory,
+  sandboxes: allSandboxesAtom,
 });
 
 /** The sandbox whose sheet is open, by its card's id. */

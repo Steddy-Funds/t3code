@@ -117,6 +117,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Threads in sandboxes (Docker Sandboxes, Boat): default start, own sandbox per child, going on in a new one, commits out, machine access, rows in Machines (off until an administrator allows it) | #146, #153                                                       | bfddcc2 |
 | Threads move between sandboxes; a full quota makes room by saving and stopping quiet ones; a provider can be emptied (built on #146)                                                             | #150, #154, #155, #157, #156, #158, #159, #161, #162, #163, #165 | cb33b31 |
 | Run details for sandbox runs: files, instructions, skills, rights and the agent's log, and Run again in a new sandbox (built on #146)                                                            | #160                                                             | 16f7e81 |
+| Machines shows sandboxes to everyone who may read threads, without money or limits for people who are not administrators (built on #146)                                                         | #164                                                             | 53874dd |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

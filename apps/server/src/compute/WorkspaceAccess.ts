@@ -6,6 +6,7 @@ import {
   type ComputeSandboxPermission,
   type ComputeTargetRef,
   type ComputeWorkspace,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,7 @@ import {
   readBinding,
   sameTarget,
   sandboxScope,
+  type Store,
 } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
@@ -52,6 +54,28 @@ export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function
   }
   return { target: value, hold };
 }, publicResult);
+
+/**
+ * Whether another thread works in one of these folders, as a fork does that stayed behind. Threads
+ * that share one workspace share its folder.
+ */
+export const isTaken = Effect.fn("ComputeController.isTaken")(function* (
+  store: Store,
+  threadId: ThreadId,
+  target: ComputeTargetRef,
+  roots: readonly string[],
+) {
+  const own = (yield* readBinding(store, threadId)).status.binding?.workspaceId;
+  return (yield* store.bindings.forTarget(target.targetId)).some(
+    ({ value: { binding } }) =>
+      binding !== null &&
+      binding.state !== "blocked" &&
+      binding.threadId !== threadId &&
+      binding.workspaceId !== own &&
+      sameTarget(binding.target, target) &&
+      binding.roots.some((root) => roots.includes(root)),
+  );
+});
 
 export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
   ports: ControllerPorts,

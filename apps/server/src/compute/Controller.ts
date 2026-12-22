@@ -67,7 +67,7 @@ function makeAll(
     refusals,
   );
   const administered = administration(ports, deliverCancel, saved.capture);
-  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
+  const switched = switches(ports, { ...bound, leave }, moving, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture),

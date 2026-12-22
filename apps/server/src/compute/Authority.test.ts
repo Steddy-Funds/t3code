@@ -1374,7 +1374,7 @@ it.effect("goes on before its sandbox ends only where T3 moves the thread", () =
           move: () => Effect.succeed(null),
         },
       );
-    return { ...(answer as object), queued };
+    return { ...(answer as { switched?: false; continues?: true; problem?: string }), queued };
   });
   return Effect.gen(function* () {
     assert.deepInclude(yield* goOn("yes"), { continues: true, queued: ["finish the tests"] });

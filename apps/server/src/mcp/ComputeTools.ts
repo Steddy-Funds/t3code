@@ -259,7 +259,9 @@ export const registrations = Effect.fnUntraced(function* ({
                     new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
                   ),
               }),
-              Effect.flatMap(inSandbox && name !== "switch_to_sandbox" ? withNotice : Effect.succeed),
+              Effect.flatMap(
+                inSandbox && name !== "switch_to_sandbox" ? withNotice : Effect.succeed,
+              ),
             );
           }),
       })),

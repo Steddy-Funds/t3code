@@ -1014,6 +1014,7 @@ function makeLocalCommandHarness(input: {
     () => Effect.void,
   );
   let settled = false;
+  let relocated = false;
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(input.computeStore ?? layerEmptyStore),
     Layer.provide(WorktreeSetupTracker.layer),
@@ -1023,11 +1024,14 @@ function makeLocalCommandHarness(input: {
         returned:
           input.returned ?? (() => Effect.succeed({ machine: "Workshop", branch: "t3/parser" })),
         applySwitch: () => Effect.succeed(null),
-        relocate: () => Effect.void,
+        relocate: () =>
+          Effect.sync(() => {
+            relocated = true;
+          }),
         returning: () => Effect.succeed(false),
         settled: () =>
           Effect.sync(() => {
-            settled = true;
+            settled = relocated;
           }),
         // Before that a move can still be under way.
         binding: (_, { threadId }) =>

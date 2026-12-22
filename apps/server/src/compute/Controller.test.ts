@@ -262,6 +262,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     ownWithheld: [] as string[],
+    startsLeft: null as number | null,
     file: null as string | null,
     revision: 1,
     refsLost: 0,
@@ -464,7 +465,13 @@ const fixture = Effect.fn("compute.fixture")(function* (
     environmentId,
     store,
     drivers: transport,
-    providers: added.providers,
+    providers: {
+      ...added.providers,
+      noStarts: (adapterId, keep) =>
+        state.startsLeft !== null && state.startsLeft <= keep
+          ? Effect.succeed({ startsKept: true })
+          : added.providers.noStarts(adapterId, keep),
+    },
     peers: { ...transport, raw: () => Effect.die("no machine is linked") },
     machine: (authority, target) => {
       namespaces.add(authority.namespace);
@@ -2944,6 +2951,7 @@ it.effect("makes one sandbox for threads that leave the same one, and keeps what
 it.effect.each([
   ["no provider", { reason: "no_answer" }, undefined],
   ["a spent cap", { reason: "spending_cap" }, { why: "ends" }],
+  ["the starts kept for people", { reason: "no_starts" }, { why: "ends" }],
   ["a copy that fails", { reason: "copy" }, undefined],
   ["a lost stash", { reason: "copy" }, undefined],
   ["no room for a stash", { reason: "copy" }, { unsaved: "refs" }],
@@ -2956,6 +2964,7 @@ it.effect.each([
     const breaks = (broken: boolean) => {
       if (what === "no provider")
         state.providerRefuses = broken ? failure("unavailable", "provider") : null;
+      if (what === "the starts kept for people") state.startsLeft = broken ? 100 : null;
       if (what === "a copy that fails") state.fail = broken;
       if (what === "a lost stash") state.refsLost = broken ? 1 : 0;
       if (what === "no room for a stash") state.refsLeft = broken ? 1 : 0;

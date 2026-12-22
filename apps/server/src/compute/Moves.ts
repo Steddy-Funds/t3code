@@ -45,7 +45,7 @@ import { endOf, isHeld, noticesDue, readRelocation } from "./Relocate.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
 import type { sharing } from "./Sharing.ts";
-import { whileMoving, type ComputeStartFailure, type starts } from "./Start.ts";
+import { cannotStart, whileMoving, type ComputeStartFailure, type starts } from "./Start.ts";
 import { wasShown } from "./workspace/Manifest.ts";
 import { checkBound, isGone, isTaken } from "./WorkspaceAccess.ts";
 
@@ -90,7 +90,8 @@ const problemOf = (error: ComputeStartFailure | ComputeFailure | ComputeStoreErr
 /** Without its move, and with the pick the thread had before that one. */
 const takenBack = ({ move, ...status }: ComputeBindingStatus): ComputeBindingStatus => {
   // A pick made since then stays, and T3 picks none by itself.
-  if (move?.why || move?.to.kind !== "new" || status.pickedAdapterId !== move.to.adapterId) return status;
+  if (move?.why || move?.to.kind !== "new" || status.pickedAdapterId !== move.to.adapterId)
+    return status;
   const { pickedAdapterId: _, ...rest } = status;
   return { ...rest, ...(move.pickedBefore && { pickedAdapterId: move.pickedBefore }) };
 };
@@ -231,7 +232,7 @@ export function moves(
       if ("failed" in first && !first.changing) return first;
       const { to } = move;
       const none = why && to.kind === "new" && (yield* noStartForMove(ports, to.adapterId));
-      if (none) return { failed: { problem: { reason: "no_starts", ...none } } };
+      if (none) return yield* cannotStart({ reason: "no_starts", ...none });
       if (to.kind === "new") yield* update(threadId, id, { stage: "creating" });
       const target =
         to.kind === "sandbox"
@@ -290,13 +291,9 @@ export function moves(
   const joinFirst = Effect.fn("ComputeMoves.joinFirst")(function* (threadId: ThreadId, id: string) {
     const found = yield* current(threadId, id);
     if (!found?.move.why || found.move.to.kind !== "new") return;
-    const target = yield* choose(
-      threadId,
-      found.status.pickedAdapterId,
-      [found.binding.target],
-    ).pipe(
-      Effect.orElseSucceed(() => null),
-    );
+    const target = yield* choose(threadId, found.status.pickedAdapterId, [
+      found.binding.target,
+    ]).pipe(Effect.orElseSucceed(() => null));
     if (target) yield* update(threadId, id, { to: { kind: "sandbox", target } });
   });
 

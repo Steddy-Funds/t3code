@@ -879,12 +879,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           ),
         );
       });
-      const kept = (startsAgainAtMs: number) => ({
-        code: "busy",
-        reason: "rate",
-        startsKept: true,
-        startsAgainAtMs,
-      });
+      const refused = { code: "busy", reason: "rate", startsKept: true } as const;
+      const kept = (startsAgainAtMs: number) => ({ ...refused, startsAgainAtMs });
       const day = 24 * 3_600_000;
       assert.deepEqual(yield* attempt({ limit: 1408, remaining: 99 }), kept(madeAt(5) + day));
       assert.deepEqual(yield* attempt({ limit: 40, remaining: 20 }), kept(madeAt(23) + day));

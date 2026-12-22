@@ -640,9 +640,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
  * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits, and `{"$startsKept": <time>}` that the
- * provider's last starts of the day are for a person's own threads.
+ * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval. Others
+ * there are `{"$noRoom": <quota>}` and `{"$startsKept": <time>}`, for a task without a sandbox.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };

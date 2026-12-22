@@ -7,6 +7,7 @@ import {
   type ComputePeerResponse,
   type ComputeWorkerFrame,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -21,7 +22,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
+import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure, fingerprint } from "../compute/Core.ts";
+import { ComputeDrivers } from "../compute/Drivers.ts";
+import { rawHost } from "../compute/RawHost.ts";
+import { makeSupervisor } from "../compute/worker/Supervisor.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { receive, receiveWorker, type Message, type Receiver } from "./ComputeReceiver.ts";
@@ -161,3 +167,20 @@ const layerRoutes = (receiver: Receiver) => {
 
 export const routes = <E, R>(make: Effect.Effect<Receiver, E, R>) =>
   Layer.unwrap(Effect.map(make, layerRoutes));
+
+/** Serves this machine's sandboxes, and the machine itself, to the environments linked to it. */
+export const layer = routes(
+  Effect.gen(function* () {
+    const supervisor = yield* makeSupervisor({
+      target: null,
+      environment: yield* HostProcess.Environment,
+    });
+    const processJobs = (yield* HostProcess.Platform) !== "win32";
+    return {
+      environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
+      store: yield* ComputeStore,
+      drivers: yield* ComputeDrivers,
+      raw: rawHost(processJobs, supervisor.channel),
+    };
+  }),
+);

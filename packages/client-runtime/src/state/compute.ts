@@ -230,6 +230,7 @@ export function createComputeEnvironmentAtoms<R, E>(
       ),
     bind: command(WS_METHODS.computeBind),
     unbind: command(WS_METHODS.computeUnbind),
+    returnToMachine: command(WS_METHODS.computeReturn),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
     capture: command(WS_METHODS.computeCapture),

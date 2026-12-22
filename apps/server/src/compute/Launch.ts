@@ -208,14 +208,31 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
 
 /** Said once, on the first turn on this machine after one in a sandbox, which may be gone. */
 export const returnedText = (
-  { machine, branch }: { readonly machine: string; readonly branch?: string },
+  {
+    machine,
+    branch,
+    cameAlong,
+  }: {
+    readonly machine: string;
+    readonly branch?: string;
+    readonly cameAlong?: ComputeBindingStatus["cameAlong"];
+  },
   cwd: string | null,
-) =>
-  [
+) => {
+  const here = [
+    cameAlong?.commits && "the commits, which are on the branch checked out here",
+    !cameAlong?.commits &&
+      branch &&
+      `the commits that were already brought to the branch ${branch} of this repository`,
+    cameAlong?.uncommitted &&
+      `the ${cameAlong.uncommitted === 1 ? "1 uncommitted file, which is" : `${cameAlong.uncommitted} uncommitted files, which are`} here too, still uncommitted`,
+  ].filter(Boolean);
+  return [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
-    `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
+    `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ].join(" ");
+};
 
 /** Said once, on the first turn after they ended. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {

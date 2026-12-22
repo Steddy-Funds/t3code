@@ -34,6 +34,7 @@ import { resolveExtractedTextPath } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type {
+  ComputeArrival,
   ComputeCaptureRequest,
   ComputeCommitsRequest,
   ComputeWorkspaceAccess,
@@ -48,7 +49,15 @@ import {
   skillIndex,
 } from "../skills/Bundle.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
-import { branchTip, importCommits, savedCommits } from "./Commits.ts";
+import {
+  branchTip,
+  checkedOut,
+  descends,
+  importCommits,
+  isCheckedOut,
+  savedCommits,
+  type CommitImport,
+} from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
@@ -65,6 +74,7 @@ import {
 } from "./Manifest.ts";
 import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
+import { arrive } from "./Return.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 
@@ -234,10 +244,17 @@ const make = Effect.gen(function* () {
     return { ...manifest, digest: result.digest, verifiedAtMs: yield* Clock.currentTimeMillis };
   });
 
+  const imported = (input: Omit<CommitImport, "scratch">) =>
+    fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
+      storage,
+      Effect.flatMap((scratch) => attempt(() => importCommits({ ...input, scratch }, blobs))),
+      Effect.scoped,
+    );
+
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
     branch: string,
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
-    { threadId, apply, expectedHead, packed, uncommitted }: ComputeCommitsRequest,
+    { threadId, apply, expectedHead, packed, uncommitted, message }: ComputeCommitsRequest,
   ) {
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
@@ -264,25 +281,23 @@ const make = Effect.gen(function* () {
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
     if ("request" in from) yield* download(from, packs);
-    const received = { ...result, head, changes: uncommitted ? result.changes : [] };
-    const found = yield* Effect.scoped(
-      fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
-        storage,
-        Effect.flatMap((scratch) =>
-          attempt(() =>
-            importCommits({ cwd, scratch, start, branch, tip, apply, packed, received }, blobs),
-          ),
-        ),
-      ),
-    );
+    const changes = uncommitted || message ? result.changes : [];
+    const received = { ...result, head, changes, message };
+    const found = yield* imported({ cwd, start, branch, tip, apply, packed, received });
     return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
   });
 
   const commits = Effect.fn("ComputeWorkspaces.commits")(function* (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
-    input: ComputeCommitsRequest,
+    asked: ComputeCommitsRequest,
   ) {
-    const { own } = input;
+    const { own, message, expectedHead } = asked;
+    let input = asked;
+    if (message && expectedHead && "request" in from) {
+      const made = yield* from.request({ kind: "commit", message, expectedHead });
+      if (made.kind !== "committed") return yield* failure("snapshot_mismatch", "protocol");
+      input = { ...asked, expectedHead: made.head };
+    }
     const first = yield* commitsTo(input.branch ?? own, from, input);
     const taken = ({ problems: [problem] }: ComputeCommits) =>
       problem && isTaken(problem.rule) ? problem.rule : null;
@@ -294,6 +309,45 @@ const make = Effect.gen(function* () {
       if (!taken(next)) return { ...next, instead: { branch, reason } };
     }
     return first;
+  });
+
+  const arriveIn = Effect.fn("ComputeWorkspaces.arrive")(function* (
+    folder: string,
+    snapshot: ComputeSnapshotManifest,
+    { changes }: { readonly changes: boolean },
+  ): Effect.fn.Return<ComputeArrival, ReturnType<typeof failure>> {
+    const { value: workspace } = yield* required(
+      yield* storage(store.workspaces.get(snapshot.workspaceId)),
+      "workspace",
+    );
+    const { startCommit: start, parentSnapshot } = workspace;
+    if (!start) return yield* failure("unsupported_surface", "workspace");
+    const { head, ...saved } = yield* attempt(() => savedCommits(snapshot, blobs));
+    const here = yield* attempt(() => checkedOut(folder));
+    if (!head || !here.commit) return yield* failure("not_found", "workspace");
+    const tip = here.commit;
+    if (!(yield* attempt(() => descends(tip, head, { cwd: folder })))) {
+      const found = yield* imported({
+        cwd: folder,
+        start,
+        branch: here.branch ?? tip,
+        tip,
+        apply: true,
+        forCheckout: true,
+        received: { ...saved, head, changes: [] },
+      });
+      if (found.problems[0]?.rule === "diverged")
+        return { kind: "clash", files: [], diverged: true };
+      if (found.problems.length) return { kind: "problems", commits: found };
+    }
+    const first = parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)));
+    const entries = changes ? snapshot.entries : [];
+    const started = first ? first.value.entries : [];
+    const files = yield* attempt(() => arrive({ folder, head, entries, started }, blobs));
+    if (files === null) return { kind: "clash", files: [], diverged: true };
+    if (files.length) return { kind: "clash", files, diverged: false };
+    const uncommitted = new Set(entries.map((entry) => entry.path)).size;
+    return { kind: "arrived", branch: here.branch, commits: head !== start, uncommitted };
   });
 
   const receive = Effect.fn("ComputeWorkspaces.receive")(function* (
@@ -315,6 +369,10 @@ const make = Effect.gen(function* () {
   });
   const branch = Effect.fnUntraced(function* (threadId: ThreadId, name: string) {
     return yield* publish.branch(yield* projectFolder(threadId), name);
+  });
+  const isBranchCheckedOut = Effect.fnUntraced(function* (threadId: ThreadId, name: string) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => isCheckedOut({ cwd }, name));
   });
   const push = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -586,10 +644,12 @@ const make = Effect.gen(function* () {
     prepare,
     capture,
     commits,
+    arrive: arriveIn,
     projectFolder,
     receive,
     branchName,
     branch,
+    isCheckedOut: isBranchCheckedOut,
     push,
     restore,
     attach,

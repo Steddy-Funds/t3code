@@ -35,6 +35,8 @@ import type {
   ComputeReleaseInput,
   ComputeMoveInput,
   ComputeReplaceInput,
+  ComputeReturnInput,
+  ComputeReturnResult,
   ComputeRevokeInput,
   ComputeRun,
   ComputeRunInput,
@@ -65,6 +67,7 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeReturnPlaces,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -101,7 +104,13 @@ export class ComputeService extends Context.Service<
     /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
     readonly returned: (
       threadId: ThreadId,
-    ) => Effect.Effect<{ readonly machine: string; readonly branch?: string }, ComputeFailure>;
+    ) => Effect.Effect<
+      Pick<ComputeBindingStatus, "cameAlong"> & {
+        readonly machine: string;
+        readonly branch?: string;
+      },
+      ComputeFailure
+    >;
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
@@ -110,6 +119,15 @@ export class ComputeService extends Context.Service<
     readonly place: Call<ComputePlaceInput, ComputeHold>;
     readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;
     readonly unbind: Call<ComputeUnbindInput, ComputeBindingStatus>;
+    /**
+     * Unbinds and takes the sandbox's commits along, and its uncommitted changes if that is asked.
+     * Where they can't come, the result says why and nothing has changed.
+     */
+    readonly returnToMachine: (
+      actor: ComputeActor,
+      input: ComputeReturnInput,
+      places: ComputeReturnPlaces,
+    ) => Effect.Effect<ComputeReturnResult, ComputeFailure>;
     readonly grant: Call<ComputeGrantInput, ComputeGrant>;
     readonly grants: Call<ComputeThreadInput, ReadonlyArray<ComputeGrant>>;
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;

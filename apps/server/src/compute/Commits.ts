@@ -118,6 +118,7 @@ export function commitsOut(
       branch,
       name,
       push,
+      message,
     }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
@@ -138,6 +139,7 @@ export function commitsOut(
       ...(orSaved === undefined ? {} : { orSaved }),
       ...(saved === undefined ? {} : { saved }),
       ...(uncommitted === undefined ? {} : { uncommitted }),
+      ...(message === undefined ? {} : { message }),
     });
     if (!found.applied) return found;
     const note = (before: string | undefined) =>

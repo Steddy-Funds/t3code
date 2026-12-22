@@ -54,6 +54,11 @@ const computeRpcScopes = {
   [WS_METHODS.computeList]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeBind]: computeOperationScopes.bind,
   [WS_METHODS.computeUnbind]: [AuthOrchestrationOperateScope],
+  [WS_METHODS.computeReturn]: [
+    AuthSourceControlWriteScope,
+    AuthOrchestrationOperateScope,
+    AuthFilesystemReadScope,
+  ],
   [WS_METHODS.computeGrant]: [AuthComputeAdminScope, AuthAccessWriteScope],
   [WS_METHODS.computeGrants]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeRevoke]: [AuthComputeAdminScope, AuthAccessWriteScope],

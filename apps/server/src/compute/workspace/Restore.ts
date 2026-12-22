@@ -18,7 +18,9 @@ type Entry = ComputeSnapshotEntry;
 
 const stagingName = ".t3-restore-";
 
-const byDepth = (a: Entry, b: Entry) => b.path.length - a.path.length;
+type Content = Pick<Entry, "path" | "value">;
+
+const byDepth = (a: Content, b: Content) => b.path.length - a.path.length;
 
 export async function applyIndex(
   options: GitOptions,
@@ -27,7 +29,17 @@ export async function applyIndex(
   blobs: Blobs,
 ) {
   if (commit) await git(["read-tree", commit], options);
-  const zero = "0".repeat(commit?.length ?? 40);
+  await stageEntries(options, commit?.length ?? 40, entries, blobs);
+}
+
+/** Leaves every other path of the index as it is. */
+export async function stageEntries(
+  options: GitOptions,
+  idLength: number,
+  entries: readonly Entry[],
+  blobs: Blobs,
+) {
+  const zero = "0".repeat(idLength);
   const files = entries.flatMap(({ value }) => (value.kind === "file" ? [value.digest] : []));
   const objects = new Map<string, string>();
   if (files.length) {
@@ -86,7 +98,7 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
     });
 }
 
-async function applyWorktree(tree: string, entries: readonly Entry[], blobs: Blobs) {
+export async function applyWorktree(tree: string, entries: readonly Content[], blobs: Blobs) {
   for (const { path, value } of entries.toSorted(byDepth)) {
     if (value.kind !== "deleted") continue;
     let current = NodePath.join(tree, path);

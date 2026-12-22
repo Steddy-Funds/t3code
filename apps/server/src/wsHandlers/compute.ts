@@ -24,6 +24,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeList]: (input) => compute.list(computeActor, input),
     [WS_METHODS.computeBind]: (input) => compute.bind(computeActor, input),
     [WS_METHODS.computeUnbind]: (input) => compute.unbind(computeActor, input),
+    [WS_METHODS.computeReturn]: (input) => threadLaunch.returnToMachine(computeActor, input),
     [WS_METHODS.computeGrant]: (input) => compute.grant(computeActor, input),
     [WS_METHODS.computeGrants]: (input) => compute.grants(computeActor, input),
     [WS_METHODS.computeRevoke]: (input) => compute.revoke(computeActor, input),

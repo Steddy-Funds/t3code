@@ -321,9 +321,10 @@ export function bindings(
   }, publicResult);
 
   const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
-    const { work } = (yield* readBinding(store, threadId)).status;
+    const { work, cameAlong } = (yield* readBinding(store, threadId)).status;
     return {
       machine: yield* policy.thisMachine,
+      ...(cameAlong && { cameAlong }),
       ...(work && work.branchState !== "none" && { branch: work.branch }),
     };
   }, publicResult);
@@ -553,14 +554,36 @@ export function bindings(
     );
   }, publicResult);
 
+  /** Fails while work is known to run, which a person stops first. */
+  const checkIdle = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    over: Effect.Success<ReturnType<typeof notRunning>>,
+  ) {
+    if (
+      (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
+      (yield* store.operations.pending()).some(
+        (op) =>
+          !op.value.peerSession &&
+          op.value.threadId === threadId &&
+          !op.value.jobId &&
+          op.value.state !== "unknown" &&
+          (op.value.verb === "dispatch" || op.value.verb === "offload"),
+      )
+    )
+      return yield* failure("busy", "job");
+  });
+  const mayLeave = Effect.fn("ComputeController.mayLeave")(function* (threadId: ThreadId) {
+    yield* checkIdle(threadId, yield* notRunning(yield* store.jobs.forThread(threadId)));
+  });
+
   const leave = Effect.fn("ComputeController.leave")(function* (
     actor: ComputeActor,
     input: ComputeUnbindInput,
+    cameAlong?: ComputeBindingStatus["cameAlong"],
   ) {
     const { threadId, bindingRevision } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
-    // The person decides to leave. Only work that is known to run asks them to stop it first.
     const over = yield* notRunning(yield* store.jobs.forThread(threadId));
     return yield* store
       .transaction(
@@ -569,21 +592,11 @@ export function bindings(
           if (old?.binding) return old.binding;
           const { row, status } = yield* readBinding(store, threadId, bindingRevision);
           if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
-          if (
-            (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
-            (yield* store.operations.pending()).some(
-              (op) =>
-                !op.value.peerSession &&
-                op.value.threadId === threadId &&
-                !op.value.jobId &&
-                op.value.state !== "unknown" &&
-                (op.value.verb === "dispatch" || op.value.verb === "offload"),
-            )
-          )
-            return yield* failure("busy", "job");
+          yield* checkIdle(threadId, over);
           yield* releaseThread(store, threadId);
           const result: ComputeBindingStatus = {
             ...carried(status),
+            ...(cameAlong && { cameAlong }),
             threadId,
             revision: bindingRevision + 1,
             binding: null,
@@ -616,6 +629,7 @@ export function bindings(
     replace: bindOrReplace,
     moveTo: bindOrReplace,
     leave,
+    mayLeave,
     unbind,
   };
 }

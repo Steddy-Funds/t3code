@@ -21,7 +21,7 @@ import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
-import { exportCommits, receiveCommits } from "./Commits.ts";
+import { commitAll, exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { indexOf, type JobUser } from "./Git.ts";
 import {
@@ -333,6 +333,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           return capture(context, command);
         });
       case "commits":
+      case "commit":
       case "receive":
         return exclusive(async () => {
           const [root, ...others] = context.roots;
@@ -342,6 +343,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
           const repository = { cwd: root, user };
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
+          if (command.kind === "commit")
+            return { kind: "committed", head: await commitAll(repository, command) };
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
       case "restore":

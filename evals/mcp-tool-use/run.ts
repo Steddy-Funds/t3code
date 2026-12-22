@@ -456,7 +456,11 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The thread just came back from a sandbox: T3 says so ahead of `prompt`. */
     returned: Schema.optional(
-      Schema.Struct({ machine: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        machine: Schema.String,
+        branch: Schema.optionalKey(Schema.String),
+        cameAlong: ComputeBindingStatus.fields.cameAlong,
+      }),
     ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(

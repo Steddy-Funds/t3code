@@ -43547,28 +43547,6 @@
   ],
   "b640ef8bf9d50222": "Sandbox auswählen…",
   "c64ef5b624fb8d22": "Bis sie endet",
-  "0ff3f95df5672f2a": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "Platz für ",
-          [
-            "room"
-          ],
-          " weitere mit 4 CPU und 8 GB, der Größe, die T3 Code einer neuen gibt. Sie wird kleiner, wenn weniger übrig ist."
-        ],
-        "other": [
-          "Platz für ",
-          [
-            "room"
-          ],
-          " weitere mit 4 CPU und 8 GB, der Größe, die T3 Code einer neuen gibt. Sie wird kleiner, wenn weniger übrig ist."
-        ]
-      }
-    ]
-  ],
   "19df0160cfbbce63": "Wird gestartet",
   "a21501dbf35f2d7b": "Läuft",
   "4231d44ca8366ed8": "Wird gestoppt",

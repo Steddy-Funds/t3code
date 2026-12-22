@@ -43476,28 +43476,6 @@
   ],
   "b640ef8bf9d50222": "Välj en sandlåda…",
   "c64ef5b624fb8d22": "Tills den stoppas",
-  "0ff3f95df5672f2a": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "Plats för ",
-          [
-            "room"
-          ],
-          " till med 4 CPU och 8 GB, storleken T3 Code ger en ny. Den blir mindre när mindre finns kvar."
-        ],
-        "other": [
-          "Plats för ",
-          [
-            "room"
-          ],
-          " till med 4 CPU och 8 GB, storleken T3 Code ger en ny. Den blir mindre när mindre finns kvar."
-        ]
-      }
-    ]
-  ],
   "19df0160cfbbce63": "Startar",
   "a21501dbf35f2d7b": "Körs",
   "4231d44ca8366ed8": "Stoppas",

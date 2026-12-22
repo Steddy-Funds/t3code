@@ -117,7 +117,7 @@ export function workspaceAccess(
   ports: ControllerPorts,
   actor: ComputeActor,
   authority: ComputeAuthority,
-  binding: ComputeBinding,
+  binding: Pick<ComputeBinding, "threadId" | "workspaceId" | "target" | "roots" | "revision">,
   permission: ComputeSandboxPermission,
 ): ComputeWorkspaceAccess {
   const { threadId, workspaceId, target, roots, revision } = binding;
@@ -132,8 +132,9 @@ export function workspaceAccess(
     // Settling a thread ends its work, not the saving of it or a look at it.
     if (permission !== "capture" && permission !== "read") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
-    // What a failed start left is deleted for a thread that works nowhere yet.
-    if (!status.binding && command.kind !== "empty")
+    // What a failed start left is deleted for a thread that works nowhere yet, and what its job left
+    // elsewhere is saved also once the thread itself works on the machine.
+    if (!status.binding && permission !== "capture" && command.kind !== "empty")
       return yield* failure("stale_binding", "workspace");
     if (
       command.kind === "installSkills" &&

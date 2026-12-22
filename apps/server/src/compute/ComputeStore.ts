@@ -127,8 +127,8 @@ export class ComputeStore extends Context.Service<
         /** What was cut off since the last run that reached the thread's agent began. */
         readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
-        /** Those the thread sent there with a copy of its files, ended ones too, the newest first. */
-        readonly offloaded: (threadId: ThreadId, targetId: ComputeTargetId) => Rows<ComputeJob>;
+        /** Those sent there with a copy of a thread's files, ended ones too, the newest first. */
+        readonly offloaded: (targetId: ComputeTargetId, threadId?: ThreadId) => Rows<ComputeJob>;
       };
     readonly settlements: Mutable<ThreadId, ComputeSettlement>;
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
@@ -428,8 +428,9 @@ export const make = Effect.gen(function* () {
         jobs.select(sql`active = 1 AND operation_id IN (
           SELECT operation_id FROM compute_operations
           WHERE json_extract(record_json, '$.grantId') = ${id})`),
-      offloaded: (threadId, targetId) =>
-        jobs.select(sql`thread_id = ${threadId} AND target_id = ${targetId}
+      offloaded: (targetId, threadId) =>
+        jobs.select(sql`target_id = ${targetId}
+          AND ${threadId === undefined ? sql`1` : sql`thread_id = ${threadId}`}
           AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC, rowid DESC`),
     },

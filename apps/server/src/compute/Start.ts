@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import { allowance, capProblem, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
@@ -42,6 +43,7 @@ import {
   updateReceipt,
 } from "./Core.ts";
 import { SHARED_SIZE } from "./Limits.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
@@ -242,6 +244,7 @@ export function starts(
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
   { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
   { choose, opened, arrived }: ReturnType<typeof sharing>,
+  { keepAll }: Pick<ReturnType<typeof jobFiles>, "keepAll">,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -285,7 +288,9 @@ export function starts(
    */
   const latest = Effect.fn("ComputeStart.latest")(function* (
     threadId: ThreadId,
-    usable: (target: ComputeSandboxTarget) => boolean = () => true,
+    usable: (
+      target: ComputeSandboxTarget,
+    ) => Effect.Effect<boolean, ComputeFailure | ComputeStoreError> = () => Effect.succeed(true),
   ) {
     const silent = new Set<ComputeAdapterId>();
     let target: ComputeSandboxTarget | null = null;
@@ -302,8 +307,8 @@ export function starts(
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        usable(made.value) &&
-        !(yield* isTaken(store, threadId, made.value, roots))
+        !(yield* isTaken(store, threadId, made.value, roots)) &&
+        (yield* usable(made.value))
       )
         target = made.value;
     }
@@ -443,7 +448,17 @@ export function starts(
     const ending = endings.get(threadId);
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
-    return yield* latest(threadId, usable).pipe(
+    const { binding } = (yield* readBinding(store, threadId)).status;
+    // The thread's own files would take the place of what its jobs do or left there.
+    const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
+      if (binding && sameTarget(binding.target, made)) return true;
+      const jobs = yield* store.jobs.forThread(threadId);
+      if (jobs.some(({ value }) => sameTarget(value.target, made))) return false;
+      return !(yield* keepAll(ref(made))).includes(threadId);
+    });
+    return yield* latest(threadId, (made) =>
+      (usable?.(made) ?? true) ? isFree(made) : Effect.succeed(false),
+    ).pipe(
       logged(threadId, "latest"),
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );

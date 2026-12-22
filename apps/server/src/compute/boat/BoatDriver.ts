@@ -196,7 +196,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       );
     if (code === 0) return stdout;
     const refusal = yield* readRefusal(stdout.trim()).pipe(Effect.option);
-    const status = Option.isSome(refusal) ? refusal.value.status : 0;
+    const { status = 0 } = Option.getOrElse(refusal, () => ({ status: 0 }));
     if (status === 401) return yield* failure("unavailable", "signed_out");
     return yield* isRefusal(status) ? failure("unavailable", "provider") : late;
   });

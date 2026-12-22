@@ -51409,42 +51409,6 @@
   ],
   "b640ef8bf9d50222": "Wybierz piaskownicę…",
   "c64ef5b624fb8d22": "Do zatrzymania",
-  "0ff3f95df5672f2a": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "Jest miejsce na jeszcze ",
-          [
-            "room"
-          ],
-          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
-        ],
-        "other": [
-          "Jest miejsce na jeszcze ",
-          [
-            "room"
-          ],
-          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
-        ],
-        "few": [
-          "Jest miejsce na jeszcze ",
-          [
-            "room"
-          ],
-          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
-        ],
-        "many": [
-          "Jest miejsce na jeszcze ",
-          [
-            "room"
-          ],
-          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
-        ]
-      }
-    ]
-  ],
   "19df0160cfbbce63": "Uruchamianie",
   "a21501dbf35f2d7b": "Działa",
   "4231d44ca8366ed8": "Zatrzymywanie",

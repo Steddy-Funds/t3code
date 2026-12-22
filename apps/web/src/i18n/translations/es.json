@@ -43574,28 +43574,6 @@
   ],
   "b640ef8bf9d50222": "Elegir un sandbox…",
   "c64ef5b624fb8d22": "Hasta que se detenga",
-  "0ff3f95df5672f2a": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "Hay sitio para ",
-          [
-            "room"
-          ],
-          " más de 4 CPU y 8 GB, el tamaño que T3 Code da a cada sandbox nuevo. Es menor cuando queda menos."
-        ],
-        "other": [
-          "Hay sitio para ",
-          [
-            "room"
-          ],
-          " más de 4 CPU y 8 GB, el tamaño que T3 Code da a cada sandbox nuevo. Es menor cuando queda menos."
-        ]
-      }
-    ]
-  ],
   "19df0160cfbbce63": "Iniciando",
   "a21501dbf35f2d7b": "En ejecución",
   "4231d44ca8366ed8": "Deteniendo",

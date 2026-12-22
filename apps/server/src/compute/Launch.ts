@@ -1,5 +1,6 @@
 import type { ComputeLeftOut, ComputeSessionContext, ThreadId } from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -124,7 +125,7 @@ const leftReasons = {
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
   const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes }) => {
-    const size = sizeBytes === undefined ? "" : ` (${Math.ceil(sizeBytes / 1e6)} MB)`;
+    const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
     return `- ${roots[root] ?? "."}/${path}${size}: ${leftReasons[reason]}`;
   });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(

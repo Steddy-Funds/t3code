@@ -15335,7 +15335,7 @@
   "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
   "123db36a7facd2a8": "O sandbox foi encerrado",
   "81988266c964a2e5": "Este sandbox não responde",
-  "b3d5959f38959d97": "Ele ainda pode estar em execução. Não há snapshot dos arquivos dele.",
+  "ef1f320b38dfa694": "Ele ainda pode estar em execução. Nenhum dos seus arquivos está salvo.",
   "732f4361f43b4ee6": [
     "Ele ainda pode estar em execução. Os arquivos dele estão salvos até ",
     ["time"],
@@ -15348,13 +15348,27 @@
   "902110bf15a5da4a": "Sua próxima mensagem inicia um novo.",
   "a60092cb75f09de6": "Os arquivos dele estão salvos.",
   "7ed80d7a0352d87d": "Sua próxima mensagem inicia um novo. Nenhum dos arquivos dele foi salvo.",
-  "2e323b126e2154e3": "Ele não tem snapshot, então as alterações feitas nele foram perdidas.",
+  "87fcd4ff16eb847e": "Nenhum dos seus arquivos foi salvo.",
   "6493fb9c132a3d44": ["Sua próxima mensagem inicia um novo com os arquivos de ", ["time"], "."],
   "b9c7280c5641e79a": [
     "Os arquivos dele estão salvos até ",
     ["time"],
     ". As alterações posteriores foram perdidas."
   ],
+  "ad3f837a720c7cdd": "O sandbox não responde",
+  "ce82b8563ac6b165": "O sandbox foi encerrado · os limites de gastos terminaram",
+  "c0bf57328bec3569": "O sandbox foi encerrado · sem espaço para um novo no momento",
+  "1571cdbd139708bd": "O sandbox foi encerrado · limite de gastos atingido",
+  "b1f02b4075307538": "O sandbox foi encerrado · o provedor dele não aceita novos",
+  "e6ddb8a5ae0608e8": "O sandbox foi encerrado · esta thread não pode ter um novo",
+  "57c0851097293634": "O sandbox foi encerrado · sua próxima mensagem inicia um novo",
+  "b7e784a1d85ea324": "O sandbox foi encerrado · sua próxima mensagem inicia um novo sem as alterações dele",
+  "4cc8fddceaa79fea": "O sandbox foi encerrado · nenhum dos seus arquivos foi salvo",
+  "5a9c04be7755925c": [
+    "O sandbox foi encerrado · sua próxima mensagem inicia um novo com os arquivos de ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["O sandbox foi encerrado · os arquivos dele estão salvos até ", ["time"]],
   "1f817b97337cbb80": "O T3 Code não o parou.",
   "b9c9b7fe0602fb16": ["Parado em ", ["time"], " ao atingir o limite de tempo."],
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
@@ -15388,6 +15402,34 @@
   ],
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
   "ae2f6df44eb584eb": "Novo sandbox",
+  "04e197f161eedb0d": ["Novo sandbox · ", ["provider"]],
+  "a0491ce8042bddfc": [
+    "Até ",
+    ["price"],
+    " por ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minuto"],
+        "other": [["count"], " minutos"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Até ", ["price"], " por ", ["hours"], " h ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Até ",
+    ["price"],
+    " por ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Supervisionado",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Somente Codex e Claude",
@@ -15702,6 +15744,11 @@
   "c41559fcf7726518": "Machines ociosas primeiro",
   "fbaa14665a8dfcca": ["Define o limite para tudo como ", ["cap"], ", até ", ["day"]],
   "9a82e35c026be23f": ["Até ", ["day"], ", dentro dos ", ["cap"], " para tudo"],
+  "5b88216163c13914": [
+    "Os sandboxes em ",
+    ["machine"],
+    " não poderão mais abrir páginas no navegador dessa máquina, incluindo os que você mesmo criar."
+  ],
   "1b47646e9cbdde4c": "Pequeno",
   "1385dbf1d12edecf": "Médio",
   "29d01a21b68f3db0": "Grande",

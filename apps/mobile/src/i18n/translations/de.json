@@ -15392,7 +15392,7 @@
   "6d5c7dd4a5067865": "Eine Nachricht, die du jetzt sendest, wartet einen Moment darauf.",
   "123db36a7facd2a8": "Sandbox beendet",
   "81988266c964a2e5": "Diese Sandbox antwortet nicht",
-  "b3d5959f38959d97": "Sie läuft möglicherweise noch. Von ihren Dateien gibt es keinen Snapshot.",
+  "ef1f320b38dfa694": "Sie läuft möglicherweise noch. Keine ihrer Dateien ist gespeichert.",
   "732f4361f43b4ee6": [
     "Sie läuft möglicherweise noch. Ihre Dateien sind bis ",
     ["time"],
@@ -15405,7 +15405,7 @@
   "902110bf15a5da4a": "Deine nächste Nachricht startet eine neue.",
   "a60092cb75f09de6": "Ihre Dateien sind gesichert.",
   "7ed80d7a0352d87d": "Deine nächste Nachricht startet eine neue. Von ihren Dateien wurde nichts gesichert.",
-  "2e323b126e2154e3": "Sie hat keinen Snapshot, daher sind die dort gemachten Änderungen verloren.",
+  "87fcd4ff16eb847e": "Keine ihrer Dateien wurde gespeichert.",
   "6493fb9c132a3d44": [
     "Deine nächste Nachricht startet eine neue mit den Dateien von ",
     ["time"],
@@ -15416,6 +15416,20 @@
     ["time"],
     " gesichert. Spätere Änderungen sind verloren."
   ],
+  "ad3f837a720c7cdd": "Die Sandbox antwortet nicht",
+  "ce82b8563ac6b165": "Sandbox beendet · Ausgabenlimits abgelaufen",
+  "c0bf57328bec3569": "Sandbox beendet · gerade kein Platz für eine neue",
+  "1571cdbd139708bd": "Sandbox beendet · Ausgabenlimit erreicht",
+  "b1f02b4075307538": "Sandbox beendet · ihr Anbieter nimmt keine neuen an",
+  "e6ddb8a5ae0608e8": "Sandbox beendet · dieser Thread kann keine neue bekommen",
+  "57c0851097293634": "Sandbox beendet · deine nächste Nachricht startet eine neue",
+  "b7e784a1d85ea324": "Sandbox beendet · deine nächste Nachricht startet eine neue ohne ihre Änderungen",
+  "4cc8fddceaa79fea": "Sandbox beendet · keine ihrer Dateien wurde gespeichert",
+  "5a9c04be7755925c": [
+    "Sandbox beendet · deine nächste Nachricht startet eine neue mit den Dateien von ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Sandbox beendet · ihre Dateien sind bis ", ["time"], " gespeichert"],
   "1f817b97337cbb80": "T3 Code hat sie nicht beendet.",
   "b9c9b7fe0602fb16": [["time"], " an ihrem Zeitlimit beendet."],
   "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
@@ -15449,6 +15463,34 @@
   ],
   "2d5a8f8892eb78be": "In dieser Sandbox liegen schon die Dateien eines anderen Threads.",
   "ae2f6df44eb584eb": "Neue Sandbox",
+  "04e197f161eedb0d": ["Neue Sandbox · ", ["provider"]],
+  "a0491ce8042bddfc": [
+    "Bis zu ",
+    ["price"],
+    " für ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Minute"],
+        "other": [["count"], " Minuten"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Bis zu ", ["price"], " für ", ["hours"], " Std. ", ["minutes"], " Min."],
+  "8a4d9fddae329a51": [
+    "Bis zu ",
+    ["price"],
+    " für ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Stunde"],
+        "other": [["count"], " Stunden"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Beaufsichtigt",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Nur Codex und Claude",
@@ -15766,6 +15808,11 @@
   "c41559fcf7726518": "Freie Machines zuerst",
   "fbaa14665a8dfcca": ["Setzt das Limit für alles auf ", ["cap"], ", bis ", ["day"]],
   "9a82e35c026be23f": ["Bis ", ["day"], ", innerhalb der ", ["cap"], " für alles"],
+  "5b88216163c13914": [
+    "Sandboxes auf ",
+    ["machine"],
+    " können dann keine Seiten mehr in dessen Browser öffnen, auch nicht die, die du selbst erstellst."
+  ],
   "1b47646e9cbdde4c": "Klein",
   "1385dbf1d12edecf": "Mittel",
   "29d01a21b68f3db0": "Groß",

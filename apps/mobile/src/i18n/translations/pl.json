@@ -16499,7 +16499,7 @@
   "6d5c7dd4a5067865": "Wiadomość wysłana teraz chwilę na to zaczeka.",
   "123db36a7facd2a8": "Piaskownica zakończyła działanie",
   "81988266c964a2e5": "Ta piaskownica nie odpowiada",
-  "b3d5959f38959d97": "Może nadal działać. Nie ma migawki jej plików.",
+  "ef1f320b38dfa694": "Może nadal działać. Żaden z jej plików nie jest zapisany.",
   "732f4361f43b4ee6": ["Może nadal działać. Jej pliki są zapisane do: ", ["time"], "."],
   "7d761d9c26b5742e": "Limity wydatków wygasły",
   "d341b987aa7f64d2": "Brak miejsca na kolejną piaskownicę",
@@ -16508,9 +16508,23 @@
   "902110bf15a5da4a": "Następna wiadomość uruchomi nową.",
   "a60092cb75f09de6": "Jej pliki są zapisane.",
   "7ed80d7a0352d87d": "Następna wiadomość uruchomi nową. Żaden z jej plików nie został zapisany.",
-  "2e323b126e2154e3": "Nie ma migawki, więc wprowadzone tam zmiany przepadły.",
+  "87fcd4ff16eb847e": "Żaden z jej plików nie został zapisany.",
   "6493fb9c132a3d44": ["Następna wiadomość uruchomi nową z plikami z ", ["time"], "."],
   "b9c7280c5641e79a": ["Jej pliki są zapisane do: ", ["time"], ". Późniejsze zmiany przepadły."],
+  "ad3f837a720c7cdd": "Piaskownica nie odpowiada",
+  "ce82b8563ac6b165": "Piaskownica zakończyła działanie · limity wydatków wygasły",
+  "c0bf57328bec3569": "Piaskownica zakończyła działanie · teraz nie ma miejsca na nową",
+  "1571cdbd139708bd": "Piaskownica zakończyła działanie · osiągnięto limit wydatków",
+  "b1f02b4075307538": "Piaskownica zakończyła działanie · jej dostawca nie przyjmuje nowych",
+  "e6ddb8a5ae0608e8": "Piaskownica zakończyła działanie · ten wątek nie może dostać nowej",
+  "57c0851097293634": "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową",
+  "b7e784a1d85ea324": "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową bez jej zmian",
+  "4cc8fddceaa79fea": "Piaskownica zakończyła działanie · żaden z jej plików nie został zapisany",
+  "5a9c04be7755925c": [
+    "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową z plikami z ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Piaskownica zakończyła działanie · jej pliki są zapisane do ", ["time"]],
   "1f817b97337cbb80": "T3 Code jej nie zatrzymał.",
   "b9c9b7fe0602fb16": ["Zatrzymano ", ["time"], " po osiągnięciu limitu czasu."],
   "921fc5ec4c3fb92d": ["Zatrzymano ", ["time"], ", bo nikt jej nie używał."],
@@ -16546,6 +16560,38 @@
   ],
   "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
   "ae2f6df44eb584eb": "Nowa piaskownica",
+  "04e197f161eedb0d": ["Nowa piaskownica · ", ["provider"]],
+  "a0491ce8042bddfc": [
+    "Do ",
+    ["price"],
+    " za ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minutę"],
+        "few": [["count"], " minuty"],
+        "many": [["count"], " minut"],
+        "other": [["count"], " minuty"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Do ", ["price"], " za ", ["hours"], " godz. ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Do ",
+    ["price"],
+    " za ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę"],
+        "few": [["count"], " godziny"],
+        "many": [["count"], " godzin"],
+        "other": [["count"], " godziny"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Nadzorowany",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Tylko Codex i Claude",
@@ -16879,6 +16925,11 @@
   "c41559fcf7726518": "Najpierw bezczynne Machines",
   "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
   "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
+  "5b88216163c13914": [
+    "Piaskownice na ",
+    ["machine"],
+    " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
+  ],
   "1b47646e9cbdde4c": "Mały",
   "1385dbf1d12edecf": "Średni",
   "29d01a21b68f3db0": "Duży",

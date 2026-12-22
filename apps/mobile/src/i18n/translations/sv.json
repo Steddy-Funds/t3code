@@ -15198,7 +15198,7 @@
   "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
   "123db36a7facd2a8": "Sandlådan har avslutats",
   "81988266c964a2e5": "Den här sandlådan svarar inte",
-  "b3d5959f38959d97": "Den kanske fortfarande körs. Det finns ingen ögonblicksbild av dess filer.",
+  "ef1f320b38dfa694": "Den kan fortfarande köras. Ingen av dess filer är sparad.",
   "732f4361f43b4ee6": [
     "Den kanske fortfarande körs. Dess filer är sparade fram till ",
     ["time"],
@@ -15211,13 +15211,27 @@
   "902110bf15a5da4a": "Ditt nästa meddelande startar en ny.",
   "a60092cb75f09de6": "Dess filer är sparade.",
   "7ed80d7a0352d87d": "Ditt nästa meddelande startar en ny. Inga av dess filer sparades.",
-  "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
+  "87fcd4ff16eb847e": "Ingen av dess filer sparades.",
   "6493fb9c132a3d44": ["Ditt nästa meddelande startar en ny med filerna från ", ["time"], "."],
   "b9c7280c5641e79a": [
     "Dess filer är sparade fram till ",
     ["time"],
     ". Senare ändringar är förlorade."
   ],
+  "ad3f837a720c7cdd": "Sandlådan svarar inte",
+  "ce82b8563ac6b165": "Sandlådan har avslutats · utgiftsgränserna har gått ut",
+  "c0bf57328bec3569": "Sandlådan har avslutats · just nu finns ingen plats för en ny",
+  "1571cdbd139708bd": "Sandlådan har avslutats · utgiftsgränsen är nådd",
+  "b1f02b4075307538": "Sandlådan har avslutats · dess leverantör tar inte emot nya",
+  "e6ddb8a5ae0608e8": "Sandlådan har avslutats · den här tråden kan inte få en ny",
+  "57c0851097293634": "Sandlådan har avslutats · ditt nästa meddelande startar en ny",
+  "b7e784a1d85ea324": "Sandlådan har avslutats · ditt nästa meddelande startar en ny utan dess ändringar",
+  "4cc8fddceaa79fea": "Sandlådan har avslutats · ingen av dess filer sparades",
+  "5a9c04be7755925c": [
+    "Sandlådan har avslutats · ditt nästa meddelande startar en ny med filerna från ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Sandlådan har avslutats · dess filer är sparade fram till ", ["time"]],
   "1f817b97337cbb80": "T3 Code stoppade den inte.",
   "b9c9b7fe0602fb16": ["Stoppades ", ["time"], " vid sin tidsgräns."],
   "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
@@ -15251,6 +15265,34 @@
   ],
   "2d5a8f8892eb78be": "Den sandlådan innehåller redan en annan tråds filer.",
   "ae2f6df44eb584eb": "Ny sandlåda",
+  "04e197f161eedb0d": ["Ny sandlåda · ", ["provider"]],
+  "a0491ce8042bddfc": [
+    "Upp till ",
+    ["price"],
+    " för ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minut"],
+        "other": [["count"], " minuter"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Upp till ", ["price"], " för ", ["hours"], " tim ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Upp till ",
+    ["price"],
+    " för ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " timme"],
+        "other": [["count"], " timmar"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Övervakat",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Endast Codex och Claude",
@@ -15565,6 +15607,11 @@
   "c41559fcf7726518": "Lediga Machines först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
   "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
+  "5b88216163c13914": [
+    "Sandlådor på ",
+    ["machine"],
+    " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
+  ],
   "1b47646e9cbdde4c": "Liten",
   "1385dbf1d12edecf": "Medel",
   "29d01a21b68f3db0": "Stor",

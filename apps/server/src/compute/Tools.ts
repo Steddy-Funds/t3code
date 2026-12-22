@@ -249,13 +249,13 @@ export const computeTools = [
   ),
   tool(
     "offload_compute",
-    `Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself. Files it changed stay there until you call bring_offload_work. This thread can have one such job at a time in each sandbox. The next one there is refused while anything of this thread still runs there. Once that has ended, call again with the same clientRequestId. An earlier job's files can still be brought then: T3 saves those of the last ${OFFLOADS_KEPT} jobs.`,
+    `Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself. Files it changed stay there until you call bring_offload_work, also after a later job: T3 saves those of the last ${OFFLOADS_KEPT}. This thread can have one such job at a time in each sandbox. The next one there is refused while anything of this thread still runs there. Once that has ended, call again with the same clientRequestId and the same input.`,
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.offload(a, i),
   ),
   tool(
     "bring_offload_work",
-    "Get the files that a job of offload_compute changed, once it has exited, also when a later job went to the same sandbox. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. Do it before that sandbox ends, since its files end with it. If the answer has a `problem`, fix it in the job's folder, using compute_exec with the job's `target`, and call again. If the branch is lost, call again too: that costs less than another run of the job.",
+    "Get the files that a job of offload_compute changed, once it has exited, also when a later job went to the same sandbox. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. Do it before that sandbox ends, since its files end with it. If the answer has a `problem`, fix it in the job's folder, using compute_exec with the job's `target`, and call again. T3 keeps what it brought: if the branch is gone, or this thread got a new sandbox, call again with the same jobId instead of running the job again.",
     ComputeJobInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) =>
       s

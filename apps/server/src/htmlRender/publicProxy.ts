@@ -11,10 +11,17 @@ for (const [network, prefix] of [
   ["10.0.0.0", 8],
   ["100.64.0.0", 10],
   ["127.0.0.0", 8],
+  // Azure's virtual public address for its host agent.
+  ["168.63.129.16", 32],
   ["169.254.0.0", 16],
   ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
   ["224.0.0.0", 3],
 ] as const) {
   LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv4");
@@ -22,10 +29,16 @@ for (const [network, prefix] of [
 // Block IPv4-carrying IPv6 ranges that translators may route without checking.
 for (const [network, prefix] of [
   ["::", 96],
+  ["::ffff:0:0:0", 96],
   ["64:ff9b:1::", 48],
-  ["2001::", 32],
+  ["100::", 64],
+  ["2001::", 23],
+  ["2001:db8::", 32],
+  ["3fff::", 20],
+  ["5f00::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
+  ["fec0::", 10],
   ["ff00::", 8],
 ] as const) {
   LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv6");
@@ -66,10 +79,17 @@ const embeddedIPv4 = (address: string) => {
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 };
 
-const ownAddresses = (networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>) => {
+/** The networks this machine is on, whose other devices may hold public addresses too. */
+const ownNetworks = (networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>) => {
   const own = new NodeNet.BlockList();
   for (const entry of Object.values(networkInterfaces()).flat()) {
-    if (entry) own.addAddress(entry.address, entry.family === "IPv6" ? "ipv6" : "ipv4");
+    if (!entry) continue;
+    const { address, internal } = entry;
+    const prefix = Number(entry.cidr?.split("/")[1] ?? 128);
+    if (entry.family === "IPv4") own.addSubnet(address, Math.min(prefix, 32), "ipv4");
+    // DHCPv6 hands out single addresses of a network that is a /64 all the same. Not so ::1,
+    // whose /64 holds every IPv4 address.
+    else own.addSubnet(address, internal ? prefix : Math.min(prefix, 64), "ipv6");
   }
   return own;
 };
@@ -80,10 +100,7 @@ const isLocal = (
   networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>,
 ): boolean => {
   const type = family === 6 ? "ipv6" : "ipv4";
-  if (
-    LOCAL_ADDRESSES.check(address, type) ||
-    ownAddresses(networkInterfaces).check(address, type)
-  ) {
+  if (LOCAL_ADDRESSES.check(address, type) || ownNetworks(networkInterfaces).check(address, type)) {
     return true;
   }
   const embedded = family === 6 ? embeddedIPv4(address) : undefined;
@@ -150,8 +167,17 @@ type Intercept = (
   request: { readonly host: string; readonly port: number; readonly rest: Buffer },
 ) => boolean;
 
-/** `intercept` sees each request first; the rest reaches public addresses only. */
-export const makePublicProxy = Effect.fn("publicProxy.make")(function* (intercept?: Intercept) {
+/**
+ * Reaches public addresses only. `admits` decides on each connection before it is answered, and
+ * `intercept` sees each request first.
+ */
+export const makePublicProxy = Effect.fn("publicProxy.make")(function* ({
+  admits,
+  intercept,
+}: {
+  readonly admits?: (client: NodeNet.Socket) => Promise<boolean>;
+  readonly intercept?: Intercept;
+} = {}) {
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   return yield* Effect.acquireRelease(
     Effect.callback<
@@ -218,6 +244,13 @@ export const makePublicProxy = Effect.fn("publicProxy.make")(function* (intercep
               }),
             );
             upstream.once("connect", () => {
+              const { remoteAddress = "" } = upstream;
+              const family = NodeNet.isIP(remoteAddress);
+              // This machine may have joined another network since the name was looked up.
+              if (family === 0 || isLocal(remoteAddress, family, networkInterfaces)) {
+                refuse(client, 2);
+                return void upstream.destroy();
+              }
               client.write(socksReply(0));
               for (const chunk of early) upstream.write(chunk);
               upstream.pipe(client);
@@ -227,7 +260,11 @@ export const makePublicProxy = Effect.fn("publicProxy.make")(function* (intercep
             client.on("close", () => upstream.destroy());
           });
         };
-        client.on("data", onData);
+        if (!admits) return void client.on("data", onData);
+        void admits(client).then(
+          (admitted) => (admitted ? client.on("data", onData) : client.destroy()),
+          () => client.destroy(),
+        );
       });
       let listening = false;
       server.on("error", (error) => {

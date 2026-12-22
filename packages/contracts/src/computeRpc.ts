@@ -264,6 +264,8 @@ export const ComputeSwitchInput = Schema.Struct({
   /** Null takes the switch back, or removes one that failed. */
   to: Schema.NullOr(ComputeSwitch.fields.to),
   reason: ComputeSwitch.fields.reason,
+  /** Without it, the switch is kept back with the problem `children` while there are any. */
+  withChildren: ComputeSwitch.fields.withChildren,
 });
 export type ComputeSwitchInput = typeof ComputeSwitchInput.Type;
 

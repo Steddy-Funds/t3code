@@ -39,6 +39,42 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
   return thread;
 });
 
+type ReadRuns = Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
+
+export const inTurn = (threads: ReadRuns, threadId: ThreadId) =>
+  threads
+    .getThreadRecords(threadId, ["runs"], {
+      runStatuses: ["preparing", "starting", "running", "waiting"],
+    })
+    .pipe(
+      Effect.map(({ runs }) => runs.length > 0),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
+/** The titles of the threads that this one started and that are in a turn in the files it has. */
+export const childrenAtWork = Effect.fn("ComputePolicy.childrenAtWork")(function* (
+  store: Store,
+  threads: ReadThreads & ReadRuns,
+  threadId: ThreadId,
+) {
+  const workspaceOf = (id: ThreadId) =>
+    Effect.map(store.bindings.get(id), (row) => row?.value.binding?.workspaceId);
+  const { projectId, worktreePath } = yield* readThread(threads, threadId);
+  const workspaceId = yield* workspaceOf(threadId);
+  const titles: string[] = [];
+  for (const { value } of yield* store.delegations.below(threadId)) {
+    if ((yield* workspaceOf(value.threadId)) !== workspaceId) continue;
+    if (!(yield* inTurn(threads, value.threadId))) continue;
+    const child = yield* threads
+      .findThread(value.threadId)
+      .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+    if (!child || child.deletedAt !== null) continue;
+    if (workspaceId || (child.projectId === projectId && child.worktreePath === worktreePath))
+      titles.push(child.title);
+  }
+  return titles;
+}, publicResult);
+
 /** No guest, workflow or other server answers for it. */
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;

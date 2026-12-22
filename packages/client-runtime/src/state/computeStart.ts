@@ -500,8 +500,11 @@ export function computeSwitchNote(
     if (switching.problem)
       return {
         kind: "failed",
-        title: resolve(msg`The thread didn’t switch to ${{ machine }}`),
-        detail: switchProblem(switching.problem.reason, resolve),
+        title:
+          switching.to === "machine"
+            ? resolve(msg`The thread didn’t switch to ${{ machine }}`)
+            : resolve(msg("The thread didn’t go back to a sandbox")),
+        detail: switchProblem(switching.problem, resolve),
       };
     return switching.to === "machine"
       ? {
@@ -543,7 +546,7 @@ export function computeSwitchNote(
   };
 }
 
-function switchProblem(reason: ComputeSwitchProblem["reason"], resolve: M): string {
+function switchProblem({ reason, children = [] }: ComputeSwitchProblem, resolve: M): string {
   switch (reason) {
     case "unsaved":
       return resolve(msg("Not everything in its sandbox could be saved, so it stays there."));
@@ -551,6 +554,10 @@ function switchProblem(reason: ComputeSwitchProblem["reason"], resolve: M): stri
       return resolve(msg("Its sandbox didn’t answer, so nothing could be saved."));
     case "denied":
       return resolve(msg("Its agent can do that only with full access."));
+    case "children":
+      return resolve(
+        msg`Still at work in the same files: ${{ threads: children.join(", ") }}. What they change after the switch doesn’t come along.`,
+      );
     case "other":
       return resolve(msg("It goes on in its sandbox."));
   }

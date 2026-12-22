@@ -42,13 +42,16 @@ function useSwitch({ threadRef: { environmentId, threadId }, status: { revision 
   const allowed = useAtomValue(computeEnvironment.switch.permissionAtom(environmentId));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const switchTo = async (to: ComputeSwitchInput["to"]) => {
+  const switchTo = async (
+    to: ComputeSwitchInput["to"],
+    options: Pick<ComputeSwitchInput, "withChildren"> = {},
+  ) => {
     setPending(true);
     setError(null);
     const result = await runAtomCommand(
       appAtomRegistry,
       computeEnvironment.switch,
-      { environmentId, input: { threadId, bindingRevision: revision, to } },
+      { environmentId, input: { threadId, bindingRevision: revision, to, ...options } },
       { reportFailure: false },
     );
     setPending(false);
@@ -75,6 +78,7 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
   const note = computeSwitchNote(status, machine, savedAtLabel, m);
   if (note === null) return null;
   const { switching } = status;
+  const held = switching?.problem?.reason === "children";
   return (
     <View layout={{ gap: 2 }}>
       <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -95,11 +99,13 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
         <View layout={{ flexDirection: "row", flexWrap: "wrap" }}>
           {switching?.problem ? (
             <Button
-              label={m(msg("Try again"))}
+              label={held ? m(msg("Switch anyway")) : m(msg("Try again"))}
               tone="text"
               compact
               disabled={pending}
-              onPress={() => void switchTo(switching.to)}
+              onPress={() =>
+                void switchTo(switching.to, held ? { withChildren: true } : {})
+              }
             />
           ) : null}
           <Button

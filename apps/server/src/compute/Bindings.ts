@@ -344,10 +344,11 @@ export function bindings(
   }, publicResult);
 
   const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
-    const { work, onMachine } = (yield* readBinding(store, threadId)).status;
+    const { work, onMachine, switching } = (yield* readBinding(store, threadId)).status;
     return {
       machine: yield* policy.thisMachine,
       ...(onMachine && { switched: onMachine }),
+      ...(switching?.to === "sandbox" && switching.problem && { problem: switching.problem }),
       ...(work && work.branchState !== "none" && { branch: work.branch }),
     };
   }, publicResult);

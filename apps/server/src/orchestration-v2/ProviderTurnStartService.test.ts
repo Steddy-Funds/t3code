@@ -87,6 +87,8 @@ function makeLocalCommandHarness(input: {
   readonly computeStore?: Layer.Layer<ComputeStore>;
   readonly attach?: ComputeService["Service"]["attach"];
   readonly sandboxStatus?: Partial<ComputeBindingStatus>;
+  readonly returned?: ComputeService["Service"]["returned"];
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly history?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly manualContinuation?: boolean;
@@ -1018,7 +1020,9 @@ function makeLocalCommandHarness(input: {
     Layer.provide(
       layerStub({
         ...(input.attach && { attach: input.attach }),
-        returned: () => Effect.succeed({ machine: "Workshop", branch: "t3/parser" }),
+        returned:
+          input.returned ??
+          (() => Effect.succeed({ machine: "Workshop", branch: "t3/parser" })),
         applySwitch: () => Effect.succeed(null),
         returning: () => Effect.succeed(false),
         settled: () =>
@@ -1056,7 +1060,7 @@ function makeLocalCommandHarness(input: {
         layerWorktreeLocation(
           input.worktreesDir,
           input.agentReviewNotesEnabled === undefined
-            ? {}
+            ? input.settings
             : { agentReviewNotesEnabled: input.agentReviewNotesEnabled },
         ),
         layerNoTaskFolders,
@@ -1068,6 +1072,7 @@ function makeLocalCommandHarness(input: {
               pruneWorktrees: () => Effect.void,
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,
+              currentBranch: () => Effect.succeed("main"),
             })
           : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
         DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
@@ -1604,6 +1609,43 @@ effectIt.effect.each(["admitted", "denied", "ended"] as const)(
       expect(run?.status === "preparing" && run.continuesSandbox).toBe(outcome === "ended");
       expect(run?.inSandbox).toBe(outcome === "ended" ? undefined : true);
       expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([
+  ["the commits it brought", "worktree", "t3/parser", { baseRef: "t3/parser~0" }],
+  ["the project's branch", "worktree", undefined, { baseRef: "main", startFromOrigin: true }],
+  ["no worktree", "local", "t3/parser", null],
+] as const)(
+  "a thread that left its sandbox starts from %s where new threads start in: %s",
+  ([, defaultThreadEnvMode, branch, base]) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Go on with the parser",
+        promptedTurn: true,
+        settings: { defaultThreadEnvMode, newWorktreesStartFromOrigin: true },
+        returned: () =>
+          Effect.succeed({
+            machine: "Workshop",
+            ...(branch && { branch }),
+            switched: { name: "Workshop", sinceMs: 0 },
+          }),
+      });
+      yield* harness.start;
+      const [run] = harness.projection().runs.slice(-1);
+      expect(run?.place).toBeUndefined();
+      if (base === null) {
+        expect(run?.status).not.toBe("preparing");
+        expect(harness.open).toHaveBeenCalled();
+      } else {
+        expect(run?.status).toBe("preparing");
+        expect(run?.workspacePreparation).toEqual({
+          type: "worktree",
+          startFromOrigin: false,
+          ...base,
+        });
+        expect(harness.open).not.toHaveBeenCalled();
+      }
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 

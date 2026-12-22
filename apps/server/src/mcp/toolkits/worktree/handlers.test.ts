@@ -28,6 +28,7 @@ import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as BackgroundPolicy from "../../../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../../../background/HostPowerMonitor.ts";
 import * as GitWorkflowService from "../../../git/GitWorkflowService.ts";
+import { afterSandbox } from "../../../compute/Launch.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import type * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -459,10 +460,12 @@ it.live("a thread back from a sandbox goes on from its commits and leaves the pr
       const state = git(project, "status", "--porcelain=v2", "--branch");
       const before = yield* state;
 
-      const { worktreePath } = yield* handoffFromBranch("t3/thread");
+      const { worktreePath } = yield* handoffFromBranch(afterSandbox("t3/thread"));
 
       assert.equal(yield* git(worktreePath, "rev-parse", "HEAD"), commit);
       assert.equal(yield* git(worktreePath, "status", "--porcelain"), "");
+      // As a base, the sandbox's branch would be the target of the worktree's pull request.
+      assert.notInclude(yield* git(project, "config", "--list"), "=t3/thread");
       assert.equal(yield* state, before);
       assert.equal(
         yield* fileSystem.readFileString(`${project}/README.md`),

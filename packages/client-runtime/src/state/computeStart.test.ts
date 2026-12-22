@@ -128,12 +128,20 @@ it("counts how long a sandbox is idle in whole minutes", () => {
 
 it("says that a thread works on the machine only while it does", () => {
   const onMachine = { name: "Workshop", sinceMs: 0, uncommitted: 1, withheldCount: 2 };
-  const noteOf = (status: Pick<ComputeBindingStatus, "binding">) =>
+  const noteOf = (status: Pick<ComputeBindingStatus, "binding" | "switching">) =>
     computeSwitchNote({ ...status, onMachine }, "Workshop", String, mSource);
   expect(noteOf({ binding: null })).toMatchObject({
     title: "Works on Workshop",
     detail:
       "Not in a sandbox. 1 uncommitted file is back when it returns. 2 files with credentials were not saved.",
+  });
+  const held = { reason: "children", atMs: 0, children: ["Parser tests", "Docs"] } as const;
+  const switching = { clientRequestId: "asked", requestedAtMs: 0, problem: held };
+  expect(noteOf({ binding: null, switching: { ...switching, to: "sandbox" } })).toMatchObject({
+    kind: "failed",
+    title: "The thread didn’t go back to a sandbox",
+    detail:
+      "Still at work in the same files: Parser tests, Docs. What they change after the switch doesn’t come along.",
   });
   // A sandbox that got other files leaves the saved ones for later.
   const binding = { state: "bound" } as ComputeBinding;

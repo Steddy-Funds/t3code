@@ -50,6 +50,7 @@ import type {
   ComputeStopInput,
   ComputeStopSandboxInput,
   ComputeSwitchInput,
+  ComputeSwitchProblem,
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeThreadStart,
@@ -109,6 +110,8 @@ export class ComputeService extends Context.Service<
         readonly branch?: string;
         /** Set where it switched, and can go back to what it left. */
         readonly switched?: ComputeOnMachine;
+        /** Why the way back that was asked for last did not happen. */
+        readonly problem?: ComputeSwitchProblem;
       },
       ComputeFailure
     >;
@@ -207,6 +210,10 @@ export class ComputeService extends Context.Service<
       { readonly machine: string; readonly asked: boolean } | null,
       ComputeFailure
     >;
+    /** The titles of the threads it started that are in a turn in the files it would leave. */
+    readonly childrenAtWork: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<string>, ComputeFailure>;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */

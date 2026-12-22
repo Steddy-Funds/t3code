@@ -462,6 +462,8 @@ export const McpToolUseCase = Schema.Struct({
         machine: Schema.String,
         branch: Schema.optionalKey(Schema.String),
         switched: Schema.optionalKey(Contracts.ComputeOnMachine),
+        /** The checkout is the thread's own worktree, not the project's folder. */
+        ownWorktree: Schema.optionalKey(Schema.Boolean),
       }),
     ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
@@ -1523,7 +1525,9 @@ export const buildMessages = (sample: Sample) => {
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const { returned } = testCase.setup;
-  const returnedNote = returned ? `${returnedText(returned, base.environment.cwd, false)}\n\n` : "";
+  const returnedNote = returned
+    ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ?? false)}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +

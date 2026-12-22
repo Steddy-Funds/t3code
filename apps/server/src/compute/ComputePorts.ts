@@ -89,6 +89,8 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** The titles of the threads it started that are in a turn in the same files it works in. */
+  readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,

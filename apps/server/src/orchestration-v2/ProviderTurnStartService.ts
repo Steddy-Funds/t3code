@@ -120,7 +120,7 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import { launchBinding, returnedText } from "../compute/Launch.ts";
+import { launchBinding, returnedText, returnProblemText } from "../compute/Launch.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -524,7 +524,7 @@ export const layer: Layer.Layer<
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const currentBinding = yield* launchBinding;
-    const { waitForSandbox, waitForNext } = yield* SandboxTurnStart.make;
+    const { waitForWorkspace, waitForNext } = yield* SandboxTurnStart.make;
     const compute = yield* ComputeService;
     const computeStore = yield* ComputeStore;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -1015,7 +1015,7 @@ export const layer: Layer.Layer<
       const storedSessionId = storedProviderThread?.providerSessionId;
       if (
         storedProviderThread &&
-        (yield* waitForSandbox(
+        (yield* waitForWorkspace(
           projection,
           run,
           computeBinding !== null,
@@ -2291,8 +2291,16 @@ export const layer: Layer.Layer<
           projection.thread.worktreePath !== null,
         );
       });
+      const stayedOnMachineNote = Effect.gen(function* () {
+        if (computeBinding) return "";
+        const { problem } = yield* compute.returned(threadId);
+        return problem && !SandboxTurnStart.startedSince(projection.runs, run, problem.atMs)
+          ? returnProblemText(problem)
+          : "";
+      });
       const turnContext = [
         yield* leftSandboxNote,
+        yield* stayedOnMachineNote,
         earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })

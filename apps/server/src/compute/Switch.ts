@@ -135,6 +135,27 @@ export function switches(
 ) {
   const { store, policy } = ports;
 
+  /** A turn that ends later would leave its changes where the thread no longer works. */
+  const heldBy = Effect.fn("ComputeSwitch.heldBy")(function* (
+    threadId: ThreadId,
+    { withChildren }: Pick<ComputeSwitch, "withChildren">,
+  ): Effect.fn.Return<ComputeSwitchProblem | null, ComputeFailure> {
+    const children = withChildren ? [] : yield* policy.childrenAtWork(threadId);
+    if (children.length === 0) return null;
+    return { reason: "children", children, atMs: yield* Clock.currentTimeMillis };
+  });
+
+  const fail = (threadId: ThreadId, wanted: ComputeSwitch, problem: ComputeSwitchProblem) =>
+    store.transaction(
+      Effect.gen(function* () {
+        const { row, status } = yield* readBinding(store, threadId);
+        const { switching } = status;
+        if (!row || switching?.clientRequestId !== wanted.clientRequestId) return;
+        const failed = { ...status, switching: { ...switching, problem } };
+        yield* written(yield* store.bindings.replace(failed, row.version));
+      }),
+    );
+
   const maySwitch = Effect.fn("ComputeService.maySwitch")(function* (threadId: ThreadId) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
     return (yield* policy.machines(authority)).mayAsk;
@@ -142,12 +163,13 @@ export function switches(
 
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
-    { threadId, bindingRevision, clientRequestId, to, reason }: ComputeSwitchInput,
+    { threadId, bindingRevision, clientRequestId, to, reason, withChildren }: ComputeSwitchInput,
     onwardTo?: EnvironmentId,
   ) {
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
       return yield* failure("denied", "policy");
+    const problem = to && (yield* heldBy(threadId, { withChildren }));
     const requestedAtMs = yield* Clock.currentTimeMillis;
     return yield* store.transaction(
       Effect.gen(function* () {
@@ -171,6 +193,8 @@ export function switches(
                 requestedAtMs,
                 ...(reason && { reason }),
                 ...(onwardTo && { onwardTo }),
+                ...(withChildren && { withChildren }),
+                ...(problem && { problem }),
               },
             }
           : rest;
@@ -294,6 +318,11 @@ export function switches(
       );
       return null;
     }
+    const held = yield* heldBy(threadId, wanted);
+    if (held) {
+      yield* fail(threadId, wanted, held);
+      return null;
+    }
     const reason = yield* toMachine(threadId, wanted).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not switch a thread to the machine", { threadId, error }).pipe(
@@ -302,24 +331,18 @@ export function switches(
       ),
     );
     if (!reason) return { machine: yield* policy.thisMachine, asked: wanted.reason !== undefined };
-    const atMs = yield* Clock.currentTimeMillis;
-    yield* store.transaction(
-      Effect.gen(function* () {
-        const { row, status } = yield* readBinding(store, threadId);
-        const { switching } = status;
-        if (!row || switching?.clientRequestId !== wanted.clientRequestId) return;
-        const failed = { ...status, switching: { ...switching, problem: { reason, atMs } } };
-        yield* written(yield* store.bindings.replace(failed, row.version));
-      }),
-    );
+    yield* fail(threadId, wanted, { reason, atMs: yield* Clock.currentTimeMillis });
     return null;
   }, publicResult);
 
   /** Whether the thread's next turn waits for a sandbox to come back to. */
   const returning = Effect.fn("ComputeService.returning")(function* (threadId: ThreadId) {
     const { binding, switching } = (yield* readBinding(store, threadId)).status;
-    return binding === null && switching?.to === "sandbox";
+    if (binding || switching?.to !== "sandbox" || switching.problem) return false;
+    const held = yield* heldBy(threadId, switching);
+    if (held) yield* fail(threadId, switching, held);
+    return held === null;
   }, publicResult);
 
-  return { switchTo, maySwitch, applySwitch, returning };
+  return { switchTo, maySwitch, childrenAtWork: policy.childrenAtWork, applySwitch, returning };
 }

@@ -31,9 +31,38 @@ export const switchRequestId = (asked: {
   readonly requestedAtMs: number;
 }) => `${asked.clientRequestId}:${asked.requestedAtMs}`;
 
+type Threads = Pick<ThreadManagementService["Service"], "dispatch" | "getThreadRecords">;
+
+/** Cancels what an agent left for its next turn, unless that has begun. Says whether it did. */
+const cancelNext = Effect.fn("SwitchMessage.cancelNext")(
+  function* (threads: Threads, threadId: ThreadId, isIt: (messageId: MessageId) => boolean) {
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    const run = runs.find((run) => run.status === "queued" && isIt(run.userMessageId));
+    if (!run) return false;
+    yield* threads.dispatch({
+      type: "queued-run.cancel",
+      commandId: CommandId.make(`command:switch-taken-back:${run.id}`),
+      threadId,
+      runId: run.id,
+    });
+    return true;
+  },
+  // It can have started just now. Its agent hears that the switch was taken back either way.
+  (effect, _, threadId) =>
+    Effect.catch(effect, (error) =>
+      Effect.logInfo("The message of a switch that was taken back stays", { threadId, error }).pipe(
+        Effect.as(false),
+      ),
+    ),
+);
+
+/** For an agent whose sandbox ended, which has no switch to take back. */
+export const withdrawNext = (threads: Threads, threadId: ThreadId) =>
+  cancelNext(threads, threadId, (messageId) => isNextMessage(threadId, messageId));
+
 /** A switch that a person asks for or takes back, and with it what its agent would go on with. */
 export const switchAs = Effect.fn("SwitchMessage.switchAs")(function* (
-  threads: Pick<ThreadManagementService["Service"], "dispatch" | "getThreadRecords">,
+  threads: Threads,
   service: Pick<ComputeService["Service"], "binding" | "switchTo">,
   actor: ComputeActor,
   input: ComputeSwitchInput,
@@ -47,28 +76,13 @@ export const switchAs = Effect.fn("SwitchMessage.switchAs")(function* (
   const asked = before?.switching;
   if (!asked?.byAgent || status.switching) return status;
   const { messageId } = nextMessageIds(threadId, switchRequestId(asked));
-  yield* Effect.gen(function* () {
-    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
-    const run = runs.find((run) => run.userMessageId === messageId && run.status === "queued");
-    if (!run) return;
-    yield* threads.dispatch({
-      type: "queued-run.cancel",
-      commandId: CommandId.make(`command:switch-taken-back:${run.id}`),
-      threadId,
-      runId: run.id,
-    });
-  }).pipe(
-    // It can have started just now. Its agent hears that the switch was taken back either way.
-    Effect.catch((error) =>
-      Effect.logInfo("The message of a switch that was taken back stays", { threadId, error }),
-    ),
-  );
+  yield* cancelNext(threads, threadId, (id) => id === messageId);
   return status;
 });
 
 /** The same for an agent that asks once more in a turn. */
 export const withdraw = Effect.fn("SwitchMessage.withdraw")(function* (
-  threads: Parameters<typeof switchAs>[0],
+  threads: Threads,
   service: Parameters<typeof switchAs>[1],
   actor: Extract<ComputeActor, { kind: "thread" }>,
 ) {

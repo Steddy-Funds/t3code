@@ -15,6 +15,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeGrant,
   type ComputeProcessOperation,
@@ -40,13 +41,13 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { atWorkIn, childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
-import { layerStub } from "./ComputeService.testkit.ts";
+import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
-import { refusal } from "./Refusals.ts";
+import { refusal, stoppedRefusal } from "./Refusals.ts";
 import { computeTools, type SandboxMove } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
@@ -700,7 +701,7 @@ it.effect(
           permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
-      assert.deepEqual(listed("switch_to_sandbox"), ["switched", "open", "offered"]);
+      assert.deepEqual(listed("switch_to_sandbox"), ["bound_root", "switched", "open", "offered"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
       assert.sameMembers(
@@ -752,6 +753,7 @@ it.effect(
             ask: () => Effect.die("no machine to ask for"),
             checkMove: () => Effect.succeed(check),
             projectProblem: Effect.succeed(null),
+            withdrawNext: Effect.succeed(false),
             withdraw: Effect.sync(() => {
               switching = undefined;
               queued = [];
@@ -796,6 +798,87 @@ it.effect(
     );
   },
 );
+
+it.effect("goes on from a sandbox that ended by itself, and starts nothing after a Stop", () => {
+  const status: ComputeBindingStatus = {
+    threadId: child,
+    revision: 1,
+    binding: sandboxBinding(child),
+    connection: "stopped",
+    savedAtMs: 0,
+    ended: { reason: "time" },
+    continues: true,
+  };
+  let queued: ReadonlyArray<string> = [];
+  const goOn = Effect.fnUntraced(function* (
+    current: ComputeBindingStatus,
+    own = true,
+    continuationPrompt = "first",
+  ) {
+    const service = yield* ComputeService.pipe(
+      Effect.provide(
+        layerStub({
+          binding: () => Effect.succeed(current),
+          authority: (_, { threadId }) =>
+            Effect.succeed({
+              threadId,
+              namespace: "thread",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              policyRevision: 1,
+              grants: [],
+              own,
+            }),
+        }),
+      ),
+    );
+    return yield* computeTools
+      .find(({ name }) => name === "switch_to_sandbox")!
+      .invoke(
+        service,
+        { kind: "thread", threadId: child },
+        { continuationPrompt },
+        {
+          next: (_, text) =>
+            Effect.sync(() => {
+              queued = [...queued, text];
+              return true;
+            }),
+          withdrawNext: Effect.sync(() => {
+            const had = queued.length > 0;
+            queued = [];
+            return had;
+          }),
+          withdraw: Effect.die("no switch"),
+          move: () => Effect.die("no linked machine"),
+          ask: () => Effect.die("no machine to ask for"),
+          checkMove: () => Effect.die("no first sandbox"),
+          projectProblem: Effect.die("no first sandbox"),
+        },
+      );
+  });
+  return Effect.gen(function* () {
+    const { connection: _, ended: __, ...running } = status;
+    assert.equal((yield* Effect.flip(goOn(running))).code, "invalid_request");
+    for (const [current, own] of [
+      [{ ...status, ended: { reason: "stopped" } }, true],
+      [{ ...status, ended: { reason: "gone", again: true } }, true],
+      [status, false],
+    ] as const) {
+      assert.deepInclude(yield* goOn(current, own), { switched: false });
+      assert.notInclude(stoppedRefusal(current, true, own).message, "Call switch_to_sandbox");
+    }
+    assert.deepEqual(queued, []);
+
+    assert.include(stoppedRefusal(status, true, true).message, "Call switch_to_sandbox");
+    assert.deepInclude(yield* goOn(status), {
+      continues: true,
+      savedAt: "1970-01-01T00:00:00.000Z",
+    });
+    assert.match(JSON.stringify(yield* goOn(status, true, "second")), /replaces your earlier one/);
+    assert.deepEqual(queued, ["second"]);
+  });
+});
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

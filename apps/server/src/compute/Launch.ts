@@ -111,7 +111,7 @@ export function computeInstructions(context: ComputeSessionContext) {
   return [
     "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
-    "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "If the sandbox is unavailable, do what the tool's answer says. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
     "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
@@ -233,7 +233,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     refsText(refsLeft),
     withheld,
     left,
-    "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+    "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing, and install and start again what you still need.",
   ]
     .filter(Boolean)
     .join(" ");

@@ -24,6 +24,25 @@ import {
   written,
   type Store,
 } from "../Core.ts";
+import { dimensions } from "../Placement.ts";
+
+/** Commands fail or crawl below this. The log says how often a turn starts in such a sandbox. */
+const LITTLE = { cpuMillicores: 500, memoryBytes: 2 ** 30, diskBytes: 2 ** 30 };
+
+const logLittleRoom = Effect.fn("ComputeRuns.logLittleRoom")(function* (
+  store: Store,
+  { threadId, target: { targetId } }: ComputeSessionContext["binding"],
+) {
+  const free = (yield* store.targets.get(targetId))?.value.sample?.available;
+  if (!free || !dimensions.some((key) => free[key] < LITTLE[key])) return;
+  const threads = (yield* store.bindings.forTarget(targetId)).length;
+  yield* Effect.logInfo("A turn starts in a sandbox with little room", {
+    threadId,
+    targetId,
+    free,
+    threads,
+  });
+});
 
 const startFields = Struct.keys(ComputeRunStart.fields);
 const asStart = (value: ComputeRunStart): ComputeRunStart => Struct.pick(value, startFields);
@@ -110,6 +129,7 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
       ...(denied ? { failureCode: denied } : {}),
     }),
   );
+  if (!denied) yield* logLittleRoom(store, binding);
 }, publicResult);
 
 type Progress = Partial<

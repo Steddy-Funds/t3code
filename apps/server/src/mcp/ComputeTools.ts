@@ -12,7 +12,7 @@ import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts
 import { failure, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
-import { nextMessageIds, withdraw } from "../compute/SwitchMessage.ts";
+import { nextMessageIds, withdraw, withdrawNext } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
   isBoundTool,
@@ -203,7 +203,11 @@ export const registrations = Effect.fnUntraced(function* ({
                   .binding(actor, { threadId })
                   .pipe(Effect.orElseSucceed(() => null));
                 if (status?.connection === "stopped") {
-                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                  return stoppedRefusal(
+                    status,
+                    error.code === "outcome_unknown",
+                    current.compute === "bound_root",
+                  );
                 }
               }
               if (error.code !== "denied") return refusal(name, error);
@@ -217,6 +221,7 @@ export const registrations = Effect.fnUntraced(function* ({
               checkMove: (baseRef) => checkMove(threadId, baseRef),
               projectProblem: projectProblem(threadId),
               withdraw: withdraw(threads, service, actor),
+              withdrawNext: withdrawNext(threads, threadId),
               ask: (input) => askForMachine(threads, service, actor, input),
               move: (input) =>
                 propose(current, input).pipe(

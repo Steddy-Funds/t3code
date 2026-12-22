@@ -42,7 +42,7 @@ import {
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { readEnded } from "./Ended.ts";
+import { isUnexplained, readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
@@ -255,7 +255,7 @@ export function bindings(
     const connection = place && connectionOf(target, place, now);
     const ended =
       place && connection === "stopped"
-        ? yield* readEnded(ports, threadId, place, target, status.switching?.to === "sandbox")
+        ? yield* readEnded(ports, status, place, target)
         : null;
     const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
@@ -541,8 +541,10 @@ export function bindings(
     const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
+    const unexplained = after?.binding && (yield* isUnexplained(store, after.binding.target));
     const continued = before && {
       ...from,
+      ...(unexplained && { unexplained }),
       ...(planned && { planned: true as const }),
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),

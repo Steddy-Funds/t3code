@@ -226,8 +226,15 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   gone: "has ended, and T3 can't tell why",
 };
 
-/** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */
-export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) => {
+/** Whether an agent goes on by itself after its sandbox ended. After a person's Stop it doesn't. */
+export const mayGoOn = ({ ended, continues }: ComputeBindingStatus) =>
+  continues === true && ended !== undefined && ended.reason !== "stopped" && !ended.again;
+
+/**
+ * For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. `own`
+ * is one of the user's own threads, which goes on by itself.
+ */
+export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean, own: boolean) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
   const saved =
     savedAtMs === undefined
@@ -238,14 +245,23 @@ export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) =>
   const call = cutOff
     ? "This call was cut off. Its command may have run until then and changed files."
     : "This call did nothing.";
-  const next = continues
-    ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
+  const files =
+    savedAtMs === undefined
+      ? "the commits that were brought out of it, or else from where the thread began"
+      : "what was saved";
+  const wait = continues
+    ? `Once the user writes again, this thread goes on in a new sandbox with ${files}.`
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
+  const next = !mayGoOn(status)
+    ? `Calling again won't help. ${ended?.again ? "The one before it ended the same way less than an hour ago, so don't go on by yourself. " : ""}${wait} Stop here and tell the user.`
+    : own
+      ? `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`
+      : `Calling again won't help. Stop here and tell the thread or user that gave you this task what is left to do. The next message to you goes on in another sandbox with ${files}.`;
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
+    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} ${next}`,
   };
 };

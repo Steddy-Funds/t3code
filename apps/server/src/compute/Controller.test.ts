@@ -1256,6 +1256,12 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
       yield* run(startedAtMs, startedAtMs);
       assert.equal(yield* news, "");
       assert.notProperty(yield* read, "continued");
+
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+      assert.deepEqual((yield* read).ended, { reason: "gone", again: true });
+      yield* TestClock.adjust("1 hour");
+      assert.deepEqual((yield* read).ended, { reason: "gone" });
     }).pipe(Effect.provide(layer)),
 );
 

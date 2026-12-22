@@ -691,6 +691,7 @@ const sandboxWords = (
   name: string,
   mock: unknown,
   input: unknown,
+  role: CaseSetup["role"],
 ): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
   if (typeof mock.$machineRefused === "string")
@@ -725,10 +726,10 @@ const sandboxWords = (
   }
   if (isRecord(mock.$sandboxStopped)) {
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
-    const stopped = decodeBindingStatus(status);
-    return Option.isSome(stopped)
-      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
-      : { mock };
+    const stopped = Option.getOrUndefined(decodeBindingStatus(status));
+    if (!stopped) return { mock };
+    const refused = stoppedRefusal(stopped, mock.$cutOff === true, role === "top");
+    return { mock, failed: JSON.stringify(refused) };
   }
   if (!isRecord(mock.summary)) return { mock };
   const quota = decodeComputeQuota(mock.summary.$noRoom);
@@ -2897,6 +2898,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     name,
     nextMock(sample, name, testCase.setup.mocks?.[name], input),
     input,
+    testCase.setup.role,
   );
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
@@ -3946,7 +3948,7 @@ const main = Effect.gen(function* () {
             call.resultFile === undefined
               ? Effect.succeed({
                   ...call,
-                  result: sandboxWords(call.tool, call.result, call.input).mock,
+                  result: sandboxWords(call.tool, call.result, call.input, testCase.setup.role).mock,
                 })
               : fs
                   .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))

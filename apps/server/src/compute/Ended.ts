@@ -1,15 +1,24 @@
-import type { ComputeBindingStatus, ComputeSandboxTarget, ThreadId } from "@t3tools/contracts";
+import type { ComputeBindingStatus, ComputeSandboxTarget } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { goesOn } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
-import { madeByThread, sameTarget } from "./Core.ts";
+import { madeByThread, sameTarget, type Store } from "./Core.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
 /** How late the last answer of a sandbox can be that then ran to its end. */
 const answersWithin = 3 * 60_000;
+/** A provider that keeps losing sandboxes would use up the starts of a thread nobody watches. */
+const AGAIN_WITHIN_MS = 60 * 60_000;
+
+type Bound = NonNullable<ComputeBindingStatus["binding"]>["target"];
+
+const receiptsOf = (store: Store, bound: Bound) =>
+  Effect.map(store.operations.ofTarget(bound.targetId), (rows) =>
+    rows.flatMap(({ value }) => (value.target && sameTarget(value.target, bound) ? [value] : [])),
+  );
 
 const reasonOf = (
   receipts: ReadonlyArray<ComputeReceipt>,
@@ -26,21 +35,32 @@ const reasonOf = (
     : { reason: "gone" };
 };
 
+/** Whether T3 can't tell why a sandbox ended. */
+export const isUnexplained = Effect.fn("ComputeController.isUnexplained")(function* (
+  store: Store,
+  bound: Bound,
+) {
+  const target = (yield* store.targets.get(bound.targetId))?.value;
+  const now = yield* Clock.currentTimeMillis;
+  return reasonOf(yield* receiptsOf(store, bound), target, now).reason === "gone";
+});
+
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
-  threadId: ThreadId,
-  bound: NonNullable<ComputeBindingStatus["binding"]>["target"],
+  { threadId, continued, switching }: ComputeBindingStatus,
+  bound: Bound,
   target: ComputeSandboxTarget | undefined,
-  /** A person asked for the next one. */
-  asked: boolean,
 ) {
   const { store } = ports;
   const now = yield* Clock.currentTimeMillis;
-  const receipts = (yield* store.operations.ofTarget(bound.targetId)).flatMap(({ value }) =>
-    value.target && sameTarget(value.target, bound) ? [value] : [],
-  );
-  const ended = reasonOf(receipts, target, now);
+  const receipts = yield* receiptsOf(store, bound);
+  const end = reasonOf(receipts, target, now);
+  const again =
+    end.reason === "gone" && continued?.unexplained && now - continued.atMs < AGAIN_WITHIN_MS;
+  const ended = { ...end, ...(again && { again }) };
+  // A person asked for the next one.
+  const asked = switching?.to === "sandbox";
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
   const next = asked || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;

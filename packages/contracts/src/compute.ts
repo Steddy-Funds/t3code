@@ -584,6 +584,8 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** The old one was `gone`: T3 can't tell why it ended. */
+  unexplained: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /** What a thread that worked on the machine has in its new sandbox. */
@@ -751,6 +753,8 @@ export const ComputeBindingStatus = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
       atMs: Schema.optionalKey(NonNegativeInt),
+      /** `gone`, less than an hour after another. Only a person's message makes the next one then. */
+      again: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */

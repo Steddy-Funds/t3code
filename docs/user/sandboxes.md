@@ -59,6 +59,8 @@ A sandbox has a time limit. T3 Code also stops one when nobody has used it for 6
 
 If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or what's in the way of a new one. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, choose **Start again** above the message box, and your next message does the same. Or choose [another sandbox or your machine](#move-or-go-back).
 
+If the sandbox ends while the agent works, the agent in one of your own threads with full access goes on by itself, wherever your next message would. It hears when the files were last saved, ends its turn, and continues in a new sandbox. Until that starts you can cancel its message. It stops and tells you instead if someone stopped the sandbox, or if two sandboxes in a row were lost within an hour and T3 Code can't tell why. A subagent tells the thread that gave it the task.
+
 ## Move a thread into a sandbox
 
 1. Open **Sandbox…** from the thread's menu or the command palette.

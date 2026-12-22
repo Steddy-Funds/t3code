@@ -2223,6 +2223,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
+    removeThreadRecord: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:remove-thread-record",
+      tag: WS_METHODS.serverRemoveThreadRecord,
+    }),
     checkOtlpEndpoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-otlp-endpoint",
       tag: WS_METHODS.serverCheckOtlpEndpoint,

@@ -3,11 +3,17 @@ import {
   type EnvironmentId,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { requestConfirmDialog } from "../../confirmDialog";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
+import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { SettingsRow } from "./settingsLayout";
@@ -120,6 +126,85 @@ function ThreadRecordForm({ environmentId }: { readonly environmentId: Environme
           </div>
         }
       />
+      <RemoveThreadRecord environmentId={environmentId} />
     </>
+  );
+}
+
+type Removal = "idle" | "removing" | "removed" | "failed";
+
+function RemoveThreadRecord({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const canRemove = useAtomValue(
+    serverEnvironment.removeThreadRecord.permissionAtom(environmentId),
+  );
+  const removeThreadRecord = useAtomCommand(serverEnvironment.removeThreadRecord);
+  const [link, setLink] = useState("");
+  const [removal, setRemoval] = useState<Removal>("idle");
+  const parsed = parseThreadLinkHref(link.trim());
+  const threadId =
+    parsed === null
+      ? undefined
+      : threadLinkCandidates(parsed, environmentId).find(
+          (candidate) => candidate.environmentId === environmentId,
+        )?.threadId;
+
+  const remove = async () => {
+    if (threadId === undefined) return;
+    const confirmed = await requestConfirmDialog(
+      gt`Remove everything kept for this thread? Its record, notes and all earlier versions are deleted from this machine and Cloudflare, and cannot be brought back. A new record starts from now.`,
+      { variant: "destructive" },
+    );
+    if (confirmed !== true) return;
+    setRemoval("removing");
+    const result = await removeThreadRecord({ environmentId, input: { threadId } });
+    if (result._tag === "Success") setLink("");
+    setRemoval(result._tag === "Success" ? "removed" : "failed");
+  };
+
+  return (
+    <SettingsRow
+      serverScoped
+      title={gt`Remove a thread's record`}
+      description={gt`Agents can read earlier versions of a record. If something private got into one, paste the thread's link to delete its record and history for good.`}
+      status={
+        removal === "failed" ? (
+          <span role="alert" className="text-destructive">
+            {gt`Could not remove the record. Check that the thread has one and that Cloudflare is still connected, then try again.`}
+          </span>
+        ) : removal === "removed" ? (
+          <span role="status">{gt`Record removed.`}</span>
+        ) : link.trim() !== "" && threadId === undefined ? (
+          gt`Paste the link of a thread on this machine.`
+        ) : undefined
+      }
+      control={
+        <div className="flex w-full min-w-0 items-start gap-1.5 sm:w-72">
+          <div className="min-w-0 flex-1">
+            <Input
+              nativeInput
+              size="sm"
+              aria-label={gt`Thread link`}
+              placeholder={gt`Thread link`}
+              autoComplete="off"
+              spellCheck={false}
+              value={link}
+              onChange={(event) => {
+                setLink(event.currentTarget.value);
+                setRemoval("idle");
+              }}
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="destructive-outline"
+            disabled={!canRemove || threadId === undefined || removal === "removing"}
+            onClick={() => void remove()}
+          >
+            {removal === "removing" ? gt`Removing…` : gt`Remove`}
+          </Button>
+        </div>
+      }
+    />
   );
 }

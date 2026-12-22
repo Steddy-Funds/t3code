@@ -20,6 +20,8 @@ export const ThreadArtifact = Schema.Struct({
   revision: Schema.Int,
   writtenRevision: Schema.Int,
   savedRevision: Schema.Int,
+  /** The commit this database last wrote. The folder on another one holds something else. */
+  writtenCommit: Schema.NullOr(Schema.String),
   /** The commit Cloudflare is known to hold. Another one there means a newer copy. */
   savedCommit: Schema.NullOr(Schema.String),
   saveError: Schema.NullOr(Schema.String),
@@ -40,6 +42,29 @@ const StoredArtifact = Schema.Struct({
 
 export const ThreadArtifactNote = Schema.Struct({ name: Schema.String, text: Schema.String });
 export type ThreadArtifactNote = typeof ThreadArtifactNote.Type;
+
+/**
+ * One change, stored with it. Versions are only ever added; one leaves this table once Cloudflare
+ * holds it, and stays for good without Cloudflare.
+ */
+export const ThreadArtifactVersion = Schema.Struct({
+  id: Schema.Int,
+  revision: Schema.Int,
+  /** The note it changed, or null for the record. */
+  note: Schema.NullOr(Schema.String),
+  /** The note's text or the record's JSON, or null for a deleted note. */
+  content: Schema.NullOr(Schema.String),
+  summary: Schema.String,
+  at: Schema.String,
+});
+export type ThreadArtifactVersion = typeof ThreadArtifactVersion.Type;
+
+export interface ThreadArtifactSnapshot {
+  readonly artifact: ThreadArtifact;
+  readonly notes: ReadonlyArray<ThreadArtifactNote>;
+  /** Versions the folder has not committed yet, oldest first. */
+  readonly versions: ReadonlyArray<ThreadArtifactVersion>;
+}
 
 const StoredListing = Schema.Struct({
   threadId: ThreadId,
@@ -81,7 +106,8 @@ export class ThreadArtifacts extends Context.Service<
       readonly threadId: ThreadId;
       readonly activity: number;
       readonly record: ThreadRecord | null;
-      readonly changed: boolean;
+      /** What a reader sees changed. Null stores progress only, with no new version. */
+      readonly change: string | null;
       /** When to go on even without new activity: the rest of a long history, or a retry. */
       readonly dueAt: number | null;
       readonly failed?: boolean;
@@ -99,10 +125,24 @@ export class ThreadArtifacts extends Context.Service<
     readonly unsaved: (
       now: number,
     ) => Effect.Effect<ReadonlyArray<ThreadArtifact>, ThreadArtifactsError>;
-    readonly written: (
+    /** One consistent view of the artifact with what its folder still has to commit. */
+    readonly snapshot: (
       threadId: ThreadId,
-      revision: number,
-    ) => Effect.Effect<void, ThreadArtifactsError>;
+    ) => Effect.Effect<Option.Option<ThreadArtifactSnapshot>, ThreadArtifactsError>;
+    readonly written: (input: {
+      readonly threadId: ThreadId;
+      readonly revision: number;
+      readonly commit: string;
+      readonly throughVersion: number;
+    }) => Effect.Effect<void, ThreadArtifactsError>;
+    /** The folder is gone: commit every version still here again, and join what Cloudflare has. */
+    readonly rebuild: (threadId: ThreadId) => Effect.Effect<void, ThreadArtifactsError>;
+    /** Forgets everything stored for the thread and starts over from `record`. */
+    readonly startOver: (input: {
+      readonly threadId: ThreadId;
+      readonly record: ThreadRecord;
+      readonly now: string;
+    }) => Effect.Effect<void, ThreadArtifactsError>;
     readonly writeFailed: (
       threadId: ThreadId,
       retryAt: number,
@@ -169,6 +209,7 @@ const make = Effect.gen(function* () {
       revision INTEGER NOT NULL DEFAULT 0,
       written_revision INTEGER NOT NULL DEFAULT 0,
       saved_revision INTEGER NOT NULL DEFAULT 0,
+      written_commit TEXT,
       saved_commit TEXT,
       save_error TEXT,
       save_retry_at INTEGER,
@@ -190,10 +231,27 @@ const make = Effect.gen(function* () {
     )
   `;
 
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS thread_artifact_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      thread_id TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      note TEXT,
+      content TEXT,
+      summary TEXT NOT NULL,
+      at TEXT NOT NULL,
+      committed INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS thread_artifact_versions_by_thread
+    ON thread_artifact_versions (thread_id, id)
+  `;
+
   const columns = sql.literal(`
     thread_id AS "threadId", record_json AS "record", revision AS "revision",
     written_revision AS "writtenRevision", saved_revision AS "savedRevision",
-    saved_commit AS "savedCommit", save_error AS "saveError", failures AS "failures", activity AS "activity", due_at AS "dueAt",
+    written_commit AS "writtenCommit", saved_commit AS "savedCommit", save_error AS "saveError", failures AS "failures", activity AS "activity", due_at AS "dueAt",
     updated_at AS "updatedAt"
   `);
   const find = SqlSchema.findOneOption({
@@ -208,6 +266,26 @@ const make = Effect.gen(function* () {
     execute: (threadId) =>
       sql`SELECT name, text FROM thread_artifact_notes WHERE thread_id = ${threadId} ORDER BY name`,
   });
+  const findVersions = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: ThreadArtifactVersion,
+    execute: (threadId) => sql`
+      SELECT id, revision, note, content, summary, at FROM thread_artifact_versions
+      WHERE thread_id = ${threadId} AND committed = 0 ORDER BY id
+    `,
+  });
+  /** Call it inside the transaction that made the change, after its revision went up. */
+  const addVersion = (input: {
+    readonly threadId: ThreadId;
+    readonly note: string | null;
+    readonly content: string | null;
+    readonly summary: string;
+    readonly now: string;
+  }) => sql`
+    INSERT INTO thread_artifact_versions (thread_id, revision, note, content, summary, at)
+    SELECT thread_id, revision, ${input.note}, ${input.content}, ${input.summary}, ${input.now}
+    FROM thread_artifacts WHERE thread_id = ${input.threadId}
+  `;
   const findDue = SqlSchema.findOneOption({
     Request: Schema.Int,
     Result: StoredArtifact,
@@ -306,21 +384,33 @@ const make = Effect.gen(function* () {
     finish: Effect.fn("ThreadArtifacts.finish")(
       function* (input) {
         const record = input.record === null ? null : yield* encodeRecord(input.record);
+        const changed = input.change === null ? 0 : 1;
         yield* sql`
-        UPDATE thread_artifacts
-        SET record_json = ${record},
-          failures = ${input.failed === true ? sql`failures + 1` : sql`0`},
-          revision = revision + ${input.changed ? 1 : 0},
-          updated_at = CASE WHEN ${input.changed ? 1 : 0} = 1 THEN ${input.now} ELSE updated_at END,
-          due_at = CASE WHEN activity = ${input.activity} THEN ${input.dueAt}
-            ELSE MIN(due_at, COALESCE(${input.dueAt}, due_at)) END
-        WHERE thread_id = ${input.threadId}
-      `;
+          UPDATE thread_artifacts
+          SET record_json = ${record},
+            failures = ${input.failed === true ? sql`failures + 1` : sql`0`},
+            revision = revision + ${changed},
+            updated_at = CASE WHEN ${changed} = 1 THEN ${input.now} ELSE updated_at END,
+            due_at = CASE WHEN activity = ${input.activity} THEN ${input.dueAt}
+              ELSE MIN(due_at, COALESCE(${input.dueAt}, due_at)) END
+          WHERE thread_id = ${input.threadId}
+        `;
+        if (input.change === null) return;
+        yield* addVersion({
+          threadId: input.threadId,
+          note: null,
+          content: record,
+          summary: input.change,
+          now: input.now,
+        });
       },
+      sql.withTransaction,
       Effect.mapError(toError("ThreadArtifacts.finish")),
     ),
     setNote: Effect.fn("ThreadArtifacts.setNote")(
       function* ({ threadId, name, text, now }) {
+        const current = (yield* findNotes(threadId)).find((note) => note.name === name);
+        if ((current?.text ?? "") === text) return;
         yield* sql`
           INSERT INTO thread_artifacts (thread_id, created_at, updated_at)
           VALUES (${threadId}, ${now}, ${now})
@@ -339,9 +429,55 @@ const make = Effect.gen(function* () {
               ON CONFLICT (thread_id, name)
               DO UPDATE SET text = excluded.text, revision = excluded.revision
             `;
+        const did = text === "" ? "deleted" : current === undefined ? "added" : "changed";
+        yield* addVersion({
+          threadId,
+          note: name,
+          content: text === "" ? null : text,
+          summary: `note ${name} ${did}`,
+          now,
+        });
       },
       sql.withTransaction,
       Effect.mapError(toError("ThreadArtifacts.setNote")),
+    ),
+    snapshot: Effect.fn("ThreadArtifacts.snapshot")(
+      function* (threadId) {
+        const row = yield* find(threadId);
+        if (Option.isNone(row)) return Option.none();
+        return Option.some({
+          artifact: yield* decodeArtifact(row.value),
+          notes: yield* findNotes(threadId),
+          versions: yield* findVersions(threadId),
+        });
+      },
+      sql.withTransaction,
+      Effect.mapError(toError("ThreadArtifacts.snapshot")),
+    ),
+    rebuild: Effect.fn("ThreadArtifacts.rebuild")(
+      function* (threadId) {
+        yield* sql`UPDATE thread_artifact_versions SET committed = 0 WHERE thread_id = ${threadId}`;
+        yield* sql`
+          UPDATE thread_artifacts
+          SET written_revision = -1, saved_revision = -1, write_retry_at = NULL, save_retry_at = NULL
+          WHERE thread_id = ${threadId}
+        `;
+      },
+      sql.withTransaction,
+      Effect.mapError(toError("ThreadArtifacts.rebuild")),
+    ),
+    startOver: Effect.fn("ThreadArtifacts.startOver")(
+      function* ({ threadId, record, now }) {
+        yield* sql`DELETE FROM thread_artifact_versions WHERE thread_id = ${threadId}`;
+        yield* sql`DELETE FROM thread_artifact_notes WHERE thread_id = ${threadId}`;
+        yield* sql`DELETE FROM thread_artifacts WHERE thread_id = ${threadId}`;
+        yield* sql`
+          INSERT INTO thread_artifacts (thread_id, record_json, created_at, updated_at)
+          VALUES (${threadId}, ${yield* encodeRecord(record)}, ${now}, ${now})
+        `;
+      },
+      sql.withTransaction,
+      Effect.mapError(toError("ThreadArtifacts.startOver")),
     ),
     unwritten: Effect.fn("ThreadArtifacts.unwritten")(
       function* (now) {
@@ -356,12 +492,18 @@ const make = Effect.gen(function* () {
       Effect.mapError(toError("ThreadArtifacts.unsaved")),
     ),
     written: Effect.fn("ThreadArtifacts.written")(
-      function* (threadId, revision) {
+      function* ({ threadId, revision, commit, throughVersion }) {
         yield* sql`
-          UPDATE thread_artifacts SET written_revision = ${revision}, write_retry_at = NULL
+          UPDATE thread_artifacts SET written_revision = ${revision}, written_commit = ${commit},
+            write_retry_at = NULL
           WHERE thread_id = ${threadId}
         `;
+        yield* sql`
+          UPDATE thread_artifact_versions SET committed = 1
+          WHERE thread_id = ${threadId} AND id <= ${throughVersion}
+        `;
       },
+      sql.withTransaction,
       Effect.mapError(toError("ThreadArtifacts.written")),
     ),
     writeFailed: Effect.fn("ThreadArtifacts.writeFailed")(
@@ -380,7 +522,11 @@ const make = Effect.gen(function* () {
             save_retry_at = NULL
           WHERE thread_id = ${threadId}
         `;
+        yield* sql`
+          DELETE FROM thread_artifact_versions WHERE thread_id = ${threadId} AND committed = 1
+        `;
       },
+      sql.withTransaction,
       Effect.mapError(toError("ThreadArtifacts.saved")),
     ),
     saveFailed: Effect.fn("ThreadArtifacts.saveFailed")(
@@ -406,7 +552,7 @@ const make = Effect.gen(function* () {
           UPDATE thread_artifacts
           SET record_json = COALESCE(${record}, record_json),
             revision = MAX(revision, ${input.revision}) + 1,
-            written_revision = 0, saved_revision = 0, saved_commit = ${input.commit},
+            written_revision = -1, saved_revision = -1, saved_commit = ${input.commit},
             save_error = NULL, save_retry_at = NULL,
             activity = activity + 1, due_at = ${input.dueAt}, updated_at = ${input.now}
           WHERE thread_id = ${input.threadId}

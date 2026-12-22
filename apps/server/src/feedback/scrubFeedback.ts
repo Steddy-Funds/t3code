@@ -137,7 +137,7 @@ const SECRET_KEY_PREFIX = /\b[spr]k_test_[A-Za-z0-9]{8,}/gu;
 // As long as an AWS secret access key, which may hold slashes.
 const AWS_SECRET = /(?<![A-Za-z0-9/+=])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/gu;
 // Nothing a person wrote, and long enough to make the patterns below slow.
-const UNBROKEN = /\S{2000,}/gu;
+const UNBROKEN = /[!-~]{2000,}/gu;
 const ASSIGNED_SECRET =
   /(?:password|passwd|passphrase|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)["']?\s*[:=]\s*(?:"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{6,})/giu;
 const COMMIT_OR_UUID = /^(?:[0-9a-f]{40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu;

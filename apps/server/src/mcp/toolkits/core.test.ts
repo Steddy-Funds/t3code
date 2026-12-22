@@ -1179,7 +1179,12 @@ it.effect(
         text: "Tabs [redacted]",
         cloudflare: "off",
       });
+      const later = yield* call("t3_record_history", { note: "design" }, child, true);
+      expect(declaredFailure(later)).toMatchObject({ code: "invalid_request" });
       const denied = { code: "capability_denied" };
+      expect(
+        declaredFailure(yield* call("t3_record_history", { threadId: other }, child, true)),
+      ).toMatchObject(denied);
       expect(
         declaredFailure(yield* call("t3_record_read", { threadId: other }, child, true)),
       ).toMatchObject(denied);

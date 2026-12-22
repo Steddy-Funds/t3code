@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Stands in for deleting the remote repository.
+import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -177,6 +179,10 @@ const outside = (
         write(modelSelection, messages),
     } as TextGeneration.TextGeneration["Service"]),
     Layer.succeed(CloudflareArtifacts.CloudflareArtifacts, {
+      remove: () =>
+        remote === undefined
+          ? Effect.void
+          : Effect.sync(() => NodeFS.rmSync(`${remote}/refs/heads/main`, { force: true })),
       connected: Effect.succeed(remote !== undefined),
       remote: () =>
         Effect.succeed(
@@ -184,6 +190,16 @@ const outside = (
         ),
     }),
   );
+
+const workerWith = (...input: Parameters<typeof outside>) =>
+  ThreadRecordWorker.layer.pipe(Layer.provide(outside(...input)));
+
+/** Answers with one ask per message, so a record shows what was read. */
+const echo = (seen: Array<string>) => (_: ModelSelection, messages: string) =>
+  Effect.sync(() => {
+    seen.push(messages);
+    return { ...NO_CHANGES, asks: [ask({ summary: messages.split("\n")[1] ?? "" })] };
+  });
 
 const threadDriver = Effect.fnUntraced(function* () {
   const sink = yield* EventSink.EventSinkV2;
@@ -235,9 +251,9 @@ it.effect("falls back between writers and misses nothing that arrives while one 
     const asked: Array<string> = [];
     const seen: Array<string> = [];
     let meanwhile: Effect.Effect<void> = Effect.void;
-    const worker = yield* ThreadRecordWorker.make.pipe(
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
       Effect.provide(
-        outside((selection, messages) => {
+        workerWith((selection, messages) => {
           asked.push(selection.model);
           if (asked.length === 1) {
             return Effect.fail(
@@ -286,9 +302,9 @@ it.effect("reads turns whole and in order, around a changing queue", () =>
     yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
     const thread = yield* threadDriver();
     const seen: Array<string> = [];
-    const worker = yield* ThreadRecordWorker.make.pipe(
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
       Effect.provide(
-        outside((_, messages) =>
+        workerWith((_, messages) =>
           Effect.sync(() => {
             seen.push(messages);
             return { ...NO_CHANGES, asks: [ask({ summary: `Ask ${seen.length}` })] };
@@ -340,91 +356,210 @@ it.effect("reads turns whole and in order, around a changing queue", () =>
   }).pipe(Effect.provide(testLayer())),
 );
 
-it.effect.each([
-  { name: "the folder kept", folderGone: false },
-  { name: "the folder gone", folderGone: true },
-])("takes a newer record back after a database restore, with $name", ({ folderGone }) =>
+it.effect(
+  "starts no record for an import, and reads late answers without quoting the question",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const thread = yield* threadDriver();
+      const seen: Array<string> = [];
+      const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+        Effect.provide(workerWith(echo(seen))),
+      );
+      const update = Effect.gen(function* () {
+        yield* TestClock.adjust("301 seconds");
+        yield* worker.updateNext();
+      });
+      for (const [minute, text] of [
+        [1, "Imported ask"],
+        [2, "Another imported ask"],
+      ] as const) {
+        yield* worker.observe(
+          yield* thread.says(0, minute, text, { runId: null, creationSource: "server" }),
+        );
+      }
+      assert.isTrue(Option.isNone(yield* artifacts.get(threadId)));
+
+      yield* thread.run(1, 5, "running");
+      yield* worker.observe(yield* thread.says(1, 5, "Go on from there"));
+      yield* worker.observe(yield* thread.run(1, 5, "completed", { completedAt: at(6) }));
+      yield* update;
+      assert.include(seen[0], "user, 2026-11-12T10:01\nImported ask");
+
+      // Turn 2 is held in the queue while turn 3 runs and ends.
+      yield* thread.run(2, 7, "queued");
+      yield* thread.says(2, 7, "Held back");
+      yield* thread.run(3, 8, "running");
+      yield* thread.says(3, 8, "Ran first");
+      yield* worker.observe(yield* thread.run(3, 8, "completed", { completedAt: at(9) }));
+      yield* update;
+      assert.include(seen[1], "Ran first");
+      assert.notInclude(seen[1], "Held back");
+      yield* thread.run(2, 7, "completed", { ordinal: 4, completedAt: at(12) });
+      yield* worker.observe(
+        yield* thread.says(3, 13, "Drop the owner tabs? No, keep them", {
+          id: MessageId.make("async-answer:request-1"),
+          creationSource: "server",
+        }),
+      );
+      yield* update;
+      assert.include(seen[2], "Held back");
+      assert.include(seen[2], "user answered, 2026-11-12T10:13\nQ: Drop the owner tabs?");
+      assert.lengthOf(seen, 3);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("keeps every version, also those between two writes and after losing the folder", () =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
-    const sql = yield* SqlClient.SqlClient;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const processes = yield* ProcessRunner.ProcessRunner;
     const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
     const folder = yield* ArtifactFolder.ArtifactFolder;
-    const thread = yield* threadDriver();
-    const directory = yield* fileSystem.makeTempDirectoryScoped();
-    const remote = path.join(directory, "remote.git");
-    const git = (...args: ReadonlyArray<string>) =>
-      processes
-        .run({ command: "git", args, cwd: directory })
-        .pipe(Effect.map(({ stdout }) => stdout.trim()));
-    yield* git("init", "--bare", "-b", "main", remote);
-    const seen: Array<string> = [];
-    const worker = yield* ThreadRecordWorker.make.pipe(
-      Effect.provide(
-        outside(
-          (_, messages) =>
-            Effect.sync(() => {
-              seen.push(messages);
-              return { ...NO_CHANGES, asks: [ask({ summary: messages.split("\n")[1] ?? "" })] };
-            }),
-          remote,
-        ),
-      ),
+    yield* threadDriver();
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(workerWith(echo([]))),
     );
-    const turn = Effect.fnUntraced(function* (ordinal: number, minute: number, text: string) {
-      yield* thread.run(ordinal, minute, "running");
-      yield* worker.observe(yield* thread.says(ordinal, minute, text));
-      yield* worker.observe(
-        yield* thread.run(ordinal, minute, "completed", { completedAt: at(minute + 1) }),
+    const note = (name: string, text: string) =>
+      artifacts.setNote({ threadId, name, text, now: "2026-11-12T10:00:00.000Z" });
+    yield* note("design", "Tabs");
+    yield* note("design", "Tabs, no sidebar");
+    yield* note("design", "Tabs, no sidebar");
+    yield* note("design", "");
+    const all = { threadId, note: undefined, offset: 0, limit: 50 };
+    const readBack = Effect.gen(function* () {
+      const changes = yield* folder.history({ ...all, note: "design" });
+      assert.deepEqual(
+        changes.map(({ summary }) => summary),
+        ["note design deleted", "note design changed", "note design added"],
       );
-      yield* TestClock.adjust("61 seconds");
-      yield* worker.updateNext();
+      const texts = yield* Effect.forEach(changes, ({ version }) =>
+        folder.readVersion({ threadId, note: "design", version }),
+      );
+      assert.deepEqual(texts.map(Option.getOrNull), [null, "Tabs, no sidebar", "Tabs"]);
+      assert.isTrue(
+        Option.isNone(yield* folder.readVersion({ threadId, note: "design", version: "--help" })),
+      );
     });
-    const now = "2026-11-12T10:00:00.000Z";
-    const long = " and a reason that is long enough to be worth a record".repeat(10);
+    yield* worker.saveChanged();
+    yield* readBack;
 
-    yield* turn(1, 1, `Owner tabs${long}`);
+    yield* fileSystem.remove(path.dirname(yield* folder.recordPath(threadId)), { recursive: true });
+    yield* note("later", "Still here");
     yield* worker.saveChanged();
-    yield* sql`CREATE TABLE artifacts_backup AS SELECT * FROM thread_artifacts`;
-    yield* artifacts.setNote({ threadId, name: "design", text: "Tabs, no sidebar", now });
-    yield* turn(2, 3, `Next release${long}`);
-    yield* worker.saveChanged();
-    yield* turn(3, 5, `Keep it blue${long}`);
-    yield* worker.saveChanged();
-    assert.equal(yield* git("-C", remote, "rev-list", "--count", "main"), "3");
-
-    // The backup knows the first turn only, and the thread goes on from there.
-    yield* sql`DELETE FROM thread_artifacts`;
-    yield* sql`DELETE FROM thread_artifact_notes`;
-    yield* sql`INSERT INTO thread_artifacts SELECT * FROM artifacts_backup`;
-    yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id IN ('run-2', 'run-3')`;
-    yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE run_id IN ('run-2', 'run-3')`;
-    if (folderGone) {
-      yield* fileSystem.remove(path.dirname(yield* folder.recordPath(threadId)), {
-        recursive: true,
-      });
-    }
-    yield* artifacts.setNote({ threadId, name: "after", text: "Written since", now });
-    yield* turn(2, 20, `After the restore${long}`);
-    yield* worker.saveChanged();
-    yield* worker.updateNext();
-    yield* worker.saveChanged();
-
-    const restored = Option.getOrThrow(yield* artifacts.get(threadId));
-    assert.deepEqual(
-      restored.record?.asks.map(({ summary }) => summary.slice(0, 12)),
-      ["Owner tabs a", "Next release", "Keep it blue", "After the re"],
-    );
-    assert.deepEqual(
-      (yield* artifacts.notes(threadId)).map(({ name }) => name),
-      ["after", "design"],
-    );
-    assert.equal(restored.savedRevision, restored.revision);
-    const saved = yield* git("-C", remote, "show", "main:RECORD.md");
-    for (const text of ["Keep it blue", "After the restore"]) assert.include(saved, text);
-    assert.include(yield* git("-C", remote, "log", "--format=%s"), "Record revision");
-    assert.isAtLeast(Number(yield* git("-C", remote, "rev-list", "--count", "main")), 4);
+    yield* readBack;
+    assert.equal((yield* folder.history(all))[0]?.summary, "note later added");
   }).pipe(Effect.provide(testLayer())),
+);
+
+type RestoreCase = {
+  readonly name: string;
+  readonly folderGone?: boolean;
+  readonly beforeCloudflare?: boolean;
+  readonly interrupted?: boolean;
+};
+const restoreCases: ReadonlyArray<RestoreCase> = [
+  { name: "the folder kept" },
+  { name: "the folder gone", folderGone: true },
+  { name: "a backup from before Cloudflare was connected", beforeCloudflare: true },
+  { name: "the server stopping halfway through taking it back", interrupted: true },
+];
+
+it.effect.each(restoreCases)(
+  "takes a newer record back after a database restore, with $name",
+  ({ folderGone, beforeCloudflare, interrupted }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+      const sql = yield* SqlClient.SqlClient;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const processes = yield* ProcessRunner.ProcessRunner;
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const folder = yield* ArtifactFolder.ArtifactFolder;
+      const thread = yield* threadDriver();
+      const directory = yield* fileSystem.makeTempDirectoryScoped();
+      const remote = path.join(directory, "remote.git");
+      const git = (...args: ReadonlyArray<string>) =>
+        processes
+          .run({ command: "git", args, cwd: directory })
+          .pipe(Effect.map(({ stdout }) => stdout.trim()));
+      yield* git("init", "--bare", "-b", "main", remote);
+      const seen: Array<string> = [];
+      const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+        Effect.provide(workerWith(echo(seen), remote)),
+      );
+      const turn = Effect.fnUntraced(function* (ordinal: number, minute: number, text: string) {
+        yield* thread.run(ordinal, minute, "running");
+        yield* worker.observe(yield* thread.says(ordinal, minute, text));
+        yield* worker.observe(
+          yield* thread.run(ordinal, minute, "completed", { completedAt: at(minute + 1) }),
+        );
+        yield* TestClock.adjust("61 seconds");
+        yield* worker.updateNext();
+      });
+      const now = "2026-11-12T10:00:00.000Z";
+      const long = " and a reason that is long enough to be worth a record".repeat(10);
+
+      yield* turn(1, 1, `Owner tabs${long}`);
+      yield* worker.saveChanged();
+      yield* sql`CREATE TABLE artifacts_backup AS SELECT * FROM thread_artifacts`;
+      if (beforeCloudflare === true) {
+        yield* sql`UPDATE artifacts_backup SET saved_revision = 0, saved_commit = NULL`;
+      }
+      yield* artifacts.setNote({ threadId, name: "design", text: "Tabs, no sidebar", now });
+      yield* turn(2, 3, `Next release${long}`);
+      yield* worker.saveChanged();
+      yield* turn(3, 5, `Keep it blue${long}`);
+      yield* worker.saveChanged();
+      const history = yield* git("-C", remote, "rev-list", "main");
+
+      // The backup knows the first turn only, and the thread goes on from there.
+      yield* sql`DELETE FROM thread_artifacts`;
+      yield* sql`DELETE FROM thread_artifact_notes`;
+      yield* sql`DELETE FROM thread_artifact_versions`;
+      yield* sql`INSERT INTO thread_artifacts SELECT * FROM artifacts_backup`;
+      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id IN ('run-2', 'run-3')`;
+      yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE run_id IN ('run-2', 'run-3')`;
+      if (folderGone === true) {
+        yield* fileSystem.remove(path.dirname(yield* folder.recordPath(threadId)), {
+          recursive: true,
+        });
+      }
+      if (interrupted === true) {
+        const row = Option.getOrThrow(yield* artifacts.get(threadId));
+        const taken = yield* folder.push(row, { url: remote, token: "push-token" });
+        assert.equal(taken._tag, "Newer", "and nothing stored it");
+      }
+      if (beforeCloudflare === true) yield* worker.saveChanged();
+      yield* artifacts.setNote({ threadId, name: "after", text: "Written since", now });
+      yield* turn(2, 20, `After the restore${long}`);
+      yield* worker.saveChanged();
+      yield* worker.updateNext();
+      yield* worker.saveChanged();
+
+      const restored = Option.getOrThrow(yield* artifacts.get(threadId));
+      assert.deepEqual(
+        restored.record?.asks.map(({ summary }) => summary.slice(0, 12)),
+        ["Owner tabs a", "Next release", "Keep it blue", "After the re"],
+      );
+      assert.deepEqual(
+        (yield* artifacts.notes(threadId)).map(({ name }) => name),
+        ["after", "design"],
+      );
+      assert.equal(restored.savedRevision, restored.revision);
+      const saved = yield* git("-C", remote, "show", "main:RECORD.md");
+      for (const text of ["Keep it blue", "After the restore"]) assert.include(saved, text);
+      const kept = yield* git("-C", remote, "rev-list", "main");
+      for (const commit of history.split("\n")) assert.include(kept, commit);
+
+      yield* worker.remove(threadId);
+      assert.isFalse(yield* folder.exists(threadId));
+      assert.equal(yield* git("-C", remote, "for-each-ref"), "");
+      const read = seen.length;
+      yield* turn(5, 40, `Only this is new${long}`);
+      yield* worker.saveChanged();
+      assert.lengthOf(seen, read + 1);
+      assert.notInclude(seen.at(-1), "After the restore");
+      assert.notInclude(yield* git("-C", remote, "show", "main:RECORD.md"), "Keep it blue");
+    }).pipe(Effect.provide(testLayer())),
 );

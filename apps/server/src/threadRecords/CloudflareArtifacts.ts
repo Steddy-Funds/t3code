@@ -22,7 +22,7 @@ const NO_BODY = Effect.succeed(null);
 export class CloudflareArtifactsError extends Schema.TaggedError<CloudflareArtifactsError>()(
   "CloudflareArtifactsError",
   {
-    operation: Schema.Literals(["getRepo", "createRepo", "createToken"]),
+    operation: Schema.Literals(["getRepo", "createRepo", "createToken", "deleteRepo"]),
     /** Cloudflare's HTTP status, or null when no usable answer came. */
     status: Schema.NullOr(Schema.Number),
     cause: Schema.optional(Schema.Defect()),
@@ -51,6 +51,8 @@ export class CloudflareArtifacts extends Context.Service<
       readonly repo: string;
       readonly description: string;
     }) => Effect.Effect<Option.Option<ArtifactsRemote>, CloudflareArtifactsError>;
+    /** Deletes the thread's repo with its history. Gone already counts as deleted. */
+    readonly remove: (repo: string) => Effect.Effect<void, CloudflareArtifactsError>;
   }
 >()("t3/threadRecords/CloudflareArtifacts") {}
 
@@ -149,6 +151,22 @@ const make = Effect.gen(function* () {
         ),
       );
       return Option.some({ url: result.remote, token: minted.result.plaintext });
+    }),
+    remove: Effect.fn("CloudflareArtifacts.remove")(function* (repo) {
+      const current = yield* credentials;
+      if (Option.isNone(current)) return;
+      const { accountId, token } = current.value;
+      yield* send(
+        "deleteRepo",
+        HttpClientRequest.delete(
+          `${API}/${accountId}/artifacts/namespaces/${NAMESPACE}/repos/${repo}`,
+        ).pipe(HttpClientRequest.bearerToken(token)),
+      ).pipe(
+        Effect.catchTags({
+          CloudflareArtifactsError: (error) =>
+            error.status === NOT_FOUND ? Effect.void : Effect.fail(error),
+        }),
+      );
     }),
   });
 });

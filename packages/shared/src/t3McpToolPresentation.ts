@@ -451,6 +451,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "environment-update",
   ),
   t3_record_read: tool(["Read", "Reading", "Read", "thread record"], "thread-read"),
+  t3_record_history: tool(["Read", "Reading", "Read", "thread record history"], "thread-read"),
   t3_record_list: tool(["List", "Listing", "Listed", "thread records"], "thread-search"),
   t3_record_note: tool(["Save", "Saving", "Saved", "note"], "thread-update"),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),

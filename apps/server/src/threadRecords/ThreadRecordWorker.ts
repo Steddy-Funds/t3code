@@ -5,12 +5,18 @@ import {
   type OrchestrationV2Run,
   ProviderInstanceId,
   type RunId,
+  type ThreadId,
   type ThreadRecord,
+  ThreadRecordRemoveError,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -25,6 +31,7 @@ import * as ArtifactFolder from "./ArtifactFolder.ts";
 import * as CloudflareArtifacts from "./CloudflareArtifacts.ts";
 import {
   applyRecordChanges,
+  describeChange,
   EMPTY_RECORD,
   formatEntries,
   isUnfinished,
@@ -99,18 +106,33 @@ const shorten = (text: string, max: number) =>
 
 interface CursorEntry extends RecordEntry {
   readonly source:
-    | { readonly type: "message"; readonly id: string; readonly runOrdinal: number }
-    | { readonly type: "imported" }
-    | { readonly type: "answer" }
-    | { readonly type: "turn"; readonly ordinal: number };
+    /** A message or answer inside a turn past the cursor. */
+    | { readonly type: "inTurn"; readonly id: string; readonly runOrdinal: number }
+    /** One that came in under a turn already read, such as a late answer. */
+    | { readonly type: "late" }
+    | { readonly type: "imported"; readonly id: string }
+    | { readonly type: "turnEnd"; readonly ordinal: number };
 }
+
+/** An answer can arrive this many turns after the one that asked. */
+const LATE_TURNS = 10;
+const ASYNC_ANSWER = "async-answer:";
+
+type Question = Extract<History["turnItems"][number], { readonly type: "user_input_request" }>;
+
+const formatAnswers = ({ questions, questionAnswer }: Question) =>
+  questions
+    .map(({ id, question }) => {
+      const answer = questionAnswer?.answers[id];
+      return `Q: ${question.replace(/\s+/gu, " ")}\nA: ${Array.isArray(answer) ? answer.join(", ") : String(answer ?? "(none)")}`;
+    })
+    .join("\n");
 
 type History = ProjectionStore.ProjectionRecords<"messages" | "turnItems">;
 
 /**
- * What happened after the cursor, oldest first. `runs` are the turns past it. A turn's outcome
- * comes after all its messages, and only once every turn before it has ended too, so the cursor
- * can stand for whole turns.
+ * What happened after the cursor, oldest first. `runs` are the turns past it. A turn's end comes
+ * after everything in it and after every turn before it, so the cursor can stand for whole turns.
  */
 function readEntries(
   { cursor }: ThreadRecord,
@@ -132,55 +154,100 @@ function readEntries(
     .toSorted((a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt));
   const opening = ordered.find((message) => message.role === "user");
   const runById = new Map(runs.map((run) => [run.id, run]));
+  const questions = turnItems.filter(
+    (item): item is Question =>
+      item.type === "user_input_request" && item.questionAnswer !== undefined,
+  );
+  const questionById = new Map(questions.map((item) => [String(item.requestId), item]));
+  const answeredInMessage = new Set<string>();
   const read = new Set(cursor.readMessageIds);
+  const readImported = new Set(cursor.importedIds);
   const lastMessageAt = new Map<RunId, string>();
+  const isUnread = (at: string) => cursor.readThrough === null || at > cursor.readThrough;
+
+  const describe = (
+    message: OrchestrationV2ConversationMessage,
+  ): readonly [kind: RecordEntry["kind"], text: string] => {
+    if (message.id.startsWith(ASYNC_ANSWER)) {
+      const requestId = message.id.slice(ASYNC_ANSWER.length);
+      answeredInMessage.add(requestId);
+      const question = questionById.get(requestId);
+      // Its own text mixes the agent's question with the answer, so none of it may be quoted.
+      return [
+        "user answered",
+        question === undefined
+          ? `Q: ${message.text.replace(/\s+/gu, " ")}`
+          : formatAnswers(question),
+      ];
+    }
+    if (isUserMessage(message)) return ["user", message.text];
+    if (message.context?.guest !== undefined) return ["guest", message.text];
+    return [
+      message === opening && cursor.readThrough === null ? "brief" : "other agent",
+      message.text,
+    ];
+  };
+
   for (const message of ordered) {
     const at = iso(message.createdAt);
     if (message.runId === null) {
-      // Imported history belongs to no turn, and is all there before the first update.
-      if (cursor.caughtUp || (cursor.importedAt !== null && at <= cursor.importedAt)) continue;
-      if (isNoise(message) || message.role === "system") continue;
-      const fromUser = isUserMessage(message);
-      const kind = fromUser ? "user" : message.role === "assistant" ? "agent" : "other agent";
-      add({ type: "imported" }, kind, at, message.text, fromUser ? USER_CHARS : OTHER_CHARS);
+      const { importedAt } = cursor;
+      const isRead =
+        importedAt !== null &&
+        (at < importedAt || (at === importedAt && readImported.has(message.id)));
+      if (isRead || isNoise(message) || message.role === "system") continue;
+      const [kind, text] =
+        message.role === "assistant" ? (["agent", message.text] as const) : describe(message);
+      add({ type: "imported", id: message.id }, kind, at, text, maxChars(kind, OTHER_CHARS));
       continue;
     }
+    if (message.role !== "user") continue;
     const run = runById.get(message.runId);
-    if (run === undefined || isUnsent(run) || message.role !== "user") continue;
+    if (run === undefined) {
+      if (cursor.caughtUp && isUnread(at) && !isNoise(message)) {
+        const [kind, text] = describe(message);
+        add({ type: "late" }, kind, at, text, maxChars(kind, OTHER_CHARS));
+      }
+      continue;
+    }
+    if (isUnsent(run)) continue;
     lastMessageAt.set(run.id, at);
-    if (read.has(message.id) || isNoise(message)) continue;
-    const kind = isUserMessage(message)
-      ? "user"
-      : message.context?.guest !== undefined
-        ? "guest"
-        : message === opening && cursor.readThrough === null
-          ? "brief"
-          : "other agent";
-    const source = { type: "message", id: message.id, runOrdinal: run.ordinal } as const;
-    const max = kind === "user" || kind === "brief" ? USER_CHARS : OTHER_CHARS;
-    add(source, kind, at, message.text, max);
+    if (isNoise(message)) continue;
+    const [kind, text] = describe(message);
+    if (read.has(message.id)) continue;
+    const source = { type: "inTurn", id: message.id, runOrdinal: run.ordinal } as const;
+    add(source, kind, at, text, maxChars(kind, OTHER_CHARS));
   }
 
   let endedAt = "";
+  let queueHeld = false;
   for (const run of runs.toSorted((a, b) => a.ordinal - b.ordinal)) {
+    if (run.status === "queued") {
+      // It takes a later number if a turn after it starts first, so it holds up none of those.
+      queueHeld = true;
+      continue;
+    }
     if (!TERMINAL.has(run.status)) break;
+    // Never sent, so a queued turn before it keeps its number. The cursor must not pass that one.
+    if (isUnsent(run) && queueHeld) continue;
     endedAt = [
       endedAt,
       iso(run.completedAt ?? run.requestedAt),
       lastMessageAt.get(run.id) ?? "",
     ].reduce((latest, at) => (at > latest ? at : latest));
-    for (const item of turnItems) {
-      if (item.type !== "user_input_request" || item.runId !== run.id) continue;
-      const answers = item.questionAnswer?.answers;
-      if (answers === undefined) continue;
-      const text = item.questions
-        .map(({ id, question }) => {
-          const answer = answers[id];
-          return `Q: ${question.replace(/\s+/gu, " ")}\nA: ${Array.isArray(answer) ? answer.join(", ") : String(answer ?? "(none)")}`;
-        })
-        .join("\n");
+    for (const item of questions) {
+      const id = `answer:${item.id}`;
+      if (item.runId !== run.id || read.has(id) || answeredInMessage.has(String(item.requestId))) {
+        continue;
+      }
       const at = iso(item.completedAt ?? item.updatedAt);
-      add({ type: "answer" }, "user answered", at < endedAt ? at : endedAt, text, USER_CHARS);
+      add(
+        { type: "inTurn", id, runOrdinal: run.ordinal },
+        "user answered",
+        at < endedAt ? at : endedAt,
+        formatAnswers(item),
+        USER_CHARS,
+      );
     }
     const report = isUnsent(run)
       ? undefined
@@ -190,7 +257,7 @@ function readEntries(
         );
     const outcome = run.status === "completed" || isUnsent(run) ? "" : `(turn ${run.status}) `;
     add(
-      { type: "turn", ordinal: run.ordinal },
+      { type: "turnEnd", ordinal: run.ordinal },
       "agent",
       endedAt,
       `${outcome}${report?.text ?? ""}`,
@@ -199,6 +266,9 @@ function readEntries(
   }
   return entries.toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
+
+const maxChars = (kind: RecordEntry["kind"], other: number) =>
+  kind === "user" || kind === "user answered" || kind === "brief" ? USER_CHARS : other;
 
 const titleOf = (thread: { readonly title: string } | null) =>
   scrubSecrets(thread?.title ?? "Deleted thread");
@@ -215,21 +285,25 @@ const takeBatch = (entries: ReadonlyArray<CursorEntry>) => {
 function advance(
   cursor: ThreadRecord["cursor"],
   batch: ReadonlyArray<CursorEntry>,
-  openMessageIds: ReadonlyMap<string, number>,
+  ordinalOf: (id: string) => number,
   caughtUp: boolean,
 ): ThreadRecord["cursor"] {
-  let { runOrdinal, importedAt, readThrough } = cursor;
+  let { runOrdinal, importedAt, importedIds, readThrough } = cursor;
   const ids = new Set(cursor.readMessageIds);
   for (const { source, at } of batch) {
-    if (source.type === "turn") runOrdinal = Math.max(runOrdinal, source.ordinal);
-    if (source.type === "message") ids.add(source.id);
-    if (source.type === "imported") importedAt = at;
+    if (source.type === "turnEnd") runOrdinal = Math.max(runOrdinal, source.ordinal);
+    if (source.type === "inTurn") ids.add(source.id);
+    if (source.type === "imported") {
+      importedIds = at === importedAt ? [...importedIds, source.id] : [source.id];
+      importedAt = at;
+    }
     if (readThrough === null || at > readThrough) readThrough = at;
   }
   return {
     runOrdinal,
-    readMessageIds: [...ids].filter((id) => (openMessageIds.get(id) ?? 0) > runOrdinal),
+    readMessageIds: [...ids].filter((id) => ordinalOf(id) > runOrdinal),
     importedAt,
+    importedIds,
     readThrough,
     caughtUp: cursor.caughtUp || caughtUp,
   };
@@ -250,11 +324,29 @@ const cursorAfterRestore = (
   return { ...cursor, runOrdinal: Math.min(cursor.runOrdinal, seen) };
 };
 
+export class ThreadRecordWorker extends Context.Service<
+  ThreadRecordWorker,
+  {
+    readonly start: (
+      events: Stream.Stream<OrchestrationV2DomainEvent, OrchestratorV2Error>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    readonly observe: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
+    readonly updateNext: () => Effect.Effect<void, WorkError>;
+    readonly saveChanged: () => Effect.Effect<void, WorkError>;
+    /** Deletes everything kept for a thread, on Cloudflare too. Its record starts over from now. */
+    readonly remove: (threadId: ThreadId) => Effect.Effect<void, ThreadRecordRemoveError>;
+  }
+>()("t3/threadRecords/ThreadRecordWorker") {}
+
+type WorkError = ThreadArtifacts.ThreadArtifactsError | ProjectionStore.ProjectionStoreV2Error;
+
+const isRemoveError = Schema.is(ThreadRecordRemoveError);
+
 /**
  * Keeps a record of every thread the user writes in: one background writer per server, driven by
  * the database rather than timers, so a restart loses no update.
  */
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
@@ -264,6 +356,8 @@ export const make = Effect.gen(function* () {
 
   // An update reads a record and writes it back a minute later; a restored copy must not land between.
   const recordLock = yield* Semaphore.make(1);
+  // Taken before `recordLock` when both are needed.
+  const folderLock = yield* Semaphore.make(1);
 
   const enabled = settings.getSettings.pipe(
     Effect.map(({ threadRecords }) => threadRecords.enabled),
@@ -273,12 +367,14 @@ export const make = Effect.gen(function* () {
   const observe = Effect.fn("ThreadRecordWorker.observe")(
     function* (event: OrchestrationV2DomainEvent) {
       const fromUser = event.type === "message.updated" && isUserMessage(event.payload);
+      // An import brings in whole threads at once. Each gets its record when the user writes there.
+      const attach = fromUser && event.payload.runId !== null;
       const turnEnded = event.type === "run.updated" && TERMINAL.has(event.payload.status);
       if ((!fromUser && !turnEnded) || !(yield* enabled)) return;
       const now = yield* DateTime.now;
       yield* artifacts.touch({
         threadId: event.threadId,
-        attach: fromUser,
+        attach,
         dueAt: DateTime.toEpochMillis(now) + (fromUser ? AFTER_USER_MS : AFTER_TURN_MS),
         now: iso(now),
       });
@@ -328,33 +424,44 @@ export const make = Effect.gen(function* () {
     const nowUtc = yield* DateTime.now;
     const now = iso(nowUtc);
     const nowMs = DateTime.toEpochMillis(nowUtc);
-    const unchanged = { threadId, activity, record: artifact.record, changed: false, now };
+    const unchanged = { threadId, activity, record: artifact.record, change: null, now };
     const thread = yield* projections.findThread(threadId);
     if (thread === null || thread.deletedAt !== null) {
       return yield* artifacts.finish({ ...unchanged, dueAt: null });
     }
 
-    const record = artifact.record ?? EMPTY_RECORD;
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+    const stored = artifact.record ?? EMPTY_RECORD;
+    const latestRun = runs.reduce((highest, { ordinal }) => Math.max(highest, ordinal), 0);
+    // Fewer turns than were read: the thread was deleted and imported anew, or restored.
+    const record =
+      latestRun < stored.cursor.runOrdinal
+        ? { ...stored, cursor: cursorAfterRestore(stored.cursor, runs) }
+        : stored;
     const pending = runs.filter((run) => run.ordinal > record.cursor.runOrdinal);
-    const pendingIds = pending.map(({ id }) => id);
+    const readable = runs
+      .filter((run) => run.ordinal > record.cursor.runOrdinal - LATE_TURNS)
+      .map(({ id }) => id);
     const history = yield* projections.getThreadRecords(threadId, ["messages", "turnItems"], {
       messageRoles: ["user", "assistant"],
       turnItemTypes: ["user_input_request"],
-      ...(record.cursor.caughtUp ? { messageRunIds: pendingIds, turnItemRunIds: pendingIds } : {}),
+      // Imported messages have no turn to ask for, so a thread that has some is read whole.
+      ...(record.cursor.caughtUp && record.cursor.importedAt === null
+        ? { messageRunIds: readable, turnItemRunIds: readable }
+        : {}),
     });
     const ordinals = new Map(pending.map(({ id, ordinal }) => [id, ordinal]));
-    const openMessageIds = new Map(
-      history.messages.map(({ id, runId }): readonly [string, number] => [
-        id,
-        runId === null ? 0 : (ordinals.get(runId) ?? 0),
-      ]),
+    const openIds = new Map(
+      [
+        ...history.messages.map(({ id, runId }) => ({ id: String(id), runId })),
+        ...history.turnItems.map(({ id, runId }) => ({ id: `answer:${id}`, runId })),
+      ].map(({ id, runId }) => [id, runId === null ? 0 : (ordinals.get(runId) ?? 0)] as const),
     );
     const entries = readEntries(record, pending, history);
     const batch = takeBatch(entries);
     const rest = batch.length < entries.length;
     const dueAt = rest ? nowMs : null;
-    const cursor = advance(record.cursor, batch, openMessageIds, !rest);
+    const cursor = advance(record.cursor, batch, (id) => openIds.get(id) ?? 0, !rest);
 
     if (artifact.record === null) {
       const fromUser = entries.filter(({ kind }) => kind === "user");
@@ -386,38 +493,29 @@ export const make = Effect.gen(function* () {
       const wait = Math.min(RETRY_MS * 2 ** Math.min(artifact.failures, 10), MAX_RETRY_MS);
       return yield* artifacts.finish({ ...unchanged, failed: true, dueAt: nowMs + wait });
     }
+    const change = describeChange(record, next.value);
     yield* artifacts.finish({
       threadId,
       activity,
       record: { ...next.value, cursor },
-      changed: true,
+      // A record starts with its first version, whatever is in it.
+      change: change === "" ? (artifact.record === null ? "record started" : null) : change,
       dueAt,
       now: iso(yield* DateTime.now),
     });
   });
 
-  const contentsOf = Effect.fnUntraced(function* (artifact: ThreadArtifacts.ThreadArtifact) {
-    const thread = yield* projections.findThread(artifact.threadId);
-    return {
-      threadId: artifact.threadId,
-      title: titleOf(thread),
-      revision: artifact.revision,
-      record: artifact.record,
-      notes: yield* artifacts.notes(artifact.threadId),
-    };
-  });
-
   const save = Effect.fn("ThreadRecordWorker.save")(function* (
     artifact: ThreadArtifacts.ThreadArtifact,
   ) {
-    const { threadId, savedCommit } = artifact;
+    const { threadId } = artifact;
     const thread = yield* projections.findThread(threadId);
     const remote = yield* cloudflare.remote({
       repo: yield* folder.repoName(threadId),
       description: titleOf(thread).slice(0, 200),
     });
     if (Option.isNone(remote)) return;
-    const result = yield* folder.push({ threadId, savedCommit }, remote.value);
+    const result = yield* folder.push(artifact, remote.value);
     if (result._tag === "Pushed") {
       // The folder holds what was last written, which may be behind the database by now.
       return yield* artifacts.saved({
@@ -443,6 +541,22 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /** Commits what changed, version by version. */
+  const write = Effect.fn("ThreadRecordWorker.write")(function* (threadId: ThreadId) {
+    if (!(yield* folder.exists(threadId))) yield* artifacts.rebuild(threadId);
+    const snapshot = yield* artifacts.snapshot(threadId);
+    if (Option.isNone(snapshot)) return;
+    const { artifact, versions } = snapshot.value;
+    const title = titleOf(yield* projections.findThread(threadId));
+    const { commit } = yield* folder.write(title, snapshot.value);
+    yield* artifacts.written({
+      threadId,
+      revision: artifact.revision,
+      commit,
+      throughVersion: versions.at(-1)?.id ?? 0,
+    });
+  });
+
   const nowMs = DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
 
   /** Updates at most one record: the thread that waited longest. */
@@ -459,10 +573,8 @@ export const make = Effect.gen(function* () {
     const now = yield* nowMs;
     const retryAt = now + RETRY_MS;
     for (const artifact of yield* artifacts.unwritten(now)) {
-      const { threadId, revision } = artifact;
-      yield* contentsOf(artifact).pipe(
-        Effect.flatMap(folder.write),
-        Effect.andThen(artifacts.written(threadId, revision)),
+      const { threadId } = artifact;
+      yield* write(threadId).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not write a thread record folder", { threadId, cause }).pipe(
             Effect.andThen(artifacts.writeFailed(threadId, retryAt)),
@@ -486,7 +598,62 @@ export const make = Effect.gen(function* () {
         ),
       );
     }
-  });
+  }, folderLock.withPermits(1));
+
+  const removeRecord = Effect.fn("ThreadRecordWorker.remove")(
+    function* (threadId: ThreadId) {
+      const artifact = yield* artifacts.get(threadId);
+      if (Option.isNone(artifact)) {
+        return yield* new ThreadRecordRemoveError({ reason: "notFound" });
+      }
+      const connected = yield* cloudflare.connected;
+      if (!connected && artifact.value.savedCommit !== null) {
+        return yield* new ThreadRecordRemoveError({ reason: "notConnected" });
+      }
+      yield* cloudflare
+        .remove(yield* folder.repoName(threadId))
+        .pipe(
+          Effect.mapError((cause) => new ThreadRecordRemoveError({ reason: "cloudflare", cause })),
+        );
+      yield* folder.remove(threadId);
+      // From here on, so the removed text is not simply written down again from the thread.
+      const { runs, messages } = yield* projections.getThreadRecords(
+        threadId,
+        ["runs", "messages"],
+        { messageRoles: ["user"] },
+      );
+      const now = iso(yield* DateTime.now);
+      const open = runs.filter((run) => !TERMINAL.has(run.status) && run.status !== "queued");
+      const runOrdinal = runs
+        .filter((run) => TERMINAL.has(run.status))
+        .filter((run) => open.every((other) => other.ordinal > run.ordinal))
+        .reduce((highest, { ordinal }) => Math.max(highest, ordinal), 0);
+      yield* artifacts.startOver({
+        threadId,
+        now,
+        record: {
+          ...EMPTY_RECORD,
+          cursor: {
+            ...EMPTY_RECORD.cursor,
+            runOrdinal,
+            readMessageIds: messages
+              .filter(({ runId }) =>
+                runs.some(({ id, ordinal }) => id === runId && ordinal > runOrdinal),
+              )
+              .map(({ id }) => id),
+            importedAt: messages.some(({ runId }) => runId === null) ? now : null,
+            readThrough: now,
+            caughtUp: true,
+          },
+        },
+      });
+    },
+    Effect.mapError((cause) =>
+      isRemoveError(cause) ? cause : new ThreadRecordRemoveError({ reason: "storage", cause }),
+    ),
+    recordLock.withPermits(1),
+    folderLock.withPermits(1),
+  );
 
   const forever = <E, R>(effect: Effect.Effect<void, E, R>) =>
     forkParked(
@@ -504,5 +671,13 @@ export const make = Effect.gen(function* () {
     yield* forever(updateNext());
     yield* forever(saveChanged());
   });
-  return { observe, updateNext, saveChanged, start };
+  return ThreadRecordWorker.of({
+    observe,
+    updateNext,
+    saveChanged,
+    start,
+    remove: removeRecord,
+  });
 });
+
+export const layer = Layer.effect(ThreadRecordWorker, make);

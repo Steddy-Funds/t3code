@@ -54,8 +54,9 @@ export const ThreadRecord = Schema.Struct({
     runOrdinal: NonNegativeInt,
     /** Messages already read from later turns, which have not ended. */
     readMessageIds: Schema.Array(Schema.String),
-    /** The last imported message read. Those belong to no turn. */
+    /** How far imported history is read: its messages belong to no turn. Ids tell equal times apart. */
     importedAt: Schema.NullOr(IsoDateTime),
+    importedIds: Schema.Array(Schema.String),
     /** When the latest thing read happened. */
     readThrough: Schema.NullOr(IsoDateTime),
     /** False while the first pass over an older thread's history is still under way. */
@@ -152,6 +153,56 @@ export const ThreadRecordReadResult = Schema.Struct({
   behind: Schema.Boolean,
   cloudflare: Schema.Literals(["off", "saved", "waiting", "failing"]),
 });
+
+export const ThreadRecordHistoryInput = Schema.Struct({
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  threadId: Schema.optional(ThreadId),
+  note: Schema.optional(ThreadRecordNoteName).annotate({
+    description: "Only this note, deleted ones too. Default: the record and all notes.",
+  }),
+  version: Schema.optional(Schema.String).annotate({
+    description: "Read the record, or `note`, as it was in this version.",
+  }),
+  cursor: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
+});
+
+export const ThreadRecordHistoryResult = Schema.Struct({
+  threadId: ThreadId,
+  /** With `version`: the text as it was. */
+  text: Schema.optionalKey(Schema.String),
+  /** Newest first. */
+  changes: Schema.Array(
+    Schema.Struct({ version: Schema.String, at: IsoDateTime, summary: Schema.String }),
+  ),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+  /** True while newer changes are still on their way into the history. */
+  behind: Schema.Boolean,
+});
+
+/** Deletes everything kept for one thread, history included. For people only: agents have no tool. */
+export const ThreadRecordRemoveInput = Schema.Struct({ threadId: ThreadId });
+
+export class ThreadRecordRemoveError extends Schema.TaggedError<ThreadRecordRemoveError>()(
+  "ThreadRecordRemoveError",
+  {
+    reason: Schema.Literals(["notFound", "notConnected", "cloudflare", "storage"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "notFound":
+        return "This thread has no record.";
+      case "notConnected":
+        return "This record is also on Cloudflare. Connect Cloudflare to remove it there.";
+      case "cloudflare":
+        return "Cloudflare did not delete the record's repository. Nothing was removed.";
+      case "storage":
+        return "The record could not be removed completely. Try again.";
+    }
+  }
+}
 
 export const ThreadRecordNoteInput = Schema.Struct({
   name: ThreadRecordNoteName,

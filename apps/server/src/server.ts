@@ -741,10 +741,11 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 const layerThreadRecordWorker = Layer.effectDiscard(
   Effect.gen(function* () {
     const orchestrator = yield* OrchestratorV2;
-    const worker = yield* ThreadRecordWorker.make;
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker;
     yield* worker.start(orchestrator.streamDomainEvents);
   }),
 ).pipe(
+  Layer.provideMerge(ThreadRecordWorker.layer),
   Layer.provide(ThreadRecords.layer),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(ProjectionStoreV2.layer),

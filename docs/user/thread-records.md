@@ -29,21 +29,40 @@ An agent reads the record of its own thread and of the threads that started it. 
 can also search and read the records of your other threads. An agent can save notes, such as a design
 or a checklist, beside its own thread's record.
 
+## Look back at earlier versions
+
+Nothing written in a record is overwritten for good. Every update, and every note an agent adds,
+changes or deletes, is a version of its own. Ask an agent what a record said last week, or what was
+in a note that is gone. An agent can add versions, but cannot change or remove one.
+
 ## Save records to Cloudflare
 
-Records are stored on the machine that runs the thread. To also keep each one, with every earlier
-version, in its own [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/) repository:
+Records and their earlier versions are stored on the machine that runs the thread, in T3 Code's data
+folder. If that machine is lost, so are they, unless you have a backup. To also keep each record with
+its history in its own [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/) repository:
 
 1. In Cloudflare, create an API token with the **Artifacts Read** and **Artifacts Edit** permissions.
 2. Open **Settings → Threads → Thread records** and choose the environment.
 3. Enter your account ID and the token.
 
-If the machine's data is later restored from an older backup, a record takes its newer version back
-from Cloudflare the next time it is saved.
+T3 Code only adds to that repository. If the machine's data is later restored from an older backup, a
+record takes its newer version back from Cloudflare the next time it is saved, and both histories
+are kept.
 
 T3 Code removes email addresses and what looks like a password, key or token before it writes a
 record, and tells the writer to leave out customer details. It cannot recognize every secret or
 private detail, so do not connect Cloudflare if your threads must stay on your machine.
+
+## Remove a thread's record
+
+Because earlier versions stay, so does anything private that got into one. To delete a record with
+its notes and whole history, copy the thread's link, open **Settings → Threads → Thread records**,
+paste it under **Remove a thread's record**, and select **Remove**. This deletes it from the machine
+and from Cloudflare, and cannot be undone. A new record starts from that moment. The messages in the
+thread itself stay.
+
+Agents have no tool for this. If the record was saved to Cloudflare, its account ID and token must
+still be set.
 
 ## Turn records off
 

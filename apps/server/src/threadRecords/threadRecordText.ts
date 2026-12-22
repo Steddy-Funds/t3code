@@ -23,6 +23,7 @@ export const EMPTY_RECORD: ThreadRecord = {
     runOrdinal: 0,
     readMessageIds: [],
     importedAt: null,
+    importedIds: [],
     readThrough: null,
     caughtUp: false,
   },
@@ -238,3 +239,32 @@ export const formatEntries = (entries: ReadonlyArray<RecordEntry>) =>
         `[${messageLabel(index)}] ${kind}, ${at.slice(0, 16)}\n${text}`,
     )
     .join("\n\n");
+
+/** What a version changed, such as "A3 built, D4 added". Empty when nothing a reader sees did. */
+export function describeChange(before: ThreadRecord, after: ThreadRecord): string {
+  const changes: Array<string> = after.goal === before.goal ? [] : ["goal changed"];
+  const compare = <Row extends { readonly id: string }>(
+    from: ReadonlyArray<Row>,
+    to: ReadonlyArray<Row>,
+    describe: (row: Row, earlier: Row) => string,
+  ) => {
+    for (const row of to) {
+      const earlier = from.find(({ id }) => id === row.id);
+      if (earlier === undefined) changes.push(`${row.id} added`);
+      else if (JSON.stringify(row) !== JSON.stringify(earlier))
+        changes.push(describe(row, earlier));
+    }
+  };
+  compare(before.asks, after.asks, (ask, earlier) =>
+    ask.status === earlier.status
+      ? `${ask.id} updated`
+      : `${ask.id} ${ask.status.replace("_", " ")}`,
+  );
+  compare(before.decisions, after.decisions, ({ id, replacedBy }) =>
+    replacedBy === null ? `${id} updated` : `${id} replaced by ${replacedBy}`,
+  );
+  compare(before.questions, after.questions, ({ id, answer }, earlier) =>
+    answer !== null && earlier.answer === null ? `${id} answered` : `${id} updated`,
+  );
+  return changes.join(", ");
+}

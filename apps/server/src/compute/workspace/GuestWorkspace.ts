@@ -96,12 +96,10 @@ export interface GuestWorkspaceOptions {
   readonly skillsDir: string;
   /** As `skillsDir`, for the files attached to messages. */
   readonly attachmentsDir: string;
-  /** Owner of restored files, and who runs Git over job-controlled repositories. */
-  readonly user?: JobUser;
 }
 
 export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
-  const { stateDir, skillsDir, attachmentsDir, user } = options;
+  const { stateDir, skillsDir, attachmentsDir } = options;
   let last: Promise<unknown> = Promise.resolve();
   const exclusive = <A>(run: () => Promise<A>): Promise<A> => {
     const next = last.then(run, run);
@@ -127,6 +125,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     command: Command<"capture">,
     previous: WorkspaceState,
     blobs: Blobs,
+    user: JobUser | undefined,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
     const { start = null, twoPacks = false, approved = [], leaveOut } = command;
@@ -239,13 +238,17 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return { kind: "manifest", digest: manifest };
   };
 
-  const capture = async (context: ComputeWorkerContext, command: Command<"capture">) => {
+  const capture = async (
+    context: ComputeWorkerContext,
+    command: Command<"capture">,
+    user: JobUser | undefined,
+  ) => {
     const state = await loadState(context);
     if (command.revision < state.revision) throw failure("stale_binding", "workspace");
     const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
     for (let tries = 1; ; tries++) {
       try {
-        return await captureOnce(context, command, state, blobs);
+        return await captureOnce(context, command, state, blobs, user);
       } catch (error) {
         // A process is still writing. Only two identical reads make one snapshot.
         if (!isBusy(error) || tries === 3) throw error;
@@ -256,6 +259,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
   const restore = async (
     context: ComputeWorkerContext,
     command: Command<"restore">,
+    user: JobUser | undefined,
   ): Promise<ComputeWorkerResult> => {
     const { roots, threadId, workspaceId } = context;
     const state = await loadState(context);
@@ -321,16 +325,16 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return done();
   };
 
-  const run = async ({
-    context,
-    command,
-  }: ComputeGuestWorkspaceRequest): Promise<ComputeWorkerResult> => {
+  const run = async (
+    { context, command }: ComputeGuestWorkspaceRequest,
+    user: JobUser | undefined,
+  ): Promise<ComputeWorkerResult> => {
     checkRoots(context.roots);
     switch (command.kind) {
       case "capture":
         return exclusive(async () => {
           for (const root of context.roots) await rootDirectory([root], root);
-          return capture(context, command);
+          return capture(context, command, user);
         });
       case "commits":
       case "receive":
@@ -345,7 +349,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
       case "restore":
-        return exclusive(() => restore(context, command));
+        return exclusive(() => restore(context, command, user));
       case "installSkills":
         return exclusive(async () => {
           const state = await loadState(context);
@@ -377,7 +381,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     }
   };
 
-  const workspace: ComputeGuestWorkspace = (request) => attempt(() => run(request));
+  const workspace: ComputeGuestWorkspace = (request, user) =>
+    attempt(() => run(request, user));
 
   /** Serves `skill` operations from the bundle installed for this workspace. */
   const skill = Effect.fn("GuestWorkspace.skill")(function* (

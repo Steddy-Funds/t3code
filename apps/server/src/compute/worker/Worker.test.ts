@@ -759,4 +759,75 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.include(shown, "[t3-job]");
     }),
   );
+
+  it.effect.skipIf(!canBeRoot)("as root, keeps the threads in a sandbox apart", () =>
+    Effect.gen(function* () {
+      const { channel } = yield* rootWorker;
+      const [one, other] = ["t3-0000000a", "t3-0000000b"].map((name) =>
+        client(channel, `/home/${name}/project`),
+      );
+      assert(one && other);
+      const output = Effect.fn(function* (thread: typeof one, command: string) {
+        const { status } = yield* thread.exec(`{ ${command}; } 2>&1`);
+        assert(status.state === "exited");
+        return status.output?.stdout ?? "";
+      });
+      const [mine, theirs] = yield* Effect.all(
+        [output(one, "id -un; echo $HOME $USER"), output(other, "id -un; echo $HOME $USER")],
+        { concurrency: 2 },
+      );
+      assert.equal(mine, "t3-0000000a\n/home/t3-0000000a t3-0000000a\n");
+      assert.equal(theirs, "t3-0000000b\n/home/t3-0000000b t3-0000000b\n");
+
+      const service = { kind: "service", cwd: one.root, port: 4311 } as const;
+      const command = "echo $$ > pid; exec sleep 60";
+      const running = yield* one.run({ ...service, command });
+      assert.equal(running.status.state, "running");
+      assert.deepInclude(
+        yield* Effect.flip(other.run({ ...service, cwd: other.root, command: "true" })),
+        { code: "busy", reason: "job" },
+      );
+      const folders = ["/tmp", "/var/tmp", "/dev/shm"];
+      yield* output(one, `echo secret > a.txt; for at in ${folders.join(" ")}; do echo x > $at/x; done`);
+      const pid = (yield* output(one, "cat pid")).trim();
+      for (const attempt of [
+        `cat ${one.root}/a.txt`,
+        `ls /home/t3-0000000a`,
+        `touch ${one.root}/b.txt`,
+        "ls /var/lib/t3-tmp/t3-0000000a",
+        `kill -9 ${pid}`,
+        `cat /proc/${pid}/environ`,
+      ])
+        assert.match(
+          yield* output(other, `${attempt} && echo ALLOWED`),
+          /denied|not permitted/i,
+          attempt,
+        );
+      assert.equal(yield* output(other, `ls -A ${folders.join(" ")} | grep x`), "");
+      assert.equal(yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`), "x\nx\nx\n");
+      const inspect = one.message({ kind: "inspect", jobId: running.jobId });
+      assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
+
+      const read = { kind: "read", path: `${one.root}/a.txt`, offset: 0 } as const;
+      const dispatch = { kind: "dispatch", operation: read } as const;
+      for (const roots of [[other.root], [one.root, other.root], ["/home/t3-0000000a"]])
+        assert.deepInclude(
+          yield* Effect.flip(channel.request(one.message(dispatch, { roots }))),
+          { code: "denied", reason: "roots" },
+        );
+      assert.equal((yield* channel.request(one.message(dispatch))).kind, "content");
+
+      yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);
+      const at = { workspaceId: ComputeWorkspaceId.make("other") };
+      const captured = yield* channel.request(
+        other.message({ kind: "capture", revision: 1, leaveOut: "unapproved" }, at),
+      );
+      assert(captured.kind === "manifest");
+      yield* output(other, "rm -r ../project");
+      yield* channel.request(
+        other.message({ kind: "restore", revision: 1, manifest: captured.digest }, at),
+      );
+      assert.equal(yield* output(other, "stat -c %U b.txt; ls"), "t3-0000000b\nb.txt\n");
+    }),
+  );
 });

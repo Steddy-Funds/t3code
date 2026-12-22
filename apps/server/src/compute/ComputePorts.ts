@@ -42,6 +42,8 @@ import type {
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+import type { JobUser } from "./workspace/Git.ts";
+
 type Result<A> = Effect.Effect<A, ComputeFailure>;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
 
@@ -148,6 +150,8 @@ export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command">
 };
 export type ComputeGuestWorkspace = (
   request: ComputeGuestWorkspaceRequest,
+  /** Owner of restored files, and who runs Git over job-controlled repositories. */
+  user?: JobUser,
 ) => Result<ComputeWorkerResult>;
 
 export interface ComputeWorkspaceAccess {

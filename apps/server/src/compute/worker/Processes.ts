@@ -65,13 +65,16 @@ export function signalProcess(pid: number, signal: NodeJS.Signals) {
   }
 }
 
-/** The account a sandbox runs jobs as, apart from the supervisor that watches them. */
+/** An account a sandbox runs jobs as, apart from the supervisor that watches them. */
 export interface JobAccount {
+  readonly name: string;
   readonly uid: number;
   readonly gid: number;
   readonly home: string;
   /** Where its jobs look for programs. Root never does: a job may be able to write there. */
   readonly path: string;
+  /** Holds what its jobs see as `/tmp`, `/var/tmp` and `/dev/shm`. Null leaves them the image's. */
+  readonly temporary: string | null;
 }
 
 type Command = [string, ...string[]];
@@ -128,8 +131,14 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
   };
 }
 
+const OWN_TEMPORARY =
+  'mount --bind "$0/tmp" /tmp && mount --bind "$0/var" /var/tmp && mount --bind "$0/shm" /dev/shm && exec "$@"';
+
 /** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
-export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command => [
+export const asAccount = ({ uid, gid, temporary }: JobAccount, command: Command): Command => [
+  ...(temporary
+    ? (["unshare", "--mount", "sh", "-c", OWN_TEMPORARY, temporary] as const)
+    : ([] as const)),
   "setpriv",
   `--reuid=${uid}`,
   `--regid=${gid}`,

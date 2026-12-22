@@ -74,6 +74,8 @@ Both apply to sandboxes started from then on. With no project chosen, they apply
 
 Containers keep running when the agent's command is stopped or T3 Code restarts, until something stops them or the sandbox ends. Images, containers and volumes don't come along to another sandbox, and no save has them. Keep a database in a named volume rather than a project folder, and write a dump into the project if you need its content later.
 
+A container can mount files from the project's folder. It doesn't see what the agent keeps in `/tmp`: a folder mounted from there lacks the agent's files, and a single file turns into an empty folder.
+
 ## Threads that share a sandbox
 
 A new thread in **Full access** joins a running sandbox when T3 Code started that one for the same project, it lasts at least another hour, and 1 CPU, 2 GB of memory, and disk for the project's copy plus 3 GB are free. With 2 CPU and 4 GB, that is room for two threads that work, or a few more while most of them wait for you. T3 Code fills the fullest one first, so that few run. It joins none that is smaller than [its project asks for](#docker-and-larger-sandboxes), and one with Docker only if it does a task for the thread there. A thread in **Auto** gets a sandbox of its own.

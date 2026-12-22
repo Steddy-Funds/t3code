@@ -197,9 +197,9 @@ function explain(failure: Refused) {
                 )
               : reason === "rate"
                 ? forAgent(
-                  priceOf(failure) !== undefined
-                    ? `${noStartsText(failure)} Nothing was created. Call list_compute again. Use a sandbox there that has room, or else pass the values of its \`new\` with \`maxStartMicros\`, which accepts that price.`
-                    : `${noStartsText(failure)} ${failure.extraStart ? "The user sets that in Settings, Compute. " : ""}Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                    priceOf(failure) !== undefined
+                      ? `${noStartsText(failure)} Nothing was created. Call list_compute again. Use a sandbox there that has room, or else pass the values of its \`new\` with \`maxStartMicros\`, which accepts that price.`
+                      : `${noStartsText(failure)} ${failure.extraStart ? "The user sets that in Settings, Compute. " : ""}Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
                   )
                 : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":

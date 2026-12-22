@@ -277,7 +277,7 @@ describe("GuestWorkspace", () => {
         ["owned.log", "seeds", "seeds/sub/start.sql", "services/db data"].map((path) => [
           path,
           "link",
-          true,
+          true as const,
         ]),
       );
       const paths = entries.map(({ path }) => path);

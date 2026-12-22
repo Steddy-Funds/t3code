@@ -6,6 +6,7 @@ import {
   computeRoomTakers,
   computeSizeLabel,
   computeUsedUpLabel,
+  sandboxReadyLabel,
   sandboxStageDetail,
   sandboxStageLabel,
   sandboxStartCopy,
@@ -24,6 +25,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { LaptopIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import {
   computeAdminAtom,
   computeEnvironment,
@@ -34,6 +36,7 @@ import {
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useEnvironmentQueryData } from "~/state/query";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import {
   CollapsedSummaryRow,
@@ -74,6 +77,11 @@ function SandboxProgress({ snapshot, sandbox, environmentId, onCancel, onStartAg
   const m = useMessages();
   const machine = useSandboxHostName(environmentId)(environmentId);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const savedAt =
+    sandbox.restoredAtMs === undefined
+      ? null
+      : formatDateTimeTimestamp(new Date(sandbox.restoredAtMs).toISOString(), format);
   const running = snapshot.phase === "running";
   return (
     <>
@@ -88,7 +96,7 @@ function SandboxProgress({ snapshot, sandbox, environmentId, onCancel, onStartAg
           />
         ))
       ) : (
-        <CollapsedSummaryRow snapshot={snapshot} label={gt`Sandbox ready`} />
+        <CollapsedSummaryRow snapshot={snapshot} label={sandboxReadyLabel(savedAt, m)} />
       )}
       <SetupActions>
         <SetupDetailsButton open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />

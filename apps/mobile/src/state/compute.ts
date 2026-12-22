@@ -78,3 +78,12 @@ export function useNewThreadPlace(
   );
   return useEnvironmentQuery(thread !== null && supported ? threadStartAtom(thread) : null).data;
 }
+
+/** When a sandbox's files were saved, or when it stopped. */
+export const savedAtLabel = (atMs: number) =>
+  new Date(atMs).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });

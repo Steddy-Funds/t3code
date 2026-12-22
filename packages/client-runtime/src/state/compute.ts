@@ -338,13 +338,16 @@ export const computeUncommittedDetail = (
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
 export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
-export const computeNeedsAttention = (
-  binding: ComputeBinding,
-  connection: ComputeConnection | undefined,
-) =>
-  binding.state !== "bound" ||
-  binding.failure !== undefined ||
-  (connection !== undefined && connection !== "ready");
+type SandboxStatus = Pick<ComputeBindingStatus, "connection" | "continues" | "stoppedByT3">;
+
+/** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
+export function computeNeedsAttention(
+  { state, failure }: Pick<ComputeBinding, "state" | "failure">,
+  { connection, stoppedByT3 }: SandboxStatus,
+): boolean {
+  if (connection === "stopped") return stoppedByT3 === undefined;
+  return state !== "bound" || failure !== undefined || connection === "unreachable";
+}
 
 export function computeStateLabel(
   { state }: Pick<ComputeBinding, "state">,
@@ -352,7 +355,7 @@ export function computeStateLabel(
   resolve: M,
 ): string {
   if (connection === "stopped" && (state === "bound" || state === "blocked"))
-    return resolve(msg({ context: "sandbox state" })`Stopped`);
+    return resolve(msg({ context: "sandbox state" })`Ended`);
   switch (state) {
     case "preparing":
       return resolve(msg({ context: "sandbox state" })`Preparing`);
@@ -382,7 +385,7 @@ export function computeStateLabel(
  */
 export function computeConnectionNote(
   { state, snapshotDigest }: Pick<ComputeBinding, "state" | "snapshotDigest">,
-  connection: ComputeConnection | undefined,
+  { connection, continues = false, stoppedByT3 }: SandboxStatus,
   savedAt: string | null,
   resolve: M,
 ): { readonly title: string; readonly detail: string } | null {
@@ -393,18 +396,33 @@ export function computeConnectionNote(
         title: resolve(msg("Reconnecting to the sandbox")),
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
-    case "stopped":
-      return {
-        title: resolve(msg("This sandbox stopped")),
-        detail:
+    case "stopped": {
+      const title = resolve(msg("Sandbox ended"));
+      if (continues) {
+        const detail =
           snapshotDigest === null
-            ? resolve(msg("It has no snapshot, so the changes made there are lost."))
+            ? resolve(msg("Your next message starts a new one. None of its files were saved."))
+            : stoppedByT3 !== undefined
+              ? resolve(msg("Your next message starts a new one."))
+              : savedAt === null
+                ? resolve(msg("Your next message starts a new one with its last saved files."))
+                : resolve(
+                    msg`Your next message starts a new one with the files of ${{ time: savedAt }}.`,
+                  );
+        return { title, detail };
+      }
+      const detail =
+        snapshotDigest === null
+          ? resolve(msg("It has no snapshot, so the changes made there are lost."))
+          : stoppedByT3 !== undefined
+            ? resolve(msg("Its files are saved."))
             : savedAt === null
               ? resolve(msg("Its last snapshot has its files. Later changes are lost."))
               : resolve(
                   msg`Its files are saved up to ${{ time: savedAt }}. Later changes are lost.`,
-                ),
-      };
+                );
+      return { title, detail };
+    }
     case "unreachable":
       return {
         title: resolve(msg("This sandbox doesn’t answer")),
@@ -421,6 +439,20 @@ export function computeConnectionNote(
       return null;
   }
 }
+
+/** Why T3 Code ended a sandbox itself. */
+export function computeStopReason(
+  stopped: NonNullable<ComputeBindingStatus["stoppedByT3"]>,
+  time: string,
+  resolve: M,
+): string {
+  return stopped.reason === "idle"
+    ? resolve(msg`Stopped ${{ time }} because nobody used it.`)
+    : resolve(msg`Stopped ${{ time }} when its threads were settled.`);
+}
+
+/** For a thread whose sandbox got none of the machine's skills. */
+export const NO_SANDBOX_SKILLS = msg("No skills in this sandbox");
 
 /** Files a snapshot leaves behind for their credential names. Git status does not miss them. */
 export function computeWithheldLabel(count: number, paths: readonly string[], resolve: M): string {

@@ -696,10 +696,10 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         </>
       }
     >
-      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
+      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <Fact term={<T context="noun, the state something is in">Status</T>}>
-          <SandboxState binding={binding} connection={connection} />
+          <SandboxState status={status} binding={binding} />
         </Fact>
         {status.targetName ? (
           <Fact term={<T context="noun, what something is called">Name</T>}>
@@ -709,7 +709,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           </Fact>
         ) : null}
         <Fact term={<T context="noun, the product that runs a sandbox">Provider</T>}>
-          {computeProviderName(binding.provider, m)}
+          {computeProviderName(binding.provider, m, status.adapterName)}
         </Fact>
         <Fact term={<T>Runs on</T>}>{hostName(binding.environmentId)}</Fact>
         <Fact term={<T>Folders</T>}>

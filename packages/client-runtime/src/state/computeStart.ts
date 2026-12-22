@@ -69,6 +69,8 @@ export function computePlaceReason(
       return problem.minimumVersion === undefined
         ? resolve(msg("Needs a newer Codex"))
         : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
+    case "agent_login":
+      return resolve(msg("Needs an API key or token for Claude"));
     case "access_mode":
       return resolve(msg`Not in ${{ mode: runtimeModeName(runtimeMode, resolve) }}`);
     case "interaction_mode":
@@ -77,6 +79,8 @@ export function computePlaceReason(
       return resolve(msg("Needs a Git repository"));
     case "no_commit":
       return resolve(msg("Needs a first commit"));
+    case "submodules":
+      return resolve(msg("Not with Git submodules"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -126,6 +130,12 @@ export function sandboxStageDetail(
   return id === "checkout" ? (sandbox.commit?.slice(0, 8) ?? null) : null;
 }
 
+/** `savedAt`: the time of the files it was given, in the reader's format. */
+export const sandboxReadyLabel = (savedAt: string | null, resolve: M) =>
+  savedAt === null
+    ? resolve(msg("Sandbox ready"))
+    : resolve(msg`New sandbox ready · files of ${{ time: savedAt }}`);
+
 export interface SandboxStartCopy {
   readonly title: string;
   readonly line: string | null;
@@ -136,7 +146,7 @@ export interface SandboxStartCopy {
   readonly canRetry: boolean;
 }
 
-/** What the card of a sandbox start says once it no longer runs. */
+/** What the card of a sandbox start says while it runs, or when there is no sandbox. */
 export function sandboxStartCopy(
   {
     phase,
@@ -162,7 +172,6 @@ export function sandboxStartCopy(
     ...rest,
   });
   if (phase === "running") return copy(resolve(msg("Creating a sandbox")));
-  if (phase === "done") return copy(resolve(msg("Sandbox ready")));
   if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
   const { problem } = sandbox;
   const provider = providerName(sandbox, resolve);
@@ -238,6 +247,14 @@ export function sandboxStartCopy(
       return copy(resolve(msg`${{ agent }} can’t run in a sandbox`), {
         line: resolve(msg("Only Codex and Claude can.")),
         canRetry: false,
+      });
+    case "agent_login":
+      return copy(resolve(msg`${{ agent }} can’t run in a sandbox`), {
+        line: resolve(
+          msg(
+            "Its sign-in is in the Mac’s Keychain, which a sandbox can’t use. Add an API key or a token to it in Settings.",
+          ),
+        ),
       });
     default:
       return copy(resolve(msg("The sandbox wasn’t created")), {

@@ -19,13 +19,24 @@ export function sandboxStartRun<Run extends Pick<SetupRun, "startedAt" | "status
     : null;
 }
 
-/** The card of a sandbox start that ended, for a client that didn't watch it. */
+const SANDBOX_STAGES = (["fetch", "checkout", "agent"] as const).map((id) => ({
+  id,
+  status: "pending" as const,
+  startedAt: null,
+  endedAt: null,
+  percent: null,
+  detail: null,
+  tail: [],
+}));
+
+/** The card of a sandbox start as its run tells it, for a client without a live snapshot. */
 export function recordedSandboxStart(
   runs: ReadonlyArray<OrchestrationV2Run>,
   items: ReadonlyArray<ThreadStructureTurnItem>,
 ): WorktreeSetupSnapshot | null {
   const run = sandboxStartRun(runs);
-  if (run === null || run.status === "preparing") return null;
+  if (run === null) return null;
+  const waiting = run.status === "preparing";
   const item = items.findLast(
     (candidate) =>
       candidate.runId === run.id &&
@@ -36,14 +47,14 @@ export function recordedSandboxStart(
   const { workspacePreparation: strategy } = run;
   return {
     threadId: run.threadId,
-    phase: run.status === "failed" ? "failed" : "cancelled",
+    phase: waiting ? "running" : run.status === "failed" ? "failed" : "cancelled",
     startedAt: DateTime.formatIso(run.requestedAt),
-    endedAt: DateTime.formatIso(run.completedAt ?? run.requestedAt),
+    endedAt: waiting ? null : DateTime.formatIso(run.completedAt ?? run.requestedAt),
     branch: null,
     baseRef: (strategy?.type === "worktree" ? strategy.baseRef : strategy?.branch) ?? null,
     worktreePath: null,
     setupScript: null,
-    stages: [],
+    stages: waiting ? SANDBOX_STAGES : [],
     error: failure?.message ?? null,
     sequence: 0,
     sandbox: failure?.sandbox ?? {},

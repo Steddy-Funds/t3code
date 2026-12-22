@@ -82,3 +82,12 @@ export function useNewThreadPlace(
   const start = useOptionalAtomValue(thread !== null && supported ? threadStartAtom(thread) : null);
   return start === null ? null : AsyncResult.getOrElse(start, () => null);
 }
+
+/** When a sandbox's files were saved, or when it stopped. */
+export const savedAtLabel = (atMs: number) =>
+  new Date(atMs).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });

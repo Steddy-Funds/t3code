@@ -12,6 +12,7 @@ import {
   readAloudFeedScrolled,
   registerReadAloudFeed,
 } from "../read-aloud/readAloudFollow";
+import { SandboxStartCard } from "./sandbox-start-card";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
@@ -4262,11 +4263,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       expandedTurnIds: new Set(current.expandedTurnIds).add(jumpRunId),
     }));
   }
+  const sandboxStart = props.worktreeSetup?.snapshot.sandbox;
   const setupAnchorIndex = resolveWorktreeSetupAnchorIndex(
     presentedFeed,
-    props.worktreeSetup && worktreeSetupHandedOff(props.worktreeSetup)
-      ? props.worktreeSetup.snapshot
-      : null,
+    props.worktreeSetup?.snapshot ?? null,
+    !!props.worktreeSetup && worktreeSetupHandedOff(props.worktreeSetup),
   );
   // As on web, setup still running after the agent took the turn rides on the live Working row.
   const setupFoldRowId =
@@ -5127,7 +5128,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               workspaceRoot: props.workspaceRoot,
               workflowOpening,
             })}
-            {props.worktreeSetup && info.index === setupAnchorIndex ? (
+            {sandboxStart && props.worktreeSetup && info.index === setupAnchorIndex ? (
+              <SandboxStartCard
+                key={props.threadId}
+                {...props.worktreeSetup}
+                sandbox={sandboxStart}
+              />
+            ) : props.worktreeSetup && info.index === setupAnchorIndex ? (
               <WorktreeSetupCard
                 key={props.threadId}
                 {...props.worktreeSetup}
@@ -5275,7 +5282,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               ListHeaderComponent={
                 <>
                   {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
-                  {setupAnchorIndex < 0 && props.worktreeSetup ? (
+                  {setupAnchorIndex < 0 && props.worktreeSetup && sandboxStart ? (
+                    <SandboxStartCard
+                      key={props.threadId}
+                      {...props.worktreeSetup}
+                      sandbox={sandboxStart}
+                    />
+                  ) : setupAnchorIndex < 0 && props.worktreeSetup ? (
                     <WorktreeSetupCard
                       key={props.threadId}
                       {...props.worktreeSetup}

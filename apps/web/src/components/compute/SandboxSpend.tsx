@@ -198,7 +198,7 @@ export function CreateSandboxForm({
           {
             rate,
             value: `${rate.adapterId}:${rate.product}`,
-            label: `${rate.product} · ${computeProviderName(adapter.provider, m)} · ${hostName(adapter.environmentId)}`,
+            label: `${rate.product} · ${computeProviderName(adapter.provider, m, adapter.name)} · ${hostName(adapter.environmentId)}`,
           },
         ]
       : [];

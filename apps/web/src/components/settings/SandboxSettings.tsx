@@ -238,7 +238,7 @@ function BudgetForm({
   const adapterName = (adapterId: ComputeAdapter["adapterId"]) => {
     const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
     return adapter
-      ? `${computeProviderName(adapter.provider, m)} · ${hostName(adapter.environmentId)}`
+      ? `${computeProviderName(adapter.provider, m, adapter.name)} · ${hostName(adapter.environmentId)}`
       : adapterId;
   };
   const room = policy === null ? null : computeSandboxesLeft(policy.quota, inUse);
@@ -373,7 +373,12 @@ function BudgetForm({
                 ...current,
                 rates: [
                   ...current.rates,
-                  { key: randomUUID(), adapterId, product: FIRST_PRODUCT[provider] ?? "", hourly: "" },
+                  {
+                    key: randomUUID(),
+                    adapterId,
+                    product: FIRST_PRODUCT[provider] ?? "",
+                    hourly: "",
+                  },
                 ],
               }))
             }

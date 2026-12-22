@@ -1,3 +1,4 @@
+import { recordedSandboxStart, sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   resolveThreadWorkingStartedAt,
@@ -189,6 +190,7 @@ import {
   type WorktreeSetupCardProps,
   worktreeSetupHandedOff,
 } from "./WorktreeSetupCard.tsx";
+import { SandboxStartCard } from "./SandboxStartCard.tsx";
 import { resolveWorktreeSetupAnchorIndex } from "./worktreeSetupState.ts";
 
 // UIKit reuses a cell only for items of its type. One type per entry kind hands a scrolled-in
@@ -263,6 +265,7 @@ const sameWorktreeSetupRow = (
 ) =>
   left.data.setup?.snapshot === right.data.setup?.snapshot &&
   left.data.setup?.turnStarted === right.data.setup?.turnStarted &&
+  (left.data.setup?.onStartAgain === null) === (right.data.setup?.onStartAgain === null) &&
   left.data.chipCarried === right.data.chipCarried;
 
 const samePendingGuestRow = (
@@ -281,6 +284,8 @@ const renderers = {
   worktreeSetup: ({ item }: { readonly item: { readonly data: Rows["worktreeSetup"] } }) =>
     item.data.setup === null ? (
       <WorktreePreparingHeader />
+    ) : item.data.setup.snapshot.sandbox ? (
+      <SandboxStartCard {...item.data.setup} sandbox={item.data.setup.snapshot.sandbox} />
     ) : (
       <WorktreeSetupCard {...item.data.setup} chipCarried={item.data.chipCarried} />
     ),
@@ -1203,8 +1208,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     hasWorktree: shell?.worktreePath != null,
     retryablePreparation,
     runs: projection?.runs ?? [],
+    recorded:
+      projection === null ? null : recordedSandboxStart(projection.runs, projection.turnItems),
     userMessages,
   });
+  const sandboxRunId = sandboxStartRun(projection?.runs ?? [])?.id ?? null;
   const setupTurnStarted = latestRun?.startedAt != null;
   const worktreeSetupProps = useMemo<WorktreeSetupCardProps | null>(
     () =>
@@ -1221,8 +1229,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                 { reportFailure: false },
               ),
             onWorkLocally: null,
+            environmentId,
+            onStartAgain:
+              sandboxRunId === null
+                ? null
+                : (place) =>
+                    runAtomCommand(appAtomRegistry, threadEnvironment.retryWorkspacePreparation, {
+                      environmentId,
+                      input: { threadId, runId: sandboxRunId, ...(place ? { place } : {}) },
+                    }),
           },
-    [worktreeSetupSnapshot, setupTurnStarted, environmentId, threadId],
+    [worktreeSetupSnapshot, setupTurnStarted, sandboxRunId, environmentId, threadId],
   );
   const preparingWorktree =
     worktreeSetupProps === null &&
@@ -1270,9 +1287,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : undefined;
     const setupAnchorIndex = resolveWorktreeSetupAnchorIndex(
       presented,
-      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps)
-        ? worktreeSetupProps.snapshot
-        : null,
+      worktreeSetupProps?.snapshot ?? null,
+      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps),
     );
 
     const toRow = (entry: ThreadFeedEntry): ListItem<Rows> => {

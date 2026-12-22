@@ -5,6 +5,7 @@ import {
   worktreeSetupAgentStarted,
 } from "@t3tools/client-runtime/worktree-setup";
 import {
+  type ComputeStartPlace,
   type EnvironmentId,
   type ThreadId,
   WORKTREE_SETUP_STAGE_ORDER,
@@ -36,6 +37,9 @@ export interface WorktreeSetupCardProps {
   readonly turnStarted: boolean;
   readonly onCancel: () => void;
   readonly onWorkLocally: (() => void) | null;
+  readonly environmentId: EnvironmentId;
+  /** Only for a sandbox: starts its message again, there or on the machine. */
+  readonly onStartAgain: ((place?: ComputeStartPlace) => Promise<unknown>) | null;
 }
 
 const NO_SETUP = Atom.make(AsyncResult.initial<WorktreeSetupSnapshot | null>());
@@ -48,6 +52,7 @@ export function useWorktreeSetup(input: {
   readonly hasWorktree: boolean;
   readonly retryablePreparation: boolean;
   readonly runs: Parameters<typeof resolveVisibleWorktreeSetup>[0]["runs"];
+  readonly recorded: WorktreeSetupSnapshot | null;
   readonly userMessages: Parameters<typeof resolveVisibleWorktreeSetup>[0]["userMessages"];
 }) {
   const key = JSON.stringify([input.environmentId, input.threadId]);
@@ -78,14 +83,14 @@ export function useWorktreeSetup(input: {
     snapshot,
     visible: resolveVisibleWorktreeSetup({
       live: snapshot,
-      recorded: null,
+      recorded: input.recorded,
       runs: input.runs,
       userMessages: input.userMessages,
     }),
   };
 }
 
-function elapsed(
+export function setupElapsed(
   start: string | null,
   end: string | null,
   now: number,
@@ -123,7 +128,11 @@ const stageIcons: Record<WorktreeSetupStage["status"], string> = {
 
 /** True once the agent has the turn; the turn's fold row then carries the setup instead of the card. */
 export function worktreeSetupHandedOff(props: WorktreeSetupCardProps): boolean {
-  return props.turnStarted && worktreeSetupAgentStarted(props.snapshot);
+  return (
+    props.snapshot.sandbox === undefined &&
+    props.turnStarted &&
+    worktreeSetupAgentStarted(props.snapshot)
+  );
 }
 
 // Native details sheet for worktree setup, surviving card-to-chip transitions.
@@ -214,7 +223,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
         : failed
           ? m(msg("Setup script failed"))
           : m(msg("Worktree ready"));
-  const duration = elapsed(snapshot.startedAt, snapshot.endedAt, now, m);
+  const duration = setupElapsed(snapshot.startedAt, snapshot.endedAt, now, m);
 
   return (
     <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 4, paddingBottom: 4 }}>
@@ -320,7 +329,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       : snapshot.phase === "cancelled"
         ? m(msg("Worktree setup cancelled"))
         : m(msg("Worktree ready, setup script failed"));
-  const duration = elapsed(snapshot.startedAt, snapshot.endedAt, now, m);
+  const duration = setupElapsed(snapshot.startedAt, snapshot.endedAt, now, m);
 
   return (
     <Pressable
@@ -458,19 +467,22 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
   );
 }
 
-function StageRow(props: {
+export function StageRow(props: {
   readonly stage: WorktreeSetupStage;
+  /** Instead of the worktree stage's own name. */
+  readonly name?: string;
   readonly scriptName: string | null;
   readonly now: number;
   readonly compact?: boolean;
 }) {
-  const { stage, scriptName, now, compact = false } = props;
+  const { stage, name, scriptName, now, compact = false } = props;
   const theme = useTheme();
   const m = useMessages();
   const label =
-    stage.id === "setup-script"
+    name ??
+    (stage.id === "setup-script"
       ? (scriptName ?? m(stageLabels[stage.id]))
-      : m(stageLabels[stage.id]);
+      : m(stageLabels[stage.id]));
   const detail =
     stage.status === "pending"
       ? null
@@ -481,7 +493,7 @@ function StageRow(props: {
           : stage.detail;
   const duration =
     stage.status !== "pending" && stage.status !== "skipped"
-      ? elapsed(stage.startedAt, stage.endedAt, now, m)
+      ? setupElapsed(stage.startedAt, stage.endedAt, now, m)
       : null;
 
   return (
@@ -583,7 +595,7 @@ const SETUP_LABEL_SLOT = { flex: 1, flexDirection: "row", minWidth: 0 } as const
 const SHRINK = { flexShrink: 1 } as const;
 
 /** A setup label; while running it shimmers like apps/mobile's ShimmeringWorkContent. */
-function SetupLabel(props: {
+export function SetupLabel(props: {
   readonly label: string;
   readonly color: string;
   readonly running: boolean;

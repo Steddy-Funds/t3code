@@ -761,6 +761,7 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
         "terminal",
         "service",
         "preview",
+        "lease",
         "capture",
         "offload",
         "replace",

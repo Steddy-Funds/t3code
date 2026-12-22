@@ -60,7 +60,7 @@ import {
   type ControllerPorts,
 } from "./Routing.ts";
 
-/** What a thread may do in a sandbox it created. Reservations stay the administrator's. */
+/** What a thread may do in a sandbox it created. */
 const CREATED_ROOT = "/home/t3-job/project";
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "bind",
@@ -71,6 +71,7 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "terminal",
   "service",
   "preview",
+  "lease",
   "capture",
   "offload",
   "replace",

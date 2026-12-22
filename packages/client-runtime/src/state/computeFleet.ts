@@ -103,7 +103,8 @@ function fleetSandboxes(
           label: computeShortName(target.name),
           state: state === "silent" ? "unreachable" : "reachable",
           // Docker's sandboxes run on the host's own cores and memory; any other has a machine of its own.
-          sharesHostId: (target.via?.provider ?? target.provider) === "sbx" ? target.environmentId : null,
+          sharesHostId:
+            (target.via?.provider ?? target.provider) === "sbx" ? target.environmentId : null,
           reading: {
             receivedAtMs,
             sampleAgeMs: sample === null ? 0 : ageMs(sample.receivedAtMs),

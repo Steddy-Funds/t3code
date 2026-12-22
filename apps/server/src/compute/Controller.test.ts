@@ -62,7 +62,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { follow } from "../orchestration-v2/SandboxTurnStop.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
-import { monthAt } from "./Accounting.ts";
+import { monthAt, quotaUse } from "./Accounting.ts";
 import { effectiveAuthority } from "./Authority.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
@@ -1861,7 +1861,10 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
     assert.deepEqual(yield* isOn, before);
     state.providerRefuses = null;
 
-    const left = yield* remove("yes", true);
+    const removal = yield* Effect.forkChild(remove("yes", true));
+    // This one never says that it has stopped.
+    yield* TestClock.adjust("55 seconds");
+    const left = yield* Fiber.join(removal);
     assert.include(calls, "stop");
     assert.notInclude(
       left.providers.map((entry) => entry.adapterId),
@@ -2334,6 +2337,95 @@ it.effect.each(["stopped", "missing", "no answer", "restarted", "never listed"] 
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([60_000, 40_000])(
+  "counts a sandbox that runs past its time until it has stopped, up to a total of %i",
+  (capMicros) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, { ...hourly, policy: { ...hourly.policy, capMicros } });
+      state.hourlyMicros = 36_000;
+      const created = yield* service.create(owner, anHour);
+      const at = (seconds: number) =>
+        Effect.gen(function* () {
+          const atMs = now + seconds * 1000;
+          yield* TestClock.setTime(atMs);
+          yield* reconcile(ports);
+          const { value } = (yield* store.budget.get(1))!;
+          const { sandboxes } = yield* quotaUse(store, atMs);
+          return [value.reservedMicros, value.committedMicros, sandboxes];
+        });
+      const upTo = (micros: number) => Math.min(capMicros, micros);
+      assert.deepEqual(yield* at(3599), [36_000, 0, 1]);
+      // A minute more than a listing shows, so that nothing takes that money until the next one.
+      assert.deepEqual(yield* at(3600), [36_600, 0, 1]);
+      assert.deepEqual(yield* at(4200), [upTo(42_600), 0, 1]);
+      state.unlisted = true;
+      assert.deepEqual(yield* at(5000), [upTo(42_600), 0, 1]);
+      state.unlisted = false;
+      assert.deepEqual(yield* at(5001), [upTo(50_610), 0, 1]);
+      state.targets = [{ ...created, status: "stopped" }];
+      assert.deepEqual(yield* at(5030), [0, upTo(50_300), 0]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("can stop a sandbox again whose stop came to nothing", () =>
+  Effect.gen(function* () {
+    const { ports, service, calls, store } = yield* fixture([]);
+    yield* service.setBudget(admin, hourly);
+    const created = yield* service.create(owner, { ...anHour, maxCostMicros: 36_000 });
+    const status = reconcile(ports).pipe(
+      Effect.andThen(store.targets.get(created.targetId)),
+      Effect.map((row) => row?.value.status),
+    );
+    const stop = { threadId, clientRequestId: "stop", target: ref(created) };
+    yield* service.stop(owner, stop);
+    yield* TestClock.setTime(now + 299_999);
+    assert.equal(yield* status, "stopping");
+    yield* TestClock.setTime(now + 300_000);
+    assert.equal(yield* status, "running");
+    yield* service.stopSandbox(admin, { target: ref(created), clientRequestId: "again" });
+    assert.lengthOf(
+      calls.filter((call) => call === "stop"),
+      2,
+    );
+    assert.equal(yield* status, "stopping");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["this machine", "a linked one"] as const)(
+  "looks until a sandbox has stopped before its provider is removed: %s",
+  (where) =>
+    Effect.gen(function* () {
+      const { service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, hourly);
+      state.hourlyMicros = 36_000;
+      const made = yield* service.create(owner, anHour);
+      const environmentId =
+        where === "this machine" ? made.environmentId : EnvironmentId.make("linked");
+      const adapter = (yield* store.adapters.get(made.adapterId))!;
+      yield* store.adapters.replace({ ...adapter.value, environmentId }, adapter.version);
+      const row = (yield* store.targets.get(made.targetId))!;
+      yield* store.targets.replace({ ...row.value, environmentId }, row.version);
+      state.targets = [{ ...made, environmentId }];
+      yield* TestClock.setTime(now + 100_000);
+      const removal = yield* Effect.forkChild(
+        service.removeProvider(admin, {
+          clientRequestId: "remove",
+          adapterId: made.adapterId,
+          expectedRevision: adapter.value.revision,
+          stopRunning: true,
+          withoutSaving: [threadId],
+        }),
+      );
+      yield* TestClock.adjust("5 seconds");
+      state.targets = [{ ...made, environmentId, status: "stopped" }];
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(removal);
+      const { value } = (yield* store.budget.get(1))!;
+      assert.deepEqual([value.reservedMicros, value.committedMicros], [0, 1100]);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("leaves a sandbox alone that was counted in full before", () =>
   Effect.gen(function* () {
     const { ports, service, state, store } = yield* fixture([]);
@@ -2489,7 +2581,8 @@ it.effect("gives nothing back when a cap is set to every month, moved or ended",
     revision++;
     const day = 86_400_000;
     yield* TestClock.setTime(now + 2 * day);
-    yield* set(now + 2 * day);
+    // The app's clock may be a little ahead.
+    assert.equal((yield* set(now + 2 * day + 180_000)).monthlyFromMs, now + 2 * day);
     assert.deepEqual(yield* spending(store), spent);
     revision++;
     yield* TestClock.setTime(inMonths(1) + day);
@@ -2508,6 +2601,83 @@ it.effect("gives nothing back when a cap is set to every month, moved or ended",
     yield* TestClock.setTime(inMonths(3));
     yield* service.inventory(admin);
     assert.deepEqual(yield* spending(store), spent);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["a date", "every month"] as const)(
+  "starts a period that is over again with %s, and counts what still runs from its end",
+  (kind) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      const end = now + 7_200_000;
+      yield* service.setBudget(admin, hourly);
+      state.hourlyMicros = 36_000;
+      const first = yield* service.create(owner, { ...anHour, ttlSeconds: 1000 });
+      yield* TestClock.setTime(now + 1_000_000);
+      state.targets = [{ ...first, status: "stopped" }];
+      yield* reconcile(ports);
+      yield* TestClock.setTime(end - 1_800_000);
+      state.createdName = "second";
+      const second = yield* service.create(owner, {
+        ...anHour,
+        clientRequestId: "second",
+        ttlSeconds: 1800,
+      });
+      assert.deepEqual(yield* spending(store), [18_000, 10_000, 28_000]);
+      // It runs past the end, of which T3 still hears.
+      yield* TestClock.setTime(end + 600_000);
+      yield* reconcile(ports);
+      const saved = yield* service.setBudget(admin, {
+        clientRequestId: "next period",
+        expectedRevision: 1,
+        policy: {
+          ...hourly.policy,
+          revision: 2,
+          capMicros: 7000,
+          startsAtMs: end + 600_000,
+          endsAtMs: inMonths(2),
+        },
+        ...(kind === "every month" && { monthlyFromMs: end }),
+      });
+      assert.equal(saved.countsFromMs, end);
+      assert.deepEqual(yield* spending(store), [6600, 0, 6600]);
+      yield* TestClock.setTime(end + 620_000);
+      state.targets = [{ ...second, status: "stopped" }];
+      yield* reconcile(ports);
+      assert.deepEqual(yield* spending(store), [0, 6200, 6200]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("counts again after the clock was ahead, once the limits are saved", () =>
+  Effect.gen(function* () {
+    const { ports, service, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, monthly);
+    state.hourlyMicros = 36_000;
+    const created = yield* service.create(owner, anHour);
+    const row = (yield* store.budget.get(1))!;
+    const start = inMonths(1);
+    yield* store.budget.replace(
+      {
+        ...row.value,
+        policy: { ...row.value.policy, startsAtMs: start, endsAtMs: inMonths(2) },
+        reservedMicros: 0,
+        countsFromMs: start,
+        providers: [{ adapterId: docker.adapterId, usedMicros: 0, countsFromMs: start }],
+      },
+      row.version,
+    );
+    const saved = yield* service.setBudget(admin, {
+      clientRequestId: "repair",
+      expectedRevision: 1,
+      policy: { ...hourly.policy, revision: 2, startsAtMs: start, endsAtMs: inMonths(2) },
+      monthlyFromMs: null,
+    });
+    assert.equal(saved.policy.startsAtMs, now);
+    assert.deepEqual(yield* spending(store), [36_000, 0, 36_000]);
+    yield* TestClock.setTime(now + 300_000);
+    state.targets = [{ ...created, status: "stopped" }];
+    yield* reconcile(ports);
+    assert.deepEqual(yield* spending(store), [0, 3000, 3000]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -4241,7 +4411,10 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
   const own = EnvironmentId.make("laptop");
   const portsWith = ({ lender }: ComputeService["Service"]): ControllerPorts => {
     const over = <A>(
-      call: (there: ReturnType<typeof lender.transport>, link: string) => Effect.Effect<A, ComputeFailure>,
+      call: (
+        there: ReturnType<typeof lender.transport>,
+        link: string,
+      ) => Effect.Effect<A, ComputeFailure>,
       { provider, linkId }: Partial<ComputeAdapter> = {},
     ) =>
       Effect.suspend(() =>
@@ -4626,7 +4799,10 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
     assert.deepEqual(
       yield* lender
         .transport(link)
-        .inventory({ ...route, adapter: { ...route.adapter, adapterId: lentAdapterId(environmentId) } }),
+        .inventory({
+          ...route,
+          adapter: { ...route.adapter, adapterId: lentAdapterId(environmentId) },
+        }),
       [],
     );
     const refused = yield* lender.older("other").stop(route, made).pipe(Effect.flip);

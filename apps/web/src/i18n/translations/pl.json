@@ -19215,6 +19215,22 @@
   "193ef0f7d070bed2": [["via"], " nie udało się pobrać kodu parowania z ", ["target"]],
   "bd3cdefd7c725f7f": "Zamiast tego podaj jego adres i kod parowania z niego.",
   "0e731b3862330fb5": "Nie udało się powiązać środowiska",
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. Linking again stops it, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. Linking again stops them, and what isn't saved yet is lost."
+        ]
+      }
+    ]
+  ],
   "97f7b4eb0cb13847": ["Powiązano ", ["source"], " i ", ["target"], " w obie strony"],
   "eb9b861bbe2728a8": ["Powiązano ", ["label"]],
   "f9d267be945341da": ["Nie udało się powiązać ", ["target"], " z powrotem z ", ["source"]],
@@ -19240,6 +19256,22 @@
     "? Agenci tutaj przestaną tam pracować, a ich sesja na ",
     ["label"],
     " również się zakończy, jeśli odpowiada."
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. It stops, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. They stop, and what isn't saved yet is lost."
+        ]
+      }
+    ]
   ],
   "0c2beb684fd0c722": [["label"], " nie odpowiedział"],
   "17acf807aa38a29a": [
@@ -26996,6 +27028,11 @@
       }
     ]
   ],
+  "6adf51568f767e0a": [
+    "Only ",
+    ["machine"],
+    " can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide."
+  ],
   "53ed0f6261917a93": "Nigdy nie odpowiedziała",
   "bb1d195de06bdbc8": ["Ostatnia odpowiedź ", ["age"], " temu"],
   "36b9ee9c264e76c4": ["Zarezerwowana przez jeden wątek do ", ["until"], ", najwyżej ", ["price"]],
@@ -27037,6 +27074,7 @@
   "a58f34fd5523a6b8": "Wstecz",
   "98c4241702fd8c7f": "Przez",
   "b02f9542743cf457": [["provider"], " na ", ["machine"]],
+  "3fe90907c73fcf26": [["provider"], " (removed)"],
   "e5af8050272decd4": "Piaskownica…",
   "9ea20e3d3433f19a": "Czego może używać ten wątek",
   "1ccaa54d7ccba326": ["Nowe piaskownice: ", ["products"]],
@@ -27254,6 +27292,7 @@
   "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
   "94eb25cf803e7007": "Nie z piaskownicy",
   "14c421ee1606635d": "Użyte zostałyby pliki z komputera wątku, a nie te z jego piaskownicy. Aby kontynuować, najpierw przywróć wątek na ten komputer. Pliki zmienione w piaskownicy zostają w piaskownicy.",
+  "7991c8bd11d405b6": ["Used by ", ["machine"]],
   "e097e8fb5337e02d": [
     "Brak na nią miejsca. Wszystkie piaskownice razem mogą używać ",
     ["limit"],
@@ -27307,13 +27346,16 @@
   "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
   "54cb42617a374258": [["provider"], ": wylogowano"],
   "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
+  "91b896c30acb6b48": ["A provider on ", ["machine"], " isn’t running"],
   "025a19ff3bac49c1": [["provider"], " nie działa"],
   "7c9f325323cb5878": ["Uruchom to na ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " nie odpowiada"],
+  "bc42e81a0a2431fb": ["A provider on ", ["machine"], " needs a setting"],
   "01ae4bc2f6ea0a9e": [["provider"], " wymaga ustawienia"],
   "58d3be25954cfaee": ["Uruchom to na ", ["machine"], ":"],
   "1191fe775916375f": [["provider"], " jeszcze nic nie udostępnia dla ", ["machine"]],
   "021e9d848dd42574": ["Zezwól tam na ", ["machine"], " w Ustawienia → Moc obliczeniowa."],
+  "1c2ba7605bde20c2": [["provider"], " lends nothing right now"],
   "0856f970c2ae4f87": "Nie udało się przywrócić plików",
   "0d1d608237d15c25": "Nie udało się skopiować projektu",
   "e000e7d0c7c1b778": ["Nie udało się skopiować ", ["branch"]],
@@ -27554,8 +27596,18 @@
   "1d943aa083cb9b14": "Dostawca jest opróżniany",
   "4f8dcb3b829c667c": [["provider"], ": trwa opróżnianie"],
   "40850512b9d574cf": "Nie przyjmuje nowych piaskownic.",
+  "7425f30a1ac0eafc": ["A provider on ", ["machine"], " is signed out"],
+  "c919c11e3c94ecb2": "Sign in to it there, in Settings → Compute.",
   "b2ad7ce8c6cf5aab": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać.",
   "31510330c09c50fd": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, co przy dużym projekcie może potrwać 10 minut. Jeśli czegoś nie da się zapisać, piaskownica nie zostanie zatrzymana i decyzja należy do ciebie.",
+  "720abaa5b5bd4795": [
+    "Not stopped: ",
+    ["machine"],
+    " has work in this sandbox that isn’t saved, and only ",
+    ["machine"],
+    " can save it. Stopping without saving may lose it."
+  ],
+  "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
   "940d60ca8f6eb023": "wszystko, co tam zrobił",
   "ab2a77238dcb6be9": ["wszystko od: ", ["time"]],
   "65fc0d85916969fc": "Zatrzymaj bez zapisywania",
@@ -27843,6 +27895,7 @@
   "d253b9898166cedc": "Zmień",
   "f7d14c96c5d91e13": "Zapisz",
   "40e725e1215be625": ["do ", ["day"]],
+  "8ef3aa554a1e2330": "razem z całością",
   "b9c3a5637be6f951": "Usuń…",
   "7a9fa34d83e55726": "Zapisz",
   "9afcb96d75abe0b7": ["Zaktualizuj T3 Code na ", ["machine"], ", aby używać piaskownic"],
@@ -27889,13 +27942,14 @@
   "dbc0086c962f29f7": "Nie zainstalowano",
   "bcf5d2b8ea0f4f9f": "Wymaga jednego ustawienia",
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
+  "8e7d2778e922e4a0": "Not linked any more",
   "f8c04ba60d19c928": "Nic się nie zmieniło: tamten komputer jeszcze nie zezwolił na ten. Zezwól na niego tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”, i spróbuj ponownie.",
   "fc0e6bf75fecc019": "Nic się nie zmieniło: kwota wydana tutaj nie mieści się w limicie tamtego komputera. Obniż tutejszy limit do wydanej kwoty, podnieś tamten o różnicę i spróbuj ponownie.",
   "98136af50f89d07a": "Nic się nie zmieniło: limity wydatków na tamtym komputerze wygasły.",
   "6c7acfe260732be7": "Najpierw zaktualizuj T3 Code na tamtym komputerze.",
   "91af52bddebae9ef": "Nic się nie zmieniło: tamten komputer nie odpowiedział. Spróbuj ponownie.",
   "c39cf12adbdb25a9": ["jedna w trakcie tworzenia (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Najpierw zatrzymaj te na komputerze, który je utworzył: ", ["sandboxes"]],
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], ": klucz odrzucony."],
   "67dcd19023516c74": [["provider"], ": logowanie odrzucone."],
   "750a5e2194c6d8f4": [["provider"], " już używa tego konta."],

@@ -30,7 +30,7 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
 import { currentBudget, quotaUse, settleEnded } from "./Accounting.ts";
-import { administrator, checkMonth, unsavedWork, withPolicy } from "./Administration.ts";
+import { administrator, monthStart, unsavedWork, withPolicy } from "./Administration.ts";
 import { renewalOf } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -81,6 +81,8 @@ export const stateOf = (
   return provider === "sbx" ? "not_running" : "no_answer";
 };
 
+const FULL_ACCESS = { runtimeMode: "full-access", interactionMode: "default" } as const;
+
 export function providers(
   ports: ControllerPorts,
   stopSandbox: ComputeService["Service"]["stopSandbox"],
@@ -94,11 +96,16 @@ export function providers(
     rows.map((row) => row.value).filter((adapter) => !adapter.removed),
   );
 
-  const mayRun = Effect.fn("ComputeProviders.mayRun")(function* (target: ComputeSandboxTarget) {
+  const mayRun = Effect.fn("ComputeProviders.mayRun")(function* (
+    target: ComputeSandboxTarget,
+    lent = false,
+  ) {
     const { status, expiresAtMs, targetId } = target;
     // A provider that no longer answers never says that one ended.
     if (expiresAtMs !== null && expiresAtMs <= (yield* Clock.currentTimeMillis)) return false;
     if (!["starting", "running", "stopping", "unknown"].includes(status)) return false;
+    // One of T3's own only says so again after a stop that came to nothing.
+    if (!lent && status === "running") return true;
     const receipts = yield* store.operations.ofTarget(targetId);
     return !receipts.some(
       ({ value }) =>
@@ -128,7 +135,7 @@ export function providers(
       if (made) lent.add(made.targetId);
       if (!lentTo || (made && gone.has(made.targetId))) continue;
       const target = made && ((yield* store.targets.get(made.targetId))?.value ?? made);
-      if (target && !(yield* mayRun(target))) continue;
+      if (target && !(yield* mayRun(target, true))) continue;
       linked.push({ machine: lentTo.machine, ...(target && { name: target.name }) });
     }
     const targets: ComputeSandboxTarget[] = [];
@@ -158,8 +165,7 @@ export function providers(
     if (!isOwn(adapter) && !(yield* unlinked(adapter))) return gone;
     const now = yield* Clock.currentTimeMillis;
     const lent = yield* store.operations.lent(adapter.adapterId, now);
-    const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
-    if (!(yield* refreshAdapter(ports, adapter, { namespace, ...modes }))) return gone;
+    if (!(yield* refreshAdapter(ports, adapter, { namespace, ...FULL_ACCESS }))) return gone;
     yield* settleEnded(store);
     for (const { value } of lent) {
       const id = value.createdTarget?.targetId;
@@ -651,6 +657,7 @@ export function providers(
           budget && !total && !renewed
             ? { ...budget.value, policy }
             : yield* withPolicy(
+                store,
                 budget?.value,
                 policy,
                 renewed ? (limits?.monthlyFromMs ?? null) : undefined,
@@ -660,8 +667,8 @@ export function providers(
           (one) => one.adapterId === adapterId,
         )?.monthlyFromMs;
         const month = input.monthlyFromMs === undefined ? hadMonth : input.monthlyFromMs;
-        const monthlyFromMs = month ?? undefined;
-        if (capMicros !== undefined) yield* checkMonth(monthlyFromMs, hadMonth);
+        const monthlyFromMs =
+          capMicros === undefined ? undefined : yield* monthStart(month ?? undefined, hadMonth);
         yield* replaceBudget(budget, {
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {
@@ -782,7 +789,13 @@ export function providers(
     });
     // Nobody asks it again after this. What it doesn't show as stopped then counts in full.
     const lastLook = Effect.gen(function* () {
-      if (yield* isUnsettled(adapterId)) yield* lookAt(value, namespace);
+      for (let looks = 0; looks < 12 && (yield* isUnsettled(adapterId)); looks++) {
+        if (looks > 0) yield* Effect.sleep("5 seconds");
+        yield* refreshAdapter(ports, value, { namespace, ...FULL_ACCESS });
+        yield* settleEnded(store);
+        const rows = yield* store.targets.forAdapter(adapterId);
+        if (!rows.some((row) => row.value.status === "stopping")) return;
+      }
     }).pipe(Effect.ignore);
     // Nothing new may start while the others stop. If one doesn't, all is as it was before.
     yield* Effect.acquireUseRelease(

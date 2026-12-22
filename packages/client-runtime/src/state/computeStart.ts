@@ -254,12 +254,12 @@ export function sandboxStartCopy(
         ...limits,
         ...(quota && {
           line: diskOnly
-              ? resolve(
-                  msg`${{ machine: host }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
-                )
-              : resolve(
-                  msg`${{ machine: host }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
-                ),
+            ? resolve(
+                msg`${{ machine: host }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
+              )
+            : resolve(
+                msg`${{ machine: host }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
+              ),
         }),
       });
     }

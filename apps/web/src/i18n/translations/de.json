@@ -17832,6 +17832,22 @@
   "193ef0f7d070bed2": [["via"], " konnte keinen Kopplungscode von ", ["target"], " abrufen"],
   "bd3cdefd7c725f7f": "Gib stattdessen die Adresse und einen Kopplungscode von dort ein.",
   "0e731b3862330fb5": "Umgebung konnte nicht verknüpft werden",
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. Linking again stops it, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. Linking again stops them, and what isn't saved yet is lost."
+        ]
+      }
+    ]
+  ],
   "97f7b4eb0cb13847": [["source"], " und ", ["target"], " in beide Richtungen verknüpft"],
   "eb9b861bbe2728a8": [["label"], " verknüpft"],
   "f9d267be945341da": [["target"], " konnte nicht zurück mit ", ["source"], " verknüpft werden"],
@@ -17856,6 +17872,22 @@
     " vergessen? Agenten hier arbeiten dort nicht mehr, und ihre Sitzung auf ",
     ["label"],
     " endet ebenfalls, wenn es antwortet."
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. It stops, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. They stop, and what isn't saved yet is lost."
+        ]
+      }
+    ]
   ],
   "0c2beb684fd0c722": [["label"], " hat nicht geantwortet"],
   "17acf807aa38a29a": [
@@ -25346,6 +25378,11 @@
       }
     ]
   ],
+  "6adf51568f767e0a": [
+    "Only ",
+    ["machine"],
+    " can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide."
+  ],
   "53ed0f6261917a93": "Hat sich nie gemeldet",
   "bb1d195de06bdbc8": ["Zuletzt gemeldet vor ", ["age"]],
   "36b9ee9c264e76c4": ["Von einem Thread reserviert bis ", ["until"], ", höchstens ", ["price"]],
@@ -25380,6 +25417,7 @@
   "a58f34fd5523a6b8": "Zurück",
   "98c4241702fd8c7f": "Für",
   "b02f9542743cf457": [["provider"], " auf ", ["machine"]],
+  "3fe90907c73fcf26": [["provider"], " (removed)"],
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "Was dieser Thread nutzen darf",
   "1ccaa54d7ccba326": ["Neue Sandboxes: ", ["products"]],
@@ -25595,6 +25633,7 @@
   "e953b05bfec4827f": "Keine Skills in dieser Sandbox",
   "94eb25cf803e7007": "Nicht aus einer Sandbox",
   "14c421ee1606635d": "Dabei würden die Dateien auf dem Rechner des Threads verwendet, nicht die in seiner Sandbox. Hol den Thread zuerst dorthin zurück, um fortzufahren. In der Sandbox geänderte Dateien bleiben in der Sandbox.",
+  "7991c8bd11d405b6": ["Used by ", ["machine"]],
   "e097e8fb5337e02d": [
     "Kein Platz dafür. Alle Sandboxes zusammen dürfen ",
     ["limit"],
@@ -25655,13 +25694,16 @@
   "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
   "54cb42617a374258": [["provider"], " ist abgemeldet"],
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
+  "91b896c30acb6b48": ["A provider on ", ["machine"], " isn’t running"],
   "025a19ff3bac49c1": [["provider"], " läuft nicht"],
   "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " hat nicht geantwortet"],
+  "bc42e81a0a2431fb": ["A provider on ", ["machine"], " needs a setting"],
   "01ae4bc2f6ea0a9e": [["provider"], " braucht eine Einstellung"],
   "58d3be25954cfaee": ["Führe dies auf ", ["machine"], " aus:"],
   "1191fe775916375f": [["provider"], " stellt ", ["machine"], " noch nichts bereit"],
   "021e9d848dd42574": ["Erlaube ", ["machine"], " dort unter Einstellungen → Rechenleistung."],
+  "1c2ba7605bde20c2": [["provider"], " lends nothing right now"],
   "0856f970c2ae4f87": "Dateien konnten nicht wiederhergestellt werden",
   "0d1d608237d15c25": "Projekt konnte nicht kopiert werden",
   "e000e7d0c7c1b778": [["branch"], " konnte nicht kopiert werden"],
@@ -25890,8 +25932,18 @@
   "1d943aa083cb9b14": "Der Anbieter wird geleert",
   "4f8dcb3b829c667c": [["provider"], " wird geleert"],
   "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
+  "7425f30a1ac0eafc": ["A provider on ", ["machine"], " is signed out"],
+  "c919c11e3c94ecb2": "Sign in to it there, in Settings → Compute.",
   "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
   "31510330c09c50fd": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher gespeichert, das kann bei einem großen Projekt 10 Minuten dauern. Lässt sich etwas nicht speichern, wird die Sandbox nicht gestoppt und du entscheidest.",
+  "720abaa5b5bd4795": [
+    "Not stopped: ",
+    ["machine"],
+    " has work in this sandbox that isn’t saved, and only ",
+    ["machine"],
+    " can save it. Stopping without saving may lose it."
+  ],
+  "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
   "940d60ca8f6eb023": "alles, was er dort gemacht hat",
   "ab2a77238dcb6be9": ["alles seit ", ["time"]],
   "65fc0d85916969fc": "Ohne Speichern stoppen",
@@ -26151,6 +26203,7 @@
   "d253b9898166cedc": "Ändern",
   "f7d14c96c5d91e13": "Speichern",
   "40e725e1215be625": ["bis ", ["day"]],
+  "8ef3aa554a1e2330": "zusammen mit allem",
   "b9c3a5637be6f951": "Entfernen…",
   "7a9fa34d83e55726": "Speichern",
   "9afcb96d75abe0b7": ["Aktualisiere T3 Code auf ", ["machine"], ", um Sandboxes zu nutzen"],
@@ -26197,16 +26250,14 @@
   "dbc0086c962f29f7": "Nicht installiert",
   "bcf5d2b8ea0f4f9f": "Eine Einstellung fehlt",
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
+  "8e7d2778e922e4a0": "Not linked any more",
   "f8c04ba60d19c928": "Nichts geändert: Der andere Rechner hat diesen noch nicht erlaubt. Erlaube ihn dort unter Einstellungen → Rechenleistung, bei „Genutzt von“, und versuche es dann erneut.",
   "fc0e6bf75fecc019": "Nichts geändert: Was hier ausgegeben wurde, passt nicht unter das Limit des anderen Rechners. Senke das Limit hier auf den ausgegebenen Betrag, erhöhe das Limit dort um die Differenz und versuche es dann erneut.",
   "98136af50f89d07a": "Nichts geändert: Die Ausgabenlimits auf dem anderen Rechner sind abgelaufen.",
   "6c7acfe260732be7": "Aktualisiere zuerst T3 Code auf dem anderen Rechner.",
   "91af52bddebae9ef": "Nichts geändert: Der andere Rechner hat nicht geantwortet. Versuche es erneut.",
   "c39cf12adbdb25a9": ["eine, die gerade erstellt wird (", ["machine"], ")"],
-  "989bb7fc96132d63": [
-    "Stoppe diese zuerst auf dem Rechner, der sie erstellt hat: ",
-    ["sandboxes"]
-  ],
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " hat diesen Schlüssel nicht akzeptiert."],
   "67dcd19023516c74": [["provider"], " hat diese Anmeldung nicht akzeptiert."],
   "750a5e2194c6d8f4": [["provider"], " nutzt dieses Konto bereits."],

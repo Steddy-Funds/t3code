@@ -202,9 +202,7 @@ export const computeReplaceable = (
     return [
       {
         adapterId,
-        title: isOwn
-          ? title
-          : resolve(msg`${{ provider: title }} on ${{ machine: machine.name }}`),
+        title: isOwn ? title : resolve(msg`${{ provider: title }} on ${{ machine: machine.name }}`),
       },
     ];
   }),

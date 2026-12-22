@@ -669,9 +669,13 @@ function CapRow({
             onChange={setDraft}
           />
           {/* Without a month of its own it follows the total, which may be monthly itself. */}
-          {none || limits.monthlyFromMs !== undefined ? null : (
+          {none || (limits.monthlyFromMs !== undefined && !savedMonthly) ? null : (
             <ComputePeriodSelect
-              once={gt`until ${{ day: formatLastDay((total ?? limits.policy).endsAtMs) }}`}
+              once={
+                limits.monthlyFromMs === undefined
+                  ? gt`until ${{ day: formatLastDay((total ?? limits.policy).endsAtMs) }}`
+                  : gt({ context: "how long a limit lasts" })`with everything`
+              }
               monthly={monthly}
               disabled={pending}
               onChange={setMonthly}

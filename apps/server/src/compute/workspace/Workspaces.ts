@@ -527,8 +527,12 @@ const make = Effect.gen(function* () {
   const context = Effect.fn("ComputeWorkspaces.context")(function* (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,
+    userInstructions = "",
   ) {
-    const instructions = yield* readInstructions(access);
+    const own = yield* readInstructions(access, userInstructions.length);
+    const instructions = [userInstructions, own && `Workspace instructions\n${own}`]
+      .filter(Boolean)
+      .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
     if (!access.skills) return { instructions, skillIndex: "", skillDigest: null };

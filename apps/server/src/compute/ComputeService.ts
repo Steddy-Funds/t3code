@@ -88,7 +88,13 @@ export class ComputeService extends Context.Service<
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
     readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
-    readonly session: Call<ComputeThreadInput, ComputeSessionContext | null>;
+    readonly session: Call<
+      ComputeThreadInput & {
+        /** The user's own instructions for every project, from `readUserInstructions`. */
+        readonly userInstructions?: string;
+      },
+      ComputeSessionContext | null
+    >;
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;

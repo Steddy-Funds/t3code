@@ -967,7 +967,8 @@ describe("ComputeWorkspaces context", () => {
         yield* addThread(NodePath.join(dir, "project"));
         yield* addProject("skills", skills);
         yield* settings.updateSettings({ disabledSkills: ["off"] });
-        const context = yield* workspaces.context(access, boundTo(access, null));
+        const context = yield* workspaces.context(access, boundTo(access, null), "Own rules.");
+        assert.match(context.instructions, /^Own rules\.\n\nWorkspace instructions\n# /);
         assert.include(context.instructions, "Worker rules.");
         assert.include(context.instructions, "Imported rules.");
         assert.notInclude(context.instructions, "Not imported.");

@@ -9,6 +9,7 @@ import { parse } from "smol-toml";
 import { signInEnvironment } from "../orchestration-v2/Adapters/ComputeClaude.ts";
 import { codexRoute } from "./CodexRoute.ts";
 import { harnessEnvironment, harnessProfile, isRefused } from "./HarnessProfile.ts";
+import { readUserInstructions } from "./workspace/Instructions.ts";
 
 const HOUR = 3_600_000;
 const claudeLogin = (name: string, expiresAt: number) =>
@@ -214,3 +215,42 @@ it("follows the sign-in in Claude's settings and refuses one a sandbox cannot us
   for (const settings of [{ apiKeyHelper: "cmd" }, { env: { CLAUDE_CODE_USE_BEDROCK: "1" } }])
     assert.property(signInEnvironment({}, settings), "detail");
 });
+
+it.effect("gives a session the user's own instructions, with what Claude imports into them", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const user = yield* fs.makeTempDirectoryScoped({ prefix: "t3-user-" });
+    const home = `${user}/work`;
+    yield* fs.makeDirectory(`${home}/rules`, { recursive: true });
+    const write = (path: string, text: string) => fs.writeFileString(`${user}/${path}`, text);
+    const read = (provider: "claude" | "codex") =>
+      readUserInstructions(fs, provider, home).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, user),
+      );
+    assert.equal(yield* read("claude"), "");
+    yield* write(
+      "work/CLAUDE.md",
+      `Mine. @${user}/absolute.md @~/tilde.md @rules/near.md @rules @missing.md @~/.netrc \`@~/code.md\``,
+    );
+    yield* write("absolute.md", "Absolute.");
+    yield* write("tilde.md", "Tilde.");
+    yield* write("work/rules/near.md", "Near. @next.md");
+    yield* write("work/rules/next.md", "Next.");
+    yield* write(".netrc", "Secret.");
+    yield* write("code.md", "Code.");
+    const claude = yield* read("claude");
+    for (const text of ["Mine.", "Absolute.", "Tilde.", "Near.", "Next."])
+      assert.include(claude, text);
+    assert.notMatch(claude, /Secret|Code\./);
+    assert.match(claude, /on the machine that runs T3, not in this sandbox/);
+
+    yield* write("work/AGENTS.md", "Agents. @rules/near.md");
+    const codex = yield* read("codex");
+    assert.include(codex, "Agents.");
+    assert.notMatch(codex, /Mine|Near\./);
+    yield* write("work/AGENTS.override.md", "Override.");
+    assert.notInclude(yield* read("codex"), "Agents.");
+    yield* write("work/AGENTS.override.md", "x".repeat(200_001));
+    assert.equal((yield* read("codex").pipe(Effect.flip)).reason, "quota");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

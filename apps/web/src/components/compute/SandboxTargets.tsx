@@ -3,6 +3,7 @@ import {
   computeProviderName,
   computeResourcesLabel,
 } from "@t3tools/client-runtime/state/compute";
+import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
 import {
   computeNewSandboxLabel,
   type NewSandbox,
@@ -38,7 +39,7 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {fresh.map(({ key, adapter, hourlyMicros }) => (
+      {fresh.map(({ key, adapter, hourlyMicros, size }) => (
         <Choice
           key={key}
           value={key}
@@ -49,6 +50,11 @@ export function SandboxTargets({
             {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
             {hostName(adapter.environmentId)}
           </span>
+          {size ? (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {computeSizeLabel({ size }, m)}
+            </span>
+          ) : null}
         </Choice>
       ))}
       {options.map(({ target, available }) => (

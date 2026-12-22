@@ -9,12 +9,16 @@ import {
   type ComputeStartPlace,
   type ComputeStartProblem,
   type ComputeThreadStart,
+  holdsSandboxSize,
   type NewThreadPlace,
+  type OrchestrationV2ThreadShell,
   type RuntimeMode,
   SANDBOX_SIZES,
+  type ServerSettings,
   type WorktreeSetupSnapshot,
   type WorktreeSetupStageId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
@@ -545,22 +549,49 @@ export const computeSandboxesLeft = (
 export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
   enabled && !draining && !off && capabilities.includes("create");
 
-/** A new sandbox at one provider, which T3 makes without a grant at the lowest price saved for it. */
+/** What a thread's new sandbox has to hold, as the server reads it from the project. */
+export function sandboxWanted(
+  settings: ServerSettings | null | undefined,
+  thread: Pick<OrchestrationV2ThreadShell, "projectId" | "lineage"> | null,
+) {
+  return {
+    size: settings
+      ? resolveProjectSettings(settings, thread?.projectId ?? null).settings.sandboxSize
+      : "standard",
+    isTask: thread?.lineage.relationshipToParent === "subagent",
+  } as const;
+}
+
+/** A new sandbox at one provider, which T3 makes without a grant. */
 export interface NewSandbox {
   readonly key: string;
   readonly adapter: ComputeAdapter;
   readonly hourlyMicros: number;
+  /** Absent where only the server knows. */
+  readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
 }
 
-export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly NewSandbox[] =>
+/** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
+export const newSandboxes = (
+  { adapters, budget, sizes }: ComputeInventory,
+  { size, isTask }: ReturnType<typeof sandboxWanted>,
+): readonly NewSandbox[] =>
   (budget?.policy.createWithoutAsking ?? [])
-    .flatMap((adapterId) => {
+    .flatMap((adapterId): NewSandbox[] => {
       const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
-      const prices = (budget?.policy.rates ?? []).flatMap((rate) =>
-        rate.adapterId === adapterId ? [rate.hourlyMicros] : [],
-      );
-      return adapter && takesNew(adapter) && prices.length > 0
-        ? [{ key: `new:${adapterId}`, adapter, hourlyMicros: Math.min(...prices) }]
-        : [];
+      const products = (budget?.policy.rates ?? [])
+        .filter((rate) => rate.adapterId === adapterId)
+        .map(({ product, hourlyMicros }) => ({
+          hourlyMicros,
+          fixed: sizes?.find((one) => one.adapterId === adapterId && one.product === product),
+        }))
+        .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+      const taken =
+        products.find(({ fixed }) => !fixed || holdsSandboxSize(fixed, size)) ?? products[0];
+      if (!adapter || !takesNew(adapter) || !taken) return [];
+      const { hourlyMicros, fixed } = taken;
+      const asked = isTask && size === "standard" ? undefined : SANDBOX_SIZES[size];
+      const gets = sizes && (fixed ?? asked);
+      return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);

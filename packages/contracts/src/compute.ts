@@ -318,6 +318,13 @@ export const SANDBOX_SIZES: Record<SandboxSize, ComputeResourceRequest> = {
   large: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 40 * GIB },
   xlarge: { cpuMillicores: 16_000, memoryBytes: 32 * GIB, diskBytes: 80 * GIB },
 };
+/** Whether a sandbox whose provider fixes its size is large enough. */
+export const holdsSandboxSize = (
+  fixed: Pick<ComputeResourceRequest, "cpuMillicores" | "memoryBytes">,
+  size: SandboxSize,
+) =>
+  fixed.cpuMillicores >= SANDBOX_SIZES[size].cpuMillicores &&
+  fixed.memoryBytes >= SANDBOX_SIZES[size].memoryBytes;
 
 export const ComputeSample = Schema.Struct({
   sampledAtMs: NonNegativeInt,
@@ -861,6 +868,17 @@ export const ComputeInventory = Schema.Struct({
   budget: Schema.NullOr(ComputeBudget),
   /** What counts against the quota now, a create without an answer included. */
   inUse: ComputeResources,
+  /** Of the products with a price, those whose size the provider fixes. */
+  sizes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        adapterId: ComputeAdapterId,
+        product: Id,
+        cpuMillicores: PositiveInt,
+        memoryBytes: PositiveInt,
+      }),
+    ),
+  ),
 });
 export type ComputeInventory = typeof ComputeInventory.Type;
 

@@ -10,7 +10,8 @@ import {
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { newSandboxes } from "@t3tools/client-runtime/state/compute-start";
+import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
+import { newSandboxes, sandboxWanted } from "@t3tools/client-runtime/state/compute-start";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
@@ -43,6 +44,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { Sheet } from "../../components/ui/Sheet";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { computeEnvironment, useThreadCompute } from "../../state/compute";
+import { useEnvironmentServerConfig, useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -256,7 +258,11 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
         }),
   );
   const { leftOut, sharedWith = [] } = status;
-  const [cheapest] = inventory.data ? newSandboxes(inventory.data) : [];
+  const wanted = sandboxWanted(
+    useEnvironmentServerConfig(environmentId)?.settings,
+    useThreadShell(threadRef),
+  );
+  const [cheapest] = inventory.data ? newSandboxes(inventory.data, wanted) : [];
   if (inventory.data !== null && cheapest === undefined)
     return (
       <>
@@ -313,6 +319,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
         <Text className="text-sm text-foreground-muted">
           {[
             computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
+            ...(cheapest.size ? [computeSizeLabel({ size: cheapest.size }, m)] : []),
             ...(cheapest.hourlyMicros > 0
               ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
               : []),

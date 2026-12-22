@@ -10,7 +10,8 @@ import {
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { newSandboxes } from "@t3tools/client-runtime/state/compute-start";
+import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
+import { newSandboxes, sandboxWanted } from "@t3tools/client-runtime/state/compute-start";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
@@ -47,6 +48,7 @@ import { computeEnvironment, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -283,13 +285,8 @@ function Return({
 }
 
 /** Takes the cheapest sandbox that may be made without asking, as the web's dialog does first. */
-function NewSandbox({
-  threadRef: { environmentId, threadId },
-  status,
-  binding,
-  request,
-  onClose,
-}: StepProps) {
+function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps) {
+  const { environmentId, threadId } = threadRef;
   const theme = useTheme();
   const m = useMessages();
   const inventoryAtom = computeEnvironment.inventory(environmentId);
@@ -311,7 +308,11 @@ function NewSandbox({
   );
   const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
   const { leftOut, sharedWith = [] } = status;
-  const [cheapest] = inventory ? newSandboxes(inventory) : [];
+  const wanted = sandboxWanted(
+    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.serverConfig?.settings,
+    useAtomValue(environmentThreadShells.threadShellAtom(threadRef)),
+  );
+  const [cheapest] = inventory ? newSandboxes(inventory, wanted) : [];
   const cancel = (
     <Button label={m(msg("Cancel"))} fullWidth disabled={request.pending} onPress={onClose} />
   );
@@ -369,6 +370,7 @@ function NewSandbox({
         <Line color={theme.muted}>
           {[
             computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
+            ...(cheapest.size ? [computeSizeLabel({ size: cheapest.size }, m)] : []),
             ...(cheapest.hourlyMicros > 0
               ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
               : []),

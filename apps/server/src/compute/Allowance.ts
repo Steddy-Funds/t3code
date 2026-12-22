@@ -1,4 +1,5 @@
 import {
+  holdsSandboxSize,
   isRuntimeModeAbove,
   SANDBOX_SIZES,
   type ComputeAdapter,
@@ -38,9 +39,8 @@ export const productSize = (provider: ComputeProvider, product: string) =>
   provider === "boat" ? boatSize(product) : null;
 
 const holds = (provider: ComputeProvider, product: string, size: SandboxSize) => {
-  const { cpuMillicores, memoryBytes } = SANDBOX_SIZES[size];
   const fixed = productSize(provider, product);
-  return !fixed || (fixed.cpuMillicores >= cpuMillicores && fixed.memoryBytes >= memoryBytes);
+  return !fixed || holdsSandboxSize(fixed, size);
 };
 
 /** What T3 gives the sandboxes it makes for the thread. */

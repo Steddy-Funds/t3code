@@ -5,17 +5,14 @@ import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
-import { git, gitText, objectSizes, packObjects, type GitOptions } from "./Git.ts";
-import type { WorkspaceBase } from "./Manifest.ts";
+import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
+import { packsOf, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
 
 // Enough history for log, blame and local commits without shipping a whole repository.
 const historyLimit = 100;
-/**
- * What other branches and stashes may add, in all. They share a pack with `HEAD`, and all of it is
- * sent again after each commit, also in a sandbox's last minutes.
- */
+/** What other branches and stashes may add, in all. They share a pack with `HEAD`. */
 const besideLimit = { refs: 50, commits: 200, sizeBytes: 32 * 1024 * 1024 };
 const stashRef = "refs/stash";
 
@@ -146,6 +143,28 @@ async function weigh({ name, commit }: Ref, reached: readonly string[], options:
   };
 }
 
+/** Beside `earlier` only what it lacks, unless that is so much that a new full pack is better. */
+async function packFor(
+  objects: readonly string[],
+  options: GitOptions,
+  blobs: Blobs,
+  earlier: WorkspaceBase["pack"],
+): Promise<Pick<WorkspaceBase, "pack" | "added">> {
+  if (!objects.length) return { pack: null };
+  const create = (ids: readonly string[]) =>
+    blobs.create((temporary) => packObjects(ids, options, temporary));
+  const format = objects[0]?.length === 64 ? "sha256" : "sha1";
+  const held =
+    earlier && (await packedObjects(blobs.path(earlier.digest), format).catch(() => null));
+  if (earlier && held) {
+    const lacking = objects.filter((id) => !held.has(id));
+    if (!lacking.length) return { pack: earlier };
+    const added = await create(lacking);
+    if (added.sizeBytes <= earlier.sizeBytes / 2) return { pack: earlier, added };
+  }
+  return { pack: await create(objects) };
+}
+
 /**
  * Packs a commit with recent history, and as many of `refs` as fit. Files that only exist under
  * withheld names stay behind, so a committed credential never travels. Their names and IDs do,
@@ -156,10 +175,15 @@ export async function exportBase(
   commit: string | null,
   branch: string | null,
   blobs: Blobs,
-  { refs, start }: { readonly refs: readonly Ref[]; readonly start: string | null } = {
-    refs: [],
-    start: null,
-  },
+  {
+    refs = [],
+    start = null,
+    earlier = null,
+  }: {
+    readonly refs?: readonly Ref[];
+    readonly start?: string | null;
+    readonly earlier?: WorkspaceBase["pack"];
+  } = {},
 ): Promise<WorkspaceBase> {
   const required = new Set(commit ? (await contentOf(commit, options)).required : []);
   const withheld = new Set<string>();
@@ -209,15 +233,12 @@ export async function exportBase(
   // Git can't read a commit without the listing of every folder in it.
   for (const [id, size] of await objectSizes([], { ...options, input: `${hidden.join("\n")}\n` }))
     if (size < 0) objects.add(id);
-  const pack = objects.size
-    ? await blobs.create((temporary) => packObjects([...objects], options, temporary))
-    : null;
   const base = {
     git: true,
     branch,
     commit,
     shallow: await shallowOf(history, history, options),
-    pack,
+    ...(await packFor([...objects], options, blobs, earlier)),
   };
   if (!refs.length) return base;
   const shallow = await shallowOf(beside, new Map([...history, ...beside]), options);
@@ -234,18 +255,19 @@ export async function exportBase(
  */
 export async function importBase(directory: string, base: WorkspaceBase, blobs: Blobs) {
   const options: GitOptions = { cwd: directory };
-  const { commit, branch, pack, beside } = base;
+  const { commit, branch, beside } = base;
+  const packs = packsOf(base);
   const refs = beside?.refs ?? [];
   const format = (commit ?? refs[0]?.commit)?.length === 64 ? "sha256" : "sha1";
   await git(["init", "-q", "--template=", `--object-format=${format}`], options);
   if (branch) await git(["symbolic-ref", "HEAD", `refs/heads/${branch}`], options);
   if (!commit && !refs.length) return;
-  if (!pack) throw failure("snapshot_mismatch", "protocol");
-  await blobs.verify(pack.digest);
-  await git(["index-pack", "--stdin", "--promisor"], {
-    ...options,
-    input: NodeFS.createReadStream(blobs.path(pack.digest)),
-  });
+  if (!packs.length) throw failure("snapshot_mismatch", "protocol");
+  for (const { digest } of packs) await blobs.verify(digest);
+  for (const { digest } of packs) {
+    const input = NodeFS.createReadStream(blobs.path(digest));
+    await git(["index-pack", "--stdin", "--promisor"], { ...options, input });
+  }
   const shallow = new Set([...base.shallow, ...(beside?.shallow ?? [])]);
   if (shallow.size)
     await NodeFSP.writeFile(

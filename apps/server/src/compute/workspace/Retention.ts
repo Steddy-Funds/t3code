@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import type { Store } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
 import { attempt } from "./Failure.ts";
-import { entryBlobs, readBase } from "./Manifest.ts";
+import { entryBlobs, packsOf, readBase } from "./Manifest.ts";
 
 /**
  * Drops from before `beforeMs` the snapshots nothing names and the content nothing needs. What an
@@ -28,8 +28,8 @@ export const removeUnused = Effect.fn("ComputeWorkspaces.removeUnused")(function
     for (const { treeDigest } of snapshot.bases) {
       used.add(treeDigest);
       if ((yield* attempt(() => blobs.size(treeDigest))) === null) continue;
-      const { pack } = yield* attempt(async () => readBase(await blobs.read(treeDigest)));
-      if (pack) used.add(pack.digest);
+      const base = yield* attempt(async () => readBase(await blobs.read(treeDigest)));
+      for (const { digest } of packsOf(base)) used.add(digest);
     }
   }
   yield* attempt(() => blobs.retain(used, beforeMs));

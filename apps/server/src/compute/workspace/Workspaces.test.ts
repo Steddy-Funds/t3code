@@ -38,7 +38,7 @@ import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
-import { baseBytes, manifestBytes, readBase } from "./Manifest.ts";
+import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
@@ -465,10 +465,17 @@ describe("ComputeWorkspaces", () => {
   );
 });
 
+/** Too random to compress, so it makes a pack large. */
+const noise = (seed: number) => {
+  let last = seed;
+  return Buffer.from(Array.from({ length: 400_000 }, () => (last = (last * 48_271) % 2147483647)));
+};
+
 /** A project on main, and a sandbox started from its `HEAD`. */
-const startedFrom = Effect.fn(function* (dir: string) {
+const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
   const project = NodePath.join(dir, "project");
   repository(project);
+  if (bulk) write(project, "bulk.bin", bulk);
   write(project, ".aws/settings", "committed long ago\n");
   write(project, "big.bin", `${lfsPointer}oid sha256:${"1".repeat(64)}\nsize 1\n`);
   git(project, "add", "-Af", ".");
@@ -476,7 +483,7 @@ const startedFrom = Effect.fn(function* (dir: string) {
   yield* addThread(project);
   const workspaces = yield* ComputeWorkspaces;
   const store = yield* ComputeStore.ComputeStore;
-  const { access, root } = sandbox(dir, "work-a");
+  const { access, root, state } = sandbox(dir, "work-a");
   const workspace = yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
   yield* store.workspaces.insert(workspace);
   const start = git(project, "rev-parse", "HEAD").trim();
@@ -490,7 +497,7 @@ const startedFrom = Effect.fn(function* (dir: string) {
       ...(expectedHead ? { expectedHead } : {}),
       ...(branch ? { branch } : {}),
     });
-  return { access, project, root, start, bring, workspace };
+  return { access, project, root, start, state, bring, workspace };
 });
 const lfsPointer = "version https://git-lfs.github.com/spec/v1\n";
 const commitAll = (root: string, message: string) => {
@@ -673,6 +680,91 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
 
       for (let at = 0; at < 51; at++) git(root, "branch", `many/${at}`, other);
       assert.strictEqual((yield* capture(next)).refsLeft, 2);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("sends after a commit only what the last full save lacks, and keeps that one", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, start, state } = yield* startedFrom(dir, noise(1));
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const blobs = yield* Effect.promise(() =>
+        openBlobs(NodePath.join(stateDir, "compute", "blobs")),
+      );
+      const capture = (from: ComputeWorkspaceAccess) =>
+        Effect.map(workspaces.capture(from, input), snapshotOf);
+      const packs = ({ bases }: ComputeSnapshotManifest) =>
+        Effect.promise(async () =>
+          packsOf(readBase(await blobs.read(bases[0]?.treeDigest ?? ""))).map((p) => p.digest),
+        );
+      const [full = ""] = yield* packs(yield* capture(access));
+
+      git(root, "checkout", "-qb", "topic/other");
+      write(root, "other.md", "only on the other branch\n");
+      const other = commitAll(root, "other");
+      git(root, "checkout", "-q", "feature/work");
+      write(root, "own.md", "on the thread's branch\n");
+      const head = commitAll(root, "own");
+      write(root, "run.sh", "echo stashed\n");
+      git(root, "stash", "push", "-qm", "kept");
+      const stash = git(root, "rev-parse", "refs/stash").trim();
+      state.sent.length = 0;
+      const saved = yield* capture(access);
+      const [first, added = "", ...more] = yield* packs(saved);
+      assert.deepStrictEqual([first, more], [full, []]);
+      const fetched = state.sent.flatMap((c) => (c.kind === "fetchBlob" ? [c.digest] : []));
+      assert.include(fetched, added);
+      assert.notInclude(fetched, full);
+
+      // The full one came with a snapshot that nothing names any more.
+      assert.isTrue(yield* store.snapshots.insert(saved));
+      const binding = bindingOf(threadId, { snapshotDigest: saved.digest });
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      yield* removeUnused(store, blobs, Infinity);
+
+      NodeFS.renameSync(root, `${root}-lost`);
+      const { access: next, stateDir: guestDir } = sandbox(dir, "work-b");
+      yield* store.workspaces.insert(yield* workspaces.restore(next, saved));
+      const tips = ["HEAD", "topic/other", "refs/stash"];
+      assert.strictEqual(git(root, "rev-parse", ...tips), `${head}\n${other}\n${stash}\n`);
+      git(root, "stash", "pop", "-q");
+      assert.strictEqual(text(root, "run.sh"), "echo stashed\n");
+      const wanted = { threadId, bindingRevision: 1, own: "t3/thread", apply: true };
+      const out = yield* workspaces.commits(saved, wanted);
+      assert.deepInclude(out, { head, base: start, applied: true, problems: [] });
+      assert.strictEqual(git(project, "rev-parse", "t3/thread").trim(), head);
+
+      commitAll(root, "again");
+      const again = yield* packs(yield* capture(next));
+      assert.deepStrictEqual([again[0], again.length], [full, 2]);
+      const kept = NodeFS.readdirSync(guestDir, { recursive: true, encoding: "utf8" });
+      assert.lengthOf(
+        kept.filter((name) => name.endsWith(".idx")),
+        1,
+      );
+      // A main that can't read two gets all of it in one.
+      const revision = saved.revision + 1;
+      yield* next.request({ kind: "capture", revision, start });
+      const whole = yield* packs(yield* capture(next));
+      assert.strictEqual(whole.length, 1);
+      assert.notInclude(whole, full);
+      write(root, "more.bin", noise(2));
+      commitAll(root, "large");
+      const renewed = yield* packs(yield* capture(next));
+      assert.strictEqual(renewed.length, 1);
+      assert.notDeepEqual(renewed, whole);
+
+      NodeFS.rmSync(blobs.path(full));
+      const { access: third, state: asked } = sandbox(dir, "work-c", {
+        root: NodePath.join(dir, "third"),
+      });
+      const gone = yield* Effect.flip(workspaces.restore(third, saved));
+      assert.strictEqual(gone.code, "snapshot_mismatch");
+      assert.isFalse(asked.sent.some(({ kind }) => kind === "restore"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

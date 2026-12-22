@@ -12,7 +12,7 @@ import { digest } from "../Core.ts";
 import { bundleBytes } from "../skills/Install.ts";
 import { attempt } from "./Failure.ts";
 import { runTo } from "./Git.ts";
-import { baseBytes, manifestBytes, readBase, readManifest } from "./Manifest.ts";
+import { baseBytes, manifestBytes, packsOf, readBase, readManifest } from "./Manifest.ts";
 import {
   exists,
   git,
@@ -71,8 +71,7 @@ const download = Effect.fn(function* (from: Worker, id: string) {
   });
   const manifest = readManifest(yield* add(id));
   for (const { treeDigest } of manifest.bases) {
-    const { pack } = readBase(yield* add(treeDigest));
-    if (pack) yield* add(pack.digest);
+    for (const { digest } of packsOf(readBase(yield* add(treeDigest)))) yield* add(digest);
   }
   for (const { value } of manifest.entries) if (value.kind === "file") yield* add(value.digest);
   return { manifest, blobs };

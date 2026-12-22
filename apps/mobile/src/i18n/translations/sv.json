@@ -2825,6 +2825,8 @@
   "7f82a2bdd249e4f9": "Använd standardvärden",
   "8a0d63098b57730b": "Standardarbetsyta",
   "87116d3aa4641da2": "Standardbehörigheter",
+  "5930c9e40418961b": "Agenternas uppgifter på datorn",
+  "fab797610f6e1fe3": "Agenternas uppgifter i sandlådor",
   "6e01051c277edcf0": "Strömning av svar",
   "080216bcb7953282": "Förhandsvisningswebbläsare",
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
@@ -12344,6 +12346,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "8202e76149ada113": "Det mesta som en uppgift eller tråd som en agent startar får göra på datorn.",
+  "f7fea07baea6b0b1": "Det mesta som en uppgift eller tråd som en agent startar får göra i en sandlåda.",
   "3df28e6504fad0c4": "Använd filtret ovan för att välja en ansluten miljö.",
   "42d09b7c7cb05555": "Dra för att ändra ordning · etiketternas ordning och prioritet",
   "50928829ebba1966": "Etiketternas ordning och prioritet",

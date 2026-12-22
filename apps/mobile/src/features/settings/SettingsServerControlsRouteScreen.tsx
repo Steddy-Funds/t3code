@@ -392,7 +392,11 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
-                {permissionChoices("defaultRuntimeMode", gt`Default permissions`, RUNTIME_MODE_CHOICES)}
+                {permissionChoices(
+                  "defaultRuntimeMode",
+                  gt`Default permissions`,
+                  RUNTIME_MODE_CHOICES,
+                )}
                 {!projectSelected && (
                   <>
                     {permissionChoices(

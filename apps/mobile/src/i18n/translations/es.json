@@ -2851,6 +2851,8 @@
   "7f82a2bdd249e4f9": "Usar valores predeterminados",
   "8a0d63098b57730b": "Espacio de trabajo predeterminado",
   "87116d3aa4641da2": "Permisos predeterminados",
+  "5930c9e40418961b": "Tareas de los agentes en la máquina",
+  "fab797610f6e1fe3": "Tareas de los agentes en sandboxes",
   "6e01051c277edcf0": "Streaming de respuestas",
   "080216bcb7953282": "Navegador de vista previa",
   "cc274ca68179cb42": "Acceso de agentes al navegador",
@@ -12461,6 +12463,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "8202e76149ada113": "Lo máximo que puede hacer en la máquina una tarea o un hilo que inicia un agente.",
+  "f7fea07baea6b0b1": "Lo máximo que puede hacer en un sandbox una tarea o un hilo que inicia un agente.",
   "3df28e6504fad0c4": "Usa el filtro de arriba para seleccionar un entorno conectado.",
   "42d09b7c7cb05555": "Arrastra para reordenar · orden de chips y prioridad",
   "50928829ebba1966": "Orden de chips y prioridad",

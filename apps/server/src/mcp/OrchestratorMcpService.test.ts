@@ -3641,7 +3641,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           [yield* delegate(sandboxed, {}), inSandboxes],
         ] as const) {
           const threadId = "threadId" in made ? made.threadId : made.childThreadId!;
-          assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.runtimeMode, mode);
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(threadId)).thread.runtimeMode,
+            mode,
+          );
           assert.include(made.runtimeModeReason, told);
         }
         const besideLimited = yield* Effect.flip(delegate(sandboxed, { isolation: "shared" }));

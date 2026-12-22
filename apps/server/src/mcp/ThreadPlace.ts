@@ -33,9 +33,7 @@ export interface AgentThreadPlace {
 /** What the user's limit for agents' tasks is read from. */
 export interface AgentTaskLimit {
   readonly settings: Pick<ServerSettings, "agentTaskMachineMode" | "agentTaskSandboxMode">;
-  readonly provider:
-    | Pick<ServerProvider, "models" | "supportedRuntimeModes">
-    | undefined;
+  readonly provider: Pick<ServerProvider, "models" | "supportedRuntimeModes"> | undefined;
 }
 
 interface AgentTaskMode {
@@ -114,7 +112,10 @@ export const withinTaskLimit = Effect.fn("mcp.withinTaskLimit")(function* (
     supportedRuntimeModes: provider?.supportedRuntimeModes,
   });
   // An agent's own mode could skip the approvals of the narrower one.
-  const options = withoutAgentModePicks(modelSelection.options, providerOptionDescriptors(provider));
+  const options = withoutAgentModePicks(
+    modelSelection.options,
+    providerOptionDescriptors(provider),
+  );
   return {
     runtimeMode: limited,
     modelSelection: { ...modelSelection, ...(options && { options }) },

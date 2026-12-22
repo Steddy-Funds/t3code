@@ -2848,6 +2848,8 @@
   "7f82a2bdd249e4f9": "Usar padrões",
   "8a0d63098b57730b": "Workspace padrão",
   "87116d3aa4641da2": "Permissões padrão",
+  "5930c9e40418961b": "Tarefas dos agentes na máquina",
+  "fab797610f6e1fe3": "Tarefas dos agentes em sandboxes",
   "6e01051c277edcf0": "Streaming de respostas",
   "080216bcb7953282": "Navegador de pré-visualização",
   "cc274ca68179cb42": "Acesso dos agentes ao navegador",
@@ -12443,6 +12445,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "8202e76149ada113": "O máximo que uma tarefa ou thread iniciada por um agente pode fazer na máquina.",
+  "f7fea07baea6b0b1": "O máximo que uma tarefa ou thread iniciada por um agente pode fazer em um sandbox.",
   "3df28e6504fad0c4": "Use o filtro acima para selecionar um ambiente conectado.",
   "42d09b7c7cb05555": "Arraste para reordenar · ordem dos chips e da prioridade",
   "50928829ebba1966": "Ordem dos chips e da prioridade",

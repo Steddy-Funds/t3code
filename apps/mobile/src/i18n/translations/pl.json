@@ -2952,6 +2952,8 @@
   "7f82a2bdd249e4f9": "Użyj domyślnych",
   "8a0d63098b57730b": "Domyślny obszar roboczy",
   "87116d3aa4641da2": "Domyślne uprawnienia",
+  "5930c9e40418961b": "Zadania agentów na komputerze",
+  "fab797610f6e1fe3": "Zadania agentów w piaskownicach",
   "6e01051c277edcf0": "Strumieniowanie odpowiedzi",
   "080216bcb7953282": "Przeglądarka podglądu",
   "cc274ca68179cb42": "Dostęp agenta do przeglądarki",
@@ -13473,6 +13475,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "8202e76149ada113": "Najwięcej, co zadanie lub wątek uruchomiony przez agenta może robić na komputerze.",
+  "f7fea07baea6b0b1": "Najwięcej, co zadanie lub wątek uruchomiony przez agenta może robić w piaskownicy.",
   "3df28e6504fad0c4": "Użyj filtru powyżej, aby wybrać połączone środowisko.",
   "42d09b7c7cb05555": "Przeciągnij, aby zmienić kolejność · kolejność kafelków i priorytetów",
   "50928829ebba1966": "Kolejność kafelków i priorytetów",

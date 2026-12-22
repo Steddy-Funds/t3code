@@ -2868,6 +2868,8 @@
   "7f82a2bdd249e4f9": "Utiliser les valeurs par défaut",
   "8a0d63098b57730b": "Espace de travail par défaut",
   "87116d3aa4641da2": "Autorisations par défaut",
+  "5930c9e40418961b": "Tâches des agents sur la machine",
+  "fab797610f6e1fe3": "Tâches des agents dans des bacs à sable",
   "6e01051c277edcf0": "Affichage progressif des réponses",
   "080216bcb7953282": "Navigateur d’aperçu",
   "cc274ca68179cb42": "Accès des agents au navigateur",
@@ -12515,6 +12517,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "8202e76149ada113": "Le maximum que peut faire sur la machine une tâche ou un fil lancé par un agent.",
+  "f7fea07baea6b0b1": "Le maximum que peut faire dans un bac à sable une tâche ou un fil lancé par un agent.",
   "3df28e6504fad0c4": "Utilisez le filtre ci-dessus pour sélectionner un environnement connecté.",
   "42d09b7c7cb05555": "Faites glisser pour réordonner · ordre des puces et priorité",
   "50928829ebba1966": "Ordre des puces et priorité",

@@ -15143,7 +15143,6 @@
     "."
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
-  "ae2f6df44eb584eb": "New sandbox",
   "bd992b8d589981a8": "Supervised",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Only Codex and Claude",
@@ -15167,7 +15166,7 @@
   "10e1f71186a33649": "New sandbox ready · unsaved work is gone",
   "0b9356f3d96dddc2": "New sandbox ready · the old one’s work is gone",
   "85084a869b90f29c": "Sandbox ready",
-  "47791ef5f246e6a4": "Creating a sandbox",
+  "fb859805b81676bd": "Starting in a sandbox",
   "20da0db983614a70": "Sandbox cancelled",
   "b93d541398c19563": "The sandbox wasn’t created",
   "aff058fc395d7d77": [

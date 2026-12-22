@@ -138,7 +138,7 @@ mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
 mount --bind /dev/pts/ptmx /dev/ptmx
 echo t3-job:x:4321:4321::${ACCOUNT}:/bin/bash >> /etc/passwd
 echo t3-job:x:4321: >> /etc/group
-mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/node/bin /opt/image
+mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/attachments /opt/t3-compute/node/bin /opt/image
 mount --rbind "$1" /opt/tree
 mount --bind "$2" /opt/t3-compute/node/bin
 printf '#!/bin/sh\necho ran as $(id -u)\n' > /opt/image/choom
@@ -834,6 +834,16 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         other.message({ kind: "restore", revision: 1, manifest: captured.digest }, at),
       );
       assert.equal(yield* output(other, "stat -c %U b.txt; ls"), "t3-0000000b\nb.txt\n");
+
+      const { digest } = captured;
+      yield* channel.request(
+        other.message({ kind: "attach", name: "note.txt", digest, sizeBytes: 1 }, at),
+      );
+      const attached = { ...read, path: "/opt/t3-compute/attachments/note.txt" };
+      const readAttached = (thread: typeof one) =>
+        channel.request(thread.message({ kind: "dispatch", operation: attached }));
+      assert.equal((yield* readAttached(other)).kind, "content");
+      assert.equal((yield* Effect.flip(readAttached(one))).code, "not_found");
     }),
   );
 });

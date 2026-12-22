@@ -493,7 +493,7 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
-  // Files stay for the life of a sandbox, so each is asked about once.
+  // Files stay for the life of a sandbox, so each is asked about once for every account there.
   const attached = new Set<string>();
 
   const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
@@ -501,7 +501,8 @@ const make = Effect.gen(function* () {
     file: string,
   ) {
     const name = path.basename(file);
-    const key = [access.target.targetId, access.target.generation, name].join("/");
+    const { targetId, generation } = access.target;
+    const key = [targetId, generation, ...access.roots, name].join("/");
     if (attached.has(key)) return;
     const { size } = yield* fileSystem
       .stat(file)

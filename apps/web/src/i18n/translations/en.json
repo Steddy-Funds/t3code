@@ -25249,7 +25249,7 @@
   "10e1f71186a33649": "New sandbox ready · unsaved work is gone",
   "0b9356f3d96dddc2": "New sandbox ready · the old one’s work is gone",
   "85084a869b90f29c": "Sandbox ready",
-  "47791ef5f246e6a4": "Creating a sandbox",
+  "fb859805b81676bd": "Starting in a sandbox",
   "20da0db983614a70": "Sandbox cancelled",
   "b93d541398c19563": "The sandbox wasn’t created",
   "aff058fc395d7d77": [
@@ -25299,7 +25299,7 @@
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
   "02f2e77507c17fc2": "Machine access",
   "034c7e16b16c6e4f": "This agent",
-  "93bd3e7a9f0be2ca": "Creating a sandbox",
+  "a809f494fadae08d": "Starting in a sandbox",
   "963a6b09890c0169": "Threads in the same sandbox can change each other's files and running commands.",
   "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -25482,8 +25482,8 @@
   "aa45e138e873a9ef": ["until ", ["until"], ", up to ", ["price"]],
   "9ce5b65e946b7361": ["until ", ["until"]],
   "10c3638d0c60eb2d": "No sandbox",
-  "d45e37ea292f15a2": "Each model starts in its own sandbox.",
-  "ed2a49ba479f0c69": "Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.",
+  "5d79c9cf6baa63b4": "Each model starts in a sandbox with its own files.",
+  "6e00551b1d021658": "Each model starts in a sandbox with its own files, or in its own worktree where its agent can’t run in one.",
   "6da7fbd1a94d55d5": "Threads in this sandbox",
   "b2f0b69f3005fa52": "It cannot be started again from here.",
   "16d131ad0de999e7": "Stop sandbox",

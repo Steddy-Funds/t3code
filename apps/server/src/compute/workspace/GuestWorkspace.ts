@@ -94,7 +94,7 @@ export interface GuestWorkspaceOptions {
   readonly stateDir: string;
   /** Readable by jobs, writable only by the supervisor. */
   readonly skillsDir: string;
-  /** As `skillsDir`, for the files attached to messages. */
+  /** As `skillsDir`, for the files attached to messages of threads without an account of their own. */
   readonly attachmentsDir: string;
 }
 
@@ -361,7 +361,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       case "attach": {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
-        await placeAttachment(attachmentsDir, command, blobs);
+        const own = user?.temporary && NodePath.join(user.temporary, "attachments");
+        await placeAttachment(own || attachmentsDir, command, blobs);
         return { kind: "ack" };
       }
       case "fetchBlob": {

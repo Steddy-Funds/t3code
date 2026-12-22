@@ -28,7 +28,7 @@ if [ "$0" != ${SHARED} ]; then
   mkdir -p -m 0700 ${TEMPORARY}
   at=${TEMPORARY}/$0
   install -d -m 0700 -o "$0" -g "$0" $at $at/tmp $at/var
-  mkdir -p $at/shm
+  mkdir -p $at/shm $at/attachments
   grep -q " $at/shm " /proc/mounts || tmpfs $at/shm
   chown "$0:$0" $at/shm
   chmod 0700 $at/shm

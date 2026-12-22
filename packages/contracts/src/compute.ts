@@ -324,6 +324,11 @@ export const ComputeSandboxTarget = Schema.Struct({
   provider: ComputeProvider,
   resourceId: Id,
   product: Id,
+  /**
+   * An account of its own is not enough to keep threads apart there. Besides those that work in it,
+   * only children of the thread it was made for may join. It stays so until the sandbox ends.
+   */
+  unshared: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",

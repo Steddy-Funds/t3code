@@ -20,6 +20,7 @@ import {
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
   type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -540,6 +541,32 @@ it.effect("lets full-access threads create without a grant only while the budget
     });
     assert.deepEqual(yield* scopes(helper), [place(helper, ["bind", "exec"]), allowed]);
     assert.deepEqual(yield* scopes(limited), []);
+    // One where accounts don't keep threads apart takes only children of the thread it was made for.
+    const sandbox: ComputeSandboxTarget = {
+      ...ref(target),
+      kind: "sandbox",
+      adapterId,
+      environmentId,
+      provider: "sbx",
+      resourceId: "box",
+      product: "small",
+      unshared: true,
+      name: "box",
+      status: "running",
+      channelReady: true,
+      expiresAtMs: null,
+      cost: { kind: "included", validUntilMs: 500_000 },
+      sample: null,
+      lastPingAtMs: null,
+    };
+    yield* store.targets.insert(sandbox);
+    assert.deepEqual(yield* scopes(helper), [allowed]);
+    yield* store.grants.replace(
+      { ...others, threadId: launched, scope: place(launched, ["bind"]) },
+      1,
+    );
+    assert.deepEqual(yield* scopes(helper), [place(helper, ["bind"]), allowed]);
+    yield* store.grants.replace(others, 2);
     // Where it works already, it stays: in a narrower mode, and without the setting.
     for (const id of [limited, helper])
       yield* store.bindings.insert({
@@ -563,7 +590,7 @@ it.effect("lets full-access threads create without a grant only while the budget
     assert.deepEqual(yield* scopes(limited), [place(limited, ["bind"])]);
     assert.deepEqual(yield* scopes(helper), [place(helper, ["bind", "exec"])]);
     yield* setTo([adapterId]);
-    yield* store.grants.replace({ ...others, revokedAtMs: 1 }, 1);
+    yield* store.grants.replace({ ...others, revokedAtMs: 1 }, 3);
 
     yield* store.grants.insert({
       ...grant,

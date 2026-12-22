@@ -11,6 +11,8 @@ import { failure } from "../Core.ts";
 export interface JobUser {
   readonly uid: number;
   readonly gid: number;
+  /** As in `JobAccount`. */
+  readonly temporary?: string | null;
 }
 
 export interface GitOptions {

@@ -18,6 +18,7 @@ import {
   failure,
   fingerprint,
   isShared,
+  lineage,
   ownGrants,
   publicResult,
   sameTarget,
@@ -93,6 +94,10 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
   now: number,
   mayJoin: boolean,
 ) {
+  const above = yield* lineage(store, threadId, "fork");
+  const unshared = (yield* store.targets.all()).flatMap(({ value }) =>
+    value.unshared ? [value] : [],
+  );
   return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
     const { scope, revokedAtMs } = value;
     if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
@@ -100,6 +105,12 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
     const grantId = sharedGrantId(value.grantId);
     const here = bound && sameTarget(bound.target, scope.target);
     if (!here && (!mayJoin || !scope.roots.includes(threadRoot(value.threadId)))) return [];
+    if (
+      !here &&
+      !above.has(value.threadId) &&
+      unshared.some((row) => sameTarget(row, scope.target))
+    )
+      return [];
     const roots = here ? bound.roots : [threadRoot(threadId)];
     return [{ ...value, threadId, grantId, scope: { ...scope, operations, roots } }];
   });

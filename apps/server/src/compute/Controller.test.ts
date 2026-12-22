@@ -1195,7 +1195,14 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["other project", "full", "ends soon", "unsaved", "before accounts"] as const)(
+it.effect.each([
+  "other project",
+  "full",
+  "ends soon",
+  "unsaved",
+  "unshared",
+  "before accounts",
+] as const)(
   "gives a new thread a sandbox of its own beside one that is no place for it: %s",
   (why) =>
     Effect.gen(function* () {
@@ -1212,6 +1219,10 @@ it.effect.each(["other project", "full", "ends soon", "unsaved", "before account
       }
       if (why === "ends soon")
         state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+      if (why === "unshared") {
+        const [made] = yield* store.targets.all();
+        yield* store.targets.replace({ ...made!.value, unshared: true }, made!.version);
+      }
       if (why === "unsaved") {
         const { value, version } = (yield* store.bindings.get(threadId))!;
         const saveProblem = { reason: "other" as const, sinceMs: now };

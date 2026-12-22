@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import type { ComputeSample } from "@t3tools/contracts";
 
+import { attachmentsDirectory } from "../workspace/Attach.ts";
+
 // Inherited by every descendant, so one that leaves the process group is still found.
 export const JOB_MARKER = "T3_COMPUTE_JOB";
 
@@ -73,7 +75,10 @@ export interface JobAccount {
   readonly home: string;
   /** Where its jobs look for programs. Root never does: a job may be able to write there. */
   readonly path: string;
-  /** Holds what its jobs see as `/tmp`, `/var/tmp` and `/dev/shm`. Null leaves them the image's. */
+  /**
+   * Holds what its jobs see as `/tmp`, `/var/tmp`, `/dev/shm` and the folder of attached files. Null
+   * leaves them those of the whole sandbox.
+   */
   readonly temporary: string | null;
 }
 
@@ -148,6 +153,7 @@ const OWN_TEMPORARY = `${MOUNTS}set -e
 bind "$0/tmp" /tmp
 bind "$0/var" /var/tmp
 bind "$0/shm" /dev/shm
+bind "$0/attachments" ${attachmentsDirectory}
 exec "$@"`;
 
 /** Starts a command as the job account, for good: no groups, and no way to gain privileges. */

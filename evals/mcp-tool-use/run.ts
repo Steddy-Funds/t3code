@@ -418,11 +418,10 @@ export const McpToolUseCase = Schema.Struct({
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /**
-     * `offered` by the setting or `open` by access given, the thread may create sandboxes. With
-     * access to a machine itself, and no sandbox, it is `granted`. It works in a sandbox as
-     * `bound`, or as `bound_root` if it is the user's own with full access: then it has only T3's
-     * tools, and only on Claude. `bound_ask` is one that an agent started, which asks for a
-     * machine. `switched` left its sandbox for the machine.
+     * `offered` by the setting or `open` by access given, it may create sandboxes. `granted` has
+     * access to a machine itself and no sandbox. In a sandbox it is `bound`: `bound_root` is the
+     * user's own with full access, with only T3's tools and only on Claude, and `bound_ask` one an
+     * agent started, which asks for a machine. `switched` left its sandbox for the machine.
      */
     sandboxes: Schema.optional(
       Schema.Literals([

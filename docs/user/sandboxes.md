@@ -39,6 +39,8 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 A badge in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the badge to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
 
+After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again. The thread then says so above the composer, with the time of the last snapshot, and you choose to [move to another sandbox or go back](#move-or-go-back). Changes made after that snapshot are lost.
+
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
 
 ## Let agents move themselves

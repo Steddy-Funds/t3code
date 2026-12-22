@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   computeActions,
-  computeFailureCopy,
+  computeConnection,
   computeProviderName,
   computeShortName,
-  computeStateLabel,
   computeWithheldLabel,
   formatMicros,
   grantableTargets,
@@ -47,6 +46,7 @@ import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxTargetStatus } from "./SandboxInventory";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
+import { SandboxNote, SandboxState, useSandboxSnapshot } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
 import { SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
@@ -76,21 +76,27 @@ export function SandboxDialogHost() {
   const close = () => sandboxDialog.close(request);
   return (
     <DialogWindow key={request.id} onWindowClosed={close}>
-      <SandboxDialog threadRef={request.threadRef} onClose={close} />
+      <SandboxDialog
+        threadRef={request.threadRef}
+        initial={request.step ?? "overview"}
+        onClose={close}
+      />
     </DialogWindow>
   );
 }
 
 function SandboxDialog({
   threadRef,
+  initial,
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly initial: "overview" | "move" | "return";
   readonly onClose: () => void;
 }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
-  const [step, setStep] = useState<Step>({ kind: "overview" });
+  const [step, setStep] = useState<Step>({ kind: initial });
   const [created, setCreated] = useState<ComputeSandboxTarget | null>(null);
   const query = useEnvironmentQuery(
     computeEnvironment.binding({ environmentId, input: { threadId } }),
@@ -669,10 +675,11 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
   const hostName = useSandboxHostName(environmentId);
   const capture = useCapture({ threadRef, binding, go });
-  const actions = computeActions(binding);
+  const connection = computeConnection(status);
+  const actions = computeActions(binding, connection);
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
-  const retry = binding.state === "blocked" && binding.snapshotDigest === null;
-  const ready = binding.state === "bound" && binding.failure === undefined;
+  const retry =
+    binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
   return (
     <SandboxView
       title={status.targetName ? computeShortName(status.targetName) : gt`Sandbox`}
@@ -690,16 +697,10 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         </>
       }
     >
-      {binding.failure ? (
-        <p role="status" className="text-destructive">
-          {computeFailureCopy(binding.failure, m)}
-        </p>
-      ) : null}
+      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <Fact term={<T context="noun, the state something is in">Status</T>}>
-          <Badge variant={ready ? "success" : "warning"} size="sm">
-            {computeStateLabel(binding.state, m)}
-          </Badge>
+          <SandboxState binding={binding} connection={connection} />
         </Fact>
         {status.targetName ? (
           <Fact term={<T context="noun, what something is called">Name</T>}>
@@ -789,7 +790,7 @@ function TryAgain({ threadRef, binding }: Pick<BoundProps, "threadRef" | "bindin
 }
 
 function LastSnapshot({
-  threadRef: { environmentId, threadId },
+  threadRef,
   digest,
 }: {
   readonly threadRef: ScopedThreadRef;
@@ -798,14 +799,7 @@ function LastSnapshot({
   const gt = useGT();
   const m = useMessages();
   const format = useClientSettings((settings) => settings.timestampFormat);
-  const page = useEnvironmentQueryData(
-    digest === null
-      ? null
-      : computeEnvironment.snapshot({
-          environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
-        }),
-  );
+  const page = useSandboxSnapshot(threadRef, digest);
   if (digest === null)
     return gt({ context: "no snapshot was taken yet" })`None yet. A move needs one.`;
   if (page === null) return digest.slice(0, 12);
@@ -1019,7 +1013,7 @@ function MoveSandbox({
   );
 }
 
-function LeaveSandbox({ threadRef, binding, go, onClose }: BoundProps) {
+function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
   const machine = useSandboxHostName(environmentId)(environmentId);
@@ -1046,7 +1040,9 @@ function LeaveSandbox({ threadRef, binding, go, onClose }: BoundProps) {
       }
     >
       <p>
-        {gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
+        {computeConnection(status) === "stopped"
+          ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along.`
+          : gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
       </p>
     </SandboxView>
   );

@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
+  type ComputeConnection,
+  computeConnection,
+  computeConnectionNote,
   computeFailureCopy,
+  computeNeedsAttention,
   computeProviderName,
   computeShortName,
   computeStateLabel,
@@ -31,7 +35,7 @@ import { useTheme } from "../../ui/theme.ts";
 export function ThreadSandboxBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const status = useThreadCompute(threadRef);
   return status?.binding ? (
-    <BoundSandbox threadRef={threadRef} binding={status.binding} name={status.targetName} />
+    <BoundSandbox threadRef={threadRef} status={status} binding={status.binding} />
   ) : null;
 }
 
@@ -53,17 +57,19 @@ function useHostLabel(environmentId: EnvironmentId, host: EnvironmentId): string
 
 function BoundSandbox({
   threadRef,
+  status,
   binding,
-  name,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly name: ComputeBindingStatus["targetName"];
 }) {
   const theme = useTheme();
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
-  const attention = binding.state !== "bound" || binding.failure !== undefined;
+  const name = status.targetName;
+  const connection = computeConnection(status);
+  const attention = computeNeedsAttention(binding, connection);
   return (
     <View layout={{ gap: 4, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
       <Pressable
@@ -82,13 +88,62 @@ function BoundSandbox({
           iosRenderer="label"
           layout={{ flex: 1, minWidth: 0 }}
         >
-          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${computeStateLabel(binding.state, m)}`}
+          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${computeStateLabel(binding, connection, m)}`}
         </Text>
         <Icon name={expanded ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
       </Pressable>
+      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
       {expanded ? <SandboxDetails threadRef={threadRef} binding={binding} name={name} /> : null}
     </View>
   );
+}
+
+/** What happened to a sandbox that is not ready, and what is saved of it. */
+function SandboxNote({
+  threadRef: { environmentId, threadId },
+  binding,
+  connection,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly binding: ComputeBinding;
+  readonly connection: ComputeConnection | undefined;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const digest = binding.snapshotDigest;
+  const lost = connection === "stopped" || connection === "unreachable";
+  const snapshot = useOptionalAtomValue(
+    digest === null || !lost
+      ? null
+      : computeEnvironment.snapshot({
+          environmentId,
+          input: { threadId, digest, offset: 0, limit: 1 },
+        }),
+  );
+  const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
+  const note = computeConnectionNote(
+    binding,
+    connection,
+    page &&
+      new Date(page.snapshot.verifiedAtMs).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    m,
+  );
+  return note ? (
+    <View layout={{ gap: 2, paddingLeft: 20 }}>
+      <Detail color={theme.foreground}>{note.title}</Detail>
+      <Detail color={theme.muted}>{note.detail}</Detail>
+      {lost ? (
+        <Detail color={theme.muted}>
+          {m(msg("To go on, move or return the thread in T3 Code on the web or desktop."))}
+        </Detail>
+      ) : null}
+    </View>
+  ) : null;
 }
 
 function SandboxDetails({

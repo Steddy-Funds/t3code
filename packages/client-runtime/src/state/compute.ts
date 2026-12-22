@@ -268,18 +268,94 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-export function computeStateLabel(state: ComputeBinding["state"], resolve: M): string {
+export type ComputeConnection = "ready" | "connecting" | "stopped" | "unreachable";
+
+/** What the thread's sandbox is doing. A binding alone never says that it still runs. */
+export const computeConnection = (
+  status: ComputeBindingStatus & { readonly connection?: ComputeConnection },
+) => status.connection;
+
+export const computeNeedsAttention = (
+  binding: ComputeBinding,
+  connection: ComputeConnection | undefined,
+) =>
+  binding.state !== "bound" ||
+  binding.failure !== undefined ||
+  (connection !== undefined && connection !== "ready");
+
+export function computeStateLabel(
+  { state }: Pick<ComputeBinding, "state">,
+  connection: ComputeConnection | undefined,
+  resolve: M,
+): string {
+  if (connection === "stopped" && (state === "bound" || state === "blocked"))
+    return resolve(msg({ context: "sandbox state" })`Stopped`);
   switch (state) {
     case "preparing":
       return resolve(msg({ context: "sandbox state" })`Preparing`);
     case "bound":
-      return resolve(msg({ context: "sandbox state" })`Ready`);
+      switch (connection) {
+        case "ready":
+          return resolve(msg({ context: "sandbox state" })`Ready`);
+        case "connecting":
+          return resolve(msg({ context: "sandbox state" })`Connecting`);
+        case "unreachable":
+          return resolve(msg({ context: "sandbox state" })`No answer`);
+        default:
+          return resolve(msg({ context: "sandbox state, not known yet" })`Checking`);
+      }
     case "blocked":
       return resolve(msg({ context: "sandbox state" })`Blocked`);
     case "replacing":
       return resolve(msg({ context: "sandbox state, moving to another one" })`Moving`);
     case "draining":
       return resolve(msg({ context: "sandbox state, finishing its last work" })`Finishing`);
+  }
+}
+
+/**
+ * What happened to a sandbox that is not ready, and up to when its files are saved. `savedAt` is
+ * the last snapshot's time in the reader's format, or null while it is unknown.
+ */
+export function computeConnectionNote(
+  { state, snapshotDigest }: Pick<ComputeBinding, "state" | "snapshotDigest">,
+  connection: ComputeConnection | undefined,
+  savedAt: string | null,
+  resolve: M,
+): { readonly title: string; readonly detail: string } | null {
+  if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
+  switch (connection) {
+    case "connecting":
+      return {
+        title: resolve(msg("Reconnecting to the sandbox")),
+        detail: resolve(msg("A message you send now waits a moment for it.")),
+      };
+    case "stopped":
+      return {
+        title: resolve(msg("This sandbox stopped")),
+        detail:
+          snapshotDigest === null
+            ? resolve(msg("It has no snapshot, so the changes made there are lost."))
+            : savedAt === null
+              ? resolve(msg("Its last snapshot has its files. Later changes are lost."))
+              : resolve(
+                  msg`Its files are saved up to ${{ time: savedAt }}. Later changes are lost.`,
+                ),
+      };
+    case "unreachable":
+      return {
+        title: resolve(msg("This sandbox doesn’t answer")),
+        detail:
+          snapshotDigest === null
+            ? resolve(msg("It may still be running. It has no snapshot of its files."))
+            : savedAt === null
+              ? resolve(msg("It may still be running. Its last snapshot has its files."))
+              : resolve(
+                  msg`It may still be running. Its files are saved up to ${{ time: savedAt }}.`,
+                ),
+      };
+    default:
+      return null;
   }
 }
 
@@ -305,9 +381,12 @@ export function computeWithheldLabel(count: number, paths: readonly string[], re
 export type ComputeAction = "capture" | "replace" | "unbind";
 
 /** What the server accepts for this binding; anything else is refused there with `stale_binding`. */
-export function computeActions(binding: ComputeBinding): ReadonlySet<ComputeAction> {
+export function computeActions(
+  binding: ComputeBinding,
+  connection: ComputeConnection | undefined,
+): ReadonlySet<ComputeAction> {
   const actions = new Set<ComputeAction>(["unbind"]);
-  if (binding.state === "bound") actions.add("capture");
+  if (binding.state === "bound" && (connection ?? "ready") === "ready") actions.add("capture");
   if ((binding.state === "bound" || binding.state === "blocked") && binding.snapshotDigest !== null)
     actions.add("replace");
   return actions;

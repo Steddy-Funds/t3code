@@ -1,21 +1,30 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  COMPUTE_APPROVAL_NOTE,
+  COMPUTE_NOT_SAVED,
+  computeActions,
+  computeApprovalFiles,
+  computeCanSaveToo,
   computeConnectionNote,
   computeEndReason,
   computeErrorMessage,
   computeFailureCopy,
+  computeLeftOutLabel,
+  computeLeftOutNames,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
   computeWithheldLabel,
+  NAMED_TO_APPROVE,
   NO_SANDBOX_SKILLS,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -23,6 +32,7 @@ import {
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeCaptureExceptions,
   ComputeMoveTo,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -33,6 +43,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
 import { computeEnvironment, useSandboxHostName, useThreadCompute } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
@@ -80,7 +91,8 @@ function BoundSandbox({
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const state = computeStateLabel(binding, connection, m);
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
-  const attention = computeNeedsAttention(binding, status) || left?.soon === true;
+  const unsaved = connection === "ready" && status.saveProblem !== undefined;
+  const attention = computeNeedsAttention(binding, status) || unsaved || left?.soon === true;
   return (
     <View className="px-4 pb-2">
       <Pressable
@@ -96,7 +108,7 @@ function BoundSandbox({
           tintColorClassName={attention ? "accent-warning-foreground" : "accent-foreground-muted"}
         />
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-          {sandbox} · {left?.soon ? left.label : state}
+          {sandbox} · {unsaved ? m(COMPUTE_NOT_SAVED) : left?.soon ? left.label : state}
         </Text>
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}
@@ -171,12 +183,18 @@ function SandboxMove({
   if (note === null) return null;
   const { move } = status;
   const moving = computeMoving(status);
+  const withoutFiles = computeMoveWithout(status);
   const change = async (to: ComputeMoveTo | null) => {
     setPending(true);
     setError(null);
     const result = await send({
       environmentId,
-      input: { threadId, bindingRevision: binding.revision, to },
+      input: {
+        threadId,
+        bindingRevision: binding.revision,
+        to,
+        ...(to && withoutFiles ? { withoutFiles } : {}),
+      },
     });
     setPending(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
@@ -187,16 +205,14 @@ function SandboxMove({
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
       {move?.unsaved === "approval" ? (
-        <Text className="text-xs text-foreground-muted">
-          <T>Change this in T3 Code on the web or desktop.</T>
-        </Text>
+        <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
       ) : null}
       {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
       {move && allowed && binding.state === "bound" ? (
         <View className="-ml-5 flex-row flex-wrap">
           {moving ? null : (
             <Button
-              label={gt`Try again`}
+              label={move.unsaved === "approval" && withoutFiles ? gt`Move anyway` : gt`Try again`}
               tone="text"
               size="compact"
               disabled={pending}
@@ -216,6 +232,75 @@ function SandboxMove({
   );
 }
 
+/** Saves what the last save left out, once a person has said yes to the files it asks for. */
+function SaveToo({
+  threadRef: { environmentId, threadId },
+  status: { connection, leftOut, saveProblem },
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.capture.permissionAtom(environmentId));
+  const capture = useAtomCommand(computeEnvironment.capture, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (
+    !allowed ||
+    saveProblem ||
+    leftOut === undefined ||
+    !computeCanSaveToo(leftOut) ||
+    !computeActions(binding, connection).has("capture")
+  )
+    return null;
+  const save = async (approved?: ComputeCaptureExceptions) => {
+    setPending(true);
+    setError(null);
+    const result = await capture({
+      environmentId,
+      input: {
+        threadId,
+        bindingRevision: binding.revision,
+        ...(approved ? { exceptions: approved } : {}),
+      },
+    });
+    setPending(false);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result))
+        setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+      return;
+    }
+    if (result.value.kind !== "approval") return;
+    const { exceptions } = result.value;
+    void Dialog.confirm({
+      title: gt`Include these files in the snapshot?`,
+      message: [
+        computeLeftOutNames(computeApprovalFiles(exceptions, leftOut), m, NAMED_TO_APPROVE),
+        m(COMPUTE_APPROVAL_NOTE),
+      ].join("\n\n"),
+      confirmText: gt`Include and take snapshot`,
+      onConfirm: () => void save(exceptions),
+    });
+  };
+  return (
+    <View className="-ml-5">
+      <Button
+        label={gt({
+          context: "button that opens a confirmation, about files that were not saved",
+        })`Save too…`}
+        tone="text"
+        size="compact"
+        loading={pending}
+        onPress={() => void save()}
+      />
+      {error ? <Text className="pl-5 text-xs text-danger-foreground">{error}</Text> : null}
+    </View>
+  );
+}
+
 function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
@@ -231,7 +316,15 @@ function SandboxDetails({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { targetName: name, connection, ended, savedAtMs, sharedWith = [] } = status;
+  const {
+    targetName: name,
+    connection,
+    ended,
+    leftOut,
+    saveProblem,
+    savedAtMs,
+    sharedWith = [],
+  } = status;
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
   const [other] = sharedWith;
   const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
@@ -256,10 +349,20 @@ function SandboxDetails({
         </Text>
       ))}
       {timeLeft ? <Text className="text-xs text-foreground-muted">{timeLeft}</Text> : null}
-      {connection === "ready" && savedAtMs !== undefined ? (
+      {connection === "ready" && saveProblem ? (
+        <Text accessibilityLiveRegion="polite" className="text-xs text-warning-foreground">
+          {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}
+        </Text>
+      ) : connection === "ready" && savedAtMs !== undefined ? (
         <Text className="text-xs text-foreground-muted">
           {gt`Files saved ${{ time: savedAtLabel(savedAtMs) }}`}
         </Text>
+      ) : null}
+      {connection === "ready" && leftOut ? (
+        <>
+          <Text className="text-xs text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
+          <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+        </>
       ) : null}
       {other ? (
         <Text className="text-xs text-foreground-muted">

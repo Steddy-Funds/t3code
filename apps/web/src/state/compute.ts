@@ -9,6 +9,7 @@ import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/stat
 import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthComputeAdminScope,
+  type ComputeCaptureExceptions,
   type ComputeThreadStart,
   type EnvironmentId,
   type OrchestrationV2Run,
@@ -139,9 +140,12 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
   return useEnvironmentQueryData(thread !== null && supported ? sandboxes.startAtom(thread) : null);
 }
 
-export const sandboxDialog = createThreadDialog<"move" | "return" | "commits">(
-  "compute:dialog-thread",
-);
+export const sandboxDialog = createThreadDialog<
+  | "move"
+  | "return"
+  | "commits"
+  | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }
+>("compute:dialog-thread");
 export const openSandboxDialog = sandboxDialog.open;
 
 /** Opens on a run of the thread. */

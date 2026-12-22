@@ -1485,14 +1485,12 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
   Effect.gen(function* () {
     const { ports, store, added } = yield* fixture([]);
     // Runs after a save's own checks, before it writes.
-    const late: Effect.Effect<unknown, unknown>[] = [];
+    const late: Effect.Effect<void>[] = [];
     let verified = 0;
     const service = makeController({
       ...ports,
       verifyClient: () =>
-        Effect.suspend(() =>
-          late.length && ++verified === 2 ? late.pop()!.pipe(Effect.orDie) : Effect.void,
-        ),
+        Effect.suspend(() => (late.length && ++verified === 2 ? late.pop()! : Effect.void)),
     });
     const save = {
       expectedRevision: 0,
@@ -1555,18 +1553,18 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     assert.notInclude(JSON.stringify(receipts), key);
     assert.deepEqual([...added.accounts], [[work.adapterId, key]]);
 
-    const isLate = Effect.fnUntraced(function* (
-      change: Effect.Effect<unknown, unknown>,
+    const isLate = Effect.fnUntraced(function* <A, E>(
+      change: Effect.Effect<A, E>,
       input: ComputeSaveProviderInput,
     ) {
       verified = 0;
-      late.push(change);
+      late.push(change.pipe(Effect.orDie, Effect.asVoid));
       return yield* service.saveProvider(admin, input).pipe(Effect.flip);
     });
     const third = { ...save, name: "Third", account: { by: "key" as const, key: "boat_third" } };
     const other = service.saveProvider(admin, { ...third, clientRequestId: "third" });
     assert.equal(
-      (yield* isLate(Effect.asVoid(other), { ...third, clientRequestId: "also third" })).reason,
+      (yield* isLate(other, { ...third, clientRequestId: "also third" })).reason,
       "account",
     );
     const { adapterId } = work;
@@ -1731,7 +1729,12 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
     const before = yield* save(true).pipe(Effect.andThen(isOn));
     revision = before.revision;
     // One that a linked machine made here, which this server only knows from its request.
-    const linked = { ...made, targetId: ComputeTargetId.make("linked"), name: "Theirs" };
+    const linked = {
+      ...made,
+      targetId: ComputeTargetId.make("linked"),
+      name: "Theirs",
+      resourceId: "linked",
+    };
     yield* store.operations.insert({
       ...(yield* newReceipt(fingerprint(["peer"]), "create", { clientRequestId: "linked" })),
       state: "succeeded",

@@ -69,7 +69,7 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     return yield* failure("unsupported_surface", "provider");
   if (command.kind === "create") {
     // Read after the receipt is written, so a removal sees either the other or this one ends here.
-    const row = yield* receiver.store.adapters.get(adapterId);
+    const row = yield* receiver.store.adapters.get(adapterId).pipe(publicResult);
     if (row && !takesNew(row.value)) return yield* failure("unsupported_surface", "provider");
   }
   if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
@@ -136,7 +136,7 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
   receiver: Receiver,
   session: string,
   message: ComputePeerMessage,
-): Effect.fn.Return<ComputeAdapterResult, ComputeFailure | ComputeStoreError> {
+): Effect.fn.Return<ComputeAdapterResult, ComputeFailure> {
   if ("scope" in message || message.command.kind === "worker") {
     const { channel, request } = yield* receiveWorker(receiver, session, message);
     return { kind: "worker", result: yield* channel.request(request) };

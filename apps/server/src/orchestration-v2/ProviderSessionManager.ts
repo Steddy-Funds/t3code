@@ -763,13 +763,18 @@ export const layerWithOptions = (
           });
         },
       );
-      const gatewaySignInRequiredFor = (threadId: ThreadId) =>
-        Option.isNone(mcpGateway)
+      const signInChecksFor = (threadId: ThreadId) => ({
+        inSandbox: binding(threadId).pipe(
+          Effect.map((current) => current?.state === "bound"),
+          Effect.orElseSucceed(() => false),
+        ),
+        ...(Option.isNone(mcpGateway)
           ? {}
           : {
               gatewaySignInRequired: (server: string) =>
                 mcpGateway.value.signInRequired(threadId, server),
-            };
+            }),
+      });
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
@@ -843,7 +848,7 @@ export const layerWithOptions = (
                 yield* Effect.gen(function* () {
                   yield* mcpSessions.set({
                     ...existing,
-                    ...gatewaySignInRequiredFor(threadId),
+                    ...signInChecksFor(threadId),
                     tools:
                       computeRevision !== undefined
                         ? tools
@@ -880,7 +885,7 @@ export const layerWithOptions = (
             });
             yield* mcpSessions.set({
               ...credential.config,
-              ...gatewaySignInRequiredFor(threadId),
+              ...signInChecksFor(threadId),
               tools:
                 computeRevision !== undefined
                   ? tools

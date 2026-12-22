@@ -1162,7 +1162,11 @@ it.effect(
         yield* move(3, null);
         assert.deepEqual(yield* turn(null), [5, 4]);
         const bound = { ...moved, revision: 4 };
+        const host = yield* (yield* McpProviderSessions.McpProviderSessions).read(threadId);
+        assert.isFalse(yield* host!.inSandbox!);
         yield* move(4, bound);
+        // The host's session learns of the move while its turn still runs.
+        assert.isTrue(yield* host!.inSandbox!);
         assert.deepEqual(yield* turn(bound), [6, 5]);
       }).pipe(
         Effect.provide(

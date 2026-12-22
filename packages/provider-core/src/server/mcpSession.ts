@@ -74,6 +74,8 @@ export interface McpProviderSessionConfig {
    * Its failed startup then gets a Sign in card, which a plain gateway refusal never shows.
    */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
+  /** Whether the thread has moved to a sandbox, where none of the host's MCP servers apply. */
+  readonly inSandbox?: Effect.Effect<boolean>;
 }
 
 export function withAgentDeviceEnvironment(

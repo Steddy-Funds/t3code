@@ -1265,8 +1265,15 @@ describe("ComputeWorkspaces context", () => {
         const manager = "`npm install -g --prefix ~/.local pnpm@12.26.0`";
         assert.equal(install("20.20.2"), manager.replace("pnpm", "node@v26.1 pnpm"));
         assert.equal(install("26.1.3"), manager);
-        const either = { root: "/work", node: { version: "20 || 22.x", file: "package.json" } };
-        assert.equal(projectToolsText({ node: "22.9.0", projects: [either] }), "");
+        const fits = (version: string) =>
+          !projectToolsText({
+            node: "22.9.0",
+            projects: [{ root: "/work", node: { version, file: "package.json" } }],
+          });
+        for (const version of ["20 || 22.x", ">=22.x", "<=22", "<= 22.9", ">20.x <=22.x"])
+          assert.isTrue(fits(version), version);
+        for (const version of ["<=21", "<=22.8.x", ">22", ">=23.x"])
+          assert.isFalse(fits(version), version);
         const { skillDigest } = context;
         if (!skillDigest) throw new Error("Expected a bundle");
 

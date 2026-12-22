@@ -74,6 +74,10 @@ export const fingerprint = (value: unknown) =>
     ),
   );
 
+/** How much of each stream an agent gets: of a command that still runs, and at most. */
+export const OUTPUT_CHARS = 8_000;
+export const MAX_OUTPUT_CHARS = 20_000;
+
 export function outOfMemoryText({ limit, process: picked }: ComputeOutOfMemory) {
   const size = limit && `${(limit.bytes / 2 ** 30).toFixed(1)} GB of memory`;
   const why = {

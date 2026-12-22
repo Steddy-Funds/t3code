@@ -33,7 +33,15 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
-import { failure, fingerprint, isFailure, outOfMemoryText, sameTarget } from "../Core.ts";
+import {
+  failure,
+  fingerprint,
+  isFailure,
+  MAX_OUTPUT_CHARS,
+  OUTPUT_CHARS,
+  outOfMemoryText,
+  sameTarget,
+} from "../Core.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
@@ -52,7 +60,7 @@ import {
 const JOB_BYTES = 8 * 1024 * 1024;
 const TOTAL_BYTES = 64 * 1024 * 1024;
 const EVENT_CHARS = 64 * 1024;
-const OUTPUT_CHARS = 256 * 1024;
+const MAX_SENT_CHARS = 256 * 1024;
 const MAX_JOBS = 64;
 const MAX_FINISHED = 256;
 // How long pipes may stay open after the last process that can be found, and how often a stop
@@ -166,10 +174,10 @@ function commandOutput(job: Job, chars: number) {
   };
 }
 
-const status = (job: Job, chars = job.exit ? OUTPUT_CHARS : 0): ComputeWorkerJobStatus => {
+const status = (job: Job, chars = job.exit ? MAX_SENT_CHARS : 0): ComputeWorkerJobStatus => {
   const output =
     chars && job.kind !== "terminal"
-      ? { output: commandOutput(job, Math.min(chars, OUTPUT_CHARS)) }
+      ? { output: commandOutput(job, Math.min(chars, MAX_SENT_CHARS)) }
       : {};
   return job.exit
     ? { state: "exited", exit: job.exit, ...output }
@@ -593,7 +601,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             if (!background)
               yield* Deferred.await(job.finished).pipe(Effect.timeoutOption(FOREGROUND));
             // Whoever waited gets what there is, also when it isn't done.
-            const chars = background ? undefined : OUTPUT_CHARS;
+            const running = background ? 0 : OUTPUT_CHARS;
+            const chars = job.exit ? MAX_OUTPUT_CHARS : running;
             return { kind: "job", jobId: command.jobId, status: status(job, chars) };
           }
           const { operation } = command;

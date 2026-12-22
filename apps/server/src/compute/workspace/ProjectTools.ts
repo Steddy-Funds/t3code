@@ -74,16 +74,24 @@ export const readProjectTools = Effect.fn("ComputeWorkspaces.readProjectTools")(
 });
 
 const hasNode = (here: string, asked: string) =>
-  asked.split("||").some((version) => {
-    const parts = version
-      .trim()
-      .replace(/^[v=]+/i, "")
-      .split(".");
-    if (!parts.every((part) => /^(\d+|[x*])$/i.test(part)))
-      return satisfiesSemverRange(here, version);
-    const own = here.split(".");
-    return parts.every((part, index) => /^[x*]$/i.test(part) || part === own[index]);
-  });
+  asked
+    .replace(/(\.[x*])+(?![\w.*])/gi, "")
+    // `<=20` takes all of 20, and `>20` none of it.
+    .replace(/(<=|>)\s*v?(\d+)(?:\.(\d+))?(?![\d.])/g, (_, operator, major, minor) => {
+      const next = minor ? `${major}.${Number(minor) + 1}` : Number(major) + 1;
+      return `${operator === ">" ? ">=" : "<"}${next}`;
+    })
+    .split("||")
+    .some((version) => {
+      const parts = version
+        .trim()
+        .replace(/^[v=]+/i, "")
+        .split(".");
+      if (!parts.every((part) => /^(\d+|[x*])$/i.test(part)))
+        return satisfiesSemverRange(here, version);
+      const own = here.split(".");
+      return parts.every((part, index) => /^[x*]$/i.test(part) || part === own[index]);
+    });
 
 const packageOf = ({ name, version }: { readonly name: string; readonly version: string }) =>
   name === "yarn" && !version.startsWith("1.")

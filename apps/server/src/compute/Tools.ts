@@ -37,7 +37,7 @@ import * as Struct from "effect/Struct";
 
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { failure, outOfMemoryText } from "./Core.ts";
+import { failure, MAX_OUTPUT_CHARS, OUTPUT_CHARS, outOfMemoryText } from "./Core.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { RUNS_AT_A_TIME } from "./Runs.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -115,15 +115,19 @@ function broughtOut(found: ComputeCommits) {
   };
 }
 
-/** Of each stream, unless the agent asks for more. */
-const OUTPUT_CHARS = 8_000;
-const MAX_OUTPUT_CHARS = 20_000;
-
-const lastOf = ({ stdout, stderr, truncated }: ComputeCommandOutput, chars: number) => ({
-  stdout: stdout.slice(-chars).toWellFormed(),
-  stderr: stderr.slice(-chars).toWellFormed(),
-  truncated: truncated || stdout.length > chars || stderr.length > chars,
-});
+/** All output of a command passes here on its way to an agent. */
+function lastOf(output: ComputeCommandOutput, chars: number) {
+  const { stdout, stderr } = output;
+  const truncated = output.truncated || stdout.length > chars || stderr.length > chars;
+  return {
+    stdout: stdout.slice(-chars).toWellFormed(),
+    stderr: stderr.slice(-chars).toWellFormed(),
+    truncated,
+    ...(truncated && {
+      note: `Only the end: at most the last ${chars} characters of each stream.`,
+    }),
+  };
+}
 
 function outcome({ state, exit }: ComputeJob) {
   switch (state) {
@@ -163,15 +167,23 @@ function shownJob({ job, output }: ComputeJobResult, chars: number) {
   };
 }
 
-/** What a call that waited says when the command isn't done. */
-const unfinished = (result: ComputeDispatchResult) =>
-  result.kind === "job" && result.job.state === "running" && result.output
-    ? {
-        ...result,
-        output: lastOf(result.output, OUTPUT_CHARS),
-        note: "It is not done and still runs. `output` is what it printed so far. Use compute_job with its jobId for the rest and for how it ended.",
-      }
-    : result;
+/** What a call that started a job says: its output, or how to follow it when it isn't done. */
+function started(result: ComputeDispatchResult) {
+  if (result.kind !== "job") return result;
+  const { job, output } = result;
+  if (job.state !== "running")
+    return { ...result, ...(output && { output: lastOf(output, MAX_OUTPUT_CHARS) }) };
+  if (!output)
+    return {
+      ...result,
+      note: "It still runs. compute_job with its jobId shows the last part of its output and how it ended.",
+    };
+  return {
+    ...result,
+    output: lastOf(output, OUTPUT_CHARS),
+    note: "It is not done and still runs. `output` is what it printed so far. compute_job with its jobId shows the last part of its output again, with what came since, and how it ended.",
+  };
+}
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
@@ -204,7 +216,7 @@ const dispatchTools = ops.map((schema) => {
       }).pipe(
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
-        Effect.map(unfinished),
+        Effect.map(started),
       ),
     readOnlyKinds.has(kind.literal),
   );
@@ -333,9 +345,9 @@ export const computeTools = [
   ),
   tool(
     "offload_compute",
-    "Run a job on a separate writable copy of a verified snapshot. Only its output comes back, so have it print any diff or file you need.",
+    `Run a job on a separate writable copy of a verified snapshot. Only its output comes back, at most the last ${MAX_OUTPUT_CHARS} characters of each stream, so have it print any diff or file you need, and nothing long after it.`,
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.offload(a, i),
+    (s, a, i) => s.offload(a, i).pipe(Effect.map(started)),
   ),
   tool(
     "list_compute_runs",

@@ -25,7 +25,7 @@ import {
   type GitOptions,
 } from "./Git.ts";
 import { readAuthor } from "./Import.ts";
-import { readBase, sortEntries } from "./Manifest.ts";
+import { packsOf, readBase, sortEntries } from "./Manifest.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 import { applyIndex } from "./Restore.ts";
 import { headEntries } from "./Tree.ts";
@@ -159,8 +159,8 @@ export interface CommitImport {
     readonly head: string;
     readonly uncommitted: number;
     readonly ahead: number | null;
-    readonly pack: ComputeDigest | null;
-    /** The pack may lack older commits. */
+    readonly packs: readonly ComputeDigest[];
+    /** The packs may lack older commits. */
     readonly cut?: boolean;
     /** Uncommitted changes to bring as one more commit. */
     readonly changes: readonly ComputeSnapshotEntry[];
@@ -199,7 +199,7 @@ function ownChanges(
   return entries.filter(({ path }) => now.get(path) !== before.get(path));
 }
 
-/** What a snapshot says of the commits. Its pack also holds the ones before the start. */
+/** What a snapshot says of the commits. Its packs also hold the ones before the start. */
 export async function savedCommits(
   { bases, entries }: ComputeSnapshotManifest,
   blobs: Blobs,
@@ -207,11 +207,13 @@ export async function savedCommits(
 ) {
   const [saved, ...others] = bases;
   if (!saved || others.length) throw failure("unsupported_surface", "roots");
-  const { commit: head, pack, shallow } = readBase(await blobs.read(saved.treeDigest));
+  const base = readBase(await blobs.read(saved.treeDigest));
+  const { commit: head, shallow } = base;
   const changes = ownChanges(entries, inherited);
   const uncommitted = new Set(changes.map(({ path }) => path)).size;
   const cut = shallow.length > 0;
-  const found = { head, uncommitted, ahead: 0, pack: pack?.digest ?? null, cut };
+  const packs = packsOf(base).map(({ digest }) => digest);
+  const found = { head, uncommitted, ahead: 0, packs, cut };
   return { kind: "commits" as const, ...found, changes };
 }
 
@@ -275,7 +277,7 @@ export async function importCommits(
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
   const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
-  const { uncommitted, ahead, pack, cut, changes } = received;
+  const { uncommitted, ahead, packs, cut, changes } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -315,7 +317,7 @@ export async function importCommits(
   };
   // Holds only what the sandbox sent, so it shows what the sandbox really has.
   const sent = await open("sent", []);
-  if (pack) {
+  for (const pack of packs) {
     const stream = NodeFS.createReadStream(blobs.path(pack));
     await git(["index-pack", "--stdin"], { ...sent, input: stream });
   }

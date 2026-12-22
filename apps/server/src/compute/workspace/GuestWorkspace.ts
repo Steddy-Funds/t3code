@@ -23,13 +23,14 @@ import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import type { JobUser } from "./Git.ts";
+import { indexOf, type JobUser } from "./Git.ts";
 import {
   baseBytes,
   captureExceptions,
   checkSize,
   entryBlobs,
   manifestBytes,
+  packsOf,
   readBase,
   readManifest,
   withheldFields,
@@ -127,7 +128,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     blobs: Blobs,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
-    const { start = null } = command;
+    const { start = null, twoPacks = false } = command;
     const cache: LeafCache = new Map();
     const read = async () => {
       const result = [];
@@ -156,17 +157,26 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       return { kind: "approval", exceptions };
     checkSize({ entries }, []);
     const bases: WorkspaceBase[] = [];
-    for (const { root, state: found, refs } of before) {
+    const here = async (base: WorkspaceBase) => {
+      for (const { digest } of packsOf(base)) if ((await blobs.size(digest)) === null) return false;
+      return true;
+    };
+    for (const [at, { root, state: found, refs }] of before.entries()) {
       await saveChanges(root, user, found, blobs);
       const { commit, branch } = found;
       const wanted = refs.length ? fingerprint(refs) : undefined;
       const known = state.bases.find(
-        (base) => base.pack && base.commit === commit && base.beside?.found === wanted,
+        (base) =>
+          base.pack &&
+          base.commit === commit &&
+          base.beside?.found === wanted &&
+          (twoPacks || !base.added),
       );
-      if (known?.pack && (await blobs.size(known.pack.digest)) !== null)
-        bases.push({ ...known, branch });
+      const earlier = (twoPacks && state.bases[at]?.pack) || null;
+      const options = { cwd: root, user };
+      if (known && (await here(known))) bases.push({ ...known, branch });
       else if (commit || refs.length)
-        bases.push(await exportBase({ cwd: root, user }, commit, branch, blobs, { refs, start }));
+        bases.push(await exportBase(options, commit, branch, blobs, { refs, start, earlier }));
       else bases.push({ git: found.git, branch, commit, shallow: [], pack: null });
     }
     const seen = (roots: typeof before) => fingerprint(roots.map((r) => [r.state, r.refs]));
@@ -196,7 +206,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       new Set([
         manifest,
         ...treeDigests,
-        ...bases.flatMap(({ pack }) => (pack ? [pack.digest] : [])),
+        ...bases.flatMap(packsOf).flatMap(({ digest }) => [digest, indexOf(digest)]),
         ...entryBlobs({ entries }),
       ]),
     );

@@ -1,9 +1,11 @@
 import type {
+  ComputeAdapter,
   ComputeAdapterId,
   ComputeBudgetPolicy,
   ComputeCommitProblem,
   ComputeCommits,
   ComputeGrant,
+  ComputeInventory,
   ComputeRawPermission,
 } from "@t3tools/contracts";
 
@@ -172,6 +174,26 @@ export function budgetPolicy(
     ...(current?.startInSandbox === undefined ? {} : { startInSandbox: current.startInSandbox }),
   };
 }
+
+/** A new sandbox at one provider, which T3 makes without a grant at the lowest price saved for it. */
+export interface NewSandbox {
+  readonly key: string;
+  readonly adapter: ComputeAdapter;
+  readonly hourlyMicros: number;
+}
+
+export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly NewSandbox[] =>
+  (budget?.policy.createWithoutAsking ?? [])
+    .flatMap((adapterId) => {
+      const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
+      const prices = (budget?.policy.rates ?? []).flatMap((rate) =>
+        rate.adapterId === adapterId ? [rate.hourlyMicros] : [],
+      );
+      return adapter?.enabled && adapter.capabilities.includes("create") && prices.length > 0
+        ? [{ key: `new:${adapterId}`, adapter, hourlyMicros: Math.min(...prices) }]
+        : [];
+    })
+    .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
 
 /** `github.com`, of a remote given as `host/owner/repository`. A remote on disk is named by its folder. */
 export const gitHost = (remote: string) => {

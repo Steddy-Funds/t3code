@@ -77,8 +77,8 @@ const binding = Schema.decodeSync(ComputeBinding)({
 const snapshotDigest = "a".repeat(64);
 
 it.each([
-  ["bound without a snapshot", {}, ["unbind", "capture"]],
-  ["bound with a snapshot", { snapshotDigest }, ["unbind", "capture", "replace"]],
+  ["bound without a snapshot", {}, ["unbind", "capture", "move"]],
+  ["bound with a snapshot", { snapshotDigest }, ["unbind", "capture", "move", "replace"]],
   ["blocked with a snapshot", { state: "blocked", snapshotDigest }, ["unbind", "replace"]],
   ["still moving", { state: "replacing", snapshotDigest }, ["unbind"]],
 ] as const)("offers what the server accepts for a binding %s", (_name, patch, actions) => {

@@ -4,6 +4,7 @@ import {
   computeConnectionNote,
   computeEndReason,
   computeFailureCopy,
+  computeMoving,
   computeNeedsAttention,
   computeProviderName,
   computeSharedLabel,
@@ -11,14 +12,18 @@ import {
   computeTimeLeft,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
-import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
+import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeMoveTo,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { BoxIcon } from "lucide-react";
-import { useEffect } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   computeEnvironment,
   openSandboxDialog,
@@ -27,6 +32,7 @@ import {
 } from "~/state/compute";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentQueryData } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
@@ -34,6 +40,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SandboxName } from "./SandboxView";
+import { useSandboxRequest } from "./useSandboxRequest";
 
 interface BoundProps {
   readonly threadRef: ScopedThreadRef;
@@ -149,46 +156,98 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
   );
 }
 
-/** At the composer: what happened to a sandbox that is not ready, and the ways on. */
+/** At the composer: what happened to a sandbox that is not ready, or how a move goes, and the ways on. */
 export function useSandboxBannerItem(
   threadRef: ScopedThreadRef | null,
 ): ComposerBannerStackItem | null {
   const m = useMessages();
   const formatTime = useSandboxTime();
-  const environmentId = threadRef?.environmentId ?? null;
-  const threadId = threadRef?.threadId ?? null;
+  const hostName = useSandboxHostName(threadRef?.environmentId ?? null);
   const status = useEnvironmentQueryData(
-    environmentId === null || threadId === null
+    threadRef === null
       ? null
-      : computeEnvironment.binding({ environmentId, input: { threadId } }),
+      : computeEnvironment.binding({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        }),
   );
-  const connection = status?.connection;
-  const connecting = connection === "connecting";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until the sandbox answers, which nothing announces
-  useEffect(() => {
-    if (!connecting || environmentId === null || threadId === null) return;
-    const timer = setInterval(
-      () =>
-        appAtomRegistry.refresh(computeEnvironment.binding({ environmentId, input: { threadId } })),
-      3000,
-    );
-    return () => clearInterval(timer);
-  }, [connecting, environmentId, threadId]);
-  const binding = status?.binding;
-  const note = binding ? computeConnectionNote(binding, status, formatTime, m) : null;
-  if (threadRef === null || !binding || note === null) return null;
+  if (threadRef === null || !status?.binding) return null;
+  const { binding, connection } = status;
+  const note = computeConnectionNote(binding, status, formatTime, m);
+  if (note !== null) {
+    const connecting = connection === "connecting";
+    return {
+      id: `sandbox:${threadRef.threadId}:${connection}`,
+      variant: connecting ? "info" : computeNeedsAttention(binding, status) ? "warning" : "default",
+      icon: <BoxIcon />,
+      title: note.title,
+      description: note.detail,
+      ...(connecting
+        ? {}
+        : {
+            actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
+          }),
+    };
+  }
+  const move = computeMoveNote(status, hostName(threadRef.environmentId), m);
+  if (move === null) return null;
   return {
-    id: `sandbox:${threadRef.threadId}:${connection}`,
-    variant: connecting ? "info" : computeNeedsAttention(binding, status) ? "warning" : "default",
+    id: `sandbox:${threadRef.threadId}:${move.kind}`,
+    variant: move.kind === "failed" ? "warning" : move.kind === "moved" ? "success" : "info",
     icon: <BoxIcon />,
-    title: note.title,
-    description: note.detail,
-    ...(connecting
+    title: move.title,
+    description: move.detail,
+    ...(move.kind === "moved"
       ? {}
       : {
-          actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
+          actions: (
+            <>
+              {status.move?.unsaved === "approval" ? (
+                <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef)}>
+                  <T context="button that opens the sandbox dialog">Take snapshot…</T>
+                </Button>
+              ) : null}
+              <SandboxMoveActions threadRef={threadRef} status={status} binding={binding} />
+            </>
+          ),
         }),
   };
+}
+
+/** Takes back a move that is under way, or tries one that failed again. */
+export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
+  const { environmentId, threadId } = threadRef;
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  // Once the thread changes over, the server takes nothing back.
+  if (!allowed || status.move === undefined || binding.state !== "bound") return null;
+  const { to } = status.move;
+  const moving = computeMoving(status);
+  const change = (next: ComputeMoveTo | null) =>
+    void send(
+      move({
+        environmentId,
+        input: { threadId, bindingRevision: binding.revision, to: next },
+      }),
+    );
+  return (
+    <>
+      {error ? (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      ) : null}
+      {moving ? null : (
+        <Button size="xs" variant="ghost" disabled={pending} onClick={() => change(to)}>
+          <T>Try again</T>
+        </Button>
+      )}
+      <Button size="xs" variant="ghost" disabled={pending} onClick={() => change(null)}>
+        {moving ? <T>Cancel</T> : <T>Dismiss</T>}
+      </Button>
+    </>
+  );
 }
 
 function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   computeActions,
+  computeMoving,
   computeProviderName,
   computeShortName,
   computeWithheldLabel,
@@ -8,6 +9,7 @@ import {
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -15,7 +17,9 @@ import type {
   ComputeEligibility,
   ComputeHold,
   ComputeInventory,
+  ComputeMoveTo,
   ComputeSandboxTarget,
+  ComputeSnapshotPage,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -45,8 +49,9 @@ import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
 import { SandboxTargetStatus } from "./SandboxInventory";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
+import { newSandboxes } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
-import { SandboxNote, SandboxState, useSandboxSnapshot } from "./SandboxStatus";
+import { SandboxMoveActions, SandboxNote, SandboxState, useSandboxSnapshot } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
 import { SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
@@ -272,6 +277,7 @@ function useSandboxChoice(
     inventory,
     options,
     chosen,
+    picked,
     setPicked,
     hold,
     starting,
@@ -368,7 +374,7 @@ function ChooseSandbox({
         <>
           <SandboxTargets
             options={options}
-            value={chosen}
+            value={chosen?.target.targetId}
             onChange={setPicked}
             hostName={hostName}
           />
@@ -697,6 +703,8 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const capture = useCapture({ threadRef, binding, go });
   const connection = status.connection;
   const actions = computeActions(binding, connection);
+  const moving = computeMoving(status);
+  const note = computeMoveNote(status, hostName(environmentId), m);
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry =
     binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
@@ -718,6 +726,15 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
       }
     >
       <SandboxNote status={status} binding={binding} />
+      {note ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div role="status" className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-medium">{note.title}</span>
+            <span className="text-muted-foreground wrap-anywhere">{note.detail}</span>
+          </div>
+          <SandboxMoveActions threadRef={threadRef} status={status} binding={binding} />
+        </div>
+      ) : null}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <Fact term={<T context="noun, the state something is in">Status</T>}>
           <SandboxState status={status} binding={binding} />
@@ -759,7 +776,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           <Button
             variant="outline"
             size="sm"
-            disabled={!actions.has("replace")}
+            disabled={moving || !(actions.has("move") || actions.has("replace"))}
             onClick={() => go({ kind: "move" })}
           >
             <T>Move to another sandbox…</T>
@@ -817,13 +834,11 @@ function LastSnapshot({
   readonly digest: ComputeBinding["snapshotDigest"];
 }) {
   const gt = useGT();
-  const m = useMessages();
   const format = useClientSettings((settings) => settings.timestampFormat);
   const page = useSandboxSnapshot(threadRef, digest);
-  if (digest === null)
-    return gt({ context: "no snapshot was taken yet" })`None yet. A move needs one.`;
+  if (digest === null) return gt({ context: "no snapshot was taken yet" })`None yet`;
   if (page === null) return digest.slice(0, 12);
-  const { verifiedAtMs, pathCount, withheldCount } = page.snapshot;
+  const { verifiedAtMs, pathCount } = page.snapshot;
   const at = formatDateTimeTimestamp(new Date(verifiedAtMs).toISOString(), format);
   return (
     <>
@@ -834,15 +849,7 @@ function LastSnapshot({
           other: part`${{ at }}, ${{ count: pathCount }} changed files`,
         },
       )}`}
-      {withheldCount > 0 ? (
-        <span className="block text-warning-foreground">
-          {computeWithheldLabel(
-            withheldCount,
-            page.withheld.map(({ path }) => path),
-            m,
-          )}
-        </span>
-      ) : null}
+      <Withheld page={page} />
     </>
   );
 }
@@ -940,46 +947,80 @@ function MoveSandbox({
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
   const hostName = useSandboxHostName(environmentId);
-  const { admin, targets, inventory, options, chosen, setPicked, starting, reserveFirst } =
-    useSandboxChoice(threadRef, status, created);
+  const {
+    admin,
+    targets,
+    inventory,
+    options,
+    chosen,
+    picked,
+    setPicked,
+    hold,
+    starting,
+    reserveFirst,
+  } = useSandboxChoice(threadRef, status, created);
+  const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const [accepted, setAccepted] = useState(false);
-  const { snapshotDigest } = binding;
+  const { snapshotDigest, revision: bindingRevision } = binding;
+  // While the sandbox answers, everything in it comes along. Otherwise only a snapshot is left.
+  const planned = computeActions(binding, status.connection).has("move");
+  const fresh = planned && inventory ? newSandboxes(inventory) : [];
+  const madeNew =
+    picked === null && hold === undefined ? fresh[0] : fresh.find(({ key }) => key === picked);
+  const existing = madeNew ? undefined : chosen;
+  const target = existing && {
+    targetId: existing.target.targetId,
+    generation: existing.target.generation,
+  };
+  const to: ComputeMoveTo | null = madeNew
+    ? { kind: "new", adapterId: madeNew.adapter.adapterId }
+    : target
+      ? { kind: "sandbox", target }
+      : null;
+  const request = () => {
+    if (planned) return to && move({ environmentId, input: { threadId, bindingRevision, to } });
+    return target && snapshotDigest !== null && accepted
+      ? replace({
+          environmentId,
+          input: { threadId, bindingRevision, snapshotDigest, target, acceptRecoveryGap: true },
+        })
+      : null;
+  };
   return (
     <SandboxView
       title={gt`Move to another sandbox`}
       description={
-        <T>The new sandbox starts from the last snapshot. Running commands and terminals end.</T>
+        planned ? (
+          <T>
+            The thread moves once no turn is running, with its files, commits, branches and stashes.
+            Running commands and terminals end.
+          </T>
+        ) : (
+          <T>The new sandbox starts from the last snapshot. Running commands and terminals end.</T>
+        )
       }
       error={error ?? targets.error}
       onBack={() => go({ kind: "overview" })}
       footer={
-        chosen && reserveFirst ? (
+        existing && reserveFirst ? (
           <ReserveFirst
             environmentId={environmentId}
-            onClick={() => go({ kind: "reserve", option: chosen, back: { kind: "move" } })}
+            onClick={() => go({ kind: "reserve", option: existing, back: { kind: "move" } })}
           />
         ) : (
           <Button
             size="sm"
-            disabled={chosen === undefined || snapshotDigest === null || !accepted || pending}
+            disabled={
+              pending ||
+              (planned
+                ? to === null || computeMoving(status)
+                : target === undefined || snapshotDigest === null || !accepted)
+            }
             onClick={() => {
-              if (chosen === undefined || snapshotDigest === null) return;
-              const { targetId, generation } = chosen.target;
-              void send(
-                replace({
-                  environmentId,
-                  input: {
-                    threadId,
-                    bindingRevision: binding.revision,
-                    snapshotDigest,
-                    target: { targetId, generation },
-                    acceptRecoveryGap: accepted,
-                  },
-                }),
-                onClose,
-              );
+              const sent = request();
+              if (sent) void send(sent, onClose);
             }}
           >
             <T context="verb, move the thread to the chosen sandbox">Move</T>
@@ -989,15 +1030,16 @@ function MoveSandbox({
     >
       {targets.data === null && targets.error === null ? (
         <Spinner size="sm" />
-      ) : options.length > 0 ? (
+      ) : options.length > 0 || fresh.length > 0 ? (
         <>
           <SandboxTargets
             options={options}
-            value={chosen}
+            fresh={fresh}
+            value={madeNew?.key ?? existing?.target.targetId}
             onChange={setPicked}
             hostName={hostName}
           />
-          {chosen?.shared ? <SharedSandbox /> : null}
+          {existing?.shared ? <SharedSandbox /> : null}
         </>
       ) : targets.error === null && starting.length === 0 ? (
         <p>
@@ -1018,27 +1060,76 @@ function MoveSandbox({
         onCreate={() => go({ kind: "create", back: { kind: "move" } })}
         onClose={onClose}
       />
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4">
-        <Fact term={<T>Last snapshot</T>}>
-          <LastSnapshot threadRef={threadRef} digest={snapshotDigest} />
-        </Fact>
-      </dl>
-      <p>
-        <T>
-          The current branch comes along, with its last 100 commits. So do other local branches and
-          stashes.
-        </T>
-      </p>
-      <label className="flex cursor-pointer items-start gap-2.5">
-        <Checkbox
-          className="mt-0.5"
-          checked={accepted}
-          onCheckedChange={(checked) => setAccepted(checked === true)}
-        />
-        <T>Lose the changes made since that snapshot</T>
-      </label>
+      {planned ? (
+        <LeftBehind threadRef={threadRef} status={status} digest={snapshotDigest} />
+      ) : (
+        <>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4">
+            <Fact term={<T>Last snapshot</T>}>
+              <LastSnapshot threadRef={threadRef} digest={snapshotDigest} />
+            </Fact>
+          </dl>
+          <p>
+            <T>
+              The current branch comes along, with its last 100 commits. So do other local branches
+              and stashes.
+            </T>
+          </p>
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <Checkbox
+              className="mt-0.5"
+              checked={accepted}
+              onCheckedChange={(checked) => setAccepted(checked === true)}
+            />
+            <T>Lose the changes made since that snapshot</T>
+          </label>
+        </>
+      )}
     </SandboxView>
   );
+}
+
+/** What a move leaves in the old sandbox, and what becomes of it. */
+function LeftBehind({
+  threadRef,
+  status,
+  digest,
+}: Pick<BoundProps, "threadRef" | "status"> & {
+  readonly digest: ComputeBinding["snapshotDigest"];
+}) {
+  const page = useSandboxSnapshot(threadRef, digest);
+  return (
+    <div className="flex flex-col gap-1">
+      <p>
+        {status.sharedWith?.length ? (
+          <T>
+            Files Git ignores and files that hold credentials don’t come along. This sandbox runs on
+            while other threads use it.
+          </T>
+        ) : (
+          <T>
+            Files Git ignores and files that hold credentials don’t come along. They are lost when
+            this sandbox stops after the move.
+          </T>
+        )}
+      </p>
+      {page ? <Withheld page={page} /> : null}
+    </div>
+  );
+}
+
+function Withheld({ page }: { readonly page: ComputeSnapshotPage }) {
+  const m = useMessages();
+  const { withheldCount } = page.snapshot;
+  return withheldCount > 0 ? (
+    <span className="block text-warning-foreground">
+      {computeWithheldLabel(
+        withheldCount,
+        page.withheld.map(({ path }) => path),
+        m,
+      )}
+    </span>
+  ) : null;
 }
 
 function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {

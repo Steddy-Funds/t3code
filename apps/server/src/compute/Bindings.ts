@@ -30,7 +30,7 @@ import {
   readBinding,
   replay,
   required,
-  returned,
+  publicStatus,
   sameTarget,
   ownGrants,
   sandboxScope,
@@ -215,7 +215,7 @@ export function bindings(
     // parent is gone. The answer must not depend on compute rights the thread never had.
     if (!status.binding && !holds.length) {
       if (actor.kind === "client") yield* ports.verifyClient(actor);
-      return returned(status);
+      return publicStatus(status);
     }
     yield* policy.resolve(actor, threadId);
     const place = status.binding?.target;
@@ -225,7 +225,7 @@ export function bindings(
     const ended =
       place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
     // The last save can still have such a file, so it isn't lost with the sandbox.
-    const saved = yield* lastSave(store, connection === "stopped" ? returned(status) : status);
+    const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);
     // T3 stops a sandbox only once everything in it is saved, but for files it said it can't save.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
     const changedSinceSave =
@@ -237,7 +237,7 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
-    const { continued: _, saveProblem, ...current } = returned(status);
+    const { continued: _, saveProblem, ...current } = publicStatus(status);
     const hide = yield* hidesFrom(ports, actor, threadId);
     const news = yield* continuedNews(store, status);
     const lasts =
@@ -464,7 +464,7 @@ export function bindings(
       yield* store.operations.insert({
         ...receipt,
         target,
-        binding: replace || over ? returned(status) : pending,
+        binding: replace || over ? publicStatus(status) : pending,
         ...(actor.kind === "thread" && prior === null ? { ownMove: true } : {}),
       }),
     );

@@ -29,7 +29,7 @@ import {
   publicResult,
   readBinding,
   ref,
-  returned,
+  publicStatus,
   sameTarget,
   sandboxScope,
   written,
@@ -295,7 +295,7 @@ export function moves(
       );
       const fiber = taken && running.get(threadId);
       if (fiber) yield* Fiber.interrupt(fiber);
-      return returned(status);
+      return publicStatus(status);
     }
     const known =
       to.kind === "sandbox" ||
@@ -336,7 +336,7 @@ export function moves(
       }),
     );
     if (status.move && !status.move.problem) yield* begin(threadId, status.move.clientRequestId);
-    return returned(status);
+    return publicStatus(status);
   }, publicResult);
 
   /** Goes on with the moves an earlier run of the server left. */

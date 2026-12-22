@@ -80,6 +80,9 @@ const CODEX_THREAD_SOURCE = {
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Codex could not turn its image tool off before.
 const CODEX_VIEW_IMAGE_OFF_SINCE = "0.147.0";
+// Codex adds the file of a skill a message names as `$name`; the word joiner stops it.
+const escapeSkillMentions = (text: string) => text.replace(/\$(?=[\w:-])/gu, "$\u2060");
+const restoreSkillMentions = (text: string) => text.replace(/\$(?:\u2060|\\u2060)/gu, "$");
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
@@ -419,6 +422,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--config",
           "features.hooks=false",
           ...toolsOff.flatMap((feature) => ["--config", `features.${feature}=false`]),
+          ...(isReviewGuide ? ["--config", 'web_search="disabled"'] : []),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",
@@ -435,7 +439,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         cwd,
         shell: spawnCommand.shell,
         stdin: {
-          stream: Stream.encodeText(Stream.make(prompt)),
+          stream: Stream.encodeText(
+            Stream.make(isReviewGuide ? escapeSkillMentions(prompt) : prompt),
+          ),
         },
         forceKillAfter: "1 second",
       });
@@ -504,6 +510,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               detail: "Failed to read Codex output file.",
               cause,
             }),
+        ),
+        Effect.map((output) =>
+          operation === "generateReviewGuide" ? restoreSkillMentions(output) : output,
         ),
         Effect.flatMap(decodeOutput),
         Effect.catchTags({

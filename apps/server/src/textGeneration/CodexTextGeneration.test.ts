@@ -39,8 +39,17 @@ const reviewGuideInput = {
   baseBranch: "main",
   baseCommit: "base",
   settledReview: "",
-  readChange: Effect.succeed("+1\tthe added line"),
+  readChange: Effect.succeed("+1\t$home = 1"),
   modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+};
+
+const reviewGuideStop = {
+  title: "Home",
+  attention: null,
+  excerpts: [],
+  files: [],
+  notes: [],
+  questions: [],
 };
 
 interface FakeCodexInput {
@@ -366,16 +375,16 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   it.effect("gives a review guide the change in its prompt, and no tools or checkout", () =>
     withFakeCodexEnv(
       {
-        output: JSON.stringify({ stops: [] }),
+        output: JSON.stringify({ stops: [{ ...reviewGuideStop, summary: "Sets $\u2060home." }] }),
         requireArg:
-          "--config features.shell_tool=false --config features.view_image=false --config features.multi_agent=false",
+          '--config features.shell_tool=false --config features.view_image=false --config features.multi_agent=false --config web_search="disabled"',
         forbiddenCwd: process.cwd(),
-        requirePrompt: "<change>\n+1\tthe added line\n</change>",
+        requirePrompt: "<change>\n+1\t$\u2060home = 1\n</change>",
       },
       (textGeneration) =>
         Effect.gen(function* () {
           const result = yield* textGeneration.generateReviewGuide(reviewGuideInput);
-          expect(result.stops).toEqual([]);
+          expect(result.stops[0]?.summary).toBe("Sets $home.");
         }),
     ),
   );

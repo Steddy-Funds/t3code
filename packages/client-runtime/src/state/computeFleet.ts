@@ -57,7 +57,7 @@ function stateOf(item: ComputeInventoryItem, silent: boolean): FleetSandbox["sta
 }
 
 /** `unreachable`: the server that manages them doesn't answer now, so this is what it last said. */
-export function fleetSandboxes(
+function fleetSandboxes(
   environmentId: EnvironmentId,
   inventory: ComputeInventory,
   receivedAtMs: number,

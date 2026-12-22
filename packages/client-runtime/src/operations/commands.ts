@@ -208,6 +208,8 @@ interface StartThreadBootstrap {
     readonly group?: ThreadGroup;
     /** Where the thread runs; absent leaves the choice to the server. */
     readonly place?: "sandbox" | "machine" | undefined;
+    /** The run whose files and skills a sandbox starts with. Goes without `prepareWorktree`. */
+    readonly fromRun?: { readonly threadId: ThreadId; readonly runId: RunId } | undefined;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -1028,6 +1030,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
               ...(bootstrap?.branch === null || bootstrap?.branch === undefined
                 ? {}
                 : { branch: bootstrap.branch }),
+              ...(bootstrap?.fromRun === undefined ? {} : { fromRun: bootstrap.fromRun }),
             };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,

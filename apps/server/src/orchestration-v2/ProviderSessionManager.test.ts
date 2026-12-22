@@ -698,6 +698,7 @@ const withSandbox = (
           ? isolatedRuntime({ ...runtime, ensureThread }, runtimePolicy.compute, {
               modelSelection,
               signedInUntilMs,
+              log: { begin: () => Effect.void, append: () => Effect.void },
             })
           : runtime;
       }),

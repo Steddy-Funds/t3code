@@ -997,6 +997,8 @@ const ExistingWorkspaceLaunchStrategies = [
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
+    /** Only for a sandbox: it gets the files and skills this run of the same project started with. */
+    fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
@@ -1067,6 +1069,8 @@ export const OrchestrationV2Run = Schema.Struct({
    * Once it is ready, `workspacePreparation` is gone and this stays.
    */
   place: Schema.optional(Schema.Literal("sandbox")),
+  /** It ran in a sandbox, or was refused one. `compute.run` tells how. */
+  inSandbox: Schema.optional(Schema.Literal(true)),
   /** That sandbox takes the place of the thread's last one, which ended. */
   continuesSandbox: Schema.optional(Schema.Literal(true)),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */

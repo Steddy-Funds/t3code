@@ -73,6 +73,8 @@ export interface TimelineRowSharedState {
   windowsHost?: boolean;
   skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
+  /** Ended sandbox runs whose details this person may open. */
+  detailRuns: ReadonlyMap<RunId, string>;
   activeThreadEnvironmentId: EnvironmentId;
   onRevertToTurnCount: (
     targetTurnCount: number,

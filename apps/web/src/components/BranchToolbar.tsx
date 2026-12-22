@@ -11,7 +11,6 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { readLocalApi } from "../localApi";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
-import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
@@ -82,6 +81,7 @@ import {
   SandboxItemContent,
   UncommittedNote,
   useEachModelStarts,
+  useSandboxPlaceLabel,
 } from "./BranchToolbarSandbox";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
@@ -293,6 +293,7 @@ const RunContextSelector = memo(function RunContextSelector({
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
   const inSandbox = draftPlace?.place === "sandbox";
   const eachModelStarts = useEachModelStarts(draftPlace);
+  const sandboxLabel = useSandboxPlaceLabel(draftPlace);
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
@@ -304,7 +305,7 @@ const RunContextSelector = memo(function RunContextSelector({
         ? FolderGitIcon
         : FolderIcon;
   const workspaceLabel = inSandbox
-    ? computeNewSandboxLabel(m)
+    ? sandboxLabel
     : forceNewWorktree
       ? resolveEnvModeLabel("worktree", m)
       : envModeLocked
@@ -889,6 +890,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   if (!activeProject) return null;
 
   const inSandbox = draftPlace?.place === "sandbox";
+  const fromRun = draftPlace?.fromRun;
   const startsNewWorktree =
     showGitControls && !inSandbox && effectiveEnvMode === "worktree" && activeWorktreePath === null;
   const offersRepositoryChoice =
@@ -931,7 +933,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     const showWorkspaceRow =
       (showGitControls || !showMachine || machineRowHidden) &&
       (panelSection === "all" || panelSection === "workspace");
-    const showBranchRow = panelSection === "all" || panelSection === "branch";
+    const showBranchRow = !fromRun && (panelSection === "all" || panelSection === "branch");
     // Thread details hides a block only when it is `:empty`, so skip the wrapper too.
     if (!showMachineRow && !showWorkspaceRow && !showBranchRow) return null;
     return (
@@ -1030,14 +1032,14 @@ export const BranchToolbar = memo(function BranchToolbar({
         />
       ) : null}
       {draftPlace ? <SandboxBlockedNote {...draftPlace} /> : null}
-      {inSandbox ? (
+      {inSandbox && !fromRun ? (
         <UncommittedNote
           environmentId={environmentId}
           cwd={activeProject.workspaceRoot}
           base={draftPlace.base}
         />
       ) : null}
-      {!showGitControls ? null : !showBranchControls ? (
+      {!showGitControls || fromRun ? null : !showBranchControls ? (
         startsNewWorktree ? (
           <span
             className="min-w-0 flex-initial truncate px-1.75 @xl/composer-surface:ml-auto"

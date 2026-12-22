@@ -34,6 +34,7 @@ import {
   ownGrants,
   sandboxScope,
   type Store,
+  taskParent,
   updateReceipt,
   written,
 } from "./Core.ts";
@@ -265,7 +266,12 @@ export function bindings(
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
-      ...(inherited && inherited.entries.length && { parentChanges: true }),
+      ...(inherited &&
+        inherited.entries.length && {
+          startChanges: (yield* taskParent(store, threadId))
+            ? ("parent" as const)
+            : ("run" as const),
+        }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },

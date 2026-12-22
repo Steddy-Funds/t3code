@@ -8,18 +8,16 @@ import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts"
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { handlerGroup } from "./handlerGroup.ts";
 
+type Session = Pick<EnvironmentAuth.AuthenticatedSession, "sessionId" | "scopes">;
+export const computeActorOf = ({ sessionId, scopes }: Session) =>
+  ({ kind: "client", sessionId, scopes }) as const;
+
 /** Sandboxes: where a thread starts, bindings, grants, commits and snapshots, called as the connected client. */
-export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (
-  session: Pick<EnvironmentAuth.AuthenticatedSession, "sessionId" | "scopes">,
-) {
+export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (session: Session) {
   const compute = yield* ComputeService;
   const threads = yield* ThreadManagementService;
   const threadLaunch = yield* ThreadLaunchService;
-  const computeActor = {
-    kind: "client",
-    sessionId: session.sessionId,
-    scopes: session.scopes,
-  } as const;
+  const computeActor = computeActorOf(session);
 
   return handlerGroup<`compute.${string}`>()({
     [WS_METHODS.computeBinding]: (input) => compute.binding(computeActor, input),
@@ -44,6 +42,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (
     [WS_METHODS.computeCommits]: (input) => compute.commits(computeActor, input),
     [WS_METHODS.computeBringCommits]: (input) => compute.bringCommits(computeActor, input),
     [WS_METHODS.computeSnapshot]: (input) => compute.snapshot(computeActor, input),
+    [WS_METHODS.computeRun]: (input) => compute.run(computeActor, input),
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),

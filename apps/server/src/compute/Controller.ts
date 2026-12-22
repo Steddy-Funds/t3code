@@ -52,10 +52,10 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running,
     saved.capture,
   );
-  const administered = administration(ports, deliverCancel, saved.capture, lending.mayLose);
+  const administered = administration(ports, deliverCancel, saved.capture, lending.waitsFor);
   const controller = ComputeService.of({
     ...administered,
-    ...providers(ports, administered.stopSandbox, lending),
+    ...providers(ports, administered.stopSandbox, saved.capture, lending),
     lender: lending.lender,
     ...sandboxes,
     ...advice(ports, sandboxes.list),

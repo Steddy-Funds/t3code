@@ -76,6 +76,14 @@ export const ComputeReceipt = Schema.Struct({
   /** The linked machine that a sandbox of this one's own providers is made for. */
   link: Schema.optionalKey(TrimmedNonEmptyString),
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
+  /** Of a create that came over a link. */
+  lentTo: Schema.optionalKey(
+    Schema.Struct({
+      machine: Schema.String,
+      adapterId: ComputeAdapterId,
+      validUntilMs: NonNegativeInt,
+    }),
+  ),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   product: Schema.optionalKey(TrimmedNonEmptyString),
   target: Schema.optionalKey(ComputeTargetRef),

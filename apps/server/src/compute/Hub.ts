@@ -403,13 +403,11 @@ export function hub(
     );
   }, publicResult);
 
-  /**
-   * Whether a sandbox was made for a linked machine that may have unsaved work there. Only that
-   * machine could save it.
-   */
-  const mayLose = Effect.fn("ComputeHub.mayLose")(function* (target: ComputeTargetRef) {
+  /** The machine that may have unsaved work in a sandbox made for it. Only that one can save it. */
+  const waitsFor = Effect.fn("ComputeHub.waitsFor")(function* (target: ComputeTargetRef) {
     const receipts = yield* store.operations.ofTarget(target.targetId);
-    return receipts.some(({ value }) => value.link !== undefined) && !isSaved(target);
+    const link = receipts.find(({ value }) => value.link !== undefined)?.value.link;
+    return link === undefined || isSaved(target) ? null : yield* ports.linkName(link);
   });
 
   /** Ends what nobody comes back for: at once when the link has ended, or after an hour of silence. */
@@ -440,5 +438,5 @@ export function hub(
   );
 
   const lender: ComputeLender = { transport, lent };
-  return { lender, links, allowLink, mayLose, stopLeft };
+  return { lender, links, allowLink, waitsFor, stopLeft };
 }

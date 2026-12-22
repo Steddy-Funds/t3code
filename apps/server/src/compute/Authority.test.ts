@@ -23,6 +23,7 @@ import {
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
+  type ComputeSwitchInput,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -48,6 +49,7 @@ import { ComputeService } from "./ComputeService.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
+import { notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -1035,6 +1037,39 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
       ),
   ),
 );
+
+it.effect("takes a switch back when nothing could go on there", () => {
+  const asked: Array<ComputeSwitchInput["to"]> = [];
+  const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
+  return Effect.gen(function* () {
+    const answer = yield* back.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { clientRequestId: "back", continuationPrompt: "Go on" },
+      {
+        next: () => Effect.succeed(false),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { switched: false, problem: notQueued });
+    assert.deepEqual(asked, ["sandbox", null]);
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        childrenAtWork: () => Effect.succeed([]),
+        returned: () => Effect.succeed({ machine: "Workshop" }),
+        binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 1, binding: null }),
+        switchTo: (_, { threadId, clientRequestId, to }) =>
+          Effect.sync(() => {
+            asked.push(to);
+            const switching = to && { clientRequestId, to, requestedAtMs: 1 };
+            return { threadId, revision: 1, binding: null, ...(switching && { switching }) };
+          }),
+      }),
+    ),
+  );
+});
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

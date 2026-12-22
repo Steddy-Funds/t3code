@@ -71,7 +71,7 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
-import { ProjectToolkit } from "./tools.ts";
+import { launchStartedFrom, ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
@@ -330,7 +330,7 @@ const FROM_RUN_NOTE =
 const runCheckHint = ({ reason, commit }: SandboxRunError) => {
   if (reason === "project") return " Pass the projectId of that run's thread.";
   return commit
-    ? ` To start from it, pass that run's message, place "sandbox" and workspaceStrategy {type: "worktree", baseRef: "${commit}"}, and tell the user that the run's uncommitted changes are missing.`
+    ? ` To start from it, pass that run's message, place "sandbox" and, instead of fromRun, workspaceStrategy {type: "worktree", baseRef: "${commit}"}, and tell the user that the run's uncommitted changes are missing.`
     : "";
 };
 
@@ -363,8 +363,27 @@ const runRequest = Effect.fn("mcp.runRequest")(function* (
   );
 });
 
+type LaunchParameters = Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>;
+
+/** `fromRun` means the same beside any `type`. What would name other files beside it is refused. */
+const runStrategy = Effect.fn("mcp.runStrategy")(function* (
+  asked: LaunchParameters["workspaceStrategy"],
+) {
+  if (!asked?.fromRun) return undefined;
+  const { type: _type, fromRun, ...others } = asked;
+  const named = Object.entries(others).flatMap(([field, value]) =>
+    value === undefined || value === false ? [] : [field],
+  );
+  if (named.length > 0)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `fromRun starts from the files of that run, so it can't be combined with ${named.join(", ")}. Pass one or the other. No thread was created.`,
+    });
+  return { type: "root" as const, fromRun };
+});
+
 const launchesThread = McpToolAccess.startsThreads(
-  (input: Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>) => input,
+  (input: LaunchParameters) => input,
   (asked, { runtimeMode, interactionMode, linkOrigin }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -389,8 +408,8 @@ const launchesThread = McpToolAccess.startsThreads(
       const launchedModel =
         launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
       const replaying = launchedModel !== undefined;
-      const fromRun =
-        asked.workspaceStrategy?.type === "root" ? asked.workspaceStrategy.fromRun : undefined;
+      const askedRun = yield* runStrategy(asked.workspaceStrategy);
+      const fromRun = askedRun?.fromRun;
       const earlier =
         fromRun === undefined
           ? undefined
@@ -410,6 +429,7 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       const input = {
         ...asked,
+        ...(askedRun && { workspaceStrategy: askedRun }),
         ...(earlier && {
           message: task?.includes(FROM_RUN_NOTE) ? task : `${task}\n\n${FROM_RUN_NOTE}`,
           modelSelection: asked.modelSelection ?? earlier.modelSelection,
@@ -506,13 +526,19 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
-      if (project !== undefined && input.workspaceStrategy?.type === "existing_worktree") {
+      if (input.workspaceStrategy?.type === "existing_worktree") {
+        const { worktreePath } = input.workspaceStrategy;
+        if (worktreePath === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "existing_worktree needs worktreePath. No thread was created.",
+          });
         workspaceStrategy = {
           ...input.workspaceStrategy,
-          worktreePath: yield* projectWorktreePath(
-            project.workspaceRoot,
-            input.workspaceStrategy.worktreePath,
-          ),
+          worktreePath:
+            project === undefined
+              ? worktreePath
+              : yield* projectWorktreePath(project.workspaceRoot, worktreePath),
         };
       } else if (input.workspaceStrategy?.type === "worktree") {
         if (input.workspaceStrategy.baseRef !== undefined) {
@@ -825,6 +851,17 @@ const launchesThread = McpToolAccess.startsThreads(
           runId: run.id,
           link,
         });
+      const place = (replaying ? run?.place : undefined) ?? started.place;
+      // A replay may name other files than the first launch did; its message knows the run.
+      const firstRun = result.projection.turnItems.find(
+        (item) => item.type === "user_message" && item.messageId === messageId,
+      );
+      const startedStrategy =
+        !replaying && !result.resumed
+          ? (strategy ?? { type: "root" as const })
+          : firstRun?.type === "user_message" && firstRun.fromRun
+            ? { type: "root" as const, fromRun: firstRun.fromRun }
+            : undefined;
       return {
         threadId: thread.id,
         link,
@@ -833,7 +870,8 @@ const launchesThread = McpToolAccess.startsThreads(
         runId: run?.id ?? null,
         status: run?.status ?? null,
         ...started,
-        ...(replaying && run?.place && { place: run.place }),
+        place,
+        ...(startedStrategy && { startedFrom: launchStartedFrom(startedStrategy, place) }),
         ...(repeats && earlier.attachments > 0 && { attachmentsLeft: earlier.attachments }),
       };
     }),
@@ -841,7 +879,7 @@ const launchesThread = McpToolAccess.startsThreads(
   "stamped",
   // An older one would ignore the run and start from today's commit.
   ({ workspaceStrategy }) =>
-    workspaceStrategy?.type === "root" && workspaceStrategy.fromRun
+    workspaceStrategy?.fromRun
       ? "A thread can start from a run only in the environment that has the run. Omit environmentId. No thread was created."
       : undefined,
 );

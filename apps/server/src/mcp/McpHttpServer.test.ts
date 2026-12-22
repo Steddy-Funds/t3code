@@ -280,6 +280,7 @@ const callSnapshot = (args: Record<string, unknown>) => callTool("preview_snapsh
 
 const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
+    OrchestratorToolkit.tools.create_threads,
     OrchestratorToolkit.tools.delegate_task,
     OrchestratorToolkit.tools.t3_thread_list,
     OrchestratorToolkit.tools.t3_thread_read,
@@ -300,6 +301,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
   return McpHttpServer.toolkitRegistration(
     RecordingToolkit,
     McpToolAccess.toLayer(RecordingToolkit, {
+      create_threads: record,
       delegate_task: record,
       t3_thread_list: record,
       t3_thread_read: record,
@@ -615,6 +617,31 @@ it.effect("rejects arguments a tool does not declare instead of dropping them", 
     expect(calls).toEqual([]);
     expect(launch.message).toContain('Unknown argument "prompt"');
     expect(wait.message).toContain('Unknown argument "timeout"');
+  }).pipe(Effect.provide(layerRecordingTools(calls)));
+});
+
+it.effect("keeps the run a thread starts from, or refuses the call", () => {
+  const calls: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const fromRun = { threadId: "thread-1", runId: "run-6" };
+    const again = { title: "Again", workspaceStrategy: { type: "worktree", fromRun } };
+    yield* callTool("t3_thread_launch", again);
+    expect(calls).toEqual([again]);
+
+    const refused = yield* Effect.forEach(
+      [
+        ["create_threads", { threads: [{ prompt: "Again", fromRun }] }],
+        ["create_threads", { threads: [{ workspaceStrategy: { type: "root", fromRun } }] }],
+        ["delegate_task", { task: "Again", target: { fromRun } }],
+        ["delegate_task", { task: "Again", workspaceStrategy: { type: "root", fromRun } }],
+      ] as const,
+      ([name, input]) => Effect.flip(callTool(name, input)),
+    );
+    expect(calls).toHaveLength(1);
+    expect(refused.map(({ message }) => message)).toEqual([
+      ...Array.from({ length: 3 }, () => expect.stringContaining("fromRun works only in")),
+      expect.stringContaining('Unknown argument "workspaceStrategy"'),
+    ]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 

@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  GitRefName,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -602,6 +603,9 @@ it.effect("a thread starts another from a run it may read, with that run's messa
       const launch = (
         fromRun: ReturnType<typeof run>,
         input: {
+          readonly workspaceStrategy?: Parameters<
+            typeof call<"t3_thread_launch">
+          >[1]["workspaceStrategy"];
           readonly message?: string;
           readonly modelSelection?: ModelSelection;
           readonly place?: "machine";
@@ -622,6 +626,7 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         place: "sandbox",
         attachmentsLeft: 2,
         modelSelection: model,
+        startedFrom: "the files and skills that run run:1 of thread thread:parser started with",
       });
       expect(launched[0]).toMatchObject({
         place: "sandbox",
@@ -640,11 +645,37 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         repeated.replace("Fix the parser", "Fix the lexer"),
       );
 
+      // Agents see one merged object and write the run beside any type.
+      for (const type of ["worktree", "existing_worktree"] as const) {
+        const other = yield* launch(run("run:1"), {
+          workspaceStrategy: { type, fromRun: run("run:1") },
+        });
+        expect(other).toMatchObject({
+          place: "sandbox",
+          startedFrom: expect.stringContaining("run run:1 of thread thread:parser"),
+        });
+        expect(launched.at(-1)?.workspaceStrategy).toEqual({
+          type: "root",
+          fromRun: run("run:1"),
+        });
+      }
+
       const refused = [
         yield* launch(run("run:foreign")),
         yield* launch(run("run:files")),
         // An older server would start from today's commit without a word.
-        yield* launch(run("run:1"), { environmentId: EnvironmentId.make("elsewhere") }),
+        yield* launch(run("run:1"), {
+          environmentId: EnvironmentId.make("elsewhere"),
+          workspaceStrategy: { type: "worktree", fromRun: run("run:1") },
+        }),
+        yield* launch(run("run:1"), {
+          workspaceStrategy: {
+            type: "worktree",
+            fromRun: run("run:1"),
+            baseRef: GitRefName.make("main"),
+            startFromOrigin: false,
+          },
+        }),
       ];
       kept = false;
       refused.push(yield* launch(run("run:1")));
@@ -652,12 +683,13 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         { code: "capability_denied" },
         { code: "invalid_request", message: expect.stringContaining("only files") },
         { code: "invalid_request", message: expect.stringContaining("Omit environmentId") },
+        { code: "invalid_request", message: expect.stringContaining("combined with baseRef.") },
         {
           code: "invalid_request",
           message: expect.stringContaining(`baseRef: "${"c".repeat(40)}"`),
         },
       ]);
-      expect(launched).toHaveLength(2);
+      expect(launched).toHaveLength(4);
     }),
   ),
 );

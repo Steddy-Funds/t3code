@@ -147,7 +147,8 @@ export const ownedHold = Effect.fn("ComputeController.ownedHold")(function* (
     if (
       h.threadId === threadId &&
       (holdId === undefined || h.holdId === holdId) &&
-      h.state === "held" &&
+      // One job at a time spends a shared place. A thread's own whole sandbox runs several.
+      (h.state === "held" || (h.kind === "exclusive" && h.state === "consumed")) &&
       h.expiresAtMs > now &&
       (!selected || h.kind === "exclusive")
     )

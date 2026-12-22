@@ -319,7 +319,7 @@ describe("ComputeWorkspaces", () => {
         const store = yield* ComputeStore.ComputeStore;
         const checkpointId = yield* addCheckpoint(project, "refs/t3/checkpoint");
         const revision = sandbox(dir, "work-a", { root: NodePath.join(dir, "from-revision") });
-        yield* workspaces.prepare(revision.access, { kind: "revision", commit });
+        yield* workspaces.prepare(revision.access, { kind: "revision", commit: "HEAD" });
         assert.strictEqual(git(revision.root, "rev-parse", "HEAD").trim(), commit);
         assert.strictEqual(text(revision.root, "run.sh"), "echo hi\n");
         assert.isFalse(exists(revision.root, "loose.md"));

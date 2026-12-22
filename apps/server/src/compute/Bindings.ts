@@ -49,6 +49,8 @@ type Preparing = {
   readonly authority: ComputeAuthority;
   readonly receipt: ComputeReceipt;
   readonly snapshot: ComputeSnapshotManifest | null;
+  /** An agent's own first move. If it fails, its thread is back on this server. */
+  readonly ownMove: boolean;
 };
 
 /**
@@ -59,6 +61,7 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   store: Store,
   id: ComputeOperationId,
   error: ComputeFailure,
+  ownMove = false,
 ) {
   const receipt = (yield* required(yield* store.operations.get(id), "idempotency")).value;
   if (receipt.state !== "reserved" || !receipt.binding || !receipt.threadId) return;
@@ -70,7 +73,10 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
     if (binding.state === "preparing")
       yield* written(
         yield* store.bindings.replace(
-          { ...status, binding: { ...binding, state: "blocked", failure: error } },
+          {
+            ...status,
+            binding: ownMove ? null : { ...binding, state: "blocked", failure: error },
+          },
           row.version,
         ),
       );
@@ -113,12 +119,10 @@ export function bindings(ports: ControllerPorts) {
     };
   }, publicResult);
 
-  const authorized = Effect.fn("ComputeService.authorized")(function* (
-    actor: ComputeActor,
-    { threadId }: ComputeThreadInput,
-  ) {
-    return (yield* policy.resolve(actor, threadId)).grants.map((g) => g.scope);
-  });
+  const authority = (actor: ComputeActor, { threadId }: ComputeThreadInput) =>
+    policy.resolve(actor, threadId);
+  const authorized = (actor: ComputeActor, input: ComputeThreadInput) =>
+    authority(actor, input).pipe(Effect.map(({ grants }) => grants.map((g) => g.scope)));
 
   const session = Effect.fn("ComputeService.session")(function* (
     actor: ComputeActor,
@@ -228,7 +232,14 @@ export function bindings(ports: ControllerPorts) {
       yield* store.operations.insert({ ...receipt, target, binding: replace ? status : pending }),
     );
     return {
-      preparing: { next, revision: pending.revision, authority, receipt, snapshot },
+      preparing: {
+        next,
+        revision: pending.revision,
+        authority,
+        receipt,
+        snapshot,
+        ownMove: actor.kind === "thread" && prior === null,
+      },
     } satisfies { preparing: Preparing };
   });
 
@@ -304,7 +315,9 @@ export function bindings(ports: ControllerPorts) {
         const error = Option.getOrElse(Exit.findErrorOption(exit), () =>
           failure("unavailable", "workspace"),
         );
-        return store.transaction(abandon(store, receipt.operationId, error));
+        return store.transaction(
+          abandon(store, receipt.operationId, error, result.preparing.ownMove),
+        );
       },
     );
   }, publicResult);
@@ -355,6 +368,7 @@ export function bindings(ports: ControllerPorts) {
     bound,
     onBindingChange,
     binding,
+    authority,
     authorized,
     session,
     bind: bindOrReplace,

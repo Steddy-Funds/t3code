@@ -45,7 +45,7 @@ export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function
       quote.source !== "budget" ||
       quote.policyRevision !== value.cost.rateRevision ||
       quote.hourlyMicros !== value.cost.hourlyMicros ||
-      value.cost.validUntilMs < quote.validUntilMs
+      value.cost.validUntilMs < hold.value.expiresAtMs
     )
       return yield* failure("budget_exceeded", "rate");
   }

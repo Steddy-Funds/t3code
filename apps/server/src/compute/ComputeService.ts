@@ -47,7 +47,7 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -61,6 +61,8 @@ export class ComputeService extends Context.Service<
     readonly onBindingChange: (
       listener: (threadId: ThreadId) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    /** What the thread may do now, for this server's own checks. */
+    readonly authority: Call<ComputeThreadInput, ComputeAuthority>;
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
     readonly session: Call<ComputeThreadInput, ComputeSessionContext | null>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;

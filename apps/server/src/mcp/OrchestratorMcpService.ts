@@ -135,6 +135,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import {
   clientModeCeiling,
+  isComputeConfined,
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
@@ -3225,7 +3226,7 @@ const make = Effect.gen(function* () {
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       if (
-        callerScope.compute &&
+        isComputeConfined(callerScope.compute) &&
         (input.isolation === "worktree" ||
           (input.target?.environmentId !== undefined &&
             input.target.environmentId !== callerScope.environmentId))

@@ -3,7 +3,8 @@ import {
   type ComputeFailure,
   type ComputeGrant,
   ComputeGrantId,
-  type ComputeHoldId,
+  type ComputeHold,
+  ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
   type ComputeOperationId,
@@ -102,6 +103,7 @@ export function capacity(ports: ControllerPorts) {
           authority,
           current,
           exclusive: false,
+          listing: true,
           ttlSeconds: input.ttlSeconds ?? 1,
           ...(input.resources ? { resources: input.resources } : {}),
         }).candidates.map((c) => c.eligibility);
@@ -271,6 +273,19 @@ export function capacity(ports: ControllerPorts) {
       expiresAtMs: Math.min(grant.expiresAtMs, target.expiresAtMs),
       revokedAtMs: null,
     };
+    // The create paid for the whole sandbox until its end, so its reservation costs nothing more.
+    const paid: ComputeHold = {
+      holdId: ComputeHoldId.make(operationId),
+      threadId,
+      target: ref(target),
+      kind: "exclusive",
+      state: "held",
+      resources,
+      reservedMicros: 0,
+      operationId,
+      createdAtMs: yield* Clock.currentTimeMillis,
+      expiresAtMs: target.expiresAtMs,
+    };
     yield* store
       .transaction(
         Effect.gen(function* () {
@@ -278,9 +293,15 @@ export function capacity(ports: ControllerPorts) {
             return yield* failure("request_conflict", "generation");
           yield* recordTarget(store, adapter, target, yield* Clock.currentTimeMillis);
           yield* charge(store, quote.reservedMicros, "commit");
-          // Revoked while the provider was creating: nothing more comes from that grant.
-          if ((yield* store.grants.get(grant.grantId))?.value.revokedAtMs === null)
+          // Revoked or switched off while the provider was creating: nothing more comes from it.
+          const stillAllowed = yield* policy.resolve(actor, threadId).pipe(
+            Effect.map(({ grants }) => grants.some(({ grantId }) => grantId === grant.grantId)),
+            Effect.orElseSucceed(() => false),
+          );
+          if (stillAllowed) {
             yield* written(yield* store.grants.insert(created));
+            if (target.cost.kind === "metered") yield* written(yield* store.holds.insert(paid));
+          }
           yield* updateReceipt(store, operationId, { state: "succeeded", target: ref(target) });
         }),
       )
@@ -307,7 +328,9 @@ export function capacity(ports: ControllerPorts) {
           return yield* failure("unavailable", "generation");
         const adapter = yield* getAdapter(store, value.adapterId, "stop");
         if (
-          (yield* store.holds.forTarget(target.targetId)).length ||
+          (yield* store.holds.forTarget(target.targetId)).some(
+            ({ value: hold }) => hold.threadId !== threadId,
+          ) ||
           (yield* store.jobs.forTarget(target.targetId)).length ||
           (yield* store.bindings.forTarget(target.targetId)).length
         )
@@ -331,7 +354,13 @@ export function capacity(ports: ControllerPorts) {
     yield* transport(ports, adapter.environmentId)
       .stop(route(adapter, authority, operationId), target)
       .pipe(Effect.catch(providerFailed(store, operationId, undo)));
-    yield* updateReceipt(store, operationId, { state: "succeeded" });
+    yield* store.transaction(
+      Effect.gen(function* () {
+        for (const hold of yield* store.holds.forTarget(target.targetId))
+          yield* releaseAllocation(store, hold);
+        yield* updateReceipt(store, operationId, { state: "succeeded" });
+      }),
+    );
   }, publicResult);
 
   return { list, place: allocate, lease: allocate, release, create, stop };

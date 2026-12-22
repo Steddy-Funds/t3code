@@ -191,6 +191,8 @@ export interface Placement {
   readonly resources?: ComputeResourceRequest;
   readonly ttlSeconds: number;
   readonly exclusive: boolean;
+  /** Also names the sandbox the thread itself has reserved, which has no room for more. */
+  readonly listing?: boolean;
   readonly maxCostMicros?: number;
 }
 
@@ -246,6 +248,30 @@ function candidate(
     (exclusive && [...owners].some((owner) => owner !== authority.threadId))
   )
     return failure("no_capacity", "lease");
+  const { reserved, activeJobs, distinctThreads } = item;
+  const eligibility = (available: ComputeResources): ComputeEligibility => ({
+    target: eligible,
+    roots: scope.roots,
+    available,
+    reserved,
+    activeJobs,
+    distinctThreads,
+    operations,
+  });
+  const own = request.listing && item.holds.find((h) => h.kind === "exclusive");
+  if (own)
+    return {
+      eligibility: eligibility(own.resources),
+      quote: {
+        source: "included",
+        policyRevision: 1,
+        resources: own.resources,
+        ttlSeconds,
+        hourlyMicros: 0,
+        reservedMicros: 0,
+        validUntilMs: own.expiresAtMs,
+      },
+    };
   const available = availableResources(eligible, item.holds);
   const quota = cost.kind === "included" ? cost.quota : budget?.policy.quota;
   const used = cost.kind === "included" ? item.reserved : sumHolds(observation.holds);
@@ -288,19 +314,7 @@ function candidate(
     if (isFailure(priced)) return priced;
     quote = priced;
   }
-  const { reserved, activeJobs, distinctThreads } = item;
-  return {
-    eligibility: {
-      target: eligible,
-      roots: scope.roots,
-      available: headroom,
-      reserved,
-      activeJobs,
-      distinctThreads,
-      operations,
-    },
-    quote,
-  };
+  return { eligibility: eligibility(headroom), quote };
 }
 
 export function placements(observation: Observation, request: Placement) {

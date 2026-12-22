@@ -148,7 +148,7 @@ const makeHandler = Effect.gen(function* () {
       );
     }
     const allowedInSession = computeBoundary(scope.thread).pipe(
-      Effect.map((access) => access === undefined || access === "granted"),
+      Effect.map((access) => access !== "bound" && access !== "restricted"),
       Effect.orElseSucceed(() => false),
     );
     if (!(yield* allowedInSession)) return HttpServerResponse.empty({ status: 403 });

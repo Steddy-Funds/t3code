@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the largest sandbox you allow, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. For one billed by the hour, also let it reserve the sandbox. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 
@@ -39,6 +39,12 @@ A badge in the header shows that the thread is in a sandbox, and the thread deta
 
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
 
+## Let agents move themselves
+
+An administrator can let threads create and use sandboxes without asking. Then tell the agent in any thread with full access to do its work in a sandbox. It creates one within your spending limits, moves its thread there, and goes on with the task. It starts from the project's current commit, so have it commit what it needs first.
+
+If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select its badge.
+
 ## What is different in a sandbox
 
 - **Your machine's copy stays as it was.** The Files and Changes panels still show that copy, and Git actions and **Open in** are hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
@@ -57,7 +63,7 @@ Snapshots don't support submodules with content, repositories inside the project
 ## Move or go back
 
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders.
-- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox.
+- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. This also gives up its reservation, and what a sandbox billed by the hour cost isn't refunded.
 
 A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:
 
@@ -88,5 +94,5 @@ A reservation counts toward the spending cap until you release it or it runs out
 ## If something doesn't work
 
 - **One of these folders can't be used**: choose folders below `/home/t3-job`.
-- **No running sandbox has room**: stop work in one, or create another. T3 Code never creates or pays for a sandbox by itself.
+- **No running sandbox has room**: stop work in one, or create another. T3 Code never creates or pays for one by itself, and agents do only with the access you gave them.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

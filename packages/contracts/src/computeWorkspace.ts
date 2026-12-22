@@ -27,7 +27,10 @@ import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
 export const ComputeWorkspaceSource = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("worker") }),
-  Schema.Struct({ kind: Schema.Literal("revision"), commit: ComputeCommit }),
+  Schema.Struct({
+    kind: Schema.Literal("revision"),
+    commit: Schema.Union([ComputeCommit, Schema.Literal("HEAD")]),
+  }),
   Schema.Struct({ kind: Schema.Literal("checkpoint"), checkpointId: CheckpointId }),
 ]);
 export type ComputeWorkspaceSource = typeof ComputeWorkspaceSource.Type;

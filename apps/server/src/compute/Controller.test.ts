@@ -185,6 +185,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
     allowCreate: true,
+    hourlyMicros: null as number | null,
     whileCreating: Effect.void,
     stops: false,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
@@ -235,12 +236,20 @@ const fixture = Effect.fn("compute.fixture")(function* (
         return state.targets.filter((t) => t.adapterId === route.adapter.adapterId);
       }),
     create: (_, input) =>
-      Effect.gen(function* () {
+      Effect.gen(function* (): Effect.fn.Return<ComputeSandboxTarget, ComputeFailure> {
         calls.push("create");
         yield* state.whileCreating;
         if (state.unknown) return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
-        return { ...target("created"), expiresAtMs: input.validUntilMs };
+        const { validUntilMs, policyRevision } = input;
+        const created = { ...target("created"), expiresAtMs: validUntilMs };
+        const { hourlyMicros } = state;
+        return hourlyMicros === null
+          ? created
+          : {
+              ...created,
+              cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
+            };
       }),
     stop: () =>
       Effect.gen(function* () {
@@ -602,6 +611,53 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("creates an hourly sandbox with its reservation already paid", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, budget);
+    state.hourlyMicros = 1;
+    const created = yield* service.create(owner, create);
+    state.targets = [created];
+    const spent = Effect.map(store.budget.get(1), (row) => [
+      row?.value.reservedMicros,
+      row?.value.committedMicros,
+    ]);
+    assert.deepEqual(yield* spent, [0, 1]);
+    // The cap is used up, and the thread's own sandbox is still there to choose.
+    const [listed, ...others] = yield* service.list(owner, { threadId });
+    assert.lengthOf(others, 0);
+    assert.deepEqual(listed?.available, resources);
+    const status = yield* service.bind(owner, { ...bind, target: ref(created) });
+    const run = (id: string) =>
+      service.dispatch(owner, {
+        threadId,
+        bindingRevision: status.revision,
+        clientRequestId: id,
+        operation: { kind: "exec", cwd: ".", command: "serve", detached: true },
+      });
+    for (const id of ["server", "tests"]) {
+      const result = yield* run(id);
+      if (result.kind !== "job") return assert.fail("a command must have a tracked job");
+      yield* service.cancel(owner, { threadId, jobId: result.job.jobId });
+      yield* recordStatus(store, result.job.jobId, { state: "running", handle: "process" });
+    }
+    const jobs = yield* store.jobs.forTarget(created.targetId);
+    assert.lengthOf(jobs, 2);
+    for (const { value } of jobs)
+      yield* recordStatus(store, value.jobId, { state: "exited", exit: terminated });
+    const stop = { threadId, clientRequestId: "stop", target: ref(created) };
+    assert.equal((yield* service.stop(owner, stop).pipe(Effect.flip)).code, "busy");
+    yield* service.unbind(admin, {
+      threadId,
+      bindingRevision: status.revision,
+      clientRequestId: "return",
+    });
+    yield* service.stop(owner, stop);
+    assert.lengthOf(yield* store.holds.forTarget(created.targetId), 0);
+    assert.deepEqual(yield* spent, [0, 1]);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("retains ambiguous create exposure across retries without a second provider call", () =>
   Effect.gen(function* () {
     const { service, calls, state, store } = yield* fixture([]);
@@ -874,7 +930,11 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
   Effect.gen(function* () {
     const { service, state } = yield* fixture([docker, boat]);
     state.fail = true;
+    // An agent that could not move itself goes on here. A person's choice of sandbox stands.
     assert.equal((yield* service.bind(owner, bind).pipe(Effect.flip)).reason, "workspace");
+    assert.isNull((yield* service.binding(owner, { threadId })).binding);
+    const chosen = { ...bind, expectedRevision: 1, clientRequestId: "chosen" };
+    assert.equal((yield* service.bind(admin, chosen).pipe(Effect.flip)).reason, "workspace");
     assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "blocked");
     assert.equal(
       (yield* service.session(owner, { threadId }).pipe(Effect.flip)).code,
@@ -883,7 +943,7 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
     state.fail = false;
     const status = yield* service.bind(owner, {
       ...bind,
-      expectedRevision: 1,
+      expectedRevision: 2,
       clientRequestId: "retry",
     });
     const result = yield* service.capture(owner, {

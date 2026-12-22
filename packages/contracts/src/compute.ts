@@ -169,6 +169,10 @@ export const ComputeBudgetPolicy = Schema.Struct({
       hourlyMicros: NonNegativeInt,
     }),
   ).check(Schema.isMaxLength(256)),
+  /** Adapters whose priced products full-access threads may create and use without a grant. */
+  createWithoutAsking: Schema.optionalKey(
+    Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
+  ),
 });
 export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 

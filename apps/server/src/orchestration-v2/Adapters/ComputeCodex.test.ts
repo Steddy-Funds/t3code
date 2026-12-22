@@ -174,12 +174,14 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
       }),
     );
     const reads: unknown[] = [];
+    const sent: unknown[] = [];
     const server = McpHttpServer.layerMcpTransport(
       Layer.merge(McpHttpServer.layerToolSearch, McpHttpServer.layerComputeTools),
     ).pipe(
       Layer.provide(Layer.succeed(ComputeStore, store)),
       Layer.provide(
         layerStub({
+          bind: () => Effect.succeed({ threadId, revision: binding.revision, binding }),
           dispatch: (actor, { operation }) =>
             Effect.sync(() => {
               reads.push({ actor, operation });
@@ -194,7 +196,15 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      Layer.provide(
+        McpToolAccessTestkit.liveThreads({
+          dispatch: (command) =>
+            Effect.suspend(() => {
+              sent.push(command);
+              return Effect.die("the queue is down");
+            }),
+        }),
+      ),
       Layer.provide(Layer.succeed(McpSessionRegistry.McpSessionRegistry, sessions)),
     );
     yield* HttpRouter.serve(server, { disableListenLog: true, disableLogger: true }).pipe(
@@ -217,6 +227,28 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     assert.deepEqual(reads, [
       { actor: { kind: "thread", threadId }, operation: { kind: "read", path: "marker" } },
     ]);
+    const moved = yield* bridge.call({
+      ...call,
+      callId: "move",
+      tool: "bind_compute",
+      arguments: {
+        expectedRevision: 0,
+        clientRequestId: "move",
+        target: binding.target,
+        source: { kind: "revision", commit: "HEAD" },
+        continuationPrompt: "Run the tests here.",
+      },
+    });
+    // The move stands when its follow-up cannot be queued, and the agent is told.
+    assert.isTrue(moved.success);
+    assert.include(JSON.stringify(moved.contentItems), String.raw`\"continues\":false`);
+    assert.lengthOf(sent, 1);
+    assert.deepInclude(sent[0], {
+      threadId,
+      text: "Run the tests here.",
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+    });
     yield* sessions.revokeThread(threadId);
     const refusal = yield* ComputeCodex.connect(config).pipe(Effect.flip);
     assert.include(refusal.message, "did not answer Codex");

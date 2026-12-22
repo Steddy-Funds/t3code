@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthSessionId,
+  ComputeAdapterId,
   ComputeGrantId,
   ComputeJobId,
   ComputeWorkspaceId,
@@ -9,6 +11,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  type ComputeBudget,
   type ComputeGrant,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
@@ -24,12 +27,13 @@ import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
 import * as NodePath from "node:path";
 
-import { permitted } from "../mcp/ComputeTools.ts";
+import { makeBoundary, permitted } from "../mcp/ComputeTools.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { effectiveAuthority, trustedPrimary } from "./Authority.ts";
+import { delegation, effectiveAuthority, trustedPrimary } from "./Authority.ts";
+import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
@@ -71,7 +75,12 @@ const family = Effect.gen(function* () {
   const store = yield* ComputeStore.ComputeStore;
   const now = yield* DateTime.now;
   const providerInstanceId = ProviderInstanceId.make("codex");
-  const create = (id: ThreadId, parentThreadId: ThreadId | null, full = true) => {
+  const create = (
+    id: ThreadId,
+    parentThreadId: ThreadId | null,
+    full = true,
+    origin: Partial<OrchestrationV2AppThread> = {},
+  ) => {
     const thread: OrchestrationV2AppThread = {
       id,
       projectId: ProjectId.make("project"),
@@ -86,7 +95,7 @@ const family = Effect.gen(function* () {
       worktreePath: null,
       activeProviderThreadId: null,
       lineage: {
-        rootThreadId: owner,
+        rootThreadId: parentThreadId ? owner : id,
         parentThreadId,
         relationshipToParent: parentThreadId ? "subagent" : null,
       },
@@ -100,6 +109,7 @@ const family = Effect.gen(function* () {
       snoozedUntil: null,
       snoozedAt: null,
       lastVisitedAt: null,
+      ...origin,
     };
     return sink
       .write({
@@ -122,7 +132,7 @@ const family = Effect.gen(function* () {
   yield* create(grandchild, restricted);
   const resolve = (threadId: ThreadId) =>
     effectiveAuthority(store, threads, { kind: "thread", threadId }, threadId);
-  return { resolve, store, threads };
+  return { create, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -164,6 +174,103 @@ it.effect(
         "denied",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets full-access threads create without a grant only while the budget says so", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store, threads } = yield* family;
+    const adapterId = ComputeAdapterId.make("sbx:here");
+    yield* store.adapters.insert({
+      adapterId,
+      environmentId,
+      linkId: null,
+      provider: "sbx",
+      revision: 1,
+      name: "Docker",
+      enabled: true,
+      capabilities: ["create"],
+    });
+    const one = { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 };
+    const budget: ComputeBudget = {
+      policy: {
+        revision: 1,
+        capMicros: 0,
+        startsAtMs: 0,
+        endsAtMs: 400_000,
+        maxTtlSeconds: 60,
+        quota: one,
+        rates: [{ adapterId, product: "small", hourlyMicros: 0 }],
+      },
+      reservedMicros: 0,
+      committedMicros: 0,
+    };
+    yield* store.budget.insert(budget);
+    const launched = ThreadId.make("launched");
+    const helper = ThreadId.make("helper");
+    const limited = ThreadId.make("limited");
+    const linked = ThreadId.make("linked");
+    const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
+    yield* create(launched, null, true, byAgent);
+    yield* create(limited, null, false);
+    yield* create(linked, null, true, {
+      linkOrigin: { sessionId: AuthSessionId.make("link"), label: "Other", access: "full-access" },
+    });
+    const scopes = (id: ThreadId) =>
+      resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
+    const boundary = yield* makeBoundary.pipe(
+      Effect.provide(
+        layerStub({
+          authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
+        }),
+      ),
+    );
+    const access = (threadId: ThreadId) =>
+      boundary({
+        threadId,
+        providerSessionId: "session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      });
+    const setTo = Effect.fnUntraced(function* (createWithoutAsking: ComputeAdapterId[]) {
+      const { version } = (yield* store.budget.get(1))!;
+      const policy = { ...budget.policy, createWithoutAsking };
+      assert.isTrue(yield* store.budget.replace({ ...budget, policy }, version));
+    });
+    assert.deepEqual(yield* scopes(launched), []);
+    assert.isUndefined(yield* access(launched));
+
+    yield* setTo([adapterId]);
+    const allowed = { kind: "create" as const, adapterId, products: ["small"] };
+    assert.deepEqual(yield* scopes(launched), [allowed]);
+    assert.equal(yield* access(launched), "offered");
+    for (const id of [limited, linked]) {
+      assert.deepEqual(yield* scopes(id), []);
+      assert.isUndefined(yield* access(id));
+    }
+    // The owner's children were recorded before this, without it. A new child inherits it.
+    assert.deepEqual(yield* scopes(child), [grant.scope]);
+    const parent = yield* resolve(launched);
+    yield* store.delegations.insert(delegation(parent, yield* create(helper, launched), 1_000));
+    assert.deepEqual(yield* scopes(helper), [allowed]);
+
+    yield* store.grants.insert({
+      ...grant,
+      grantId: ComputeGrantId.make("created"),
+      threadId: launched,
+      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+    });
+    assert.equal(yield* access(launched), "open");
+    assert.equal(yield* access(owner), "granted");
+
+    yield* setTo([]);
+    assert.deepEqual(yield* scopes(helper), []);
+    assert.deepEqual(
+      (yield* scopes(launched)).map(({ kind }) => kind),
+      ["sandbox"],
+    );
+    yield* setTo([adapterId]);
+    yield* TestClock.setTime(400_000);
+    assert.deepEqual(yield* scopes(helper), []);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("rejects a new link incarnation, unrelated grants and grant expiry", () =>
@@ -222,8 +329,15 @@ it.effect(
           assert.isFalse(permitted(access, "tools/call", name));
           assert.isFalse(permitted(access, "tools/list", name));
         }
-        assert.isTrue(permitted(undefined, "tools/call", name));
+        for (const access of [undefined, "open", "offered"] as const)
+          assert.isTrue(permitted(access, "tools/call", name));
       }
+      for (const name of ["create_compute", "compute_exec"]) {
+        assert.isTrue(permitted("open", "tools/list", name));
+        assert.isTrue(permitted("offered", "tools/call", name));
+      }
+      assert.isTrue(permitted("offered", "tools/list", "create_compute"));
+      assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
       assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
       assert.isFalse(names.has("compute_grant"));
     }),

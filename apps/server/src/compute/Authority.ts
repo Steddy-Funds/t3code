@@ -1,4 +1,5 @@
 import {
+  ComputeGrantId,
   computeInheritedGrantIds,
   isRuntimeModeAbove,
   type ComputeDelegation,
@@ -29,19 +30,52 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
   return thread;
 });
 
-export function trustedPrimary(thread: OrchestrationV2AppThread) {
+/** A top-level thread of this server: no other thread, guest, workflow or server answers for it. */
+function ownPrimary(thread: OrchestrationV2AppThread) {
   return (
-    thread.createdBy === "user" &&
     thread.lineage.parentThreadId === null &&
     thread.lineage.rootThreadId === thread.id &&
     !thread.linkOrigin &&
     !thread.delegatedFrom &&
     !thread.workflowRun &&
     !thread.guestShare &&
-    !thread.forkedFrom &&
+    !thread.forkedFrom
+  );
+}
+
+export function trustedPrimary(thread: OrchestrationV2AppThread) {
+  return (
+    thread.createdBy === "user" &&
+    ownPrimary(thread) &&
     (thread.creationSource === "web" || thread.creationSource === "mobile")
   );
 }
+
+/** What the budget lets every own thread create. Never stored, so switching it off ends it. */
+const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(function* (
+  store: Store,
+  threadId: ThreadId,
+  now: number,
+) {
+  const policy = (yield* store.budget.get(1))?.value.policy;
+  const grants: ComputeGrant[] = [];
+  if (!policy || now < policy.startsAtMs || now >= policy.endsAtMs) return grants;
+  for (const adapterId of policy.createWithoutAsking ?? []) {
+    const adapter = (yield* store.adapters.get(adapterId))?.value;
+    const products = policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product);
+    if (!adapter?.enabled || !adapter.capabilities.includes("create") || !products.length) continue;
+    grants.push({
+      grantId: ComputeGrantId.make(`setting:${adapterId}`),
+      threadId,
+      issuer: "setting",
+      revision: 1,
+      scope: { kind: "create", adapterId, products },
+      expiresAtMs: policy.endsAtMs,
+      revokedAtMs: null,
+    });
+  }
+  return grants;
+});
 
 const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
   ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
@@ -113,6 +147,8 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
       if (grant.scope.kind === "raw" && (!trustedPrimary(thread) || edge)) continue;
       grants.push(grant);
     }
+    if (!edge && ownPrimary(thread))
+      grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     grants = scopeGrants(grants, runtimeMode, interactionMode);
   }
   if (actor.kind === "thread" && actor.modeLimit) {

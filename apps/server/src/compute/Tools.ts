@@ -18,6 +18,7 @@ import {
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeOperation,
+  TrimmedNonEmptyString,
   type ComputeFailure,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -31,10 +32,13 @@ import { failure } from "./Core.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
 type Service = ComputeService["Service"];
+/** Queues the thread's next message. Says whether it could. */
+type Continue = (requestId: string, text: string) => Effect.Effect<boolean>;
 type Run<A> = (
   service: Service,
   actor: Caller,
   input: A & { threadId: ThreadId },
+  next: Continue,
 ) => Effect.Effect<unknown, ComputeFailure>;
 
 function tool<A>(name: string, description: string, parameters: Schema.Decoder<A>, run: Run<A>) {
@@ -45,11 +49,12 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
     service: Service,
     actor: Caller,
     payload: unknown,
+    next: Continue,
   ) {
     const args = yield* decode(payload).pipe(
       Effect.mapError(() => failure("invalid_request", "protocol")),
     );
-    return yield* run(service, actor, { ...args, threadId: actor.threadId });
+    return yield* run(service, actor, { ...args, threadId: actor.threadId }, next);
   });
   return { name, description, inputSchema, invoke };
 }
@@ -125,13 +130,20 @@ export const computeTools = [
   ),
   tool(
     "bind_compute",
-    "Bind this thread to an authorized sandbox for its next turn. Stop work after success.",
-    ComputeBindInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.bind(a, i),
+    "Move this thread into an authorized sandbox from its next turn. A revision source copies a commit: HEAD is the project's current one, and uncommitted changes stay behind. Call last and stop work after success: this turn still runs on the host. `continuationPrompt` resumes work in the sandbox; without it, or if `continues` is false, the thread waits for the user. A sandbox you just created may need a minute before it answers. If the first move fails, the thread stays on the host.",
+    Schema.Struct({
+      ...Struct.omit(ComputeBindInput.fields, ["threadId"]),
+      continuationPrompt: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+    Effect.fnUntraced(function* (s, a, { continuationPrompt, ...input }, next) {
+      const status = yield* s.bind(a, input);
+      if (continuationPrompt === undefined) return status;
+      return { ...status, continues: yield* next(input.clientRequestId, continuationPrompt) };
+    }),
   ),
   tool(
     "create_compute",
-    "Explicitly create a new sandbox under an approved budget. This can incur charges. This thread may then bind it and work in /home/t3-job/project; it is not bound by itself, and one billed by the hour needs a reservation first. Reuse the request ID on retry.",
+    "Explicitly create a new sandbox under an approved budget. This can incur charges. get_compute_binding names the adapters and products this thread may create. A budget_exceeded reason names the limit: quota, ttl, cap or rate. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry.",
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
@@ -143,7 +155,7 @@ export const computeTools = [
   ),
   tool(
     "release_compute",
-    "Release this thread's unused reservation.",
+    "Release this thread's unused reservation. The one that came with a sandbox is not refunded and not given again.",
     ComputeReleaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.release(a, i),
   ),
@@ -204,6 +216,15 @@ export const computeTools = [
   ...dispatchTools,
 ];
 
+/** What a thread needs to get into a sandbox. The rest only helps once it has one. */
+const entry = new Set([
+  "get_compute_binding",
+  "list_compute",
+  "create_compute",
+  "bind_compute",
+  "stop_compute",
+]);
+export const isEntryTool = (name: string) => entry.has(name);
 const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel"]);

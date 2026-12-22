@@ -1,4 +1,15 @@
-import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
+import {
+  SANDBOX_DOCKER_NOTE,
+  SANDBOX_DOCKER_TITLE,
+  SANDBOX_SIZE_NOTE,
+  SANDBOX_SIZE_TITLE,
+  sandboxSizeChoices,
+} from "@t3tools/client-runtime/state/compute";
+import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
@@ -20,11 +31,10 @@ import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
-import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
+import { runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -33,6 +43,7 @@ import { Switch } from "../ui/switch";
 import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
+import { RuntimeModeSelect } from "./RuntimeModeSelect";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
@@ -111,7 +122,6 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     fallbackSelection?.model,
   );
   const mixedPermissions = useScopedSettingsMixed(["defaultRuntimeMode"]);
-  const PermissionIcon = runtimeModeConfig[settings.defaultRuntimeMode].icon;
   const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
   const mixedAgentCredits = useScopedSettingsMixed(["removeAgentCreditsOnMerge"]);
@@ -126,7 +136,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       : [{ ...candidate, projectId: candidate.projectId }],
   );
   const unavailable = connectedEnvironments.length === 0;
-  const startsInSandbox = useStartsInSandbox(representative?.environmentId ?? null);
+  const serverStartsInSandbox = useStartsInSandbox(representative?.environmentId ?? null);
+  const startsInSandbox =
+    settings.newThreadPlace === "server"
+      ? serverStartsInSandbox
+      : settings.newThreadPlace === "sandbox";
+  const hasSandboxes = connectedEnvironments.some(
+    ({ serverConfig }) => serverConfig?.environment.capabilities.computeV1 === true,
+  );
   const effective = target
     ? resolveProjectSettings(target.settings, null, null, null).settings
     : null;
@@ -373,7 +390,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          <NewThreadPlaceRow />
           {workspaceRow}
+          {hasSandboxes ? <SandboxRows /> : null}
         </>
       ) : category === "general" ? (
         <>
@@ -402,56 +421,18 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               ) : null
             }
             control={
-              <Select
-                value={mixedPermissions ? null : settings.defaultRuntimeMode}
-                onValueChange={(value) => {
-                  if (value) updateSettings({ defaultRuntimeMode: value });
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={gt`Default permissions`}>
-                  {!mixedPermissions && (
-                    <PermissionIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  )}
-                  <SelectValue>
-                    {mixedPermissions
-                      ? gt({ context: "values differ across targets" })`Mixed`
-                      : m(runtimeModeConfig[settings.defaultRuntimeMode].label)}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {runtimeModeOptions.map((mode) => {
-                    const option = runtimeModeConfig[mode];
-                    const Icon = option.icon;
-                    const managedReason = firstManagedDenial(
-                      connectedEnvironments.map(
-                        (environment) => environment.serverConfig?.managedPolicy,
-                      ),
-                      (policy) => managedRuntimeModeDenial(policy, mode, m),
-                    );
-                    return (
-                      <SelectItem
-                        key={mode}
-                        value={mode}
-                        disabled={managedReason !== undefined}
-                        className="min-w-64"
-                      >
-                        <div className="grid gap-0.5">
-                          <span className="inline-flex items-center gap-1.5 font-medium">
-                            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                            {m(option.label)}
-                          </span>
-                          <span className="text-xs leading-4 text-muted-foreground">
-                            {managedReason ?? m(option.description)}
-                          </span>
-                        </div>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectPopup>
-              </Select>
+              <RuntimeModeSelect
+                label={gt`Default permissions`}
+                modes={runtimeModeOptions}
+                value={settings.defaultRuntimeMode}
+                mixed={mixedPermissions}
+                onChange={(mode) => updateSettings({ defaultRuntimeMode: mode })}
+              />
             }
           />
+          <NewThreadPlaceRow />
           {workspaceRow}
+          {hasSandboxes ? <SandboxRows /> : null}
         </>
       ) : (
         <>
@@ -577,6 +558,144 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         </>
       )}
     </SettingsSection>
+  );
+}
+
+function SandboxRows() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixedDocker = useScopedSettingsMixed(["sandboxDocker"]);
+  const mixedSize = useScopedSettingsMixed(["sandboxSize"]);
+  const sizes = sandboxSizeChoices(m);
+
+  return (
+    <>
+      <SettingsRow
+        serverScoped
+        settingKeys={["sandboxDocker"]}
+        mixed={mixedDocker}
+        {...searchableSetting("sandbox-docker")}
+        description={m(SANDBOX_DOCKER_NOTE)}
+        resetAction={
+          settings.sandboxDocker ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset Docker in sandboxes to default`}
+              onClick={() => updateSettings({ sandboxDocker: false })}
+            />
+          ) : null
+        }
+        control={
+          <Switch
+            aria-label={m(SANDBOX_DOCKER_TITLE)}
+            mixed={mixedDocker}
+            checked={mixedDocker ? false : settings.sandboxDocker}
+            onCheckedChange={(enabled) => updateSettings({ sandboxDocker: enabled })}
+          />
+        }
+      />
+      <SettingsRow
+        serverScoped
+        settingKeys={["sandboxSize"]}
+        mixed={mixedSize}
+        {...searchableSetting("sandbox-size")}
+        description={m(SANDBOX_SIZE_NOTE)}
+        resetAction={
+          settings.sandboxSize !== DEFAULT_SERVER_SETTINGS.sandboxSize ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset sandbox size to default`}
+              onClick={() => updateSettings({ sandboxSize: DEFAULT_SERVER_SETTINGS.sandboxSize })}
+            />
+          ) : null
+        }
+        control={
+          <Select
+            value={mixedSize ? null : settings.sandboxSize}
+            onValueChange={(value) => {
+              if (value) updateSettings({ sandboxSize: value });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={m(SANDBOX_SIZE_TITLE)}>
+              <SelectValue>
+                {(value: string | null) =>
+                  sizes.find(({ size }) => size === value)?.label ??
+                  gt({ context: "values differ across targets" })`Mixed`
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {sizes.map(({ size, label }) => (
+                <SelectItem key={size} value={size}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+    </>
+  );
+}
+
+function NewThreadPlaceRow() {
+  const searchableSetting = useSearchableSetting();
+  const { connectedEnvironments } = useSettingsScope();
+  const gt = useGT();
+  const m = useMessages();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["newThreadPlace"]);
+  if (
+    !connectedEnvironments.some(
+      ({ serverConfig }) => serverConfig?.environment.capabilities.computeV1 === true,
+    )
+  )
+    return null;
+  const choices = newThreadPlaceChoices(m);
+  const { newThreadPlace: initial } = DEFAULT_SERVER_SETTINGS;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["newThreadPlace"]}
+      mixed={mixed}
+      {...searchableSetting("new-thread-place")}
+      description={m(NEW_THREAD_PLACE_NOTE)}
+      resetAction={
+        settings.newThreadPlace !== initial ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset where new threads start to default`}
+            onClick={() => updateSettings({ newThreadPlace: initial })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={mixed ? null : settings.newThreadPlace}
+          onValueChange={(value) => {
+            if (value) updateSettings({ newThreadPlace: value });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={m(NEW_THREAD_PLACE_TITLE)}>
+            <SelectValue>
+              {(value: string | null) =>
+                choices.find((choice) => choice.value === value)?.title ??
+                gt({ context: "values differ across targets" })`Mixed`
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {choices.map(({ value, title }) => (
+              <SelectItem key={value} value={value}>
+                {title}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 

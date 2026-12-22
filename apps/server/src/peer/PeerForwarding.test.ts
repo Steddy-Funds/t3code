@@ -581,16 +581,15 @@ const makeLaptop = Effect.gen(function* () {
     name: string,
     args: Record<string, unknown>,
     capabilities?: ReadonlySet<McpInvocationContext.McpCapability>,
+    sandbox?: Pick<McpInvocationContext.McpInvocationScope, "compute" | "machines">,
   ) =>
-    server
-      .callTool({ name, arguments: args })
-      .pipe(
-        Effect.provideService(
-          McpInvocationContext.McpInvocationContext,
-          scopeOf(caller, capabilities),
-        ),
-        Effect.provideService(McpSchema.McpServerClient, mcpClient),
-      );
+    server.callTool({ name, arguments: args }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...scopeOf(caller, capabilities),
+        ...sandbox,
+      }),
+      Effect.provideService(McpSchema.McpServerClient, mcpClient),
+    );
   const callAsClient = (name: string, args: Record<string, unknown>) =>
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
@@ -1018,6 +1017,20 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         expect(failureOf(relayed), name).toMatchObject({ code: "capability_denied" });
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+
+      const capabilities = (machines: ReadonlyArray<EnvironmentId>) =>
+        a.call(
+          "thread:laptop-full",
+          "orchestrator_capabilities",
+          { environmentId: box.environmentId },
+          undefined,
+          { compute: "bound_root", machines },
+        );
+      const confined = yield* capabilities([]);
+      expect(confined.isError).toBe(true);
+      expect(JSON.stringify(confined.content)).toContain("work in a sandbox");
+      expect(yield* Ref.get(b.bearers)).toEqual([]);
+      expect((yield* capabilities([box.environmentId])).isError).toBe(false);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

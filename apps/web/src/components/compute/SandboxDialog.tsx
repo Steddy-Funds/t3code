@@ -14,7 +14,12 @@ import {
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeMoveNote,
+  newSandboxes,
+  sandboxWanted,
+  takesNew,
+} from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -39,8 +44,9 @@ import {
   sandboxDialog,
   useSandboxHostName,
 } from "~/state/compute";
-import { useClientSettings } from "~/hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
@@ -53,7 +59,6 @@ import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
-import { newSandboxes, takesNew } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   SandboxMoveActions,
@@ -1003,7 +1008,8 @@ function MoveSandbox({
   const { leftOut } = status;
   // While the sandbox answers, everything in it comes along. Otherwise only a snapshot is left.
   const planned = computeActions(binding, status.connection).has("move");
-  const fresh = planned && inventory ? newSandboxes(inventory) : [];
+  const wanted = sandboxWanted(useEnvironmentSettings(environmentId), useThreadShell(threadRef));
+  const fresh = planned && inventory ? newSandboxes(inventory, wanted) : [];
   const madeNew =
     picked === null && hold === undefined ? fresh[0] : fresh.find(({ key }) => key === picked);
   const existing = madeNew ? undefined : chosen;

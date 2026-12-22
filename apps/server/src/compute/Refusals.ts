@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
+import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
@@ -47,9 +48,7 @@ function overQuota({ quota }: Pick<ComputeFailure, "quota">) {
     ? forAgent(
         `${what} One of at most ${size(free)} still fits. If the work needs more, tell the user.`,
       )
-    : forUser(
-        `${what} The user can stop a sandbox or raise the quota in Settings, Connections, Sandboxes.`,
-      );
+    : forUser(`${what} The user can stop a sandbox or raise the quota in Settings, Compute.`);
 }
 
 function explain(failure: Refused) {
@@ -83,6 +82,14 @@ function explain(failure: Refused) {
           return forAgent("That sandbox no longer exists. list_compute names those that do.");
         case "lease":
           return forAgent("Another thread has reserved that sandbox. Use another one.");
+        case "saved_value":
+          return forAgent(
+            "Nothing ran. `savedValues` takes names that get_compute_binding lists under savedValues now, and works only in a sandbox. If the command needs another login, tell the user which one: a person saves it for the project in its settings, under Saved values, and switches it on for agents there.",
+          );
+        case "origin_gone":
+          return forUser(
+            "Nothing ran. A thread that this one came from, as a fork or a subagent, is gone. T3 can no longer tell whose it was, so no command here gets a saved value. The user can start a new thread for work that needs one.",
+          );
         case "job":
           return forAgent("That job is not one this thread may use that way.");
         default:
@@ -94,7 +101,7 @@ function explain(failure: Refused) {
           return overQuota(failure);
         case "rate":
           return forUser(
-            "The user has set no price for this kind of sandbox, so T3 can't check it against their budget. They set it in Settings, Connections, Sandboxes.",
+            "This size is not turned on for that provider, so T3 has no price to check against the user's budget. They turn it on in Settings, Compute.",
           );
         case "ttl":
         case "expired":
@@ -120,12 +127,24 @@ function explain(failure: Refused) {
           return forUser(
             "This thread's agent can't run in a sandbox. Only Codex and Claude threads can.",
           );
+        case "protocol":
+          return forUser(
+            "The machine that runs the sandbox needs a newer T3 Code. The user has to update it there.",
+          );
         case "merge":
           return forAgent(
             "Nothing was saved: a merge, rebase, cherry-pick or stash is unfinished, and Git still lists conflicts. It has to be committed or aborted first.",
           );
         case "submodule":
           return forAgent("Nothing was saved: T3 can't save a project with a changed submodule.");
+        case "generation":
+          return forAgent(
+            `Nothing was created or charged: this thread already works in a sandbox, and can't go into a second one by itself. ${DOCKER_BY_USER}`,
+          );
+        case "docker":
+          return forUser(
+            "That provider can't give a sandbox Docker, or T3 Code on the machine that runs its sandboxes is too old for it. Nothing was created or charged.",
+          );
         default:
           return forAgent("That does not work in a sandbox.");
       }
@@ -181,19 +200,23 @@ function explain(failure: Refused) {
   }
 }
 
-type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
+type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own"> & {
+  /** The call named a machine or a sandbox other than the thread's own. */
+  readonly elsewhere?: boolean;
+};
 
 const MODES: Record<Mode["runtimeMode"], string | null> = {
   "approval-required": "in Supervised mode, where it can only read in a sandbox",
   "auto-accept-edits":
     "in Auto-accept edits mode, where it can read and change files in its sandbox but run nothing",
-  auto: "in Auto mode, where it can read and change files in its sandbox but run nothing",
+  auto: "in Auto mode, where it can do everything in its own sandbox but use nothing outside it",
   "full-access": null,
 };
 
 /** A narrow mode takes most rights away, and new ones from the thread's menu don't bring them back. */
-function narrowed({ runtimeMode, interactionMode, own }: Mode) {
+function narrowed({ runtimeMode, interactionMode, own, elsewhere }: Mode) {
   const plan = interactionMode === "plan";
+  if (!plan && runtimeMode === "auto" && !elsewhere) return null;
   const now = plan ? "in plan mode, where it can only read in a sandbox" : MODES[runtimeMode];
   if (!now) return null;
   const change = plan ? "turn plan mode off" : "switch it to Full access";

@@ -90,6 +90,12 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
+  /** The provider, or the server that runs its sandboxes, can't make one with Docker. */
+  "docker",
+  /** No saved value of that name may be used there. */
+  "saved_value",
+  /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
+  "origin_gone",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -122,7 +128,16 @@ export const ComputeLeftOut = Schema.Struct({
        * leads out of the project (`link`) or a repository inside it.
        */
       reason: Schema.Literals(["size", "hard_link", "name", "link", "repository"]),
+      /**
+       * Only another user of the sandbox can read it. The reason is `link` then, which nobody can
+       * have saved either: a peer from before this field couldn't read a new reason.
+       */
+      unreadable: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
+      /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
+      savedValue: Schema.optionalKey(TrimmedNonEmptyString),
+      /** That value was removed or replaced, so the project's settings no longer show it. */
+      savedValueRetired: Schema.optionalKey(Schema.Boolean),
     }),
   ).check(Schema.isMaxLength(100)),
 });
@@ -199,12 +214,16 @@ export const ComputeStartProblem = Schema.Struct({
     "emptying",
     "limits_ended",
     "no_room",
+    // The size its project asks for is more than the limits or any provider allow.
+    "size",
+    "no_docker",
     "spending_cap",
     "signed_out",
     "no_starts",
     "not_running",
     "no_answer",
     "needs_setting",
+    "host_version",
     "copy",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
@@ -273,6 +292,8 @@ export const ComputeAdapter = Schema.Struct({
   account: Schema.optionalKey(ComputeAccount),
   /** Kept for the names of its old sandboxes, and so that no other provider gets its id. */
   removed: Schema.optionalKey(Schema.Literal(true)),
+  /** It can make sandboxes with Docker. A server from before that ignores `docker` in a create. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
 
@@ -288,6 +309,24 @@ export const ComputeResourceRequest = Schema.Struct({
   diskBytes: PositiveInt,
 });
 export type ComputeResourceRequest = typeof ComputeResourceRequest.Type;
+
+const GIB = 1024 ** 3;
+/** What a project asks for the sandboxes T3 makes for its threads. */
+export const SandboxSize = Schema.Literals(["standard", "medium", "large", "xlarge"]);
+export type SandboxSize = typeof SandboxSize.Type;
+export const SANDBOX_SIZES: Record<SandboxSize, ComputeResourceRequest> = {
+  standard: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
+  medium: { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 20 * GIB },
+  large: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 40 * GIB },
+  xlarge: { cpuMillicores: 16_000, memoryBytes: 32 * GIB, diskBytes: 80 * GIB },
+};
+/** Whether a sandbox whose provider fixes its size is large enough. */
+export const holdsSandboxSize = (
+  fixed: Pick<ComputeResourceRequest, "cpuMillicores" | "memoryBytes">,
+  size: SandboxSize,
+) =>
+  fixed.cpuMillicores >= SANDBOX_SIZES[size].cpuMillicores &&
+  fixed.memoryBytes >= SANDBOX_SIZES[size].memoryBytes;
 
 export const ComputeSample = Schema.Struct({
   sampledAtMs: NonNegativeInt,
@@ -334,7 +373,7 @@ export const ComputeBudgetPolicy = Schema.Struct({
       hourlyMicros: NonNegativeInt,
     }),
   ).check(Schema.isMaxLength(256)),
-  /** Adapters whose priced products full-access threads may create and use without a grant. */
+  /** Adapters whose priced products threads in Auto or Full access may create and use without a grant. */
   createWithoutAsking: Schema.optionalKey(
     Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
   ),
@@ -377,6 +416,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   provider: ComputeProvider,
   resourceId: Id,
   product: Id,
+  /** Its jobs may use Docker, which gives them root there. It is never shared with other threads. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",
@@ -459,6 +500,7 @@ export const ComputeCreateRequest = Schema.Struct({
   adapterId: ComputeAdapterId,
   product: Id,
   resources: ComputeResourceRequest,
+  docker: Schema.optionalKey(Schema.Literal(true)),
   ttlSeconds: PositiveInt,
   maxCostMicros: NonNegativeInt,
 });
@@ -634,6 +676,8 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */
@@ -672,6 +716,8 @@ export const ComputeBindingStatus = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Every save fails since. `other` is returned only once that has lasted 15 minutes. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
+  /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
+  untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
@@ -730,6 +776,8 @@ export const ComputeSessionContext = Schema.Struct({
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
   /** Whose uncommitted changes the sandbox started with, if any. */
   startChanges: Schema.optionalKey(Schema.Literals(["parent", "run"])),
+  /** Its jobs may use Docker. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   /** What the user calls the sandbox and the machine that runs it. */
   sandboxName: Schema.optionalKey(Id),
   hostName: Schema.optionalKey(Id),
@@ -754,6 +802,8 @@ export const ComputeSessionContext = Schema.Struct({
   /** Set if it is new since the thread's last run. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Names of the project's saved values that its commands may use. */
+  savedValues: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
@@ -822,6 +872,17 @@ export const ComputeInventory = Schema.Struct({
   budget: Schema.NullOr(ComputeBudget),
   /** What counts against the quota now, a create without an answer included. */
   inUse: ComputeResources,
+  /** Of the products with a price, those whose size the provider fixes. */
+  sizes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        adapterId: ComputeAdapterId,
+        product: Id,
+        cpuMillicores: PositiveInt,
+        memoryBytes: PositiveInt,
+      }),
+    ),
+  ),
 });
 export type ComputeInventory = typeof ComputeInventory.Type;
 

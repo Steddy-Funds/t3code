@@ -9,6 +9,7 @@ import type { ComputeActor, ComputeChildWork, ComputeChildWorkInput } from "./Co
 import type { ComputeService } from "./ComputeService.ts";
 import { failure, operationId, publicResult, readBinding, taskParent } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 import { ownToolsStay, problemText } from "./workspace/Commits.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
@@ -54,22 +55,24 @@ export const childWork = (
       );
     const wanted = { ...bound, orSaved: true, saved: fresh || uncommitted, uncommitted };
     const last = yield* lastSave(store, child);
+    const hide = hideSavedValues(yield* workspaces.savedValues(threadId));
     const result = (
       found: Effect.Success<ReturnType<Out["readCommits"]>>,
       branch: string | null,
     ) => {
-      const [problem] = found.problems;
+      const { problems, kept } = hide.commits(found);
+      const [problem] = problems;
       const old = !fresh && found.savedAtMs !== undefined && last;
       const notes = [
         old &&
           `The child's sandbox has ended or does not answer, so this is what T3 last saved of it, at ${DateTime.formatIso(DateTime.makeUnsafe(old.atMs))}. What it changed after that is not in it.`,
-        found.kept && `Not included: ${found.kept.join(", ")}. ${ownToolsStay}`,
+        kept && `Not included: ${kept.join(", ")}. ${ownToolsStay}`,
       ].filter(Boolean);
       return {
-        ...(branch && { branch }),
+        ...(branch && { branch: hide.text(branch) }),
         ...(found.uncommitted && { uncommitted: found.uncommitted }),
         ...(problem && {
-          problem: `The child has to change this before its commits can come: ${problemText(problem, found)}`,
+          problem: `The child has to change this before its commits can come: ${problemText(problem, hide.commits(found))}`,
         }),
         ...(notes.length && { note: notes.join(" ") }),
       };

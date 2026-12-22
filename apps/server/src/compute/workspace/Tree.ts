@@ -35,6 +35,7 @@ export interface Change {
 export interface LeftFile {
   readonly path: string;
   readonly reason: LeftReason;
+  readonly unreadable?: true;
   readonly sizeBytes?: number;
 }
 
@@ -225,7 +226,26 @@ async function compare(
     }
   });
 
-  const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
+  const unreadable = (path: string) => {
+    if (namePolicy(path) === "withheld") return;
+    if (!leaving) throw failure("denied", "roots");
+    if (!validPath(path)) throw unsupportedRoot();
+    left.set(path, { path, reason: "link", unreadable: true });
+  };
+  // Git passes over a folder it can't open, and names it only in a warning.
+  const closed: string[] = [];
+  let ignoresUnread = false;
+  const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], {
+    ...options,
+    onWarning: (line) => {
+      const [, folder] = /^warning: could not open directory '(.+)\/': /.exec(line) ?? [];
+      if (folder) closed.push(folder);
+      ignoresUnread ||= line.startsWith("warning: unable to access '");
+    },
+  });
+  // Without its ignore files Git lists what the project keeps out, such as local data.
+  if (ignoresUnread) throw failure("denied", "roots");
+  for (const folder of closed) unreadable(folder);
   const paths = [...index.keys(), ...others];
   const withheld = withheldPaths(
     [...head.keys(), ...paths],
@@ -252,6 +272,7 @@ async function compare(
         throw submodule();
       return;
     }
+    if (found.kind === "denied") return unreadable(path);
     if (found.kind === "large") {
       if (!validPath(path)) throw unsupportedRoot();
       const { size: sizeBytes, hardLinked } = found;
@@ -326,6 +347,7 @@ export async function saveChanges(
     objects.set(entry.object, value.digest);
   }
   await readFiles(root, user, wanted, async ({ digest: expected }, found, content) => {
+    if (found.kind === "denied") throw failure("denied", "roots");
     if (found.kind !== "file") throw failure("busy", "workspace");
     await blobs.create(
       (temporary) => NodeFSP.writeFile(temporary, content, { mode: 0o600 }),

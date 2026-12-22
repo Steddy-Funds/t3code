@@ -3,7 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { delegation, effectiveAuthority, localParent } from "./Authority.ts";
+import { delegation, effectiveAuthority, isFull, localParent } from "./Authority.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, ownGrants, publicResult, sandboxScope, written } from "./Core.ts";
 
@@ -12,6 +12,8 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   child: OrchestrationV2AppThread,
   /** It gets files of its own, so the parent's sandbox is not its place. */
   separate: boolean,
+  /** An agent started it, and the user holds those below Full access on machines. */
+  withoutMachines: boolean,
 ) {
   const parentId = localParent(child);
   if (!parentId) return;
@@ -37,7 +39,12 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
       grants: [],
     })),
   );
-  const grants = ownGrants(authority.grants, current?.target);
+  // It must not use the parent's sandbox while its own is still being made either.
+  const apart = separate && !(isFull(authority) && isFull(child));
+  const grants = ownGrants(authority.grants, current?.target).filter(
+    ({ scope }) =>
+      !(apart && scope.kind === "sandbox") && !(withoutMachines && scope.kind === "raw"),
+  );
   const edge = delegation({ ...authority, grants }, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
   if (!current || separate) return;

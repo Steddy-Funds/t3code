@@ -3,14 +3,17 @@ import {
   computeProviderName,
   computeResourcesLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
+import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
+import {
+  computeNewSandboxLabel,
+  type NewSandbox,
+} from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
 import { Radio, RadioGroup } from "../ui/radio-group";
-import type { NewSandbox } from "./sandbox.logic";
 import { SandboxName } from "./SandboxView";
 
 /** The sandboxes a thread may use now or have made, each with what decides between them. */
@@ -36,7 +39,7 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {fresh.map(({ key, adapter, hourlyMicros }) => (
+      {fresh.map(({ key, adapter, hourlyMicros, size }) => (
         <Choice
           key={key}
           value={key}
@@ -47,6 +50,11 @@ export function SandboxTargets({
             {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
             {hostName(adapter.environmentId)}
           </span>
+          {size ? (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {computeSizeLabel({ size }, m)}
+            </span>
+          ) : null}
         </Choice>
       ))}
       {options.map(({ target, available }) => (

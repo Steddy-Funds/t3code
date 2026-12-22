@@ -8,13 +8,15 @@ import {
 import {
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
-  computePlaceReason,
+  computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
+import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import {
   computeUncommitted,
   computeUncommittedDetail,
   computeUncommittedLabel,
   computeUncommittedShortLabel,
+  savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -516,15 +518,18 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     </View>
   );
   const inSandbox = place === "sandbox";
+  const { fromRun } = draft;
   const workspaceLabel = inSandbox
-    ? computeNewSandboxLabel(m)
+    ? fromRun
+      ? computeRunAgainLabel(fromRun.files, savedAtLabel, m)
+      : computeNewSandboxLabel(m)
     : worktree
       ? m(msg("New worktree"))
       : m(msg("Current checkout"));
   const workspaceIcon = inSandbox ? "cube" : <WorkspaceIcon worktree={worktree} />;
   const workspaceControls = (
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
-      {placeOffer === null ? (
+      {placeOffer === null && !fromRun ? (
         <InlineControl
           icon={workspaceIcon}
           label={workspaceLabel}
@@ -546,18 +551,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
                 systemImage: "cube",
                 on: inSandbox,
                 group: "",
-                ...(placeOffer.problem
-                  ? {
-                      disabled: true,
-                      subtitle: computePlaceReason(placeOffer.problem, context.runtimeMode, m),
-                    }
-                  : {}),
+                ...(placeOffer && {
+                  subtitle: computePlaceNote(placeOffer, context.runtimeMode, m),
+                }),
+                ...(placeOffer?.problem ? { disabled: true } : {}),
               },
               {
                 id: "local",
                 title: m(msg("Current checkout")),
                 systemImage: "folder",
-                on: !worktree,
+                on: !worktree && !inSandbox,
                 group: "",
               },
               {
@@ -601,7 +604,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       ) : null}
-      {worktree && !gitRepo ? (
+      {fromRun ? null : worktree && !gitRepo ? (
         <View layout={{ height: 44, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}>
           <Text
             fontSize={14}
@@ -621,7 +624,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       )}
-      {inSandbox && project !== null ? (
+      {inSandbox && !fromRun && project !== null ? (
         <UncommittedNote project={project} base={baseBranch} />
       ) : null}
     </View>

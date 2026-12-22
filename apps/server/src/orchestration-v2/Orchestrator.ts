@@ -7432,6 +7432,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        runtimeMode: command.runtimeMode,
+        modelSelection: command.modelSelection,
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
@@ -20035,12 +20037,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies OrchestratorV2DispatchResult;
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
+    // A sandbox with a right to the machine would carry its task past the limit there.
+    const withoutMachines =
+      (command.type === "delegated_task.request" || command.type === "thread.fork") &&
+      command.createdBy === "agent" &&
+      (yield* serverSettings.getSettings.pipe(Effect.orDie)).agentTaskMachineMode !== "full-access";
     const committed = yield* eventSink
       .commitCommand({
         commandId: command.commandId,
         threadId: commandThreadId(command),
         commandType: command.type,
         acceptedAt,
+        withoutMachines,
         events:
           cancelledTask === undefined
             ? plan.events

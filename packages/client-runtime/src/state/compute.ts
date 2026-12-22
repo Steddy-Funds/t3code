@@ -23,6 +23,8 @@ import {
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
+  SANDBOX_SIZES,
+  SandboxSize,
   type ScopedThreadRef,
   type ThreadId,
   type VcsStatusResult,
@@ -426,6 +428,22 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
+export const SANDBOX_DOCKER_TITLE = msg("Docker in sandboxes");
+export const SANDBOX_DOCKER_NOTE = msg(
+  "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
+);
+export const SANDBOX_SIZE_TITLE = msg("Sandbox size");
+export const SANDBOX_SIZE_NOTE = msg(
+  "What a thread’s new sandbox gets. A larger one takes more of the limits and can cost more.",
+);
+
+/** The sizes a project can ask for, smallest first. */
+export const sandboxSizeChoices = (resolve: M) =>
+  SandboxSize.literals.map((size) => ({
+    size,
+    label: computeResourcesLabel(SANDBOX_SIZES[size], resolve),
+  }));
+
 /** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
@@ -578,6 +596,10 @@ function endedDetail(
       return resolve(
         msg("There is no room right now. T3 Code tries to make some when you send a message."),
       );
+    case "size":
+      return resolve(msg("This project’s sandbox size doesn’t fit"));
+    case "no_docker":
+      return resolve(msg("No provider here can run Docker in a sandbox"));
     case "spending_cap":
       return resolve(msg("Spending limit reached"));
     case "emptying":
@@ -704,7 +726,17 @@ const NAMED_LEFT_OUT = 5;
 export const NAMED_TO_APPROVE = 20;
 
 /** A file that a save left out, and why where that is known. */
-export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, resolve: M): string {
+export function computeLeftOutFile(
+  { path, reason, unreadable, sizeBytes, savedValue, savedValueRetired }: LeftOutFile,
+  resolve: M,
+): string {
+  if (savedValue !== undefined && savedValueRetired)
+    return resolve(
+      msg`${{ path }} (holds ${{ name: savedValue }}, a saved value that was removed or replaced)`,
+    );
+  if (savedValue !== undefined)
+    return resolve(msg`${{ path }} (holds the saved value ${{ name: savedValue }})`);
+  if (unreadable) return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
   switch (reason) {
     case "size":
       return sizeBytes === undefined ? path : `${path} (${formatBytes(sizeBytes)})`;
@@ -739,7 +771,9 @@ export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
-  files.some(({ reason }) => reason !== "link" && reason !== "repository");
+  files.some(
+    ({ reason, savedValue }) => !savedValue && reason !== "link" && reason !== "repository",
+  );
 
 /** The files a snapshot asks for, with the reasons that the last save gave. */
 export const computeApprovalFiles = (
@@ -801,6 +835,34 @@ export function computeActions(
     actions.add("replace");
   return actions;
 }
+
+/** What a return to the machine ends: the way on that only the web and desktop offer. */
+export function computeSavedWayOn(
+  binding: ComputeBinding,
+  { connection, continues }: Pick<ComputeBindingStatus, "connection" | "continues">,
+  resolve: M,
+): string | null {
+  const lost = connection === "stopped" || connection === "unreachable";
+  return lost && !continues && computeActions(binding, connection).has("replace")
+    ? resolve(
+        msg(
+          "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+        ),
+      )
+    : null;
+}
+
+/** Whether the thread has a sandbox reserved besides the one it is in. */
+export const computeReservesAnother = ({
+  binding,
+  holds = [],
+}: Pick<ComputeBindingStatus, "binding" | "holds">) =>
+  holds.some(
+    ({ kind, state, target }) =>
+      kind === "exclusive" &&
+      (state === "held" || state === "consumed") &&
+      (binding === null || !sameComputeTarget(target, binding.target)),
+  );
 
 /** Whether a move is under way. One that failed waits for a person. */
 export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
@@ -1028,7 +1090,7 @@ export function computeFailureCopy(
           return resolve(msg("This thread has no access to that sandbox. An admin can grant it."));
         case "link":
           return resolve(
-            msg("The link to that machine changed. Link it again in Settings, Connections."),
+            msg("The link to that machine changed. Link it again in Settings → Environments."),
           );
         case "expired":
           return resolve(msg("The access expired. An admin can grant it again."));

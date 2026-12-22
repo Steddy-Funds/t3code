@@ -17,6 +17,7 @@ import {
   ThreadId,
   type ComputeBudget,
   type ComputeGrant,
+  type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
   type OrchestrationV2AppThread,
@@ -402,9 +403,11 @@ it.effect("a parent's ended access or deletion takes nothing from its children",
     yield* TestClock.setTime(500_000);
     for (const id of [owner, child, restricted, grandchild]) assert.isUndefined(yield* access(id));
     yield* TestClock.setTime(1_000);
+    assert.deepInclude(yield* resolve(grandchild), { foreign: false, orphaned: false });
     yield* remove(owner);
     for (const id of [child, restricted, grandchild]) assert.isUndefined(yield* access(id));
     const orphan = yield* resolve(grandchild);
+    assert.deepInclude(orphan, { foreign: true, orphaned: true });
     assert.deepEqual(orphan.grants, []);
     assert.equal(orphan.runtimeMode, "auto-accept-edits");
     const late = ThreadId.make("late");
@@ -429,116 +432,267 @@ it.effect("a parent's ended access or deletion takes nothing from its children",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("lets full-access threads create without a grant only while the budget says so", () =>
+it.effect("in Auto a thread has all of its own sandbox, and no machine or other sandbox", () =>
   Effect.gen(function* () {
-    const { access, create, remove, resolve, store } = yield* family;
-    const adapterId = ComputeAdapterId.make("sbx:here");
-    yield* store.adapters.insert({
-      adapterId,
-      environmentId,
-      linkId: null,
-      provider: "sbx",
-      instanceId: ComputeProviderInstanceId.make("sbx"),
-      revision: 1,
-      name: "Docker",
-      enabled: true,
-      capabilities: ["create"],
-    });
-    const one = { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 };
-    const budget: ComputeBudget = {
-      policy: {
-        revision: 1,
-        capMicros: 0,
-        startsAtMs: 0,
-        endsAtMs: 400_000,
-        maxTtlSeconds: 60,
-        quota: one,
-        rates: [{ adapterId, product: "small", hourlyMicros: 0 }],
+    const { create, resolve, store } = yield* family;
+    const auto = ThreadId.make("auto");
+    const below = ThreadId.make("below");
+    yield* create(auto, null, true, { runtimeMode: "auto" });
+    const sandbox = {
+      ...grant,
+      grantId: ComputeGrantId.make("sandbox"),
+      threadId: auto,
+      scope: {
+        kind: "sandbox" as const,
+        target: ref(target),
+        roots,
+        operations: ["bind", "exec", "service"] as const,
       },
-      reservedMicros: 0,
-      committedMicros: 0,
     };
-    yield* store.budget.insert(budget);
-    const launched = ThreadId.make("launched");
-    const helper = ThreadId.make("helper");
-    const limited = ThreadId.make("limited");
-    const linked = ThreadId.make("linked");
-    const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
-    yield* create(launched, null, true, byAgent);
-    yield* create(limited, null, false);
-    yield* create(linked, null, true, {
-      linkOrigin: { sessionId: AuthSessionId.make("link"), label: "Other", access: "full-access" },
-    });
-    const scopes = (id: ThreadId) =>
-      resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
-    const setTo = Effect.fnUntraced(function* (createWithoutAsking: ComputeAdapterId[]) {
-      const { version } = (yield* store.budget.get(1))!;
-      const policy = { ...budget.policy, createWithoutAsking };
-      assert.isTrue(yield* store.budget.replace({ ...budget, policy }, version));
-    });
-    assert.deepEqual(yield* scopes(launched), []);
-    assert.isUndefined(yield* access(launched));
-
-    yield* setTo([adapterId]);
-    const allowed = { kind: "create" as const, adapterId, products: ["small"] };
-    assert.deepEqual(yield* scopes(launched), [allowed]);
-    assert.equal(yield* access(launched), "offered");
-    for (const id of [limited, linked]) {
-      assert.deepEqual(yield* scopes(id), []);
-      assert.isUndefined(yield* access(id));
-    }
-    // What its refusal tells the agent: a person can still give such a thread access.
+    yield* store.grants.insert(sandbox);
+    yield* store.grants.insert({ ...grant, grantId: ComputeGrantId.make("raw"), threadId: auto });
     yield* store.grants.insert({
-      ...grant,
-      threadId: linked,
-      grantId: ComputeGrantId.make("given to linked"),
-      scope: allowed,
+      ...sandbox,
+      grantId: ComputeGrantId.make("another"),
+      threadId: owner,
+      issuer: "setting",
     });
-    assert.deepEqual(yield* scopes(linked), [allowed]);
-    assert.equal(yield* access(linked), "open");
-    // A fork is a thread of its own, also once its source is gone. A side chat is not.
-    const lineage = {
-      rootThreadId: launched,
-      parentThreadId: launched,
-      relationshipToParent: "fork" as const,
+    const parent = yield* resolve(auto);
+    assert.deepEqual(parent.grants, [sandbox]);
+    // A child that asks for more stays in the same mode.
+    yield* store.delegations.insert(delegation(parent, yield* create(below, auto), 1_000));
+    const { grants, runtimeMode } = yield* resolve(below);
+    assert.deepEqual({ grants, runtimeMode }, { grants: [sandbox], runtimeMode: "auto" });
+    // One that joined another's sandbox in Full access goes on there once it is in Auto.
+    const joined = ThreadId.make("joined");
+    yield* create(joined, null, true, { runtimeMode: "auto" });
+    assert.deepEqual((yield* resolve(joined)).grants, []);
+    const binding = {
+      threadId: joined,
+      revision: 1,
+      state: "bound" as const,
+      target: ref(target),
+      provider: "sbx" as const,
+      environmentId,
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: ["/work-joined"],
+      policyRevision: 1,
+      snapshotDigest: null,
+      skillDigest: null,
     };
-    const fork = ThreadId.make("fork");
-    const side = ThreadId.make("side");
-    const source = ThreadId.make("source");
-    yield* create(source, null, true, byAgent);
-    yield* setTo([]);
-    yield* create(fork, source, true, { lineage: { ...lineage, parentThreadId: source } });
-    yield* create(side, launched, true, { lineage: { ...lineage, sideChat: true } });
-    yield* setTo([adapterId]);
-    assert.deepEqual(yield* scopes(fork), [allowed]);
-    assert.deepEqual(yield* scopes(side), []);
-    yield* remove(source);
-    assert.deepEqual(yield* scopes(fork), [allowed]);
-    // The owner's children were recorded before this, without it. A new child inherits it.
-    assert.deepEqual(yield* scopes(child), [grant.scope]);
-    const parent = yield* resolve(launched);
-    yield* store.delegations.insert(delegation(parent, yield* create(helper, launched), 1_000));
-    assert.deepEqual(yield* scopes(helper), [allowed]);
-
-    yield* store.grants.insert({
-      ...grant,
-      grantId: ComputeGrantId.make("created"),
-      threadId: launched,
-      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
-    });
-    assert.equal(yield* access(launched), "open");
-    assert.equal(yield* access(owner), "granted");
-
-    yield* setTo([]);
-    assert.deepEqual(yield* scopes(helper), []);
+    yield* store.bindings.insert({ threadId: joined, revision: 1, binding });
     assert.deepEqual(
-      (yield* scopes(launched)).map(({ kind }) => kind),
-      ["sandbox"],
+      (yield* resolve(joined)).grants.map(({ scope }) => scope),
+      [{ ...sandbox.scope, roots: ["/work-joined"] }],
     );
-    yield* setTo([adapterId]);
-    yield* TestClock.setTime(400_000);
-    assert.deepEqual(yield* scopes(helper), []);
+    const beside = ThreadId.make("beside");
+    yield* create(beside, joined, true, { runtimeMode: "auto" });
+    assert.deepEqual((yield* resolve(beside)).grants, (yield* resolve(joined)).grants);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("below Full access a child with a sandbox of its own can't use its parent's", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store, threads } = yield* family;
+    const here = ref(target);
+    const [own, second] = ["own", "second"].map((id) =>
+      ref(rawTarget(environmentId, id, "Peer")),
+    ) as [typeof here, typeof here];
+    const right = (threadId: ThreadId, name: string, of: typeof here): ComputeGrant => ({
+      ...grant,
+      grantId: ComputeGrantId.make(`${threadId}:${name}`),
+      threadId,
+      scope: { kind: "sandbox", target: of, roots, operations: ["bind", "exec", "read", "write"] },
+    });
+    const bind = (threadId: ThreadId, of: typeof here) =>
+      store.bindings.insert({
+        threadId,
+        revision: 1,
+        binding: {
+          threadId,
+          revision: 1,
+          state: "bound",
+          target: of,
+          provider: "sbx",
+          environmentId,
+          workspaceId: ComputeWorkspaceId.make(`workspace:${of.targetId}`),
+          roots,
+          policyRevision: 1,
+          snapshotDigest: null,
+          skillDigest: null,
+        },
+      });
+    const parent = ThreadId.make("parent");
+    yield* create(parent, null);
+    yield* store.grants.insert(right(parent, "sandbox", here));
+    yield* bind(parent, here);
+    const usable = Effect.fnUntraced(function* (id: ThreadId, of: typeof here) {
+      const authority = yield* resolve(id);
+      const operations = [
+        { kind: "exec", cwd: "/work", command: "true" },
+        { kind: "read", path: "/work/a", encoding: "utf8", offset: 0, limit: 1 },
+        { kind: "write", path: "/work/a", content: "", expectedDigest: null },
+      ] as unknown as ComputeOperation[];
+      const allowed = yield* Effect.forEach(operations, (operation) =>
+        authorizeOperation(authority, of, operation).pipe(
+          Effect.as([operation.kind]),
+          Effect.orElseSucceed(() => []),
+        ),
+      );
+      return allowed.flat();
+    });
+    const apart = { type: "worktree", baseRef: "main" } as const;
+    const everything = ["exec", "read", "write"];
+    for (const [runtimeMode, inOwn] of [
+      ["auto", everything],
+      ["auto-accept-edits", ["read", "write"]],
+    ] as const) {
+      const id = ThreadId.make(`apart:${runtimeMode}`);
+      yield* create(id, parent, true, { runtimeMode }, apart);
+      assert.deepEqual(yield* usable(id, here), []);
+      yield* store.grants.insert(right(id, "own", own));
+      yield* store.grants.insert(right(id, "second", second));
+      yield* bind(id, own);
+      assert.deepEqual(yield* usable(id, here), []);
+      assert.deepEqual(yield* usable(id, own), inOwn);
+      // It may move on to another one it made itself.
+      assert.deepEqual(yield* usable(id, second), inOwn);
+    }
+    const beside = ThreadId.make("beside");
+    yield* create(beside, parent, true, { runtimeMode: "auto" });
+    assert.deepEqual(yield* usable(beside, here), everything);
+    // One that was put apart in Full access stops at its own sandbox once it is in Auto.
+    const switched = ThreadId.make("switched");
+    yield* create(switched, parent, true, {}, apart);
+    assert.deepEqual(yield* usable(switched, here), everything);
+    yield* bind(switched, own);
+    const modeLimit = { runtimeMode: "auto", interactionMode: "default" } as const;
+    const actor = { kind: "thread", threadId: switched, modeLimit } as const;
+    const { grants } = yield* effectiveAuthority(store, threads, actor, switched);
+    assert.deepEqual(grants, []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "lets threads in Auto and above create without a grant only while the budget says so",
+  () =>
+    Effect.gen(function* () {
+      const { access, create, remove, resolve, store } = yield* family;
+      const adapterId = ComputeAdapterId.make("sbx:here");
+      yield* store.adapters.insert({
+        adapterId,
+        environmentId,
+        linkId: null,
+        provider: "sbx",
+        instanceId: ComputeProviderInstanceId.make("sbx"),
+        revision: 1,
+        name: "Docker",
+        enabled: true,
+        capabilities: ["create"],
+      });
+      const one = { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 };
+      const budget: ComputeBudget = {
+        policy: {
+          revision: 1,
+          capMicros: 0,
+          startsAtMs: 0,
+          endsAtMs: 400_000,
+          maxTtlSeconds: 60,
+          quota: one,
+          rates: [{ adapterId, product: "small", hourlyMicros: 0 }],
+        },
+        reservedMicros: 0,
+        committedMicros: 0,
+      };
+      yield* store.budget.insert(budget);
+      const launched = ThreadId.make("launched");
+      const helper = ThreadId.make("helper");
+      const limited = ThreadId.make("limited");
+      const auto = ThreadId.make("auto");
+      const linked = ThreadId.make("linked");
+      const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
+      yield* create(launched, null, true, byAgent);
+      yield* create(limited, null, false);
+      yield* create(auto, null, true, { runtimeMode: "auto" });
+      yield* create(linked, null, true, {
+        linkOrigin: {
+          sessionId: AuthSessionId.make("link"),
+          label: "Other",
+          access: "full-access",
+        },
+      });
+      const scopes = (id: ThreadId) =>
+        resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
+      const setTo = Effect.fnUntraced(function* (createWithoutAsking: ComputeAdapterId[]) {
+        const { version } = (yield* store.budget.get(1))!;
+        const policy = { ...budget.policy, createWithoutAsking };
+        assert.isTrue(yield* store.budget.replace({ ...budget, policy }, version));
+      });
+      assert.deepEqual(yield* scopes(launched), []);
+      assert.isUndefined(yield* access(launched));
+
+      yield* setTo([adapterId]);
+      const allowed = { kind: "create" as const, adapterId, products: ["small"] };
+      assert.deepEqual(yield* scopes(launched), [allowed]);
+      assert.equal(yield* access(launched), "offered");
+      assert.deepEqual(yield* scopes(auto), [allowed]);
+      assert.equal(yield* access(auto), "offered");
+      for (const id of [limited, linked]) {
+        assert.deepEqual(yield* scopes(id), []);
+        assert.isUndefined(yield* access(id));
+      }
+      // What its refusal tells the agent: a person can still give such a thread access.
+      yield* store.grants.insert({
+        ...grant,
+        threadId: linked,
+        grantId: ComputeGrantId.make("given to linked"),
+        scope: allowed,
+      });
+      assert.deepEqual(yield* scopes(linked), [allowed]);
+      assert.equal(yield* access(linked), "open");
+      // A fork is a thread of its own, also once its source is gone. A side chat is not.
+      const lineage = {
+        rootThreadId: launched,
+        parentThreadId: launched,
+        relationshipToParent: "fork" as const,
+      };
+      const fork = ThreadId.make("fork");
+      const side = ThreadId.make("side");
+      const source = ThreadId.make("source");
+      yield* create(source, null, true, byAgent);
+      yield* setTo([]);
+      yield* create(fork, source, true, { lineage: { ...lineage, parentThreadId: source } });
+      yield* create(side, launched, true, { lineage: { ...lineage, sideChat: true } });
+      yield* setTo([adapterId]);
+      assert.deepEqual(yield* scopes(fork), [allowed]);
+      assert.deepEqual(yield* scopes(side), []);
+      yield* remove(source);
+      assert.deepEqual(yield* scopes(fork), [allowed]);
+      // The owner's children were recorded before this, without it. A new child inherits it.
+      assert.deepEqual(yield* scopes(child), [grant.scope]);
+      const parent = yield* resolve(launched);
+      yield* store.delegations.insert(delegation(parent, yield* create(helper, launched), 1_000));
+      assert.deepEqual(yield* scopes(helper), [allowed]);
+
+      yield* store.grants.insert({
+        ...grant,
+        grantId: ComputeGrantId.make("created"),
+        threadId: launched,
+        scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+      });
+      assert.equal(yield* access(launched), "open");
+      assert.equal(yield* access(owner), "granted");
+
+      yield* setTo([]);
+      assert.deepEqual(yield* scopes(helper), []);
+      assert.deepEqual(
+        (yield* scopes(launched)).map(({ kind }) => kind),
+        ["sandbox"],
+      );
+      yield* setTo([adapterId]);
+      yield* TestClock.setTime(400_000);
+      assert.deepEqual(yield* scopes(helper), []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("lets any top-level thread of this server hold a machine, and no other thread", () =>
@@ -652,7 +806,8 @@ it.effect(
       }
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
-      assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
+      for (const name of ["delegate_task", "orchestrator_capabilities"])
+        assert.isTrue(permitted("bound", "tools/call", name));
       assert.isFalse(names.has("compute_grant"));
     }),
 );
@@ -690,6 +845,10 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
   assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
   assert.notInclude(refusalText("compute_exec", barred, { ...plan, own: false }), "The user can");
+  // Full access brings a machine back, but no right that Auto has as well.
+  const auto = { ...plan, runtimeMode: "auto", interactionMode: "default" } as const;
+  assert.match(refusalText("compute_exec", barred, { ...auto, elsewhere: true }), /Full access/);
+  assert.notInclude(refusalText("compute_exec", barred, auto), "Full access");
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);

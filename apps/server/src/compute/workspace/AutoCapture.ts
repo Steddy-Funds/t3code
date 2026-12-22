@@ -1,4 +1,9 @@
-import type { ComputeBinding, ComputeTargetRef, ThreadId } from "@t3tools/contracts";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeTargetRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -13,6 +18,14 @@ type Capture = ComputeService["Service"]["capture"];
 /** No save may take longer, unless a person asked for it. */
 export const longestSave = 10 * 60_000;
 const lastMinutes = 5 * 60_000;
+/** T3's saves at a turn's end and when a person stops a sandbox, who see what was left out. */
+export const ASKED = /^(turn|stop|stop-again):/;
+export const RECLAIM = "reclaim:";
+export const UNATTENDED = "unattended:";
+/** A list of files from any other save can go unseen, so it counts only once it was there this long. */
+const toldAfter = 60 * 60_000;
+export const isTold = (untold: ComputeBindingStatus["untold"], nowMs: number) =>
+  untold === undefined || nowMs - untold.sinceMs >= toldAfter;
 
 /**
  * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. `partly`
@@ -117,7 +130,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         if (starts) early.add(first);
         running.add(threadId);
         // Not awaited: a sandbox that hangs must not use up another one's last minutes.
-        yield* captureQuietly(capture, binding, `unattended:${now}`).pipe(
+        yield* captureQuietly(capture, binding, `${UNATTENDED}${now}`).pipe(
           Effect.tap((result) => Effect.sync(() => result === "later" || saved.add(threadId))),
           Effect.ensuring(Effect.sync(() => running.delete(threadId))),
           Effect.forkChild,

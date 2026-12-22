@@ -30,6 +30,7 @@ import {
   readBinding,
   replay,
   required,
+  publicStatus,
   sameTarget,
   ownGrants,
   sandboxScope,
@@ -43,8 +44,10 @@ import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 import {
   checkBound,
+  hidesFrom,
   isGone,
   isTaken,
   matchesWorkspace,
@@ -85,13 +88,14 @@ const lastingProblem = 15 * 60_000;
 /** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
 export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   store: Store,
-  { binding, savedAtMs }: ComputeBindingStatus,
+  { binding, savedAtMs, untold }: ComputeBindingStatus,
 ) {
   if (!binding?.snapshotDigest) return null;
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
   // After a move or a new start, what the snapshot lacks is not in the sandbox either.
-  const leftOut = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
+  const last = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
+  const leftOut = untold?.leftOut ?? last;
   if (atMs === undefined) return null;
   return { atMs, partly: Boolean(snapshot?.refsLeft || leftOut), ...(leftOut && { leftOut }) };
 });
@@ -131,10 +135,9 @@ const agentFilesNews = Effect.fn("ComputeController.agentFilesNews")(function* (
     );
   });
   const now = yield* files(binding?.snapshotDigest);
-  if (!now.length) return {};
+  if (!now.length) return [];
   const known = yield* files((yield* store.runs.latest(threadId))?.value.snapshotDigest);
-  const added = now.filter((path) => !known.includes(path));
-  return added.length ? { agentFilesLeft: added } : {};
+  return now.filter((path) => !known.includes(path));
 });
 
 /** What the thread's agent has to do something about, or its next work may be lost. */
@@ -229,7 +232,7 @@ export function bindings(
     // parent is gone. The answer must not depend on compute rights the thread never had.
     if (!status.binding && !holds.length) {
       if (actor.kind === "client") yield* ports.verifyClient(actor);
-      return status;
+      return publicStatus(status);
     }
     yield* policy.resolve(actor, threadId);
     const place = status.binding?.target;
@@ -238,8 +241,9 @@ export function bindings(
     const connection = place && connectionOf(target, place, now);
     const ended =
       place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
-    const saved = yield* lastSave(store, status);
-    // T3 stops a sandbox only once everything in it is saved.
+    // The last save can still have such a file, so it isn't lost with the sandbox.
+    const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);
+    // T3 stops a sandbox only once everything in it is saved, but for files it said it can't save.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
     const changedSinceSave =
       place !== undefined &&
@@ -250,7 +254,9 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
-    const { continued: _, saveProblem, ...current } = status;
+    const { continued: _, saveProblem, ...current } = publicStatus(status);
+    const hide = yield* hidesFrom(ports, actor, threadId);
+    const news = yield* continuedNews(store, status);
     const lasts =
       saveProblem &&
       (saveProblem.reason !== "other" ||
@@ -258,11 +264,11 @@ export function bindings(
     return {
       ...current,
       ...(lasts && { saveProblem }),
-      ...(yield* continuedNews(store, status)),
+      ...(news.continued && { continued: hide.leftOut(news.continued) }),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
-      ...(saved?.leftOut && { leftOut: saved.leftOut }),
+      ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
@@ -281,6 +287,18 @@ export function bindings(
     const { grants } = yield* authority(actor, input);
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     return ownGrants(grants, binding?.target).map((g) => g.scope);
+  }, publicResult);
+
+  const usableValues = Effect.fnUntraced(function* ({ threadId, foreign }: ComputeAuthority) {
+    if (foreign) return [];
+    const values = yield* ports.workspaces.savedValues(threadId);
+    return values.flatMap(({ name, enabled }) => (enabled ? [name] : []));
+  });
+  const savedValues = Effect.fn("ComputeService.savedValues")(function* (
+    actor: ComputeActor,
+    input: ComputeThreadInput,
+  ) {
+    return yield* usableValues(yield* authority(actor, input));
   }, publicResult);
 
   const session = Effect.fn("ComputeService.session")(function* (
@@ -312,11 +330,17 @@ export function bindings(
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
+    const names = yield* usableValues(live);
+    const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
+    const news = yield* continuedNews(store, status);
+    const agentFiles = yield* agentFilesNews(store, status);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
+      ...(sandbox?.docker && { docker: true as const }),
       ...(host && { hostName: host.name }),
+      ...(names.length && { savedValues: names }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(inherited &&
         inherited.entries.length && {
@@ -325,9 +349,9 @@ export function bindings(
             : ("run" as const),
         }),
       ...(endedJobs.length && { endedJobs }),
-      ...(yield* continuedNews(store, status)),
-      ...(yield* saveNews(store, status)),
-      ...(yield* agentFilesNews(store, status)),
+      ...(news.continued && { continued: hide.leftOut(news.continued) }),
+      ...hide.leftOut(yield* saveNews(store, status)),
+      ...(agentFiles.length && { agentFilesLeft: agentFiles.map((path) => hide.text(path)) }),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,
@@ -460,7 +484,7 @@ export function bindings(
       yield* store.operations.insert({
         ...receipt,
         target,
-        binding: replace || over ? status : pending,
+        binding: replace || over ? publicStatus(status) : pending,
         ...(actor.kind === "thread" && prior === null ? { ownMove: true } : {}),
       }),
     );
@@ -501,6 +525,7 @@ export function bindings(
     const before = planned ? status : after;
     const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
+    const left = before?.binding && (yield* store.targets.get(before.binding.target.targetId));
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
     const continued = before && {
       ...from,
@@ -508,6 +533,7 @@ export function bindings(
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
+      ...(left?.value.docker && { docker: left.value.docker }),
       ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
     };
     const result: ComputeBindingStatus = {
@@ -627,6 +653,7 @@ export function bindings(
     binding,
     authority,
     authorized,
+    savedValues,
     session,
     returned,
     attach,

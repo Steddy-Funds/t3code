@@ -28,6 +28,7 @@ import {
 import { hasEnded } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
 import { channel, liveTarget, type ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 
 export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function* (
   ports: ControllerPorts,
@@ -96,10 +97,19 @@ export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
 /** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
 export const isGone = Effect.fn("ComputeController.isGone")(function* (
   store: ControllerPorts["store"],
-  { target }: ComputeBinding,
+  { target }: Pick<ComputeBinding, "target">,
 ) {
   const row = yield* store.targets.get(target.targetId);
   return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
+});
+
+/** Hides the project's saved values from an agent. A person sees everything as it is. */
+export const hidesFrom = Effect.fn("ComputeController.hidesFrom")(function* (
+  { workspaces }: Pick<ControllerPorts, "workspaces">,
+  actor: ComputeActor,
+  threadId: ThreadId,
+) {
+  return hideSavedValues(actor.kind === "thread" ? yield* workspaces.savedValues(threadId) : []);
 });
 
 export const workspaceId = () => ComputeWorkspaceId.make(operationId());

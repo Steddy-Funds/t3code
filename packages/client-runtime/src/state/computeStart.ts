@@ -1,17 +1,24 @@
-import type {
-  ComputeBindingStatus,
-  ComputeInventory,
-  ComputeLeftOut,
-  ComputeResources,
-  ComputeSandboxes,
-  ComputeSandboxStart,
-  ComputeStartPlace,
-  ComputeStartProblem,
-  ComputeThreadStart,
-  RuntimeMode,
-  WorktreeSetupSnapshot,
-  WorktreeSetupStageId,
+import {
+  type ComputeAdapter,
+  type ComputeBindingStatus,
+  type ComputeInventory,
+  type ComputeLeftOut,
+  type ComputeResources,
+  type ComputeSandboxes,
+  type ComputeSandboxStart,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
+  type ComputeThreadStart,
+  holdsSandboxSize,
+  type NewThreadPlace,
+  type OrchestrationV2ThreadShell,
+  type RuntimeMode,
+  SANDBOX_SIZES,
+  type ServerSettings,
+  type WorktreeSetupSnapshot,
+  type WorktreeSetupStageId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
@@ -113,6 +120,8 @@ export function computePlaceReason(
       return resolve(msg("Only a repository’s top folder"));
     case "emptying":
       return resolve(msg("The provider is being emptied"));
+    case "host_version":
+      return resolve(msg("The sandbox’s machine needs a newer T3 Code"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -123,6 +132,42 @@ export function computePlaceReason(
       return resolve(msg("Not available for this thread"));
   }
 }
+
+/** Beside the sandbox among the places of a new thread: why it can't have one, or the default. */
+export function computePlaceNote(
+  { default: place, setBy, problem }: ComputeThreadStart,
+  runtimeMode: RuntimeMode,
+  resolve: M,
+) {
+  if (problem) return computePlaceReason(problem, runtimeMode, resolve);
+  const sandbox = place === "sandbox";
+  switch (setBy) {
+    case "project":
+      return resolve(
+        sandbox ? msg("Default for this project") : msg("This project starts on the machine"),
+      );
+    case "projects":
+      return resolve(
+        sandbox ? msg("Default for all projects") : msg("All projects start on the machine"),
+      );
+    default:
+      return resolve(
+        sandbox ? msg("Default on this server") : msg("This server starts threads on the machine"),
+      );
+  }
+}
+
+export const NEW_THREAD_PLACE_TITLE = msg("Start new threads");
+export const NEW_THREAD_PLACE_NOTE = msg(
+  "Sandboxes need Create without asking in Settings → Compute. You can pick another place for each thread in the message box.",
+);
+export const newThreadPlaceChoices = (
+  resolve: M,
+): ReadonlyArray<{ readonly value: NewThreadPlace; readonly title: string }> => [
+  { value: "server", title: resolve(msg("Server default")) },
+  { value: "sandbox", title: resolve(msg("In a sandbox")) },
+  { value: "machine", title: resolve(msg("On the machine")) },
+];
 
 /** Said before sending, where a sandbox is the default and this thread can't have one. */
 export const computePlaceBlockedLabel = (
@@ -258,6 +303,24 @@ export function sandboxStartCopy(
                 ),
       });
     }
+    case "size":
+      return copy(resolve(msg("This project’s sandbox size doesn’t fit")), {
+        fix: "limits",
+        line: resolve(
+          msg(
+            "It is larger than the limits or any provider allow. Choose a smaller size in the project’s settings, or raise the limits.",
+          ),
+        ),
+      });
+    case "no_docker":
+      return copy(resolve(msg("No provider here can run Docker in a sandbox")), {
+        fix: "settings",
+        line: resolve(
+          msg(
+            "Turn off Docker in sandboxes in the project’s settings, or update T3 Code on the machine that runs the sandboxes.",
+          ),
+        ),
+      });
     case "spending_cap": {
       const { spend, limitsEndAtMs } = problem;
       return copy(resolve(msg("Spending limit reached")), {
@@ -469,8 +532,6 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
-const DEFAULT_SANDBOX = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
-
 /** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
 export const computeSandboxesLeft = (
   limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
@@ -480,8 +541,59 @@ export const computeSandboxesLeft = (
     0,
     Math.floor(
       Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / DEFAULT_SANDBOX.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / DEFAULT_SANDBOX.memoryBytes,
+        (limit.cpuMillicores - inUse.cpuMillicores) / SANDBOX_SIZES.standard.cpuMillicores,
+        (limit.memoryBytes - inUse.memoryBytes) / SANDBOX_SIZES.standard.memoryBytes,
       ),
     ),
   );
+
+/** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
+
+/** What a thread's new sandbox has to hold, as the server reads it from the project. */
+export function sandboxWanted(
+  settings: ServerSettings | null | undefined,
+  thread: Pick<OrchestrationV2ThreadShell, "projectId" | "lineage"> | null,
+) {
+  return {
+    size: settings
+      ? resolveProjectSettings(settings, thread?.projectId ?? null).settings.sandboxSize
+      : "standard",
+    isTask: thread?.lineage.relationshipToParent === "subagent",
+  } as const;
+}
+
+/** A new sandbox at one provider, which T3 makes without a grant. */
+export interface NewSandbox {
+  readonly key: string;
+  readonly adapter: ComputeAdapter;
+  readonly hourlyMicros: number;
+  /** Absent where only the server knows. */
+  readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
+}
+
+/** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
+export const newSandboxes = (
+  { adapters, budget, sizes }: ComputeInventory,
+  { size, isTask }: ReturnType<typeof sandboxWanted>,
+): readonly NewSandbox[] =>
+  (budget?.policy.createWithoutAsking ?? [])
+    .flatMap((adapterId): NewSandbox[] => {
+      const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
+      const products = (budget?.policy.rates ?? [])
+        .filter((rate) => rate.adapterId === adapterId)
+        .map(({ product, hourlyMicros }) => ({
+          hourlyMicros,
+          fixed: sizes?.find((one) => one.adapterId === adapterId && one.product === product),
+        }))
+        .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+      const taken =
+        products.find(({ fixed }) => !fixed || holdsSandboxSize(fixed, size)) ?? products[0];
+      if (!adapter || !takesNew(adapter) || !taken) return [];
+      const { hourlyMicros, fixed } = taken;
+      const asked = isTask && size === "standard" ? undefined : SANDBOX_SIZES[size];
+      const gets = sizes && (fixed ?? asked);
+      return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
+    })
+    .sort((a, b) => a.hourlyMicros - b.hourlyMicros);

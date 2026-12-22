@@ -122,6 +122,8 @@ export const ComputeWorkerCommand = Schema.Union([
     jobId: ComputeJobId,
     expiresAtMs: PositiveInt,
     resources: Schema.NullOr(ComputeResourceRequest),
+    /** The saved values that `operation` names. Nothing keeps or logs them. */
+    environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
   Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
   Schema.Struct({

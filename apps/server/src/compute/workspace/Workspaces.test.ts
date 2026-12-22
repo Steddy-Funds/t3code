@@ -755,7 +755,9 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
       const ended = { snapshotDigest: saved.digest, endedAtMs, outcome: "succeeded" as const };
       yield* store.runs.insert(runOf(threadId, ended));
       yield* clean(endedAtMs + 1);
-      const sizes = yield* Effect.promise(() => Promise.all([full, added].map(blobs.size)));
+      const sizes = yield* Effect.forEach([full, added], (id) =>
+        Effect.promise(() => blobs.size(id)),
+      );
       const both = sizes.reduce<number>((sum, size) => sum + (size ?? Infinity), 0);
       assert.isAbove((yield* workspaces.keptBytes(saved)) ?? 0, both);
       const binding = bindingOf(threadId, { snapshotDigest: saved.digest });

@@ -519,7 +519,13 @@ function SavedLine({
         ) : (
           <SharedTooltipTrigger
             label={<LastSaved threadRef={threadRef} digest={binding.snapshotDigest} />}
-            render={<span className="min-w-0 truncate" />}
+            render={
+              <button
+                type="button"
+                className="min-w-0 truncate hover:underline"
+                onClick={() => onShow("saved")}
+              />
+            }
           >
             {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
           </SharedTooltipTrigger>

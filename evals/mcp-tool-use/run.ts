@@ -2653,6 +2653,7 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_merge",
   "ci_rerun",
   "bring_child_work",
+  "bring_offload_work",
 ]);
 
 const recordRepositoryChange = (

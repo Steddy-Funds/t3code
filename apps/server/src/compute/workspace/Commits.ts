@@ -29,6 +29,7 @@ import {
   gitText,
   objectSizes,
   packObjects,
+  withDate,
   type GitOptions,
 } from "./Git.ts";
 import { readAuthor } from "./Import.ts";
@@ -195,7 +196,16 @@ export interface CommitImport {
     readonly cut?: boolean;
     /** Uncommitted changes to bring as one more commit. */
     readonly changes: readonly ComputeSnapshotEntry[];
+    /** The changes it began with that are gone, and the commit they were beside. */
+    readonly gone?: { readonly since: string | null; readonly paths: readonly string[] };
   };
+}
+
+/** Uncommitted files of the one who started this work. No commit can say what became of them. */
+export interface UndoneChanges {
+  readonly deleted: readonly string[];
+  /** Back at what is committed. */
+  readonly restored: readonly string[];
 }
 
 export async function branchTip(options: GitOptions, branch: string) {
@@ -214,9 +224,9 @@ const isCheckedOut = async (options: GitOptions, branch: string) =>
     await gitLine(["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`], options),
   );
 
-/** Without the changes a child found at its start and left as they were. */
+/** Without the changes a child found at its start and left as they were, and which of those are gone. */
 function ownChanges(
-  entries: readonly ComputeSnapshotEntry[],
+  { entries, leftOut }: ComputeSnapshotManifest,
   inherited: readonly ComputeSnapshotEntry[],
 ) {
   // One path can have a staged state and another one in the worktree.
@@ -227,25 +237,50 @@ function ownChanges(
     return byPath;
   };
   const [now, before] = [states(entries), states(inherited)];
-  return entries.filter(({ path }) => now.get(path) !== before.get(path));
+  const left = new Set(leftOut?.files.map(({ path }) => path));
+  return {
+    changes: entries.filter(({ path }) => now.get(path) !== before.get(path)),
+    gone: [...before.keys()].filter((path) => !now.has(path) && !left.has(path)),
+  };
+}
+
+async function undoneChanges(
+  { since, paths }: NonNullable<CommitImport["received"]["gone"]>,
+  head: string,
+  options: GitOptions,
+): Promise<UndoneChanges | null> {
+  if (!paths.length) return null;
+  const between = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
+  const allow = [1, 128];
+  const committed = new Set(
+    since ? await gitRecords([...between, since, head], { ...options, allow }) : [],
+  );
+  const undone = paths.filter((path) => !committed.has(path));
+  if (!undone.length) return null;
+  const there = await headEntries(head, options);
+  return {
+    deleted: undone.filter((path) => !there.has(path)),
+    restored: undone.filter((path) => there.has(path)),
+  };
 }
 
 /** What a snapshot says of the commits. Its packs also hold the ones before the start. */
 export async function savedCommits(
-  { bases, entries }: ComputeSnapshotManifest,
+  snapshot: ComputeSnapshotManifest,
   blobs: Blobs,
-  inherited: readonly ComputeSnapshotEntry[] = [],
+  inherited?: ComputeSnapshotManifest,
 ) {
-  const [saved, ...others] = bases;
+  const [saved, ...others] = snapshot.bases;
   if (!saved || others.length) throw failure("unsupported_surface", "roots");
   const base = readBase(await blobs.read(saved.treeDigest));
   const { commit: head, shallow } = base;
-  const changes = ownChanges(entries, inherited);
+  const { changes, gone: paths } = ownChanges(snapshot, inherited?.entries ?? []);
+  const gone = { since: inherited?.bases[0]?.commit ?? null, paths };
   const uncommitted = new Set(changes.map(({ path }) => path)).size;
   const cut = shallow.length > 0;
   const packs = packsOf(base).map(({ digest }) => digest);
   const found = { head, uncommitted, ahead: 0, packs, cut };
-  return { kind: "commits" as const, ...found, changes };
+  return { kind: "commits" as const, ...found, changes, gone };
 }
 
 /** Commits what a snapshot has beside `head`, staged or not. */
@@ -265,7 +300,8 @@ async function commitChanges(
   const who = ["-c", `user.name=${name}`, "-c", `user.email=${email}`];
   const message = "Uncommitted changes";
   const commit = ["commit-tree", tree, "-p", head, "-m", message];
-  return (await gitLine([...who, ...commit], repository)) ?? head;
+  const date = await gitLine(["log", "-1", "--format=@%ct +0000", head], repository);
+  return (await gitLine([...who, ...commit], withDate(repository, date ?? ""))) ?? head;
 }
 
 /** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
@@ -281,6 +317,9 @@ export async function receiveCommits(
   await blobs.verify(pack);
   const input = NodeFS.createReadStream(blobs.path(pack));
   await git(["index-pack", "--stdin"], { ...options, input });
+  // What the commits build on may have gone since, with an earlier sandbox.
+  if (!(await git(["rev-list", "--quiet", head, "--not", "HEAD"], { ...options, allow: [1, 128] })))
+    throw failure("not_found", "expired");
   if (await descends("HEAD", head, options)) return null;
   for (let at = 1; at < 100; at++) {
     const name = at === 1 ? branch : `${branch}-${at}`;
@@ -306,9 +345,9 @@ export async function receiveCommits(
 export async function importCommits(
   input: CommitImport,
   blobs: Blobs,
-): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
+): Promise<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }> {
   const { cwd, scratch, start, branch, tip, apply, packed, received, values = [] } = input;
-  const { uncommitted, ahead, packs, cut, changes } = received;
+  const { uncommitted, ahead, packs, cut, changes, gone } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -356,6 +395,8 @@ export async function importCommits(
   if (!(await descends(head, start, view)))
     return cut ? refuse("too_many") : refuse("history", start);
   if (tip && !(await descends(head, tip, view))) return refuse("diverged", tip);
+  const undone = gone && (await undoneChanges(gone, head, view));
+  if (undone) Object.assign(outcome, { undone });
   const sizes = await objectSizes(["--batch-all-objects"], sent);
   if (changes.length) {
     const before = head;
@@ -430,7 +471,7 @@ export async function importCommits(
         if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
       } else if (text.startsWith(lfsPointer)) {
         // The file behind a new pointer is only in the sandbox. A moved pointer's is not.
-        known ??= new Set([...(await headEntries(start, project)).values()].map((e) => e.object));
+        known ??= new Set([...(await headEntries(start, view)).values()].map((e) => e.object));
         if (!known.has(id)) report("lfs_pointer", file);
       }
     }
@@ -467,13 +508,17 @@ export async function importCommits(
     view,
     clean,
   );
+  // A withheld file that the thread itself committed is in neither store, and `--strict` asks for it.
+  const check = packed ? "--fsck-objects" : "--strict";
   const index = (options: GitOptions) =>
-    git(["index-pack", "--strict", "--stdin"], {
+    git(["index-pack", check, "--stdin"], {
       ...options,
       input: NodeFS.createReadStream(clean),
       allow: [1, 128],
     });
-  if (!(await index(await open("check", [objects])))) return refuse("invalid_object");
+  // Another sandbox gets the pack, and it checks that it has what these commits build on.
+  const beside = packed ? [NodePath.join(sent.cwd, "objects"), objects] : [objects];
+  if (!(await index(await open("check", beside)))) return refuse("invalid_object");
   if (packed) {
     const { digest } = await blobs.create((path) => NodeFSP.copyFile(clean, path));
     return { ...outcome, pack: digest };
@@ -491,6 +536,17 @@ export async function importCommits(
   );
   if (!moved) throw failure("busy", "workspace");
   return { ...outcome, applied: true };
+}
+
+/** What a branch can't bring, for whoever started the work. */
+export function undoneText({ deleted, restored }: UndoneChanges) {
+  const named = (paths: readonly string[]) =>
+    `${paths.slice(0, 20).join(", ")}${paths.length > 20 ? ` and ${paths.length - 20} more` : ""}`;
+  return [
+    ...(deleted.length ? [`Deleted or renamed: ${named(deleted)}.`] : []),
+    ...(restored.length ? [`Set back to what is committed: ${named(restored)}.`] : []),
+    "You have these files uncommitted, so no branch can bring that. Do the same here if you want it.",
+  ].join(" ");
 }
 
 /** What is wrong and what to change, for whoever made the commits. */

@@ -71,8 +71,6 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   );
   if (
     binding.snapshotDigest !== snapshotDigest ||
-    (yield* ports.store.workspaces.get(binding.workspaceId))?.value.snapshotDigest !==
-      manifest.digest ||
     fingerprint(manifest.bases.map((b) => b.root)) !== fingerprint(scope.roots)
   )
     return yield* failure("snapshot_mismatch", "workspace");
@@ -94,14 +92,16 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
 
 export function snapshots(ports: ControllerPorts) {
   const { store, policy } = ports;
-  // The worker keeps only its last capture's content, so a second one waits for the first download.
-  const locks = new Map<ThreadId, Semaphore.Semaphore>();
-  const capture = (actor: ComputeActor, input: ComputeCaptureInput) =>
-    Effect.suspend(() => {
-      const lock = locks.get(input.threadId) ?? Semaphore.makeUnsafe(1);
-      locks.set(input.threadId, lock);
-      return lock.withPermit(captureOnce(actor, input));
-    });
+  // The worker keeps only a workspace's last captured content, so a second capture, also one of a
+  // subagent there, waits for the first download.
+  const locks = new Map<ComputeWorkspaceId, Semaphore.Semaphore>();
+  const capture = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
+    const { binding } = (yield* readBinding(store, input.threadId)).status;
+    if (!binding) return yield* captureOnce(actor, input);
+    const lock = locks.get(binding.workspaceId) ?? Semaphore.makeUnsafe(1);
+    locks.set(binding.workspaceId, lock);
+    return yield* lock.withPermit(captureOnce(actor, input));
+  }, publicResult);
   const captureOnce = Effect.fn("ComputeService.capture")(function* (
     actor: ComputeActor,
     input: ComputeCaptureInput,
@@ -123,12 +123,25 @@ export function snapshots(ports: ControllerPorts) {
       ? (yield* store.snapshots.get(binding.snapshotDigest))?.value
       : undefined;
     // What a person approved for the last snapshot stays approved while it is exactly the same.
-    const exceptions = input.exceptions ?? (previous && captureExceptions(previous.entries));
+    const approved = previous?.entries ?? [];
+    let exceptions = input.exceptions ?? captureExceptions(approved);
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    const result = yield* ports.workspaces.capture(access, {
-      ...input,
-      ...(exceptions ? { exceptions } : {}),
-    });
+    const request = () =>
+      ports.workspaces.capture(access, { ...input, ...(exceptions ? { exceptions } : {}) });
+    let result = yield* request();
+    if ("paths" in result && !input.exceptions) {
+      // Some of them may be gone since. The digest shows whether the rest is unchanged.
+      const { digest, paths } = result;
+      const rest = captureExceptions(
+        approved.filter((entry) =>
+          paths.some(({ root, path }) => root === entry.root && path === entry.path),
+        ),
+      );
+      if (rest?.digest === digest) {
+        exceptions = rest;
+        result = yield* request();
+      }
+    }
     if ("paths" in result) {
       if (actor.kind !== "client") return yield* failure("approval_required", "workspace");
       return { kind: "approval", exceptions: result };

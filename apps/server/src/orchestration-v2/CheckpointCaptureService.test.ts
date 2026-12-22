@@ -29,7 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
-import { bindingOf, sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
+import { runOf, sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -1319,41 +1319,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         yield* Effect.forEach(events, (candidate) => projectionStore.apply(candidate));
         const compute = yield* ComputeStore.make;
         if (bound) yield* compute.bindings.insert(sandboxBinding(sideChatThreadId));
-        if (kind === "sandbox") {
-          const { target, workspaceId, provider } = bindingOf(sideChatThreadId);
-          yield* compute.runs.insert({
-            threadId: sideChatThreadId,
-            runId: sideChatRunId,
-            attemptId,
-            target,
-            bindingRevision: 1,
-            workspaceId,
-            workspaceRevision: 1,
-            checkpointId: null,
-            snapshotDigest: null,
-            instructionsDigest: null,
-            skills: null,
-            runtime: {
-              provider,
-              adapterVersion: "1",
-              driver,
-              instanceId: providerInstanceId,
-              harnessVersion: "1",
-            },
-            policy: {
-              revision: 1,
-              runtimeMode: "approval-required",
-              interactionMode: "default",
-              grantRevisions: [],
-              digest: "a".repeat(64),
-            },
-            jobs: [],
-            startedAtMs: 1,
-            endedAtMs: null,
-            costMicros: null,
-            outcome: "admitted",
-          });
-        }
+        if (kind === "sandbox")
+          yield* compute.runs.insert(runOf(sideChatThreadId, { runId: sideChatRunId, attemptId }));
         let filesRead = false;
         const gitUnavailable = () => Effect.die("this folder is not a repository");
         const saved = yield* Ref.make<ReadonlyArray<ThreadId>>([]);

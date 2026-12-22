@@ -108,8 +108,9 @@ export class ComputeStore extends Context.Service<
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
     readonly snapshots: Immutable<ComputeDigest, ComputeSnapshotManifest> & {
       readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
-      readonly all: () => Rows<ComputeSnapshotManifest>;
-      /** Those from before `beforeMs` that no binding or unfinished run names. */
+      /** Those whose content is kept: any since `sinceMs`, and what a binding or unfinished run names. */
+      readonly inUse: (sinceMs: number) => Rows<ComputeSnapshotManifest>;
+      /** Those from before `beforeMs` that no binding or run names. */
       readonly removeUnused: (beforeMs: number) => Effect.Effect<void, ComputeStoreError>;
     };
     readonly skillBundles: Immutable<ComputeDigest, ComputeSkillBundle> & {
@@ -219,6 +220,12 @@ export const make = Effect.gen(function* () {
     (w) => w.workspaceId,
   );
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
+  const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
+    FROM compute_bindings
+    WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL`;
+  const runSnapshots = sql`SELECT named.value
+    FROM compute_runs, json_tree(compute_runs.record_json) AS named
+    WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL`;
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
@@ -305,17 +312,15 @@ export const make = Effect.gen(function* () {
     snapshots: {
       ...snapshots.immutable,
       latest: (id) => snapshots.one(sql`workspace_id = ${id} ORDER BY revision DESC LIMIT 1`),
-      all: () => snapshots.select(sql`1`),
+      inUse: (sinceMs) =>
+        snapshots.select(sql`json_extract(record_json, '$.verifiedAtMs') >= ${sinceMs}
+          OR digest IN (${boundSnapshots} UNION ${runSnapshots}
+            AND json_extract(compute_runs.record_json, '$.endedAtMs') IS NULL)`),
       removeUnused: Effect.fn("ComputeStore.removeUnusedSnapshots")(function* (beforeMs) {
         yield* sql`
           DELETE FROM compute_snapshots
-          WHERE json_extract(record_json, '$.verifiedAtMs') < ${beforeMs} AND digest NOT IN (
-            SELECT json_extract(record_json, '$.binding.snapshotDigest') FROM compute_bindings
-            WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
-            UNION SELECT named.value FROM compute_runs, json_tree(compute_runs.record_json) AS named
-            WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL
-              AND json_extract(compute_runs.record_json, '$.endedAtMs') IS NULL
-          )
+          WHERE json_extract(record_json, '$.verifiedAtMs') < ${beforeMs}
+            AND digest NOT IN (${boundSnapshots} UNION ${runSnapshots})
         `.pipe(Effect.mapError(toPersistenceSqlError("compute_snapshots")));
       }),
     },

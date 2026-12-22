@@ -4,8 +4,13 @@ import {
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunAttemptId,
+  RunId,
   ThreadId,
   type ComputeBinding,
+  type ComputeRunRecord,
   type ComputeWorkspaceCommand,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -118,3 +123,44 @@ export const sandboxBinding = (threadId: ThreadId) => ({
   revision: 1,
   binding: bindingOf(threadId),
 });
+
+/** An admitted run of a thread bound with `bindingOf`. */
+export const runOf = (
+  threadId: ThreadId,
+  changes: Partial<ComputeRunRecord> = {},
+): ComputeRunRecord => {
+  const { target, workspaceId, provider, revision } = bindingOf(threadId);
+  return {
+    threadId,
+    runId: RunId.make("run"),
+    attemptId: RunAttemptId.make("attempt"),
+    target,
+    bindingRevision: revision,
+    workspaceId,
+    workspaceRevision: 1,
+    checkpointId: null,
+    snapshotDigest: null,
+    instructionsDigest: null,
+    skills: null,
+    runtime: {
+      provider,
+      adapterVersion: "1",
+      driver: ProviderDriverKind.make("codex"),
+      instanceId: ProviderInstanceId.make("codex"),
+      harnessVersion: "1",
+    },
+    policy: {
+      revision: 1,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      grantRevisions: [],
+      digest: "a".repeat(64),
+    },
+    jobs: [],
+    startedAtMs: 1,
+    endedAtMs: null,
+    costMicros: null,
+    outcome: "admitted",
+    ...changes,
+  };
+};

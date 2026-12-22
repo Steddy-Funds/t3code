@@ -2823,12 +2823,17 @@ export default function ChatView(props: ChatViewProps) {
         }
       : null,
   );
-  const place = placeOffer
-    ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
-    : undefined;
+  // Several models start from a branch each.
+  const fromRun = multipleModelSelections === null ? draftThread?.fromRun : undefined;
+  // A run's files are only in its sandbox, so where none can start the server says why.
+  const place = fromRun
+    ? "sandbox"
+    : placeOffer
+      ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
+      : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const envMode: DraftThreadEnvMode =
-    place === "sandbox"
+    place === "sandbox" && fromRun === undefined
       ? "worktree"
       : canOverrideServerThreadEnvMode
         ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
@@ -2846,6 +2851,7 @@ export default function ChatView(props: ChatViewProps) {
           blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath !== null),
           chosen: draftThread?.place !== undefined,
           base: activeThreadBranch,
+          fromRun,
         }
       : undefined;
   const startFromOrigin = isLocalDraftThread
@@ -3744,6 +3750,7 @@ export default function ChatView(props: ChatViewProps) {
     worktreeRepositories,
     // With several models the server decides for each: not every agent works in a sandbox.
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
+    fromRun,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,

@@ -4,12 +4,15 @@ import {
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
+import { runsWithDetails } from "@t3tools/client-runtime/state/compute-run";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import type {
-  ComputeThreadStart,
-  EnvironmentId,
-  OrchestrationV2Run,
-  ScopedThreadRef,
+import {
+  AuthOrchestrationOperateScope,
+  type ComputeThreadStart,
+  type EnvironmentId,
+  type OrchestrationV2Run,
+  type RunId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
@@ -22,6 +25,7 @@ import { useLinkedEnvironments } from "./peerLinks";
 import { environmentIdentitiesAtom } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
+import { useEnvironmentScope } from "./session";
 import { environmentThreadDetails } from "./threads";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
@@ -79,6 +83,18 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQuery(
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
   ).data;
+}
+
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
+
+/** The thread's sandbox runs whose details may be opened here, each with when it ended. */
+export function useRunsWithDetails(threadRef: ScopedThreadRef) {
+  const allowed = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const runs = useAtomValue(
+    environmentThreadDetails.quietThreadAtom(threadRef),
+    (thread) => thread?.projection.runs ?? NO_RUNS,
+  );
+  return allowed && runs.length > 0 ? runsWithDetails(runs) : NO_DETAIL_RUNS;
 }
 
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */

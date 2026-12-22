@@ -85,7 +85,10 @@ const untouched: ComputeService["Service"] = {
   startPlace: unexpected,
   startSandbox: unexpected,
   dropSandbox: unexpected,
-  runRecord: unexpected,
+  run: unexpected,
+  runs: unexpected,
+  runSource: unexpected,
+  runFile: unexpected,
 };
 
 /** A compute service with only the given methods, for tests of what calls it. */

@@ -3,6 +3,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { sameTarget } from "./Core.ts";
+import type { RunLog } from "./workspace/RunLogs.ts";
 
 type Runtime = ProviderAdapter.ProviderAdapterSessionRuntime;
 
@@ -17,6 +18,7 @@ export function isolatedRuntime(
     readonly modelSelection: ProviderAdapter.ProviderAdapterOpenSessionInput["modelSelection"];
     /** When the copied login gets too close to its end. */
     readonly signedInUntilMs: number;
+    readonly log: RunLog;
   },
   /** Text put before each message, for a harness with no separate channel for turn context. */
   preamble?: (current: ComputeSessionContext) => string,
@@ -50,15 +52,17 @@ export function isolatedRuntime(
     if (!valid(input)) return unsupported();
     latest = input.runtimePolicy.compute ?? latest;
     const before = preamble?.(latest) ?? "";
-    return runtime
-      .startTurn({
-        ...input,
-        message: { ...input.message, text: before + input.message.text },
-        ...(input.inlineContextLength === undefined
-          ? {}
-          : { inlineContextLength: before.length + input.inlineContextLength }),
-      })
-      .pipe(Effect.onError(() => Effect.sync(() => (held = undefined))));
+    const started = runtime.startTurn({
+      ...input,
+      message: { ...input.message, text: before + input.message.text },
+      ...(input.inlineContextLength === undefined
+        ? {}
+        : { inlineContextLength: before.length + input.inlineContextLength }),
+    });
+    return opened.log.begin(input.attemptId).pipe(
+      Effect.andThen(started),
+      Effect.onError(() => Effect.sync(() => (held = undefined))),
+    );
   };
   return {
     instanceId: runtime.instanceId,

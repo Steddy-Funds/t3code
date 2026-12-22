@@ -16,6 +16,7 @@ export const layerOnMachine = (methods: Partial<ThreadLaunchService["Service"]> 
     retryPreparation: unexpected,
     prepareRun: unexpected,
     placeOf: () => Effect.succeed({ place: "machine" }),
+    checkRun: () => Effect.void,
     threadStart: () => Effect.succeed(null),
     ...methods,
   });

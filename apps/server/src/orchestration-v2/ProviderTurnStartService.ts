@@ -998,10 +998,11 @@ export const layer: Layer.Layer<
       yield* compute.settled(threadId);
       const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
-      const run = projection.runs.find((candidate) => candidate.id === runId);
-      if (run === undefined) {
+      const storedRun = projection.runs.find((candidate) => candidate.id === runId);
+      if (storedRun === undefined) {
         return yield* new ProviderTurnStartError({ runId, cause: `Run ${runId} was not found.` });
       }
+      let run = storedRun;
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
       }
@@ -1311,6 +1312,8 @@ export const layer: Layer.Layer<
           },
           startedAtMs: yield* Clock.currentTimeMillis,
         });
+        // Stored with whatever this start writes next.
+        run = { ...run, inSandbox: true };
       });
       const blockSandboxStart = Effect.fn("ProviderTurnStartService.blockSandboxStart")(function* (
         signal: string,

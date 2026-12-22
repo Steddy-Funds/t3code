@@ -136,7 +136,7 @@ export interface ComputeStartInput {
   /** Null when it can't be read. Then only a saved snapshot can fill the sandbox. */
   readonly source:
     | { readonly commit: string; readonly branch?: string }
-    /** Its parent's files, from `parentFiles`. */
+    /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
   readonly onProgress: (

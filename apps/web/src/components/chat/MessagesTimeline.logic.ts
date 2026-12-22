@@ -1,3 +1,4 @@
+import { withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -738,6 +739,13 @@ type MessagesTimelineRowContent =
       message: ChatMessage;
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
+    }
+  | {
+      /** Stands in for the footer under a sandbox run that ended without a reply. */
+      kind: "run-meta";
+      id: string;
+      createdAt: string;
+      runId: RunId;
     }
   | {
       kind: "event";
@@ -1977,6 +1985,8 @@ function deriveTimelineTurnFolds(
   });
 }
 
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
+
 export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
@@ -2000,6 +2010,8 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    /** Ended runs with details to open, and when each ended. */
+    detailRuns?: ReadonlyMap<RunId, string>;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -3008,8 +3020,27 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = attachTrailingToolGroupsToAssistant(
-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+  const result = withRunDetailRows<MessagesTimelineRow>(
+    attachTrailingToolGroupsToAssistant(
+      attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+    ),
+    input.detailRuns ?? NO_DETAIL_RUNS,
+    {
+      startOf: (row) =>
+        row.kind === "message" && row.message.role === "user"
+          ? (row.message.runId ?? null)
+          : undefined,
+      footerOf: (row) =>
+        row.kind === "assistant-meta" || (row.kind === "message" && row.showAssistantMeta)
+          ? row.message.runId
+          : null,
+      detailRow: (runId, createdAt) => ({
+        kind: "run-meta",
+        id: `run-meta:${runId}`,
+        createdAt,
+        runId,
+      }),
+    },
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3395,6 +3426,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
 
+    case "run-meta":
+      return a.createdAt === b.createdAt;
+
     case "attempt-fold":
     case "turn-fold": {
       const bf = b as typeof a;
@@ -3548,7 +3582,7 @@ export function handoffRunsSignature(runs: ReadonlyArray<HandoffTimelineRun>): s
   return runs
     .map(
       (run) =>
-        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}\0${run.inSandbox === true && run.completedAt != null}`,
     )
     .join("\n");
 }

@@ -241,6 +241,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     createdName: "created",
     stops: false,
     skills: null as ComputeSkillSource | null,
+    keptBytes: 1 as number | null,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
     inTurn: false,
@@ -424,6 +425,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
+      keptBytes: () => Effect.sync(() => state.keptBytes),
+      runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       prepare: (access, source) =>
         state.fail
@@ -2454,7 +2457,7 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
     const { binding } = yield* service.binding(other, { threadId: otherId });
     assert.deepInclude(binding, { state: "bound", snapshotDigest });
     assert.notEqual(binding?.workspaceId, parent?.workspaceId);
-    assert.isTrue((yield* service.session(other, { threadId: otherId }))?.parentChanges);
+    assert.equal((yield* service.session(other, { threadId: otherId }))?.startChanges, "parent");
     const workspace = yield* store.workspaces.get(binding!.workspaceId);
     assert.equal(workspace?.value.parentSnapshot, snapshotDigest);
     assert.isNull(yield* service.parentFiles(otherId));
@@ -2469,6 +2472,23 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
       sizes.push(receipt?.value.quote?.resources.cpuMillicores);
     }
     assert.deepEqual(sizes, [2000, 1000]);
+
+    // A thread of the user's that starts from a run has the same files, but no parent.
+    const row = (yield* store.budget.get(1))!;
+    const quota = { ...row.value.policy.quota, cpuMillicores: 5000, memoryBytes: 10 * GIB };
+    const policy = { ...row.value.policy, quota };
+    yield* store.budget.replace({ ...row.value, policy }, row.version);
+    state.createdName = "again";
+    yield* service.startSandbox({
+      threadId: thirdId,
+      source: { snapshotDigest },
+      onProgress: () => Effect.void,
+    });
+    const again = yield* service.session(
+      { kind: "thread", threadId: thirdId },
+      { threadId: thirdId },
+    );
+    assert.equal(again?.startChanges, "run");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -3173,6 +3193,80 @@ it.effect.each(["sandbox", "raw"] as const)(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect(
+  "shows a run only to those who operate its thread and to the thread it does a task for",
+  () =>
+    Effect.gen(function* () {
+      const { store, service, state } = yield* fixture([docker]);
+      const commit = "a".repeat(40);
+      yield* service.bind(owner, { ...bind, source: { kind: "revision", commit } });
+      const context = yield* service.session(owner, { threadId });
+      if (!context) return assert.fail("a bound thread needs a session");
+      const attemptId = RunAttemptId.make("attempt");
+      const withheld = [{ root: 0, path: ".env.example" }];
+      const imported = {
+        digest: "1".repeat(64),
+        workspaceId: context.binding.workspaceId,
+        revision: 1,
+        policyRevision: 1,
+        bases: [{ root: "/work", commit, treeDigest: "2".repeat(64) }],
+        entries: [],
+        withheld,
+        withheldCount: 1,
+        verifiedAtMs: now,
+      };
+      yield* store.snapshots.insert(imported);
+      yield* admitRun(store, {
+        attempt: { id: attemptId, runId: RunId.make("run") },
+        binding: { ...context.binding, snapshotDigest: imported.digest },
+        context,
+        ...admission,
+      });
+      const run = { threadId, runId: RunId.make("run") };
+      const file = { threadId, attemptId, file: "log" as const };
+      const [first] = (yield* service.run(owner, run)).attempts;
+      assert.equal(first?.outcome, "admitted");
+      assert.equal(first?.sandboxName, docker.name);
+      assert.isUndefined(first?.log);
+      const reader: ComputeActor = {
+        ...admin,
+        scopes: ["orchestration:read", "filesystem:read", "compute:admin"],
+      };
+      const denied = [
+        Effect.flip(service.run(other, run)),
+        Effect.flip(service.run(reader, run)),
+        Effect.flip(service.runs(other, { threadId })),
+        Effect.flip(service.runFile(other, file)),
+        Effect.flip(service.runFile(reader, file)),
+        Effect.flip(service.runFile(admin, { ...file, threadId: otherId })),
+      ];
+      for (const refused of denied) assert.equal((yield* refused).code, "denied");
+      assert.equal(
+        (yield* service.run(other, { ...run, threadId: otherId }).pipe(Effect.flip)).code,
+        "not_found",
+      );
+      assert.equal((yield* service.runFile(admin, file)).path, "/run");
+      // Nothing was saved in it yet, so the commit it started from still does once files are gone.
+      assert.deepEqual(first?.files, { kind: "commit", commit, withheld, withheldCount: 1 });
+      assert.deepEqual(yield* service.runSource(run), { snapshotDigest: imported.digest });
+      state.keptBytes = null;
+      assert.deepEqual(yield* service.runSource(run), { commit });
+
+      // The parent of a task reads its runs and finds them in its own list.
+      yield* store.delegations.insert({
+        threadId,
+        parentThreadId: otherId,
+        inheritedGrantIds: [],
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdAtMs: now,
+      });
+      assert.lengthOf((yield* service.run(other, run)).attempts, 1);
+      assert.lengthOf(yield* service.runs(other, { threadId: otherId }), 1);
+      assert.lengthOf(yield* service.runs(other, { threadId: otherId, beforeMs: now }), 0);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["sandbox", "raw"] as const)(
   "a stopped turn ends the command it waits for on a real %s worker, not what it left running",
   (kind) =>
@@ -3247,8 +3341,8 @@ it.effect.each(["sandbox", "raw"] as const)(
       assert.isFalse(yield* waited.running);
       assert.isTrue(yield* left.running);
       assert.isTrue(yield* next.running);
-      const { jobs } = yield* service.runRecord(owner, { threadId, attemptId: attempt.id });
-      const states = yield* Effect.forEach(jobs, (jobId) =>
+      const [record] = yield* store.runs.attempts(threadId, attempt.runId);
+      const states = yield* Effect.forEach(record?.value.jobs ?? [], (jobId) =>
         store.jobs.get(jobId).pipe(Effect.map((row) => row?.value.state)),
       );
       assert.deepEqual(states.slice(0, 2), ["cancelled", "running"]);
@@ -3259,27 +3353,4 @@ it.effect.each(["sandbox", "raw"] as const)(
         assert.equal(result.kind === "job" ? result.job.state : null, "cancelled");
       }
     }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect("shows a run record only to a session that may use its thread", () =>
-  Effect.gen(function* () {
-    const { store, service } = yield* fixture([docker]);
-    yield* service.bind(owner, bind);
-    const context = yield* service.session(owner, { threadId });
-    if (!context) return assert.fail("a bound thread needs a session");
-    const attemptId = RunAttemptId.make("attempt");
-    yield* admitRun(store, {
-      attempt: { id: attemptId, runId: RunId.make("run") },
-      binding: context.binding,
-      context,
-      ...admission,
-    });
-    const { outcome } = yield* service.runRecord(owner, { threadId, attemptId });
-    assert.equal(outcome, "admitted");
-    const denied = [
-      service.runRecord(other, { threadId, attemptId }),
-      service.runRecord(other, { threadId: otherId, attemptId }),
-    ];
-    for (const read of denied) assert.equal((yield* read.pipe(Effect.flip)).code, "denied");
-  }).pipe(Effect.provide(layer)),
 );

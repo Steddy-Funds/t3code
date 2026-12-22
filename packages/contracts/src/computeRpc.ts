@@ -6,7 +6,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
-  RunAttemptId,
+  RunId,
   ThreadId,
   TurnItemId,
   TrimmedNonEmptyString,
@@ -51,6 +51,7 @@ import {
   ComputeCaptureExceptions,
   ComputeCaptureResult,
   ComputeCommits,
+  ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
   ComputeWithheldFile,
@@ -268,7 +269,7 @@ export const ComputeBringCommitsInput = Schema.Struct({
 });
 export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
 
-export const ComputeRunInput = Schema.Struct({ threadId: ThreadId, attemptId: RunAttemptId });
+export const ComputeRunInput = Schema.Struct({ threadId: ThreadId, runId: RunId });
 export type ComputeRunInput = typeof ComputeRunInput.Type;
 export const ComputeJobEventsInput = Schema.Struct({
   ...ComputeJobInput.fields,
@@ -299,6 +300,7 @@ export const COMPUTE_WS_METHODS = {
   computeCommits: "compute.commits",
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
+  computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
 } as const;
@@ -375,6 +377,7 @@ export const WsComputeRpcs = [
     success: ComputeSnapshotPage,
     error,
   }),
+  Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),
   Rpc.make(M.computeReplace, {
     payload: ComputeReplaceInput,
     success: ComputeBindingStatus,

@@ -25,6 +25,7 @@ import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
+import { RunDialogHost } from "../components/compute/RunDialog";
 import { SandboxDialogHost } from "../components/compute/SandboxDialog";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
@@ -225,6 +226,7 @@ function RootRouteBranch() {
       <GuestShareDialogHost />
       <ThreadHandoffDialogHost />
       <SandboxDialogHost />
+      <RunDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />

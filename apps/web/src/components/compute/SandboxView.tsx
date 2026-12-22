@@ -24,6 +24,22 @@ export function SandboxName({ name }: { readonly name: string }) {
   );
 }
 
+/** A term and what it is, in a `dl` of two columns. */
+export function Fact({
+  term,
+  children,
+}: {
+  readonly term: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd className="min-w-0 wrap-anywhere">{children}</dd>
+    </>
+  );
+}
+
 const focus = (node: HTMLElement | null) => node?.focus();
 
 /** One step of the sandbox dialog. A step opened from another takes the focus its button lost. */

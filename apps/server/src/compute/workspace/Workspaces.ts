@@ -5,6 +5,7 @@ import type {
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
+  ComputeRunRecord,
   ComputeSkillBundle,
   ComputeSkillSource,
   ComputeSnapshotManifest,
@@ -63,7 +64,8 @@ import {
   type ManifestContent,
 } from "./Manifest.ts";
 import { makePublish } from "./Publish.ts";
-import { removeUnused } from "./Retention.ts";
+import { removeUnused, snapshotContents } from "./Retention.ts";
+import { runLogName, runLogs } from "./RunLogs.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
@@ -84,12 +86,13 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettingsService;
   const providers = yield* ProviderRegistry;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
+  const logs = runLogs(stateDir);
   const { download, upload } = yield* makeTransfer(blobs);
   const publish = yield* makePublish;
 
   yield* Clock.currentTimeMillis.pipe(
     // Anything newer may belong to a capture or move that is still under way.
-    Effect.flatMap((now) => removeUnused(store, blobs, now - 60 * 60_000)),
+    Effect.flatMap((now) => removeUnused(store, blobs, logs, now - 60 * 60_000)),
     Effect.catch((error) => Effect.logWarning("Old snapshots were not removed", { error })),
     Effect.repeat(Schedule.spaced("1 hour")),
     Effect.forkScoped,
@@ -393,11 +396,20 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The skills this thread's agent already loads on this machine, at their merged commit. Whatever
-   * is wrong with them, the thread still gets its sandbox.
+   * The skills this thread's agent already loads on this machine, at their merged commit, or those
+   * of the run it starts from. Whatever is wrong with them, the thread still gets its sandbox.
    */
   const approvedSkills = Effect.fn("ComputeWorkspaces.approvedSkills")(
     function* (threadId: ThreadId) {
+      const { runs } = yield* storage(projections.getThreadRecords(threadId, ["runs"]));
+      for (const { workspacePreparation: from } of runs) {
+        if (from?.type !== "root" || !from.fromRun) continue;
+        const { threadId: source, runId } = from.fromRun;
+        const [start] = yield* storage(store.runs.attempts(source, runId));
+        if (!start?.value.skills) return null;
+        const { repository, commit, selection } = start.value.skills;
+        return { repository, commit, selection };
+      }
       const disabled = yield* disabledSkills(threadId);
       const linked = yield* linkedSkills(yield* threadSkills(threadId));
       for (const [checkout, names] of linked) {
@@ -545,6 +557,31 @@ const make = Effect.gen(function* () {
     return { instructions, skillIndex: index, skillDigest: bundle.digest };
   });
 
+  const keptBytes = (snapshot: ComputeSnapshotManifest) =>
+    attempt(async () => {
+      let total = 0;
+      for (const [id, size] of await snapshotContents(blobs, snapshot)) {
+        if (size === null || !(await blobs.renew(id))) return null;
+        total += size;
+      }
+      return total;
+    });
+
+  const runFile = Effect.fnUntraced(function* (
+    { attemptId, instructionsDigest }: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) {
+    const at =
+      file === "log"
+        ? path.join(logs, runLogName(attemptId))
+        : instructionsDigest && blobs.path(instructionsDigest);
+    if (!at) return null;
+    return yield* fileSystem.stat(at).pipe(
+      Effect.map(({ size }) => ({ path: at, sizeBytes: Number(size) })),
+      Effect.orElseSucceed(() => null),
+    );
+  });
+
   return ComputeWorkspaces.of({
     prepare,
     capture,
@@ -559,6 +596,8 @@ const make = Effect.gen(function* () {
     context,
     approvedSkills,
     skillDisabled,
+    keptBytes,
+    runFile,
   });
 });
 

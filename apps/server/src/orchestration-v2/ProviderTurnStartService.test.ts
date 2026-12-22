@@ -1600,6 +1600,7 @@ effectIt.effect.each(["admitted", "denied", "ended"] as const)(
       expect(yield* record).toBe(outcome === "ended" ? null : outcome);
       const [run] = harness.projection().runs.slice(-1);
       expect(run?.status === "preparing" && run.continuesSandbox).toBe(outcome === "ended");
+      expect(run?.inSandbox).toBe(outcome === "ended" ? undefined : true);
       expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
     }).pipe(Effect.provide(layerEmptyStore)),
 );

@@ -11,6 +11,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   TurnItemId,
@@ -19,6 +20,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@t3tools/shared/projectFavicon";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -264,6 +266,33 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         resource: { ...resource, itemId: oversizedScreenshotItem.id },
       }).pipe(Effect.flip);
       expect(oversized._tag).toBe("AssetWorkspaceAssetNotFoundError");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("gives a sandbox run's log only as a download, and for an hour", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* fs.makeTempFileScoped({ suffix: ".jsonl" });
+      const resource = {
+        _tag: "compute-run-file" as const,
+        threadId: ThreadId.make("thread-1"),
+        attemptId: RunAttemptId.make("attempt-1"),
+        file: "log" as const,
+      };
+      const refused = yield* issueAssetUrl({ resource }).pipe(Effect.flip);
+      expect(refused._tag).toBe("AssetWorkspaceAssetNotFoundError");
+      const now = yield* Clock.currentTimeMillis;
+      const runFile = { path: file, fileName: "sandbox-run.html" };
+      const issued = yield* issueAssetUrl({ resource, runFile });
+      expect(issued.expiresAt).toBe(now + 60 * 60 * 1000);
+      const [, , , token = "", name = ""] = issued.relativeUrl.split("/");
+      const asset = yield* resolveAsset(token, name);
+      if (asset?.kind !== "file") return expect.fail("expected a file");
+      const { headers } = yield* assetFileResponse(asset);
+      expect(headers["content-type"]).toBe("application/octet-stream");
+      expect(headers["content-disposition"]).toContain("attachment");
+      yield* TestClock.adjust("1 hour");
+      expect(yield* resolveAsset(token, name)).toBeNull();
     }).pipe(Effect.provide(layerTest)),
   );
 

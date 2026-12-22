@@ -127,6 +127,7 @@ import {
   isMediaAttachment,
   UserMessageMedia,
 } from "./MessageAttachments.tsx";
+import { RunDetailsButton } from "./RunDetailsSheet.tsx";
 import { SubagentProviderMark, useSubagentProvider, SubagentStatusDot } from "./SubagentMeta.tsx";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation.ts";
 import { useTimelineEmbedWidth } from "./embedWidth.ts";
@@ -167,6 +168,7 @@ export interface TimelineRow {
   /** Expanded work rows among this entry's activities, joined, so a toggle redraws the cell. */
   readonly expandedRowIds: ReadonlyArray<string>;
   readonly showAssistantMeta: boolean;
+  readonly runDetails?: RunId | undefined;
   readonly compactionActive: boolean;
   readonly foldLoadFailed?: boolean;
   readonly worktreeSetupFold?: WorktreeSetupCardProps | null;
@@ -334,6 +336,12 @@ const USER_META_LAYOUT = {
   marginRight: 2,
 } as const;
 const ASSISTANT_META_LAYOUT = { flexDirection: "row", alignItems: "center", gap: 4 } as const;
+const RUN_DETAILS_ROW = {
+  ...ASSISTANT_META_LAYOUT,
+  paddingLeft: 16,
+  paddingRight: 16,
+  paddingBottom: 16,
+} as const;
 const ASSISTANT_OUTER_META = {
   paddingLeft: 16,
   paddingRight: 16,
@@ -875,6 +883,7 @@ const noStreamingText = Atom.make<string | null>(null);
 const AssistantMessage = memo(function AssistantMessage(props: {
   readonly entry: Extract<ThreadFeedEntry, { type: "message" }>;
   readonly showMeta: boolean;
+  readonly runDetails: RunId | undefined;
 }) {
   const theme = useTheme();
   const { threadRef, workspaceRoot, canQuote, onQuote } = useActions();
@@ -945,6 +954,9 @@ const AssistantMessage = memo(function AssistantMessage(props: {
           ) : null}
           {message.projectedItem ? (
             <ForkButton threadRef={threadRef} projectedItem={message.projectedItem} />
+          ) : null}
+          {props.runDetails ? (
+            <RunDetailsButton threadRef={threadRef} runId={props.runDetails} />
           ) : null}
           <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
             {formatMessageTime(message.updatedAt)}
@@ -1988,7 +2000,13 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
   switch (entry.type) {
     case "message":
       if (entry.message.role !== "user") {
-        return <AssistantMessage entry={entry} showMeta={props.row.showAssistantMeta} />;
+        return (
+          <AssistantMessage
+            entry={entry}
+            showMeta={props.row.showAssistantMeta}
+            runDetails={props.row.runDetails}
+          />
+        );
       }
       if (isAutomationMessage(entry.message)) {
         return (
@@ -2024,6 +2042,20 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
     case "mcp-app":
       return <McpAppEntry entry={entry} />;
   }
+}
+
+/** Under a sandbox run without a footer: one that failed, or ended without a reply. */
+export function RunDetailsRow(props: { readonly runId: RunId; readonly endedAt: string }) {
+  const theme = useTheme();
+  const { threadRef } = useActions();
+  return (
+    <View layout={RUN_DETAILS_ROW}>
+      <RunDetailsButton threadRef={threadRef} runId={props.runId} />
+      <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
+        {formatMessageTime(props.endedAt)}
+      </Text>
+    </View>
+  );
 }
 
 function SentMessageEntry(props: { readonly itemId: string; readonly text: string }) {

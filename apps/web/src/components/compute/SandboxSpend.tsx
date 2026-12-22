@@ -126,8 +126,16 @@ export function CreateSandboxForm({
   const now = useNowMinuteMs();
   const duration = useDurationLabel();
   const hostName = useSandboxHostName(environmentId);
-  const fullAccess =
-    useQuietThreadShell({ environmentId, threadId })?.runtimeMode === "full-access";
+  const shell = useQuietThreadShell({ environmentId, threadId });
+  // Other threads get this from the one they came from, if at all, so they are offered a grant.
+  const mayCreateUnasked =
+    shell !== null &&
+    shell.runtimeMode === "full-access" &&
+    shell.lineage.parentThreadId === null &&
+    !shell.forkedFrom &&
+    !shell.delegatedFrom &&
+    !shell.workflowRun &&
+    !shell.linkOrigin;
   const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));
   const grants = useEnvironmentQueryData(
     computeEnvironment.grants({ environmentId, input: { threadId } }),
@@ -171,7 +179,7 @@ export function CreateSandboxForm({
   const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) : 0;
   const allowed =
     chosen !== undefined &&
-    ((fullAccess && policy?.createWithoutAsking?.includes(chosen.rate.adapterId)) ||
+    ((mayCreateUnasked && policy?.createWithoutAsking?.includes(chosen.rate.adapterId)) ||
       (grants ?? []).some(
         (grant) =>
           isActiveGrant(grant, now) &&

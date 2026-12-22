@@ -31,7 +31,7 @@ export function useOpenLocalPreview() {
       );
     void openPage().catch((error: unknown) =>
       Dialog.alert(
-        m(msg("Could not open this page from the sandbox")),
+        m(msg("Could not open this page")),
         errorDisplayMessage(error, m) ?? m(msg("Try again.")),
       ),
     );

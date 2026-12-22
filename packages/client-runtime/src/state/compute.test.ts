@@ -5,6 +5,7 @@ import {
   ComputeBinding,
   ComputeFailure,
   EnvironmentId,
+  ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-i18n";
@@ -23,6 +24,7 @@ import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connectio
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import {
+  awaitBound,
   computeActions,
   computeCostMicros,
   computeErrorCopy,
@@ -75,6 +77,37 @@ it.each([
   expect([...computeActions({ ...binding, ...patch })]).toEqual(actions);
 });
 
+const connect = Effect.fn(function* (environmentId: EnvironmentId, client: object) {
+  const supervisor = {
+    target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
+    session: yield* SubscriptionRef.make(Option.some({ client })),
+    state: yield* SubscriptionRef.make({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+  } as unknown as EnvironmentSupervisor["Service"];
+  const runtime = Atom.runtime(
+    Layer.succeed(EnvironmentRegistry, {
+      run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+      followStream: (_id, stream) =>
+        Stream.provideService(stream, EnvironmentSupervisor, supervisor),
+    } as EnvironmentRegistry["Service"]),
+  );
+  const administrator = {
+    authenticated: true,
+    permissions: AuthAdministrativeClientScopes,
+  } as unknown as AuthSessionState;
+  const session = vi
+    .spyOn(createEnvironmentSessionAtoms(runtime), "sessionStateAtom")
+    .mockReturnValue(Atom.make(AsyncResult.success(administrator)));
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      registry.dispose();
+      session.mockRestore();
+    }),
+  );
+  const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
+  return { compute, registry };
+});
+
 it.effect("shows a setting this client changed without waiting for the next inventory", () =>
   Effect.gen(function* () {
     const environmentId = EnvironmentId.make("env");
@@ -88,28 +121,7 @@ it.effect("shows a setting this client changed without waiting for the next inve
           enabled = true;
         }),
     };
-    const supervisor = {
-      target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
-      session: yield* SubscriptionRef.make(Option.some({ client })),
-      state: yield* SubscriptionRef.make({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
-    } as unknown as EnvironmentSupervisor["Service"];
-    const runtime = Atom.runtime(
-      Layer.succeed(EnvironmentRegistry, {
-        run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
-        followStream: (_id, stream) =>
-          Stream.provideService(stream, EnvironmentSupervisor, supervisor),
-      } as EnvironmentRegistry["Service"]),
-    );
-    const administrator = {
-      authenticated: true,
-      permissions: AuthAdministrativeClientScopes,
-    } as unknown as AuthSessionState;
-    using _session = vi
-      .spyOn(createEnvironmentSessionAtoms(runtime), "sessionStateAtom")
-      .mockReturnValue(Atom.make(AsyncResult.success(administrator)));
-    const registry = AtomRegistry.make();
-    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
+    const { compute, registry } = yield* connect(environmentId, client);
     const inventory = compute.inventory(environmentId);
     registry.mount(inventory);
     const shown = (expected: boolean) =>
@@ -126,6 +138,24 @@ it.effect("shows a setting this client changed without waiting for the next inve
       input: { expectedRevision: 0, environmentId, provider: "sbx", enabled: true },
     });
     yield* shown(true);
+  }),
+);
+
+it.effect("asks again whether a thread is in a sandbox after a failed read", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const environmentId = EnvironmentId.make("env");
+    const { compute, registry } = yield* connect(environmentId, {
+      [WS_METHODS.computeBinding]: () =>
+        ++reads === 1
+          ? Effect.fail(new ComputeFailure({ code: "unavailable", reason: "storage" }))
+          : Effect.succeed({ threadId: "thread", revision: 0, binding: null }),
+    });
+    const status = compute.binding({ environmentId, input: { threadId: ThreadId.make("thread") } });
+    registry.mount(status);
+    yield* Effect.exit(AtomRegistry.getResult(registry, status, { suspendOnWaiting: true }));
+    expect(AsyncResult.isFailure(registry.get(status))).toBe(true);
+    expect(yield* Effect.promise(() => awaitBound(registry, status))).toBe(false);
   }),
 );
 

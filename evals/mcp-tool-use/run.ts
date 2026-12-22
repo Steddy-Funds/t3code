@@ -700,7 +700,10 @@ const sandboxWords = (
     const baseRef =
       isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
     return {
-      mock: firstSandboxAnswer({ ...move, stays: [...move.stays] }, baseRef, { continues: true, next: HAPPENS_AT_END }),
+      mock: firstSandboxAnswer({ ...move, stays: [...move.stays] }, baseRef, {
+        continues: true,
+        next: HAPPENS_AT_END,
+      }),
     };
   }
   const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));

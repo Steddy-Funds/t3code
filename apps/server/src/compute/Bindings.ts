@@ -218,7 +218,7 @@ export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
   files: ReturnType<typeof jobFiles>,
-  emptyLater: (left: ComputeBinding, unused: true) => Effect.Effect<void>,
+  emptyLater: (left: ComputeBinding, unused?: true) => Effect.Effect<void>,
   refusals: Refusals = new Map(),
 ) {
   const { store, policy } = ports;
@@ -758,11 +758,11 @@ export function bindings(
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
     const over = yield* notRunning(yield* store.jobs.forThread(threadId));
-    return yield* store
+    const { result, unneeded } = yield* store
       .transaction(
         Effect.gen(function* () {
           const old = yield* replay(store, receipt);
-          if (old?.binding) return old.binding;
+          if (old?.binding) return { result: old.binding, unneeded: null };
           const { row, status } = yield* readBinding(store, threadId, bindingRevision);
           if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
           if (switched && status.switching?.clientRequestId !== switched.id)
@@ -801,10 +801,16 @@ export function bindings(
           yield* written(
             yield* store.operations.insert({ ...receipt, state: "succeeded", binding: result }),
           );
-          return result;
+          const others = (yield* store.bindings.forTarget(status.binding.target.targetId)).some(
+            ({ value }) => value.binding?.workspaceId !== workspaceId,
+          );
+          // The save stays with the thread, so the threads that go on there get the room.
+          return { result, unneeded: others && (switched || cameAlong) ? status.binding : null };
         }),
       )
       .pipe(announce(threadId));
+    if (unneeded) yield* emptyLater(unneeded);
+    return result;
   }, publicResult);
 
   /** What an earlier `leave` with the same request answered. */

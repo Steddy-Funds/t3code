@@ -227,7 +227,7 @@ async function compare(
   });
 
   const unreadable = (path: string) => {
-    if (namePolicy(path) === "withheld") return;
+    if (sandboxPolicy(path) === "withheld") return;
     if (!leaving) throw failure("denied", "roots");
     if (!validPath(path)) throw unsupportedRoot();
     left.set(path, { path, reason: "link", unreadable: true });

@@ -648,9 +648,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
  * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits. `{"$committed": ["path"]}` is a push that
- * T3 refuses for these files.
+ * `{"$committed": ["path"]}` is a push refused for these files. In a task summary, `$parentUnsaved:
+ * ["path"]` lists parent files that need approval, and `$noRoom: <quota>` says that none has room.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };

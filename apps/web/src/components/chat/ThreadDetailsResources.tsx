@@ -12,13 +12,18 @@ import {
   type ThreadResourcePoint,
   type ThreadResources,
 } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { ChevronRightIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useAgentTreeSummary, useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { machineResources } from "../../state/machineResources";
-import { useEnvironmentQuery } from "../../state/query";
+import {
+  queryUpdatedAt,
+  useEnvironmentQueryRefresh,
+  useEnvironmentQuerySelector,
+} from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useTreeBurnRate } from "../../state/tokenBurnRates";
@@ -41,6 +46,9 @@ const READERS = [
   (point: ThreadResourcePoint) => point.memoryBytes,
   (point: ThreadResourcePoint) => point.gpuUtilPercent,
 ] as const;
+
+const resourcesOf = (result: AsyncResult.AsyncResult<ThreadResources, unknown>) =>
+  AsyncResult.getOrElse(result, () => null);
 
 /** A summary of the thread's resources; clicking it opens the machine tab focused on the thread. */
 export function ThreadDetailsResources({
@@ -67,10 +75,14 @@ function ResourcesSection({
 }) {
   const gt = useGT();
 
-  const query = useEnvironmentQuery(machineResources.threadResources(environmentId, threadId));
+  // Read in parts: a refetch's `waiting` shows nothing here, so it renders nothing.
+  const query = machineResources.threadResources(environmentId, threadId);
+  const resources = useEnvironmentQuerySelector(query, resourcesOf);
+  const updatedAt = useEnvironmentQuerySelector(query, queryUpdatedAt);
+  const failed = useEnvironmentQuerySelector(query, AsyncResult.isFailure);
+  const { refresh } = useEnvironmentQueryRefresh(query);
   const shell = useQuietThreadShell({ environmentId, threadId });
   const visible = useAtomValue(documentVisibleAtom);
-  const { refresh } = query;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the server's 30 s measurements, which also cover terminals outside a turn
   useEffect(() => {
     if (!visible) return;
@@ -86,10 +98,9 @@ function ResourcesSection({
   const openMachine = () =>
     useRightPanelStore.getState().openMachine({ environmentId, threadId }, environmentId, threadId);
 
-  const resources = query.data;
   const body =
     resources === null ? (
-      query.error === null ? (
+      !failed ? (
         <div className="flex flex-col gap-1.5 px-2.5 py-1">
           <Skeleton className="h-3 w-3/5" />
           <Skeleton className="h-3.5" />
@@ -103,7 +114,7 @@ function ResourcesSection({
     ) : (
       <ResourcesBody
         resources={resources}
-        updatedAt={query.dataUpdatedAt}
+        updatedAt={updatedAt}
         cursor={driver === "cursor"}
         activity={<ThreadActivity environmentId={environmentId} threadId={threadId} />}
         onOpen={openMachine}

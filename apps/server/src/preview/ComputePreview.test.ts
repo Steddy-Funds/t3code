@@ -60,6 +60,11 @@ const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
 const MIB = 1024 * 1024;
 const PUBLIC_HOST = "public.invalid";
+const PUBLIC_ANSWERS: Record<string, string> = {
+  [PUBLIC_HOST]: "200 OK",
+  "asks.invalid": '401 Unauthorized\r\nWWW-Authenticate: Basic realm="secret"',
+  "file.invalid": "200 OK\r\nContent-Disposition: attachment",
+};
 const AWAY = `http://${PUBLIC_HOST}/signed-in?code=secret`;
 /** Public hosts that a sandbox can't reach, and what a tab says about each. */
 const UNREACHED: Record<string, { code: ComputeFailureCode; description: string }> = {
@@ -89,6 +94,10 @@ const frame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buffer.
 createServer((request, response) => {
   if (request.url.startsWith("/probe")) return response.end(PROBE.replaceAll("SERVED", served));
   if (request.url === "/away") return response.writeHead(302, { location: AWAY }).end();
+  const [path, to] = request.url.split("?to=");
+  if (path === "/hop") return response.end('<script>location = "' + to + '"</script><img src="/stream">');
+  if (path === "/frame") return response.end('<title>framed</title><iframe src="' + to + '"></iframe>');
+  if (path === "/leave") return response.end('<script>onload = () => (location = "' + to + '")</script>');
   if (request.url === "/alert") return response.end("<title>asked</title><script>alert('Saved')</script>");
   if (request.url === "/flood") return response.end(FLOOD);
   if (request.url === "/endless") {
@@ -227,9 +236,11 @@ const setup = Effect.gen(function* () {
           ...compute,
           // No host on the internet answers in a test, so the sandbox itself does.
           connect: (actor, input, outgoing) =>
-            input.host === PUBLIC_HOST
+            input.host in PUBLIC_ANSWERS
               ? Stream.make(
-                  new TextEncoder().encode("\0HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"),
+                  new TextEncoder().encode(
+                    `\0HTTP/1.1 ${PUBLIC_ANSWERS[input.host]}\r\nConnection: close\r\n\r\n`,
+                  ),
                 )
               : input.host in UNREACHED
                 ? Stream.fail(failure(UNREACHED[input.host]!.code))
@@ -726,6 +737,32 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       const settings = Context.get(services, ServerSettings.ServerSettingsService);
       yield* settings.updateSettings({ enablePreviewTunnel: false });
       assert.include(yield* refusal(open(on("/probe"))), "preview tunnel is turned off");
+    }),
+  );
+
+  it.effect("tells an agent no more than the host of a site that its page led to", () =>
+    Effect.gen(function* () {
+      const { port, open, look } = yield* agentSetup;
+      const leads = (path: string, to: string) =>
+        open({ url: `http://localhost:${port}/${path}?to=http://${to}`, reuseExistingTab: false });
+
+      const { message } = yield* leads("hop", "down.invalid/secret").pipe(
+        Effect.asVoid,
+        Effect.flip,
+      );
+      assert.include(message, "Navigation to down.invalid failed");
+      const asked = yield* leads("frame", "asks.invalid/");
+      assert.isNull(asked.dialog);
+      const { tabId } = yield* leads("leave", "file.invalid/secret");
+      const visited = look({ tabId }).pipe(
+        Effect.map(({ networkEntries }) =>
+          networkEntries
+            .map(({ url }: { url: string }) => url)
+            .filter((url: string) => url.startsWith("http://file.invalid")),
+        ),
+      );
+      const urls = yield* visited.pipe(Effect.repeat({ until: ({ length }) => length > 0 }));
+      assert.deepEqual([...new Set(urls)], ["http://file.invalid"]);
     }),
   );
 

@@ -523,6 +523,8 @@ interface PendingDialog {
   readonly dialogId: string;
   readonly authChallengeId?: string;
   readonly type: string;
+  /** The site that asks for a sign-in, which can be another one than the page's. */
+  readonly origin?: string;
   readonly message: string;
   readonly defaultValue: string;
   readonly accept: (input: DialogResponse) => Promise<void>;
@@ -1079,6 +1081,7 @@ const make = Effect.gen(function* () {
       dialogId: NodeCrypto.randomUUID(),
       type: "auth",
       authChallengeId: NodeCrypto.randomUUID(),
+      origin: challenge.origin,
       message: `${challenge.source === "Proxy" ? "The proxy " : ""}${challenge.origin} asks you to sign in.${challenge.realm ? ` It says: ${challenge.realm}` : ""}`,
       defaultValue: "",
       accept: (input) =>
@@ -1795,7 +1798,14 @@ const make = Effect.gen(function* () {
       if (leftSandbox(tab)) sentElsewhere.add(request);
     });
     const recordRequest = (request: PageRequest, entry: PreviewAutomationNetworkEntry) => {
-      if (!sentElsewhere.has(request)) pushBounded(tab.networkEntries, entry);
+      if (sentElsewhere.has(request)) return;
+      // A download or a failed visit leaves the tab where it was, and its address can be a secret.
+      const elsewhere =
+        sandboxed && isMainFrameNavigation(request) && !servedBySandbox(request.url());
+      pushBounded(
+        tab.networkEntries,
+        elsewhere ? { ...entry, url: URL.parse(entry.url)?.origin ?? "another page" } : entry,
+      );
     };
     // An adopted popup's frames may have loaded before the tab listened.
     if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
@@ -1836,8 +1846,7 @@ const make = Effect.gen(function* () {
       tab.loading = false;
       const url = ServerBrowserPage.withoutDataPayload(request.url()).slice(0, 2048);
       // Chromium has one name for every refusal by a proxy.
-      const unreached =
-        sandboxed && errorText.includes("ERR_SOCKS") && PreviewManager.loopbackUrl(url) === null;
+      const unreached = sandboxed && errorText.includes("ERR_SOCKS") && !servedBySandbox(url);
       const { code, description } = ServerBrowserPage.parseNetError(
         !unreached
           ? errorText
@@ -2645,9 +2654,11 @@ const make = Effect.gen(function* () {
         diagnosticUrl.search = "";
         diagnosticUrl.hash = "";
       }
-      const url = diagnosticUrl
-        ? ServerBrowserPage.withoutDataPayload(diagnosticUrl.href)
-        : "the requested page";
+      const url = leftSandbox(tab)
+        ? diagnosticUrl?.host || "another page"
+        : diagnosticUrl
+          ? ServerBrowserPage.withoutDataPayload(diagnosticUrl.href)
+          : "the requested page";
       throw new ServerBrowserPage.ServerBrowserOperationError({
         tag: "PreviewAutomationExecutionError",
         message: `Navigation to ${url} failed: ${failure.description}`,
@@ -2669,10 +2680,12 @@ const make = Effect.gen(function* () {
     return loadError?.url ?? (url === "about:blank" ? null : url);
   };
 
+  const servedBySandbox = (url: string) => PreviewManager.loopbackUrl(url) !== null;
+
   /** Whether a sandboxed thread's tab shows something else than what its sandbox serves. */
   const leftSandbox = (tab: ServerTab) => {
     const url = tab.sandboxed ? statusUrlOf(tab) : null;
-    return url !== null && PreviewManager.loopbackUrl(url) === null;
+    return url !== null && !servedBySandbox(url);
   };
 
   const assertMayShow = (request: PreviewAutomationRequest, tab: ServerTab) => {
@@ -2775,7 +2788,10 @@ const make = Effect.gen(function* () {
         ownedByCaller: tab.control.agentId === agentSessionId,
         generation: tab.control.generation,
       },
-      dialog: dialogStatus(tab),
+      dialog:
+        tab.sandboxed && tab.dialog?.origin && !servedBySandbox(tab.dialog.origin)
+          ? null
+          : dialogStatus(tab),
       fileChooser: tab.fileChooser
         ? { multiple: tab.fileChooser.chooser.isMultiple(), accept: tab.fileChooser.accept }
         : null,

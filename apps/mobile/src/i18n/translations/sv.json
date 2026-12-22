@@ -15494,6 +15494,16 @@
     ]
   ],
   "5c4d5600895a5981": ["Tråden fortsätter i sin worktree på ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil där ersätts av trådens version."],
+        "other": [["count"], " ocommittade filer där ersätts av trådens version."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",

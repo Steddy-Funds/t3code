@@ -184,6 +184,14 @@ export const ComputeCommits = Schema.Struct({
   uncommitted: NonNegativeInt,
   /** The first 50 of them that a commit would take. */
   uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * How many files a return replaces in the thread's own worktree. They came along uncommitted, and
+   * nobody changed them there since. `committed` counts the ones a commit replaces, `either` also
+   * the ones an uncommitted change does.
+   */
+  replaces: Schema.optionalKey(
+    Schema.Struct({ committed: NonNegativeInt, either: NonNegativeInt }),
+  ),
   /** The thread's own name could not take these commits, so `branch` is the next one that can. */
   instead: Schema.optionalKey(
     Schema.Struct({

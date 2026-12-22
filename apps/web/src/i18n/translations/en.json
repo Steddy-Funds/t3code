@@ -25151,6 +25151,16 @@
     ]
   ],
   "5c4d5600895a5981": ["The thread continues in its worktree on ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file there is replaced by the thread’s version."],
+        "other": [["count"], " uncommitted files there are replaced by the thread’s version."]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",

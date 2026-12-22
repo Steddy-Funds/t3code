@@ -25531,6 +25531,22 @@
     ]
   ],
   "5c4d5600895a5981": ["Der Thread macht in seinem Worktree auf ", ["machine"], " weiter."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " nicht committete Datei dort wird durch die Version des Threads ersetzt."
+        ],
+        "other": [
+          ["count"],
+          " nicht committete Dateien dort werden durch die Version des Threads ersetzt."
+        ]
+      }
+    ]
+  ],
   "0460e34f4daff626": [
     [
       "count",

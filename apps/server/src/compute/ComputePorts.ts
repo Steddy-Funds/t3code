@@ -194,6 +194,8 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly uncommitted?: boolean;
   /** Commits what is uncommitted first, in the sandbox or, if that is gone, from its snapshot. */
   readonly message?: string;
+  /** Also says what a return with the uncommitted files of this save `replaces`. */
+  readonly replacesWith?: ComputeDigest;
   /** Adds the checked commits as a pack. */
   readonly packed?: boolean;
 }

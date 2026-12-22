@@ -555,7 +555,7 @@ it.effect("lets full-access threads create without a grant only while the budget
       status: "running",
       channelReady: true,
       expiresAtMs: null,
-      cost: { kind: "included", validUntilMs: 500_000 },
+      cost: { kind: "unknown" },
       sample: null,
       lastPingAtMs: null,
     };

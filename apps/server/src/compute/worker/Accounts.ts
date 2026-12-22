@@ -96,7 +96,7 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
         const files = yield* makeFileHelper({
           target,
           // Jobs of the account can read this process's environment.
-          environment: { PATH: environment.PATH, HOME: account.home },
+          environment: { PATH: environment.PATH ?? "", HOME: account.home },
           command: asAccount(account, helper),
         }).pipe(
           Scope.provide(scope),

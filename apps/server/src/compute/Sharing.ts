@@ -10,6 +10,7 @@ import {
   isShared,
   lineage,
   publicResult,
+  readBinding,
   ref,
   sameTarget,
   START,
@@ -92,7 +93,7 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
     return [...shares.values()].reduce((sum, share) => sum + share, arriving.size);
   });
 
-  /** The fullest that has room, so that few run. */
+  /** A task goes to its parent's if that has room, any other to the fullest, so that few run. */
   const findRoom = Effect.fn("ComputeSharing.findRoom")(function* (
     threadId: ThreadId,
     project: ProjectId | null,
@@ -114,8 +115,10 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
       listing: true,
       ttlSeconds: 1,
     });
+    const parent = yield* taskParent(store, threadId);
+    const home = parent && (yield* readBinding(store, parent)).status.binding?.target;
     const made = (yield* store.operations.provisions(now)).map(({ value }) => value);
-    let best: { readonly target: ComputeTargetRef; readonly left: number } | null = null;
+    let best: { readonly target: ComputeTargetRef; readonly rank: number } | null = null;
     for (const { eligibility } of candidates) {
       const { target } = eligibility;
       const here = (row: { readonly target: ComputeTargetRef }) => sameTarget(row.target, target);
@@ -138,7 +141,8 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
       )
         continue;
       const left = roomFor(target.sample.total) - (yield* load(target)) - 1;
-      if (left >= 0 && (!best || left < best.left)) best = { target: ref(target), left };
+      const rank = home && sameTarget(home, target) ? -1 : left;
+      if (left >= 0 && (!best || rank < best.rank)) best = { target: ref(target), rank };
     }
     return best?.target ?? null;
   });

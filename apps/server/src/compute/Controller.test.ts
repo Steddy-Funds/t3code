@@ -1214,6 +1214,33 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("starts a task in its parent's sandbox, also when another one is fuller", () =>
+  Effect.gen(function* () {
+    const { start, state, store } = yield* roomy;
+    state.inTurn = true;
+    for (const [id, box] of [
+      [threadId, "box 1"],
+      [thirdId, "box 1"],
+      [fourthId, "box 2"],
+      [ThreadId.make("fifth"), "box 2"],
+    ] as const)
+      assert.equal(yield* start(id), box);
+    state.inTurn = false;
+    const settled = { threadId: thirdId, sequence: 1, settledAtMs: now };
+    yield* store.transaction(applySettlement(store, settled));
+    yield* store.delegations.insert({
+      threadId: otherId,
+      parentThreadId: threadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
+      createdAtMs: now,
+    });
+    assert.equal(yield* start(otherId), "box 1");
+    assert.equal(yield* start(ThreadId.make("sixth")), "box 2");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   "other project",
   "full",
@@ -2146,16 +2173,15 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
         const run = runOf(threadId, { endedAtMs: now + 10 * minute, outcome: "succeeded" });
         yield* store.runs.insert({ ...run, target: ref(created) });
         assert.isFalse(yield* at(4));
+        assert.isFalse(yield* at(16));
         if (price === "joined") {
           const { binding } = yield* service.binding(owner, { threadId });
           if (!binding) return assert.fail("the task must have its sandbox");
           const joined = { ...binding, threadId: otherId };
           yield* store.bindings.insert({ threadId: otherId, revision: 1, binding: joined });
-          assert.isFalse(yield* at(68));
-          assert.isTrue(yield* at(72));
-          return;
         }
-        assert.isTrue(yield* at(16));
+        assert.isFalse(yield* at(68));
+        assert.isTrue(yield* at(72));
         return;
       }
 
@@ -2163,8 +2189,8 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
         yield* recordStatus(store, started.job.jobId, { state: "exited", exit: terminated });
         assert.isFalse(yield* at(30));
         yield* service.unbind(admin, { ...thread, clientRequestId: "leave" });
-        assert.isFalse(yield* at(34));
-        assert.isTrue(yield* at(36));
+        assert.isFalse(yield* at(88));
+        assert.isTrue(yield* at(92));
         return;
       }
 
@@ -2209,19 +2235,25 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
         yield* service.bind(other, { ...bind, threadId: otherId, target: ref(created) });
         const early = { threadId, clientRequestId: "early", target: ref(created) };
         assert.equal((yield* service.stop(owner, early).pipe(Effect.flip)).code, "busy");
-        const settle = (id: ThreadId, minutes: number) =>
+        let sequence = 0;
+        const settle = (id: ThreadId, minutes: number | null) =>
           store.transaction(
             applySettlement(store, {
               threadId: id,
-              sequence: 1,
-              settledAtMs: now + minutes * minute,
+              sequence: ++sequence,
+              settledAtMs: minutes === null ? null : now + minutes * minute,
             }),
           );
         yield* settle(threadId, 146);
-        assert.isFalse(yield* at(148));
-        yield* settle(otherId, 148);
-        assert.isFalse(yield* at(148.5));
-        assert.isTrue(yield* at(150));
+        assert.isFalse(yield* at(168));
+        yield* settle(otherId, 168);
+        assert.isFalse(yield* at(187));
+        // One of them is taken up again just in time.
+        yield* settle(otherId, null);
+        assert.isFalse(yield* at(190));
+        yield* settle(otherId, 190);
+        assert.isFalse(yield* at(209));
+        assert.isTrue(yield* at(211));
       }
       const status = yield* service.binding(owner, { threadId });
       assert.equal(status.connection, "stopped");
@@ -2232,6 +2264,88 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       assert.notProperty(status, "changedSinceSave");
       assert.isNotNull(status.binding?.snapshotDigest);
       assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect.each(["paid", "over the cap", "refused", "without an answer", "quiet"] as const)(
+  "gives a sandbox in use more time, up to a day and within the limits: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, start, state, store, calls, requests } = yield* roomy;
+      const hour = 3_600_000;
+      const { policy } = nextBudget;
+      yield* service.setBudget(admin, {
+        ...nextBudget,
+        clientRequestId: "a day",
+        expectedRevision: 2,
+        policy: {
+          ...policy,
+          revision: 3,
+          // Four hours cost 8, and each one after that 2.
+          capMicros: how === "over the cap" ? 9 : 100,
+          endsAtMs: now + 72 * hour,
+          maxTtlSeconds: 48 * 3600,
+          quota: { cpuMillicores: 20_000, memoryBytes: 40 * GIB, diskBytes: 100 * GIB },
+        },
+      });
+      state.hourlyMicros = 1;
+      yield* start(threadId);
+      const { binding, revision: bindingRevision } = yield* service.binding(owner, { threadId });
+      const { target } = binding!;
+      const at = Effect.fnUntraced(function* (hours: number) {
+        yield* TestClock.setTime(now + hours * hour);
+        const { value } = (yield* store.targets.get(target.targetId))!;
+        const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
+        return [(value.expiresAtMs! - now) / hour, committedMicros, reservedMicros];
+      });
+      const work = Effect.fnUntraced(function* (clientRequestId: string) {
+        const time = yield* Clock.currentTimeMillis;
+        const { value, version } = (yield* store.targets.get(target.targetId))!;
+        const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+        const live = { ...value, channelReady: true, lastPingAtMs: time, sample: seen };
+        yield* store.targets.replace(live, version);
+        yield* service.dispatch(owner, {
+          threadId,
+          bindingRevision,
+          clientRequestId,
+          operation: { kind: "exec", cwd: ".", command: "build" },
+        });
+        const { command } = requests.at(-1)!;
+        assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + 24 * hour });
+      });
+      if (how !== "quiet") yield* work("first");
+      yield* reclaim(ports, new Map(), new Map(), () =>
+        Effect.fail(failure("unavailable", "channel")),
+      ).stopUnused.pipe(Effect.forkScoped);
+      const asked = () => calls.filter((call) => call.startsWith("extend"));
+
+      assert.deepEqual(yield* at(1.9), [4, 8, 0]);
+      assert.lengthOf(asked(), 0);
+      if (how === "refused") state.providerRefuses = failure("unavailable", "quota");
+      if (how === "without an answer") state.unknown = true;
+      const after = yield* at(2.05);
+      if (how === "quiet" || how === "over the cap") {
+        assert.deepEqual(after, [4, 8, 0]);
+        assert.deepEqual(yield* at(3.5), [4, 8, 0]);
+        assert.lengthOf(asked(), 0);
+        return;
+      }
+      if (how === "refused") {
+        assert.deepEqual(after, [4, 8, 0]);
+        assert.deepEqual(asked(), ["extend 5"]);
+        state.providerRefuses = null;
+      }
+      if (how === "without an answer") {
+        assert.deepEqual(after, [4, 10, 0]);
+        state.unknown = false;
+      }
+      assert.deepEqual(yield* at(2.2), [5, 10, 0]);
+      assert.lengthOf(asked(), how === "paid" ? 1 : 2);
+      if (how !== "paid") return;
+      assert.deepEqual(yield* at(4.5), [7, 14, 0]);
+      yield* work("after its first end");
+      assert.deepEqual(yield* at(23.9), [24, 48, 0]);
+      assert.equal(asked().at(-1), "extend 24");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

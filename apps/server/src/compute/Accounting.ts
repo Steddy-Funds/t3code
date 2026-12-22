@@ -60,14 +60,17 @@ export const observe = Effect.fn("ComputeController.observe")(function* (store: 
 export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
   amount: number,
-  action: "reserve" | "release" | "commit",
+  action: "reserve" | "release" | "commit" | "refund",
 ) {
   if (amount === 0) return;
   const { value, version } = yield* required(yield* store.budget.get(1), "cap");
-  const reservedMicros = value.reservedMicros + (action === "reserve" ? amount : -amount);
-  const committedMicros = value.committedMicros + (action === "commit" ? amount : 0);
+  const refund = action === "refund" ? amount : 0;
+  const reservedMicros =
+    value.reservedMicros + (action === "reserve" ? amount : refund ? 0 : -amount);
+  const committedMicros = value.committedMicros + (action === "commit" ? amount : -refund);
   if (
     reservedMicros < 0 ||
+    committedMicros < 0 ||
     !Number.isSafeInteger(reservedMicros + committedMicros) ||
     reservedMicros + committedMicros > value.policy.capMicros
   )

@@ -11,6 +11,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import type { Refusals } from "./Extension.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
@@ -29,10 +30,11 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const arrivals: Arrivals = new Map();
+  const refusals: Refusals = new Map();
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
   const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
   const saved = snapshots(ports);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
+  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture, refusals);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },

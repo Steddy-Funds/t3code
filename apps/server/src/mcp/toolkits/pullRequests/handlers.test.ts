@@ -2166,7 +2166,10 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             update: ({ body = state.body }) =>
               state.editFails
                 ? Effect.fail(
-                    new PullRequestOperationError({ operation: "update", detail: "GitHub is down." }),
+                    new PullRequestOperationError({
+                      operation: "update",
+                      detail: "GitHub is down.",
+                    }),
                   )
                 : Effect.sync(() => void (state.body = body)),
           },
@@ -2300,11 +2303,10 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           yield* files.writeFile(`${folder}/page.png`, png(1));
           state.body = "Adds a page.";
           for (const pushesTo of [[fork], [fork, remote]]) {
-            for (const [index, url] of pushesTo.entries())
-              yield* git(
-                folder,
-                ...["remote", "set-url", ...(index ? ["--add"] : []), "--push", "origin", url],
-              );
+            for (const [index, url] of pushesTo.entries()) {
+              const add = index === 0 ? [] : ["--add"];
+              yield* git(folder, "remote", "set-url", ...add, "--push", "origin", url);
+            }
             const { note } = yield* call("pull_request_update", {
               images: [{ path: "page.png", caption: "Page" }],
             });

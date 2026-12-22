@@ -3780,7 +3780,7 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
     assert.include((yield* bring(large)).problem, "2 GB");
     // What was put right since the last save would be lost without a new one.
     state.whileSaving = Effect.fail(failure("unavailable", "channel"));
-    assert.equal((yield* offload("merging").pipe(Effect.flip)).reason, "channel");
+    assert.deepInclude(yield* offload("merging").pipe(Effect.flip), { reason: "channel" });
     state.whileSaving = Effect.void;
     const merging = yield* offload("merging");
     state.whileSaving = Effect.fail(failure("not_found", "roots"));

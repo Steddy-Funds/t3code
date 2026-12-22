@@ -8,6 +8,7 @@ import {
   ProjectId,
   RunAttemptId,
   ThreadId,
+  TurnItemId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
@@ -29,10 +30,12 @@ import {
   ComputeHoldId,
   ComputeInventory,
   ComputeJob,
+  ComputeMachineRequest,
   ComputeProvider,
   ComputeProviderInstanceId,
   ComputeRawScope,
   ComputeResourceRequest,
+  ComputeRoots,
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
@@ -133,6 +136,26 @@ export const ComputeRevokeInput = Schema.Struct({
   expectedRevision: PositiveInt,
 });
 export type ComputeRevokeInput = typeof ComputeRevokeInput.Type;
+
+/** Asks the user for a machine, by its name or environment ID. */
+export const ComputeAskMachineInput = Schema.Struct({
+  ...Request,
+  /** Without one, the machine this server runs on. */
+  machine: Schema.optionalKey(TrimmedNonEmptyString),
+  reason: ComputeMachineRequest.fields.reason,
+  access: ComputeMachineRequest.fields.access,
+  folders: Schema.optionalKey(ComputeRoots),
+  minutes: Schema.optionalKey(PositiveInt),
+});
+export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
+
+/** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
+export const ComputeAnswerMachineInput = Schema.Struct({
+  ...Request,
+  turnItemId: TurnItemId,
+  answer: Schema.Literals(["allow", "decline"]),
+});
+export type ComputeAnswerMachineInput = typeof ComputeAnswerMachineInput.Type;
 
 export const ComputeSetBudgetInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
@@ -253,6 +276,7 @@ export const COMPUTE_WS_METHODS = {
   computeGrant: "compute.grant",
   computeGrants: "compute.grants",
   computeRevoke: "compute.revoke",
+  computeAnswerMachine: "compute.answerMachine",
   computeSetBudget: "compute.setBudget",
   computeConfigureAdapter: "compute.configureAdapter",
   computeInventory: "compute.inventory",
@@ -301,6 +325,11 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeRevoke, { payload: ComputeRevokeInput, success: ComputeGrant, error }),
+  Rpc.make(M.computeAnswerMachine, {
+    payload: ComputeAnswerMachineInput,
+    success: Schema.Void,
+    error,
+  }),
   Rpc.make(M.computeSetBudget, { payload: ComputeSetBudgetInput, success: ComputeBudget, error }),
   Rpc.make(M.computeConfigureAdapter, {
     payload: ComputeConfigureAdapterInput,

@@ -62,7 +62,7 @@ import {
 import { failure, fingerprint, ref } from "./Core.ts";
 import { recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
-import { rawHost } from "./RawHost.ts";
+import { ownMachine, rawHost } from "./RawHost.ts";
 import { stopUnused, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -354,28 +354,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
     environmentId,
     store,
     drivers: transport,
-    peers: {
-      ...transport,
-      raw: ({ namespace, grants }) =>
-        Effect.sync(() => {
-          namespaces.add(namespace);
-          const granted = grants.find(({ scope }) => scope.kind === "raw");
-          if (!machine || granted?.scope.kind !== "raw") return worker;
-          const { scope, grantId, revision, expiresAtMs } = granted;
-          const open = rawHost(true, machine.processes);
-          return {
-            ...worker,
-            request: (request) =>
-              open("session", {
-                namespace,
-                grantId,
-                grantRevision: revision,
-                expiresAtMs,
-                scope,
-                request,
-              }).pipe(Effect.flatMap((channel) => channel.request(request))),
-          };
-        }),
+    peers: { ...transport, raw: () => Effect.die("no machine is linked") },
+    machine: (authority, target) => {
+      namespaces.add(authority.namespace);
+      return machine
+        ? ownMachine(rawHost(true, machine.processes))(authority, target)
+        : Effect.succeed(worker);
     },
     verifyClient: () => Effect.void,
     policy: {
@@ -399,6 +383,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           };
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
+      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
       authorize: authorizeOperation,
     },
     workspaces: {

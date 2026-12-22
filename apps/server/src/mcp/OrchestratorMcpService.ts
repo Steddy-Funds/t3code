@@ -1399,6 +1399,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
           ? `${item.handoffStatus}.`
           : `${item.handoffStatus}, but the move failed: ${item.failure}`
       }`;
+    case "machine_request":
+      return `Asked to ${item.request.access === "run" ? "run commands" : "read files"} on ${item.request.machineName}: ${item.machineStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`

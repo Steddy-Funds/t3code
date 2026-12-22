@@ -3849,6 +3849,9 @@
   "65a50986c7272583": "Skrivskyddad",
   "4004d4b5a854dac4": ["På ", ["label"], " via ", ["via"], " · Arbetar"],
   "bff148052d4f9ff3": ["På ", ["label"], " via ", ["via"]],
+  "02f2e77507c17fc2": "Åtkomst till dator",
+  "26ae99e654c28a70": "Den här datorn",
+  "034c7e16b16c6e4f": "Den här agenten",
   "ef2f7c9e97179446": ["Tillåta ", ["server"], " att köra ", ["tool"], "?"],
   "a7ca66ab2f3d308b": "Tillåt",
   "7348d094f5e809cd": ["Öppna en länk från ", ["server"], "?"],
@@ -3955,11 +3958,9 @@
   "2ac326714c36ea39": "Stoppa",
   "fab1b6c87b210073": "Stäng utan att svara",
   "c6fddc4b4b84daae": "Den här anslutningen kan inte skicka svar.",
-  "26ae99e654c28a70": "Den här datorn",
   "ab3dd925953b6d78": "Den här trådens filer finns i dess sandlåda.",
   "759755bea6d644e7": ["Kopian på ", ["machine"], " saknar dess ändringar."],
   "e0685fd9688a1419": ["Öppna kopian på ", ["machine"]],
-  "034c7e16b16c6e4f": "Den här agenten",
   "52a9e566676cab87": ["Kör på ", ["machine"]],
   "54346cbaeca965aa": "Kopiera",
   "09a369936c59b5bf": ["Gå tillbaka till ", ["machine"], " på webben eller datorn."],
@@ -5040,6 +5041,49 @@
   "961568ec31c542e9": [["first"], " och ", ["second"]],
   "ece098da718ddc46": [["first"], " och ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
+  "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
+  "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
+  "d33e80c428053b38": [["agent"], " ber om att få köra kommandon på ", ["machine"]],
+  "21889300c6d5d2bd": [
+    "Kommandon körs som användaren som T3 Code körs som på ",
+    ["machine"],
+    " och når allt den användaren når. De startar i:"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " ber om att få läsa filer på ", ["machine"]],
+  "50c5ede6420baa16": "Den kan läsa de här mapparna, men inte ändra eller köra något:",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Tillåt i ", ["days"], " dag"],
+        "other": ["Tillåt i ", ["days"], " dagar"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Tillåt i ", ["hours"], " timme"],
+        "other": ["Tillåt i ", ["hours"], " timmar"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Tillåt i ", ["minutes"], " minut"],
+        "other": ["Tillåt i ", ["minutes"], " minuter"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Bara en administratör för ", ["machine"], " kan tillåta detta."],
+  "653d148492ea23c3": "Den här förfrågan är redan besvarad.",
+  "2df8816af84c97ae": "Den här tråden har inte längre Full åtkomst. Växla tillbaka och försök igen.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " på"],
   "c3ebf54d06929c29": [["label"], " av"],
@@ -8235,12 +8279,13 @@
   "146383b2e0d8d552": "Endast Codex och Claude",
   "b819cb41cf8e4dc8": "Kräver en nyare Codex",
   "d0affc656f713e9d": ["Kräver Codex ", ["version"], " eller senare"],
-  "1b7f8fcbc6e32eaf": "Kräver en API-nyckel eller token för Claude",
+  "a399d366309d62aa": "Kräver en API-nyckel eller en token",
   "bb5974dfb898bb6e": ["Inte i ", ["mode"]],
   "1c77d7322f52f372": "Inte i planläge",
   "a1d8d8d6db9babad": "Kräver ett Git-repo",
   "0270c948591b5cf3": "Kräver en första commit",
   "6a610553c231bfa0": "Inte med Git-undermoduler",
+  "609ca6c067258cb9": "Endast ett repos översta mapp",
   "7d761d9c26b5742e": "Utgiftsgränserna har gått ut",
   "31f7174f9ad464b3": ["Utgiftsgränserna gick ut ", ["day"]],
   "133d5146c6edbcc4": "Inte tillgängligt för den här tråden",
@@ -8292,7 +8337,8 @@
   "e000e7d0c7c1b778": ["Det gick inte att kopiera ", ["branch"]],
   "85131faaedecb059": [["agent"], " kan inte köras i en sandlåda"],
   "b8fe07e5a1ee79fc": "Det kan bara Codex och Claude.",
-  "075529ec18d5c6d9": "Inloggningen finns i Macens nyckelring, som en sandlåda inte kan använda. Lägg till en API-nyckel eller token i inställningarna.",
+  "959f850435cd70af": "Dess inloggning kan inte följa med in i en sandlåda. Lägg till en API-nyckel eller en token i inställningarna.",
+  "49c201af45696f67": "Än så länge kan bara ett repos översta mapp läggas i en sandlåda.",
   "d802f935285037a1": ["En administratör för ", ["machine"], " kan ändra detta."],
   "40471d6820e5cc7c": [
     [
@@ -8305,6 +8351,7 @@
     ]
   ],
   "0dc834eefaf503ca": "Arbetar",
+  "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
   "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",

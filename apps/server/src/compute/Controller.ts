@@ -11,6 +11,7 @@ import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
+import { machineAccess } from "./MachineAccess.ts";
 import { connectionOf } from "./Placement.ts";
 import { stopUnused, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
@@ -40,6 +41,7 @@ export function makeController(ports: ControllerPorts, previews: Previews = new 
         ),
       ),
     service,
+    ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
 }

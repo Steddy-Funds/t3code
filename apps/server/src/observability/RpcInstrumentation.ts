@@ -133,6 +133,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeGrant]: "compute",
   [WS_METHODS.computeGrants]: "compute",
   [WS_METHODS.computeRevoke]: "compute",
+  [WS_METHODS.computeAnswerMachine]: "compute",
   [WS_METHODS.computeSetBudget]: "compute",
   [WS_METHODS.computeConfigureAdapter]: "compute",
   [WS_METHODS.computeInventory]: "compute",

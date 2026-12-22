@@ -9,10 +9,12 @@ import {
   type ComputeGrant,
   type ComputeGrantInput,
   type ComputeGrantScope,
+  type ComputeMachine,
   type ComputeOperation,
   type ComputeRawTarget,
   type ComputeTargetRef,
   type EnvironmentId,
+  type OrchestrationV2AppThread,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -24,11 +26,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { effectiveAuthority, readThread, trustedPrimary } from "./Authority.ts";
+import { effectiveAuthority, ownPrimary, readThread } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
@@ -70,9 +73,12 @@ export function rawTarget(
 }
 
 const currentRaw = Effect.fn("ComputePolicy.currentRaw")(function* (
+  own: ServerEnvironment["Service"],
   links: PeerLinks["Service"],
   environmentId: EnvironmentId,
 ) {
+  if (environmentId === (yield* own.getEnvironmentId))
+    return rawTarget(environmentId, "local", (yield* own.getDescriptor).label);
   if (links.disabled !== undefined || !links.current) return null;
   const current = yield* links
     .current(environmentId)
@@ -138,6 +144,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ProjectionStoreV2;
   const sql = yield* SqlClient.SqlClient;
   const sessions = yield* AuthSessionRepository;
+  const own = yield* ServerEnvironment;
   const links = yield* PeerLinks;
   const { managedPolicy } = yield* ServerSettingsService;
   const maxRuntime = managedPolicy?.limits?.maxRuntimeMode;
@@ -164,7 +171,7 @@ const make = Effect.gen(function* () {
     const grants: ComputeGrant[] = [];
     for (const grant of authority.grants) {
       if (grant.scope.kind === "raw") {
-        const actual = yield* currentRaw(links, grant.scope.target.environmentId);
+        const actual = yield* currentRaw(own, links, grant.scope.target.environmentId);
         if (
           !actual ||
           !sameTarget(actual, grant.scope.target) ||
@@ -175,6 +182,52 @@ const make = Effect.gen(function* () {
       grants.push(grant);
     }
     return { ...authority, grants };
+  });
+
+  const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
+    thread: OrchestrationV2AppThread,
+  ) {
+    return (
+      ownPrimary(thread) &&
+      thread.runtimeMode === "full-access" &&
+      thread.interactionMode === "default" &&
+      (!maxRuntime || maxRuntime === "full-access") &&
+      !(yield* store.delegations.get(thread.id))
+    );
+  }, publicResult);
+
+  const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
+    const thread = yield* readThread(threads, authority.threadId);
+    const linked =
+      links.disabled === undefined
+        ? yield* links.names.pipe(Effect.mapError(() => failure("unavailable", "link")))
+        : [];
+    const found: ComputeMachine[] = [];
+    for (const environmentId of [
+      yield* own.getEnvironmentId,
+      ...linked.map((link) => link.environmentId),
+    ]) {
+      const target = yield* currentRaw(own, links, environmentId);
+      if (!target) continue;
+      const access = authority.grants
+        .flatMap(({ scope, expiresAtMs }) =>
+          scope.kind === "raw" && sameTarget(scope.target, target)
+            ? [{ operations: scope.operations, folders: scope.roots, expiresAtMs }]
+            : [],
+        )
+        .toSorted(
+          (left, right) =>
+            Number(right.operations.includes("exec")) - Number(left.operations.includes("exec")) ||
+            right.expiresAtMs - left.expiresAtMs,
+        )[0];
+      const { targetId, generation, name } = target;
+      found.push({
+        environmentId,
+        name,
+        access: access ? { target: { targetId, generation }, ...access } : null,
+      });
+    }
+    return { mayAsk: yield* mayHoldRaw(thread), machines: found };
   });
 
   const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
@@ -203,19 +256,12 @@ const make = Effect.gen(function* () {
         return yield* failure("denied", "generation");
       return scope;
     }
-    if (
-      !trustedPrimary(thread) ||
-      thread.runtimeMode !== "full-access" ||
-      thread.interactionMode !== "default" ||
-      (maxRuntime && maxRuntime !== "full-access") ||
-      (yield* store.delegations.get(thread.id).pipe(publicResult))
-    )
-      return yield* failure("denied", "permission");
-    const target = yield* currentRaw(links, scope.environmentId);
+    if (!(yield* mayHoldRaw(thread))) return yield* failure("denied", "permission");
+    const target = yield* currentRaw(own, links, scope.environmentId);
     if (!target) return yield* failure("denied", "link");
     return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
   });
-  return ComputePolicy.of({ resolve, grantScope, authorize: authorizeOperation });
+  return ComputePolicy.of({ resolve, grantScope, machines, authorize: authorizeOperation });
 });
 
 export const layer = Layer.effect(ComputePolicy, make);

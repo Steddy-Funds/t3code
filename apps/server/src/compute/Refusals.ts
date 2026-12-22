@@ -52,6 +52,10 @@ function explain(failure: Refused) {
           return forUser(
             "This thread's access to sandboxes has expired. The user renews it with Sandbox… in the thread's menu.",
           );
+        case "policy":
+          return forAgent(
+            "Only a top-level thread with full access can get a machine. Do that part in such a thread, or tell the user.",
+          );
         case "provider":
           return forUser(
             "Docker Sandboxes can open a browser on that machine, so nothing was created. The user has to run `sbx settings set browser.enabled false` there first.",
@@ -130,8 +134,16 @@ function explain(failure: Refused) {
           ? forAgent("Other threads still use that sandbox.")
           : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
+      if (reason === "link")
+        return forAgent(
+          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can ask for.",
+        );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":
+      if (reason === "roots")
+        return forAgent(
+          "Name the folders as absolute paths. Folders that hold logins, such as .ssh, can't be given.",
+        );
       return forAgent("T3 refused these arguments. Check them against the tool's schema.");
   }
 }

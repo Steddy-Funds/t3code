@@ -3,6 +3,7 @@ import {
   type ComputeAdapterId,
   type ComputeFailure,
   type ComputeOperationId,
+  type ComputeRawTarget,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type EnvironmentId,
@@ -36,6 +37,8 @@ export interface ControllerPorts {
   readonly store: Store;
   readonly policy: ComputePolicyPort;
   readonly peers: ComputePeerPort;
+  /** The machine this server runs on, as `peers.raw` is a linked one. */
+  readonly machine: ComputePeerPort["raw"];
   readonly drivers: ComputeTransport;
   readonly workspaces: ComputeWorkspacePort;
   readonly verifyClient: (
@@ -46,6 +49,12 @@ export interface ControllerPorts {
 export function transport(ports: ControllerPorts, environmentId: EnvironmentId): ComputeTransport {
   return environmentId === ports.environmentId ? ports.drivers : ports.peers;
 }
+
+export const rawChannel = (
+  { environmentId, machine, peers }: ControllerPorts,
+  authority: ComputeAuthority,
+  target: ComputeRawTarget,
+) => (target.environmentId === environmentId ? machine : peers.raw)(authority, target);
 
 export const route = (
   adapter: ComputeAdapter,

@@ -408,6 +408,44 @@ export const ComputeGrantScope = Schema.Union([
 ]);
 export type ComputeGrantScope = typeof ComputeGrantScope.Type;
 
+/** A machine beside the sandboxes, and what a thread may do on it now. */
+export const ComputeMachine = Schema.Struct({
+  environmentId: EnvironmentId,
+  name: Id,
+  access: Schema.NullOr(
+    Schema.Struct({
+      target: ComputeTargetRef,
+      operations: ComputeRawScope.fields.operations,
+      folders: ComputeRoots,
+      expiresAtMs: PositiveInt,
+    }),
+  ),
+});
+export type ComputeMachine = typeof ComputeMachine.Type;
+
+/** What a thread asked a machine for. The request itself gives nothing. */
+export const ComputeMachineRequest = Schema.Struct({
+  /** This server's own id means the machine it runs on. */
+  environmentId: EnvironmentId,
+  machineName: Id,
+  /** What for, in the agent's words. */
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  /** `run` is a shell as the user T3 runs as there, and reaches everything that user can. */
+  access: Schema.Literals(["read", "run"]),
+  /** The only folders `read` opens. `run` starts in them and can leave them. */
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineRequestStatus = Schema.Literals([
+  "pending",
+  "allowed",
+  "declined",
+  "cancelled",
+]);
+export type ComputeMachineRequestStatus = typeof ComputeMachineRequestStatus.Type;
+
 export const ComputeGrant = Schema.Struct({
   grantId: ComputeGrantId,
   threadId: ThreadId,
@@ -547,6 +585,11 @@ export const ComputeSessionContext = Schema.Struct({
   ),
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
+  /** What the user calls the sandbox and the machine that runs it. */
+  sandboxName: Schema.optionalKey(Id),
+  hostName: Schema.optionalKey(Id),
+  /** Those the thread may use now, and those it may ask for. */
+  machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
   endedJobs: Schema.optionalKey(
     Schema.Array(

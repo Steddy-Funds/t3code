@@ -841,6 +841,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "review_reply.record":
     case "feedback_request.record":
     case "handoff_request.record":
+    case "machine_request.record":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -6659,7 +6660,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     if (command.type === "thread.archive" || command.type === "thread.settle") {
-      yield* closePendingLinkRequests({ command, events, threadId: command.threadId, now });
+      yield* closePendingRequests({ command, events, threadId: command.threadId, now });
     }
 
     if (liveSessions.length > 0) {
@@ -13004,6 +13005,113 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Records or answers the card for a machine an agent asked to use. */
+  const dispatchMachineRequestRecord = Effect.fn("orchestrationV2.dispatch.machineRequestRecord")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "machine_request.record" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    ) {
+      const { threadId, runId, turnItemId, machineStatus, wake } = command;
+      const projection = yield* projectionStore
+        .getThreadRecords(threadId, ["runs", "nodes", "turnItems", "attempts", "providerTurns"], {
+          turnItemTypes: ["machine_request"],
+          messageRoles: [],
+        })
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+      const fail = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      const run = projection.runs.find((candidate) => candidate.id === runId);
+      if (run === undefined) return yield* fail(`Run ${runId} does not exist.`);
+      const existing = projection.turnItems.find((item) => item.id === turnItemId);
+      const pending = machineStatus === "pending";
+      if (existing === undefined) {
+        if (!pending) return yield* fail(`There is no request ${turnItemId}.`);
+        if (run.rootNodeId !== command.nodeId)
+          return yield* fail(`Node ${command.nodeId} is not the root of run ${runId}.`);
+        if (!isActiveRun(run) || (yield* stopReachedRun(command, threadId, run.id)))
+          return yield* fail(`Run ${runId} is not active.`);
+      } else {
+        if (existing.type !== "machine_request" || existing.runId !== runId)
+          return yield* fail(`Turn item ${turnItemId} is not a machine request of run ${runId}.`);
+        if (pending) return;
+        // An answer that finds its card closed must fail: the grant it reports is taken back.
+        if (existing.machineStatus !== "pending")
+          return yield* fail("This request was already answered.");
+      }
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        nodeId: existing?.nodeId ?? command.nodeId,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: turnItemId,
+          threadId,
+          runId,
+          nodeId: existing?.nodeId ?? command.nodeId,
+          providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
+          providerTurnId:
+            existing === undefined
+              ? (providerTurnForRun(projection, run)?.id ?? null)
+              : existing.providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+          status: pending ? "waiting" : machineStatus === "allowed" ? "completed" : "cancelled",
+          title: "Machine access",
+          startedAt: existing?.startedAt ?? now,
+          completedAt: pending ? null : now,
+          updatedAt: now,
+          type: "machine_request",
+          request: command.request,
+          machineStatus,
+          ...(command.grantId === undefined ? {} : { grantId: command.grantId }),
+          ...(command.expiresAtMs === undefined ? {} : { expiresAtMs: command.expiresAtMs }),
+        },
+      });
+      const { thread } = projection;
+      if (wake === undefined || thread.archivedAt !== null || thread.deletedAt !== null) return;
+      if (machineStatus === "allowed" && thread.snoozedUntil != null) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.unsnoozed",
+          threadId,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+        });
+      }
+      yield* dispatchMessage(
+        {
+          type: "message.dispatch",
+          commandId: command.commandId,
+          threadId,
+          messageId: wake.messageId,
+          text: wake.text,
+          notification: { ...wake.notification, sourceRunId: run.id },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        },
+        events,
+        effects,
+      );
+    },
+  );
+
   /**
    * Records an agent's review note as a completed `dynamic_tool` item, so a
    * build without notes shows it as a plain tool row. A retry of the same note
@@ -13097,46 +13205,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   /**
-   * Closes the link cards still waiting for the user. Their agent stopped
+   * Closes the link and machine cards still waiting for the user. Their agent stopped
    * waiting long ago, so nobody is woken: stopping, settling or archiving the
    * thread means the user is done with it.
    */
-  const closePendingLinkRequests = Effect.fn("orchestrationV2.closePendingLinkRequests")(
-    function* (input: {
-      readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly threadId: ThreadId;
-      readonly now: DateTime.Utc;
-    }) {
-      const { turnItems } = yield* projectionStore
-        .getThreadRecords(input.threadId, ["turnItems"], {
-          turnItemTypes: ["link_request"],
-          turnItemStatuses: ["waiting"],
-          messageRoles: [],
-        })
-        .pipe(mapDispatchError(input.command));
-      for (const item of turnItems) {
-        if (item.type !== "link_request" || item.linkStatus !== "pending") continue;
-        yield* emit(
-          input.events,
-          input.command,
-        )({
-          type: "turn-item.updated",
-          threadId: input.threadId,
-          ...(item.runId === null ? {} : { runId: item.runId }),
-          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-          occurredAt: input.now,
-          payload: {
-            ...item,
-            status: "cancelled",
-            linkStatus: "cancelled",
-            completedAt: input.now,
-            updatedAt: input.now,
-          },
-        });
-      }
-    },
-  );
+  const closePendingRequests = Effect.fn("orchestrationV2.closePendingRequests")(function* (input: {
+    readonly command: OrchestrationV2ServerCommand;
+    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly threadId: ThreadId;
+    readonly now: DateTime.Utc;
+  }) {
+    const { turnItems } = yield* projectionStore
+      .getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemTypes: ["link_request", "machine_request"],
+        turnItemStatuses: ["waiting"],
+        messageRoles: [],
+      })
+      .pipe(mapDispatchError(input.command));
+    for (const item of turnItems) {
+      const closed =
+        item.type === "link_request" && item.linkStatus === "pending"
+          ? { ...item, linkStatus: "cancelled" as const }
+          : item.type === "machine_request" && item.machineStatus === "pending"
+            ? { ...item, machineStatus: "cancelled" as const }
+            : null;
+      if (closed === null) continue;
+      yield* emit(
+        input.events,
+        input.command,
+      )({
+        type: "turn-item.updated",
+        threadId: input.threadId,
+        ...(item.runId === null ? {} : { runId: item.runId }),
+        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+        occurredAt: input.now,
+        payload: {
+          ...closed,
+          status: "cancelled",
+          completedAt: input.now,
+          updatedAt: input.now,
+        },
+      });
+    }
+  });
 
   const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
     function* (
@@ -15515,7 +15626,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now: input.now,
       });
     }
-    yield* closePendingLinkRequests({ ...input, threadId: thread.id });
+    yield* closePendingRequests({ ...input, threadId: thread.id });
   });
 
   const dispatchInterruptUnresponsive = Effect.fn("Orchestrator.dispatchInterruptUnresponsive")(
@@ -18947,6 +19058,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
+        break;
+      case "machine_request.record":
+        yield* dispatchMachineRequestRecord(command, events, effects);
         break;
       case "review_note.record":
       case "review_reply.record":

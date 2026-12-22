@@ -290,6 +290,49 @@
   "961568ec31c542e9": [["first"], " and ", ["second"]],
   "ece098da718ddc46": [["first"], ", and ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
+  "57b19d739297b46b": ["Allowed on ", ["machine"]],
+  "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
+  "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
+  "21889300c6d5d2bd": [
+    "Commands run as the user T3 Code runs as on ",
+    ["machine"],
+    ", and reach everything that user can. They start in:"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " asks to read files on ", ["machine"]],
+  "50c5ede6420baa16": "It can read these folders, change nothing and run nothing:",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Allow for ", ["days"], " day"],
+        "other": ["Allow for ", ["days"], " days"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Allow for ", ["hours"], " hour"],
+        "other": ["Allow for ", ["hours"], " hours"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Allow for ", ["minutes"], " minute"],
+        "other": ["Allow for ", ["minutes"], " minutes"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Only an administrator of ", ["machine"], " can allow this."],
+  "653d148492ea23c3": "This request was already answered.",
+  "2df8816af84c97ae": "This thread is no longer in Full access. Switch it back and try again.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " On"],
   "c3ebf54d06929c29": [["label"], " Off"],
@@ -3470,12 +3513,13 @@
   "146383b2e0d8d552": "Only Codex and Claude",
   "b819cb41cf8e4dc8": "Needs a newer Codex",
   "d0affc656f713e9d": ["Needs Codex ", ["version"], " or later"],
-  "1b7f8fcbc6e32eaf": "Needs an API key or token for Claude",
+  "a399d366309d62aa": "Needs an API key or a token",
   "bb5974dfb898bb6e": ["Not in ", ["mode"]],
   "1c77d7322f52f372": "Not in Plan mode",
   "a1d8d8d6db9babad": "Needs a Git repository",
   "0270c948591b5cf3": "Needs a first commit",
   "6a610553c231bfa0": "Not with Git submodules",
+  "609ca6c067258cb9": "Only a repository’s top folder",
   "7d761d9c26b5742e": "Spending limits ended",
   "31f7174f9ad464b3": ["Spending limits ended ", ["day"]],
   "133d5146c6edbcc4": "Not available for this thread",
@@ -3520,7 +3564,8 @@
   "e000e7d0c7c1b778": ["Couldn’t copy ", ["branch"]],
   "85131faaedecb059": [["agent"], " can’t run in a sandbox"],
   "b8fe07e5a1ee79fc": "Only Codex and Claude can.",
-  "075529ec18d5c6d9": "Its sign-in is in the Mac’s Keychain, which a sandbox can’t use. Add an API key or a token to it in Settings.",
+  "959f850435cd70af": "Its sign-in can’t go into a sandbox. Add an API key or a token to it in Settings.",
+  "49c201af45696f67": "Only a repository’s top folder can go into a sandbox yet.",
   "d802f935285037a1": ["An administrator of ", ["machine"], " can change this."],
   "40471d6820e5cc7c": [
     [
@@ -3533,6 +3578,7 @@
     ]
   ],
   "0dc834eefaf503ca": "Working",
+  "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
@@ -6042,6 +6088,7 @@
   "680804065f42e3a9": "Thread created",
   "40a7e6fe2f6fce24": "Feedback for the T3 team",
   "fd895c390f33d87d": "Move this thread",
+  "02f2e77507c17fc2": "Machine access",
   "804788512db53b4b": ["Link ", ["target"]],
   "3731506899160dae": "Tool call",
   "16f96e4020f1904a": "Proposed plan",
@@ -10624,6 +10671,7 @@
     }
   ],
   "bfd87730c78a6387": "Set priority Normal",
+  "034c7e16b16c6e4f": "This agent",
   "40feda290b02e463": ["Language: ", ["language"]],
   "851e344cd1d660bb": "Disable line wrap",
   "7680872380257a67": "Wrap lines",
@@ -11862,6 +11910,7 @@
     ["scriptName"],
     ". Show setup progress."
   ],
+  "93bd3e7a9f0be2ca": "Creating a sandbox",
   "ff6edf13509031be": "Setting up worktree…",
   "eb06160a98c4dd18": [
     "Working for ",
@@ -12935,7 +12984,7 @@
   ],
   "6a9b0023221920d3": "Loading commits",
   "a58daaf61fb23163": ["Bring to ", ["machine"]],
-  "d7d8811687d95cf2": ["Push to ", ["remote"]],
+  "8681280df55ea9d4": ["Push to ", ["git"]],
   "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
@@ -13150,7 +13199,6 @@
   "1272acf24550e47a": "Files this thread left in the sandbox move to a folder beside the new ones.",
   "478c57c99bcac1a1": "Sandbox setup",
   "52a9e566676cab87": ["Run on ", ["machine"]],
-  "034c7e16b16c6e4f": "This agent",
   "8664629518d1d573": "Change limits",
   "4613958e305723c0": [["more"], " more"],
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],

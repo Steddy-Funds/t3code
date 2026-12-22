@@ -54,6 +54,7 @@ import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -1393,12 +1394,36 @@ const makeSwitchedFixture = (
       return Option.getOrThrow(event)!;
     });
   });
-  const launch = Effect.flatMap(ThreadLaunch.ThreadLaunchService, (launches) =>
-    launches.launch({
+  const launch = Effect.gen(function* () {
+    const at = "2026-06-20T00:00:00.000Z";
+    // A turn's start reads the project itself, not the service this fixture stands in for.
+    yield* (yield* ProjectStore.ProjectStoreV2).apply({
+      aggregateKind: "project",
+      aggregateId: projectId,
+      sequence: 1,
+      occurredAt: at,
+      eventId: EventId.make("event:launch:project"),
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      type: "project.created",
+      payload: {
+        projectId,
+        title: "Project",
+        workspaceRoot: options.workspaceRoot ?? process.cwd(),
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    yield* launches.launch({
       ...launchInput({ command: "command:launch:switched", thread: threadId }),
       place: "machine",
-    }),
-  );
+    });
+  }).pipe(Effect.provide(ProjectStore.layer));
   return { state, layer, threadId, say, launch };
 };
 

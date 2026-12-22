@@ -1624,6 +1624,7 @@ it.effect.each(["machine", "sandbox"] as const)(
         ...runOf(threadId),
         attemptId: RunAttemptId.make("told"),
         startedAtMs: yield* Clock.currentTimeMillis,
+        outcome: "running",
         target: binding.target,
       });
       assert.notInclude(yield* news, "took back");

@@ -296,6 +296,7 @@ it.effect.each([
                 ? ([1, 1, 1].map((attemptCount) => ({ attemptCount })) as never)
                 : [],
             ),
+          cancelUnsettled: () => Effect.succeed([]),
           reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
         }),
       ),
@@ -307,13 +308,10 @@ it.effect.each([
       yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).reconcile("startup");
     assert.equal(summary.terminalizedRuns, terminalized ? 1 : 0);
     const command = committedInput;
+    // Nothing was cut that would let it go later, so it stays as it was and isn't held.
+    if (scenario === "queued-own-next") return assert.isNull(command);
     assert.isNotNull(command);
     if (command === null) return;
-    if (scenario === "queued-own-next") {
-      // Nothing was cut that would let it go later, so it isn't held.
-      assert.isEmpty(command.events.filter(({ type }) => type === "run.updated"));
-      return;
-    }
     const runEvent = command.events.find((event) => event.type === "run.updated");
     const attemptEvent = command.events.find((event) => event.type === "run-attempt.updated");
     const nodeEvent = command.events.find((event) => event.type === "node.updated");

@@ -1690,6 +1690,7 @@ it.effect("sets up Docker Sandboxes for administrators only", () =>
       enabled: true,
       sizes: [{ product: "small" }],
       createWithoutAsking: true,
+      limits: { ...budget.policy, capMicros: 100 },
     };
     const input = { clientRequestId: "set up", save };
     const operator: ComputeActor = { ...admin, scopes: AuthStandardClientScopes };

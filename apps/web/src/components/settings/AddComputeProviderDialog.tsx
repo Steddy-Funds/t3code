@@ -44,6 +44,7 @@ import {
   emptyKey,
   signInReady,
 } from "./ComputeProviderFields";
+import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 
@@ -51,7 +52,7 @@ export function AddComputeProviderDialog({
   environmentId,
   machine,
   compute: { providers, observedAtMs },
-  setup: { budget, kinds },
+  setup: { budget, kinds, docker },
   onCheckAgain,
   onClose,
 }: {
@@ -64,9 +65,19 @@ export function AddComputeProviderDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { saveProvider } = useComputeProviderRequests(environmentId);
+  const { saveProvider, setUpProvider } = useComputeProviderRequests(environmentId);
+  const settingUp = docker?.state?.kind === "running";
+  /** T3 Code installs this one itself. */
+  const installs = ({ provider, problem }: (typeof kinds)[number]) =>
+    provider === "sbx" &&
+    problem === "not_installed" &&
+    Boolean(docker?.installer) &&
+    !providers.some((entry) => entry.provider === "sbx" && entry.environmentId === environmentId);
+  const canAdd = (option: (typeof kinds)[number]) =>
+    (option.problem === undefined || installs(option)) &&
+    !(option.provider === "sbx" && settingUp);
   const [provider, setProvider] = useState<ComputeProvider | undefined>(
-    () => kinds.find(({ problem }) => problem === undefined)?.provider,
+    () => (kinds.find(({ problem }) => problem === undefined) ?? kinds.find(canAdd))?.provider,
   );
   const [signIn, setSignIn] = useState<ComputeSignIn>(emptyKey);
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
@@ -75,7 +86,7 @@ export function AddComputeProviderDialog({
   const limits = budget?.policy;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const paid = kind?.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0) ?? false;
-  const missing = kinds.filter(({ problem }) => problem === "not_installed");
+  const missing = kinds.filter((kind) => kind.problem === "not_installed" && !installs(kind));
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
   const checking = askedAtMs === observedAtMs;
   const [step, setStep] = useState(0);
@@ -111,15 +122,18 @@ export function AddComputeProviderDialog({
   const add = () => {
     if (!kind || !ready || pending) return;
     const known = new Set(providers.map(({ adapterId }) => adapterId));
+    const save = computeNewProvider(
+      kind,
+      { name, signIn, sizes, createWithoutAsking, capMicros, total },
+      limits !== undefined,
+      Date.now(),
+    );
+    if (kind.provider === "sbx" && docker) {
+      void send(setUpProvider(save), onClose);
+      return;
+    }
     void send(
-      saveProvider(
-        computeNewProvider(
-          kind,
-          { name, signIn, sizes, createWithoutAsking, capMicros, total },
-          limits !== undefined,
-          Date.now(),
-        ),
-      ),
+      saveProvider(save),
       (saved) => {
         const added = saved.providers.find(({ adapterId }) => !known.has(adapterId));
         if (kind.accounts && added?.setup?.check) setCheck(added.setup.check);
@@ -174,7 +188,7 @@ export function AddComputeProviderDialog({
                   <RadioPrimitive.Root
                     key={option.provider}
                     value={option.provider}
-                    disabled={option.problem !== undefined}
+                    disabled={!canAdd(option)}
                     className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-disabled:cursor-default data-disabled:opacity-64 data-disabled:hover:bg-card data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
                   >
                     <ComputeProviderIcon provider={option.provider} className="size-4" />
@@ -183,8 +197,12 @@ export function AddComputeProviderDialog({
                         {computeProviderName(option.provider, m)}
                       </span>
                       <span className="truncate text-xs text-muted-foreground">
-                        {option.problem === "not_installed"
-                          ? gt`Not installed on ${{ machine }}`
+                        {option.provider === "sbx" && settingUp
+                          ? gt`Being set up`
+                          : installs(option)
+                            ? gt`Free. T3 Code installs it on ${{ machine }}.`
+                            : option.problem === "not_installed"
+                              ? gt`Not installed on ${{ machine }}`
                           : option.problem === "added"
                             ? gt`Already added`
                             : option.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0)
@@ -295,9 +313,17 @@ export function AddComputeProviderDialog({
                 />
               ) : null}
               {kind.provider === "sbx" ? (
-                <p className="px-4 py-2 text-muted-foreground text-xs">
-                  {computeClosesBrowser(machine, m)}
-                </p>
+                <div className="px-4 py-2 text-muted-foreground text-xs">
+                  {docker ? (
+                    <DockerSetupNotes
+                      machine={machine}
+                      installer={installs(kind) ? docker.installer : null}
+                      startsInSandbox={createWithoutAsking && limits?.startInSandbox !== false}
+                    />
+                  ) : (
+                    computeClosesBrowser(machine, m)
+                  )}
+                </div>
               ) : null}
               {kind.accounts ? null : <ComputeError>{error}</ComputeError>}
             </SettingsGroup>
@@ -324,7 +350,7 @@ export function AddComputeProviderDialog({
                 </Button>
               ) : (
                 <Button size="sm" disabled={!ready || pending} onClick={add}>
-                  {!pending ? gt`Add` : kind?.accounts ? gt`Trying the account…` : gt`Adding...`}
+                  {!pending ? (kind && installs(kind) ? gt`Install and add` : gt`Add`) : kind?.accounts ? gt`Trying the account…` : gt`Adding...`}
                 </Button>
               )}
             </>

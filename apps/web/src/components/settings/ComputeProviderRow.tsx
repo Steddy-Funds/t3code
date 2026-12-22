@@ -61,6 +61,7 @@ import {
   emptyKey,
   signInReady,
 } from "./ComputeProviderFields";
+import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsRow } from "./settingsLayout";
 
 interface RowProps {
@@ -83,10 +84,25 @@ function useProviderChange(
     computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
   );
   const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
+  const docker =
+    entry.provider === "sbx" && entry.environmentId === environmentId
+      ? compute.setup?.docker
+      : undefined;
   return {
     ...request,
     requests,
     offered,
+    /** Where T3 Code sets this one up itself. */
+    docker,
+    setUpAgain: () => {
+      if (entry.setup)
+        void request.send(
+          requests.setUpProvider({
+            ...computeProviderChange(entry, entry.setup, offered, {}),
+            ...(entry.state === "not_installed" && { closeBrowser: true as const }),
+          }),
+        );
+    },
     save: (
       change: Parameters<typeof computeProviderChange>[3],
       onDone?: (saved: ComputeProviders) => void,
@@ -116,7 +132,7 @@ export function ComputeProviderRow({
   const gt = useGT();
   const m = useMessages();
   const panelId = useId();
-  const { pending, error, save } = useProviderChange(props);
+  const { pending, error, save, docker, setUpAgain } = useProviderChange(props);
   const {
     attributes,
     listeners,
@@ -196,7 +212,16 @@ export function ComputeProviderRow({
         )}
         {setup ? (
           <>
-            {open || trouble === null ? null : entry.state === "signed_out" ||
+            {trouble === null || docker?.state ? null : docker &&
+              (entry.state === "signed_out" || entry.state === "not_running") ? (
+              <Button size="xs" variant="outline" disabled={pending} onClick={setUpAgain}>
+                {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
+              </Button>
+            ) : open ? null : docker?.installer && entry.state === "not_installed" ? (
+              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                {gt`Set up again`}
+              </Button>
+            ) : entry.state === "signed_out" ||
               entry.state === "needs_setting" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                 {entry.state === "needs_setting"
@@ -264,7 +289,7 @@ function ProviderEditor({
 }: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
-  const { pending, error, save, offered } = useProviderChange(props);
+  const { pending, error, save, offered, docker, setUpAgain } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget?.policy;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
@@ -304,6 +329,23 @@ function ProviderEditor({
               />
               <CheckAgain {...props} />
             </>
+          }
+        />
+      ) : null}
+      {docker?.installer && docker.state === null && entry.state === "not_installed" ? (
+        <SettingsRow
+          title={gt`Install it again`}
+          status={
+            <DockerSetupNotes
+              machine={machine}
+              installer={docker.installer}
+              startsInSandbox={false}
+            />
+          }
+          control={
+            <Button size="sm" disabled={pending} onClick={setUpAgain}>
+              <T>Install</T>
+            </Button>
           }
         />
       ) : null}

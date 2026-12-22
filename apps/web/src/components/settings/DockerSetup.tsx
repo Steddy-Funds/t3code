@@ -1,0 +1,236 @@
+import {
+  computeClosesBrowser,
+  computeProviderFailureCopy,
+} from "@t3tools/client-runtime/state/compute-providers";
+import type { ComputeSetup, ComputeSetupState, EnvironmentId } from "@t3tools/contracts";
+import { ExternalLinkIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
+
+import { useComputeProviderRequests } from "~/state/computeProviders";
+import { MessageCopyButton } from "../chat/MessageCopyButton";
+import { useSandboxRequest } from "../compute/useSandboxRequest";
+import { Button } from "../ui/button";
+import { ComputeError, ComputeInstallLink } from "./ComputeProviderFields";
+import { SettingsRow } from "./settingsLayout";
+
+const TERMS = "https://www.docker.com/legal/docker-subscription-service-agreement/";
+
+/** What a press changes on the machine, said before it. */
+export function DockerSetupNotes({
+  machine,
+  installer,
+  startsInSandbox,
+}: {
+  readonly machine: string;
+  /** Null where it is installed already. */
+  readonly installer: ComputeSetup["installer"];
+  readonly startsInSandbox: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <ul className="list-disc space-y-1 ps-4 text-start">
+      {installer === "apt" ? (
+        <li>{gt`T3 Code adds Docker’s package source to ${{ machine }}, installs the package docker-sbx from it and lets your user there run virtual machines.`}</li>
+      ) : installer === "homebrew" ? (
+        <li>{gt`T3 Code installs docker/tap/sbx on ${{ machine }} with Homebrew.`}</li>
+      ) : installer === "winget" ? (
+        <li>{gt`T3 Code installs Docker.sbx on ${{ machine }} with winget, for your user there.`}</li>
+      ) : null}
+      <li>{gt`You sign in with a Docker account, unless ${{ machine }} already is.`}</li>
+      <li>{gt`Sandboxes get Docker’s “balanced” network rules, unless you have set others.`}</li>
+      <li>{computeClosesBrowser(machine, m)}</li>
+      {startsInSandbox ? <li>{gt`Once it is on, new threads start in a sandbox.`}</li> : null}
+    </ul>
+  );
+}
+
+function useStateCopy(
+  state: ComputeSetupState,
+  machine: string,
+): { readonly title: string; readonly text?: string; readonly page?: string } {
+  const gt = useGT();
+  const m = useMessages();
+  switch (state.kind) {
+    case "running":
+      if (state.stopping) return { title: gt`Stopping once this step is done…` };
+      switch (state.step) {
+        case "checking":
+          return { title: gt`Looking at what ${{ machine }} has…` };
+        case "installing":
+          return {
+            title: gt`Installing Docker Sandboxes on ${{ machine }}…`,
+            text: gt`This can take a few minutes. It goes on if you leave this page.`,
+          };
+        case "allowing":
+          return { title: gt`Allowing virtual machines on ${{ machine }}…` };
+        case "signing_in":
+          return state.signIn
+            ? {
+                title: gt`Sign in to Docker`,
+                text: state.signIn.code
+                  ? gt`Docker’s page must show the code ${{ code: state.signIn.code }}. It goes on here by itself once you have signed in.`
+                  : gt`It goes on here by itself once you have signed in.`,
+              }
+            : { title: gt`Asking Docker for a sign-in…` };
+        case "turning_on":
+          return { title: gt`Turning on…` };
+      }
+    case "needs":
+      switch (state.need) {
+        case "system":
+          return {
+            title: gt`Docker doesn’t support ${{ machine }}`,
+            text: gt`Docker Sandboxes needs Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, or Windows 11 on an Intel or AMD processor.`,
+          };
+        case "password":
+          return {
+            title: gt`One step needs an administrator’s password`,
+            text: gt`Run this in a terminal on ${{ machine }}, then choose Check again. T3 Code does the rest.`,
+          };
+        case "homebrew":
+          return {
+            title: gt`Install Homebrew on ${{ machine }}`,
+            text: gt`Docker Sandboxes comes through Homebrew there. Install it, then choose Check again.`,
+            page: "https://brew.sh",
+          };
+        case "winget":
+          return {
+            title: gt`Install winget on ${{ machine }}`,
+            text: gt`Docker Sandboxes comes through winget there. Install “App Installer” from the Microsoft Store, then choose Check again.`,
+            page: "https://apps.microsoft.com/detail/9nblggh4nns1",
+          };
+        case "virtualization":
+          return {
+            title: gt`${{ machine }} can’t run virtual machines`,
+            text: gt`Each sandbox is one. Turn on virtualization in the BIOS or UEFI settings. If this is a virtual machine itself, its host must allow nested virtualization. Then choose Check again.`,
+          };
+        case "hypervisor":
+          return {
+            title: gt`Turn on the Windows Hypervisor Platform`,
+            text: gt`Run this in PowerShell as an administrator on ${{ machine }}. Restart Windows if it asks you to, then choose Check again.`,
+          };
+        case "new_login":
+          return {
+            title: gt`Log in again on ${{ machine }}`,
+            text: gt`Your user may run virtual machines from the next login on. Restart ${{ machine }}, or log out and in there and start T3 Code again. Then choose Check again.`,
+          };
+        case "sign_in":
+          return {
+            title: gt`You aren’t signed in to Docker yet`,
+            text: gt`The sign-in ran out or was refused. Choose Check again for a new one.`,
+          };
+      }
+    case "failed": {
+      const text =
+        (state.failure &&
+          computeProviderFailureCopy(state.failure, "sbx", "machine", { providers: [] }, m)) ||
+        state.detail;
+      const because = text ? { text } : {};
+      switch (state.step) {
+        case "checking":
+          return { title: gt`Docker Sandboxes doesn’t work on ${{ machine }} yet`, ...because };
+        case "installing":
+          return {
+            title: gt`Docker Sandboxes couldn’t be installed on ${{ machine }}`,
+            ...because,
+          };
+        case "signing_in":
+          return { title: gt`Docker’s sign-in didn’t start`, ...because };
+        case "turning_on":
+          return { title: gt`Docker Sandboxes couldn’t be turned on`, ...because };
+      }
+    }
+  }
+}
+
+function PageButton({ href, children }: { readonly href: string; readonly children: ReactNode }) {
+  return (
+    <Button size="sm" render={<a href={href} target="_blank" rel="noreferrer" />}>
+      {children}
+      <ExternalLinkIcon />
+    </Button>
+  );
+}
+
+/** How far it is on one machine, for everyone who may set it up, and the way on or out. */
+export function DockerSetupProgress({
+  environmentId,
+  machine,
+  state,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly machine: string;
+  readonly state: ComputeSetupState;
+}) {
+  const gt = useGT();
+  const { setUpProvider, cancelSetUp } = useComputeProviderRequests(environmentId);
+  const { pending, error, send } = useSandboxRequest();
+  const { title, text, page } = useStateCopy(state, machine);
+  const running = state.kind === "running";
+  const command = state.kind === "needs" ? state.command : undefined;
+  const signIn = running && !state.stopping ? state.signIn : undefined;
+  return (
+    <SettingsRow
+      title={title}
+      description={text}
+      status={
+        signIn ? (
+          <a href={TERMS} target="_blank" rel="noreferrer" className="underline">
+            {gt`Signing in accepts Docker’s Subscription Service Agreement.`}
+          </a>
+        ) : command ? (
+          <span className="flex items-start gap-1">
+            <code className="rounded-md border bg-code px-2 py-1 font-mono wrap-anywhere select-text">
+              {command}
+            </code>
+            <MessageCopyButton
+              text={command}
+              label={gt`Copy command`}
+              size="icon-xs"
+              variant="ghost"
+            />
+          </span>
+        ) : null
+      }
+      control={
+        <>
+          {signIn ? (
+            <PageButton href={signIn.url}>
+              <T>Open sign-in page</T>
+            </PageButton>
+          ) : null}
+          {page ? (
+            <PageButton href={page}>
+              <T>Get it</T>
+            </PageButton>
+          ) : null}
+          {state.kind === "failed" || (state.kind === "needs" && state.need === "system") ? (
+            <ComputeInstallLink provider="sbx" />
+          ) : null}
+          {running ? null : (
+            <Button
+              size="sm"
+              variant={page ? "outline" : "default"}
+              disabled={pending}
+              onClick={() => void send(setUpProvider())}
+            >
+              {state.kind === "failed" ? gt`Try again` : gt`Check again`}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost-muted"
+            disabled={pending || (running && state.stopping)}
+            onClick={() => void send(cancelSetUp())}
+          >
+            {running ? gt`Cancel` : gt`Close`}
+          </Button>
+        </>
+      }
+    >
+      <ComputeError>{error}</ComputeError>
+    </SettingsRow>
+  );
+}

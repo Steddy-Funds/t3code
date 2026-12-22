@@ -144,6 +144,13 @@ export const ComputeUnsaved = Schema.Struct({
 });
 export type ComputeUnsaved = typeof ComputeUnsaved.Type;
 
+/** A sandbox that a linked machine made here. Without a name, it is still being made. */
+export const ComputeLinkedSandbox = Schema.Struct({
+  machine: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+});
+export type ComputeLinkedSandbox = typeof ComputeLinkedSandbox.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -151,6 +158,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   operationId: Schema.optionalKey(ComputeOperationId),
   quota: Schema.optionalKey(ComputeQuotaUse),
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
+  /** With `running`: what only the machines that made it can stop, as their threads work there. */
+  linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
 }) {
   override get message(): string {

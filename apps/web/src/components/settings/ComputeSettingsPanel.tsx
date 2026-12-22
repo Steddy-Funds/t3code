@@ -92,7 +92,12 @@ export function ComputeSettingsPanel({
           {budget && compute.providers.length > 0 ? (
             <NewThreads environmentId={environmentId} compute={compute} policy={budget.policy} />
           ) : null}
-          <Providers environmentId={environmentId} machine={machine} compute={compute} />
+          <Providers
+            environmentId={environmentId}
+            machine={machine}
+            compute={compute}
+            onCheckAgain={refresh}
+          />
           {budget && compute.setup ? (
             <Limits
               environmentId={environmentId}
@@ -233,10 +238,12 @@ function Providers({
   environmentId,
   machine,
   compute,
+  onCheckAgain,
 }: {
   readonly environmentId: EnvironmentId;
   readonly machine: string;
   readonly compute: ComputeProviders;
+  readonly onCheckAgain: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -407,6 +414,7 @@ function Providers({
           machine={machine}
           compute={compute}
           setup={setup}
+          onCheckAgain={onCheckAgain}
           onClose={() => setAdding(false)}
         />
       ) : null}

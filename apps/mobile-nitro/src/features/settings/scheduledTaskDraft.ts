@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   scheduledTaskThreadMode,
+  type ComputeStartPlace,
   type EnvironmentId,
   type ModelSelection,
   type ProjectId,
@@ -37,6 +38,8 @@ export type ScheduledTaskDraft = {
   readonly modelSelectionIsExplicit: boolean;
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
+  /** Undefined: the server's default. */
+  readonly place?: ComputeStartPlace | undefined;
   readonly workspace: ScheduledTaskWorkspace;
   readonly baseRef: string;
   readonly checkoutPath: string;
@@ -151,6 +154,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.coalesceWindowSeconds,
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
     draft.threadMode,
+    draft.place,
     draft.workspace,
     draft.baseRef,
     draft.checkoutPath,
@@ -255,6 +259,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     modelSelectionIsExplicit: true,
     schedule: scheduleDraftForTask(task),
     threadMode: scheduledTaskThreadMode(task),
+    place: task.place ?? "machine",
     ...workspaceDraft(task.workspaceStrategy),
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,

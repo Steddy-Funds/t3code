@@ -10,6 +10,11 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  computeNewSandboxLabel,
+  computePlaceReason,
+  scheduledTaskPlace,
+} from "@t3tools/client-runtime/state/compute-start";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -45,6 +50,7 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, useLocale, useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
+import { useNewThreadPlace } from "../../state/compute.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { environmentProjects } from "../../state/threads.ts";
@@ -488,7 +494,29 @@ function ScheduledTaskEditor(props: {
 
   const selectedProject = projects.find((project) => project.id === draft.projectId) ?? null;
 
-  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const effectiveRuntimeMode =
+    clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode;
+  const placeOffer = useNewThreadPlace(
+    draft.threadId === null && draft.projectId !== null && draft.modelSelection !== null
+      ? {
+          environmentId,
+          projectId: draft.projectId,
+          providerInstanceId: draft.modelSelection.instanceId,
+          runtimeMode: effectiveRuntimeMode,
+          interactionMode: task?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
+        }
+      : null,
+  );
+  // Runs in a thread that exists stay where it is.
+  const placeOf = ({ threadId, place, workspace }: ScheduledTaskDraft) =>
+    threadId === null
+      ? scheduledTaskPlace(placeOffer, place, workspace === "existing_worktree")
+      : undefined;
+  const inSandbox = placeOf(draft) === "sandbox";
+  const offersSandbox = placeOffer !== null || inSandbox;
+  // A sandbox starts from a base branch, as a new worktree does.
+  const workspace = inSandbox ? "worktree" : draft.workspace;
+  const automaticBaseRef = workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefCwd = automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null;
   const automaticBaseRefs = useScheduledTaskBranches(environmentId, automaticBaseRefCwd, "");
   const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.branches);
@@ -511,8 +539,6 @@ function ScheduledTaskEditor(props: {
       managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
       choice.mode === draft.runtimeMode,
   );
-  const effectiveRuntimeMode =
-    clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode;
   const runtimeModeLabel =
     RUNTIME_MODE_CHOICES.find((choice) => choice.mode === effectiveRuntimeMode)?.label ??
     effectiveRuntimeMode;
@@ -549,6 +575,7 @@ function ScheduledTaskEditor(props: {
         threadId: null,
         modelSelection: nextModel,
         modelSelectionIsExplicit: false,
+        place: undefined,
         baseRef: "",
         checkoutPath: "",
       },
@@ -561,6 +588,8 @@ function ScheduledTaskEditor(props: {
     const currentDraft = currentSession?.key === sessionKey ? currentSession.draft : draft;
     const currentEnvId =
       currentSession?.key === sessionKey ? currentSession.environmentId : environmentId;
+    const place = placeOf(currentDraft);
+    const workspace = place === "sandbox" ? "worktree" : currentDraft.workspace;
     if (
       !canOperate ||
       submissionPending.current ||
@@ -618,7 +647,7 @@ function ScheduledTaskEditor(props: {
       currentDraft.projectId === null ||
       !currentDraft.modelSelection ||
       !planned ||
-      (currentDraft.workspace === "existing_worktree" && !currentDraft.checkoutPath.trim())
+      (workspace === "existing_worktree" && !currentDraft.checkoutPath.trim())
     ) {
       void showAlert(
         m(msg("Incomplete task")),
@@ -648,15 +677,16 @@ function ScheduledTaskEditor(props: {
       ...(currentDraft.threadId === null && task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: currentDraft.threadMode } : {}),
       workspaceStrategy:
-        currentDraft.workspace === "root"
+        workspace === "root"
           ? { type: "root" }
-          : currentDraft.workspace === "existing_worktree"
+          : workspace === "existing_worktree"
             ? { type: "existing_worktree", worktreePath: currentDraft.checkoutPath.trim() }
             : {
                 type: "worktree",
                 baseRef: worktreeBaseRef,
                 startFromOrigin: currentDraft.startFromOrigin,
               },
+      ...(place && { place }),
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, currentDraft.runtimeMode) ??
         currentDraft.runtimeMode,
@@ -912,49 +942,76 @@ function ScheduledTaskEditor(props: {
           />
         ) : null}
       </GroupedSection>
-      <GroupedSection title={m(msg("Workspace"))}>
+      <GroupedSection
+        title={m(msg("Workspace"))}
+        {...(inSandbox && placeOffer?.problem
+          ? { footer: computePlaceReason(placeOffer.problem, effectiveRuntimeMode, m) }
+          : {})}
+      >
         <ValueRow
           label={m(msg("Run in"))}
           value={
-            draft.workspace === "worktree"
-              ? m(msg("New worktree"))
-              : draft.workspace === "root"
-                ? m(msg("Project checkout"))
-                : m(msg("Specific checkout"))
+            inSandbox
+              ? computeNewSandboxLabel(m)
+              : draft.workspace === "worktree"
+                ? m(msg("New worktree"))
+                : draft.workspace === "root"
+                  ? m(msg("Project checkout"))
+                  : m(msg("Specific checkout"))
           }
           chevron="down"
           disabled={disabled}
           menu={
             <MenuOverlay
               items={[
+                ...(offersSandbox
+                  ? [
+                      {
+                        id: "sandbox",
+                        title: computeNewSandboxLabel(m),
+                        group: "workspace",
+                        on: inSandbox,
+                        ...(placeOffer?.problem && {
+                          subtitle: computePlaceReason(placeOffer.problem, effectiveRuntimeMode, m),
+                          disabled: true,
+                        }),
+                      },
+                    ]
+                  : []),
                 {
                   id: "worktree",
                   title: m(msg("New worktree")),
                   group: "workspace",
-                  on: draft.workspace === "worktree",
+                  on: workspace === "worktree" && !inSandbox,
                 },
                 {
                   id: "root",
                   title: m(msg("Project checkout")),
                   group: "workspace",
-                  on: draft.workspace === "root",
+                  on: workspace === "root",
                 },
                 {
                   id: "existing_worktree",
                   title: m(msg("Specific checkout")),
                   group: "workspace",
-                  on: draft.workspace === "existing_worktree",
+                  on: workspace === "existing_worktree",
                 },
               ]}
               onSelect={(id) => {
                 if (id === "worktree" || id === "root" || id === "existing_worktree") {
-                  updateDraft((current) => ({ ...current, workspace: id }));
+                  updateDraft((current) => ({
+                    ...current,
+                    ...(offersSandbox && { place: "machine" }),
+                    workspace: id,
+                  }));
+                } else if (id === "sandbox") {
+                  updateDraft((current) => ({ ...current, place: id }));
                 }
               }}
             />
           }
         />
-        {draft.workspace === "worktree" ? (
+        {workspace === "worktree" ? (
           <ValueRow
             key="base-branch"
             label={m(msg("Base branch"))}
@@ -970,7 +1027,7 @@ function ScheduledTaskEditor(props: {
             onPress={() => navigation.push("ScheduledTaskBranch")}
           />
         ) : null}
-        {draft.workspace === "existing_worktree" ? (
+        {workspace === "existing_worktree" ? (
           <FormField
             key={`checkout:${checkoutPathRevision}`}
             label={m(msg("Checkout path"))}

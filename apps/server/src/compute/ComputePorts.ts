@@ -5,6 +5,7 @@ import type {
   ComputeAdapter,
   ComputeAdapterId,
   ComputeBinding,
+  ComputeBringCommitsInput,
   ComputeCaptureExceptions,
   ComputeCaptureInput,
   ComputeCommits,
@@ -27,6 +28,7 @@ import type {
   ComputeTargetRef,
   ComputeWorkerRequest,
   ComputeWorkerResult,
+  ComputeWork,
   ComputeWorkspace,
   ComputeWorkspaceCommand,
   ComputeWorkspaceId,
@@ -149,10 +151,20 @@ export interface ComputeWorkspaceAccess {
 }
 
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
+  /** The thread's own branch, used when no `branch` is given. */
+  readonly own: string;
   /** Without it, only says what would happen. */
   readonly apply: boolean;
   /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
   readonly expectedHead?: string;
+}
+
+export interface ComputeBringRequest
+  extends
+    Omit<ComputeBringCommitsInput, "clientRequestId" | "expectedHead" | "branch">,
+    Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
+  /** What an agent calls its work. It names the thread's branch unless that has one. */
+  readonly name?: string;
 }
 
 export interface ComputeWorkspacePort {
@@ -172,6 +184,17 @@ export interface ComputeWorkspacePort {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
   ) => Result<ComputeCommits>;
+  /** A free branch name from `name` or the thread's title. */
+  readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
+  readonly branch: (
+    threadId: ThreadId,
+    branch: string,
+  ) => Result<Pick<ComputeWork, "branchState" | "remote">>;
+  /** Pushes a branch that is at `head`, never forced. What stops it is a result. */
+  readonly push: (
+    threadId: ThreadId,
+    commits: Pick<ComputeCommits, "branch" | "head">,
+  ) => Result<Pick<ComputeCommits, "pushed" | "pushProblem">>;
   readonly restore: (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,

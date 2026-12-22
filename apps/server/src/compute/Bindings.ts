@@ -58,6 +58,10 @@ type Preparing = {
   readonly snapshot: ComputeSnapshotManifest | null;
 };
 
+/** The thread keeps its branch in another sandbox, without the work of this one. */
+const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
+  work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
+
 /**
  * Ends a bind or move that was never published. A move goes back to the binding it started from,
  * at the same revision, so the jobs, terminals and previews there still belong to it.
@@ -257,7 +261,7 @@ export function bindings(
     const pending: ComputeBindingStatus =
       prior && (replace || over)
         ? { ...status, binding: { ...prior, state: "replacing" } }
-        : { threadId, revision, binding: next };
+        : { ...carried(status), threadId, revision, binding: next };
     yield* written(
       row
         ? yield* store.bindings.replace(pending, row.version)
@@ -305,6 +309,7 @@ export function bindings(
       return yield* failure("denied", "grant");
     yield* verifyAccess(ports, live, next.target);
     const result: ComputeBindingStatus = {
+      ...(state.snapshot && status.work ? { work: status.work } : carried(status)),
       threadId: next.threadId,
       revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },
@@ -407,6 +412,7 @@ export function bindings(
             return yield* failure("busy", "job");
           yield* releaseThread(store, threadId);
           const result: ComputeBindingStatus = {
+            ...carried(status),
             threadId,
             revision: bindingRevision + 1,
             binding: null,

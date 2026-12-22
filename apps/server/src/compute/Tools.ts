@@ -1,5 +1,6 @@
 import {
   ComputeBindInput,
+  ComputeBringCommitsInput,
   ComputeCaptureInput,
   ComputeCreateInput,
   ComputeDispatchInput,
@@ -19,6 +20,7 @@ import {
   ComputeThreadInput,
   ComputeOperation,
   TrimmedNonEmptyString,
+  type ComputeCommits,
   type ComputeFailure,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -29,6 +31,7 @@ import * as Struct from "effect/Struct";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
+import { problemText } from "./workspace/Commits.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
 type Service = ComputeService["Service"];
@@ -74,6 +77,23 @@ const dispatchHelp: Record<ComputeOperation["kind"], string> = {
   preview: "Select a service job and its reserved port for a preview.",
   skill: "Read a file from an installed skill by name and relative path.",
 };
+
+/** `bringCommits` as its agent needs it: what is out now, or what to change first. */
+function broughtOut(found: ComputeCommits) {
+  const { branch, head, applied, commits, uncommitted, pushed, pushProblem, problems } = found;
+  if (problems.length)
+    return { pushed: false, problems: problems.map((problem) => problemText(problem, found)) };
+  if (!applied)
+    return { pushed: false, uncommitted, problems: ["There is no new commit in this sandbox."] };
+  return {
+    branch,
+    head,
+    commits: commits.map(({ id, subject }) => ({ id, subject })),
+    uncommitted,
+    pushed: pushed === true,
+    ...(pushProblem ? { problems: [pushProblem.message] } : {}),
+  };
+}
 
 const decodeDispatch = Schema.decodeUnknownEffect(ComputeDispatchInput);
 const dispatchFields = Struct.omit(ComputeDispatchInput.fields, ["operation", "threadId"]);
@@ -188,6 +208,15 @@ export const computeTools = [
     "Capture approved changes and deletions for recovery or offload.",
     ComputeCaptureInput.mapFields(Struct.omit(["threadId", "exceptions"])),
     (s, a, i) => s.capture(a, i),
+  ),
+  tool(
+    "push_compute_commits",
+    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create.",
+    Schema.Struct({
+      bindingRevision: ComputeBringCommitsInput.fields.bindingRevision,
+      name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+    }),
+    (s, a, i) => s.bringCommits(a, { ...i, push: true }).pipe(Effect.map(broughtOut)),
   ),
   tool(
     "read_compute_snapshot",

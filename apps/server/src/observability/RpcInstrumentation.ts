@@ -147,6 +147,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeTerminal]: "compute",
   [WS_METHODS.computeJobEvents]: "compute",
   [WS_METHODS.computeCapture]: "compute",
+  [WS_METHODS.computeCommits]: "compute",
+  [WS_METHODS.computeBringCommits]: "compute",
   [WS_METHODS.computeSnapshot]: "compute",
   [WS_METHODS.computeOffload]: "compute",
   [WS_METHODS.computeReplace]: "compute",

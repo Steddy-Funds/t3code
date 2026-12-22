@@ -44,6 +44,7 @@ const untouched: ComputeService["Service"] = {
   tunnel: unexpectedStream,
   capture: unexpected,
   commits: unexpected,
+  bringCommits: unexpected,
   snapshot: unexpected,
   offload: unexpected,
   replace: unexpected,

@@ -484,11 +484,29 @@ export const ComputeHold = Schema.Struct({
 });
 export type ComputeHold = typeof ComputeHold.Type;
 
+/** What a thread's sandbox has committed, read after each turn and each time commits came out. */
+export const ComputeWork = Schema.Struct({
+  /** Commits that are not on `branch`. */
+  newCommits: NonNegativeInt,
+  /** Changed files that are in no commit. */
+  uncommitted: NonNegativeInt,
+  /** The thread's own branch in the project. */
+  branch: Id,
+  /** Its first commits came out, so the name stays, whatever becomes of the title or the branch. */
+  named: Schema.optionalKey(Schema.Literal(true)),
+  /** `here` is this machine's repository. `pushed` means the remote has all of it. */
+  branchState: Schema.Literals(["none", "here", "pushed"]),
+  /** Where the branch goes when it is pushed, as `host/owner/repository`. */
+  remote: Schema.NullOr(Id),
+});
+export type ComputeWork = typeof ComputeWork.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
   revision: NonNegativeInt,
   binding: Schema.NullOr(ComputeBinding),
+  work: Schema.optionalKey(ComputeWork),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),

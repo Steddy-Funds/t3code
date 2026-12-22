@@ -7,6 +7,7 @@ import type {
   ComputeCaptureInput,
   ComputeCaptureResult,
   ComputeCommits,
+  ComputeCommitsInput,
   ComputeConfigureAdapterInput,
   ComputeCreateInput,
   ComputeDispatchInput,
@@ -51,7 +52,7 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
-import type { ComputeActor, ComputeAuthority, ComputeCommitsRequest } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority, ComputeBringRequest } from "./ComputePorts.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -120,11 +121,13 @@ export class ComputeService extends Context.Service<
       outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
     ) => Stream.Stream<Uint8Array, ComputeFailure>;
     readonly capture: Call<ComputeCaptureInput, ComputeCaptureResult>;
+    /** What `bringCommits` would bring now. Changes nothing. */
+    readonly commits: Call<ComputeCommitsInput, ComputeCommits>;
     /**
-     * Brings a sandbox's commits to a branch of the project that belongs to the thread. A refusal is
-     * a result with `problems`. Push only when `applied`, and exactly `head`.
+     * Brings a sandbox's commits to a branch of the project that belongs to the thread, and pushes
+     * it. A refusal is a result with `problems`, a failed push one with `pushProblem`.
      */
-    readonly commits: Call<ComputeCommitsRequest, ComputeCommits>;
+    readonly bringCommits: Call<ComputeBringRequest, ComputeCommits>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;

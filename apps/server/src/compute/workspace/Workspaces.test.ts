@@ -34,6 +34,7 @@ import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
 import { failure } from "../Core.ts";
@@ -121,9 +122,13 @@ const layerMain = (dir: string, skills: ReadonlyArray<ServerProviderSkill> = [])
         ProjectionStore.layer,
         ProjectStore.layer,
         RepositoryIdentityResolver.layer,
+        GitVcsDriver.layer,
         ServerSettingsService.layerTest(),
-        ServerConfig.layerTest(dir, NodePath.join(dir, "main")),
-      ).pipe(Layer.provideMerge(Sqlite.layerMemory), Layer.provide(NodeCrypto.layerDigest)),
+      ).pipe(
+        Layer.provideMerge(ServerConfig.layerTest(dir, NodePath.join(dir, "main"))),
+        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provide(NodeCrypto.layer),
+      ),
     ),
     Layer.provide(NodeServices.layer),
   );
@@ -439,6 +444,7 @@ const startedFrom = Effect.fn(function* (dir: string) {
     workspaces.commits(access, {
       threadId,
       bindingRevision: 1,
+      own: "t3/thread",
       apply,
       ...(expectedHead ? { expectedHead } : {}),
       ...(branch ? { branch } : {}),
@@ -522,11 +528,12 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
       assert.lengthOf(next.commits, 2);
       assert.strictEqual(git(project, "rev-parse", seen.branch).trim(), last);
 
+      const own = seen.branch;
       // The sandbox is gone. Its last snapshot has the commits, for a branch of another name too.
       const workspaces = yield* ComputeWorkspaces;
       write(root, "loose.md", "changed since\n");
       const saved = snapshotOf(yield* workspaces.capture(access, input));
-      const other = { threadId, bindingRevision: 1, apply: true, branch: "topic/mine" };
+      const other = { threadId, bindingRevision: 1, own, apply: true, branch: "topic/mine" };
       assert.deepInclude(yield* workspaces.commits(saved, other), {
         branch: "topic/mine",
         head: last,
@@ -689,6 +696,60 @@ it.effect.each(refusals)("refuses commits with $name", ({ rule, path, make }) =>
       const said = problemText(result.problems[0]!, result);
       if (rule !== "too_many") assert.include(said, commit.slice(0, 12));
       if (path) assert.include(said, `\`${path}\``);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("pushes one branch under a readable name, and says why when the remote refuses", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { project, root, bring } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      const remote = NodePath.join(dir, "remote.git");
+      git(dir, "init", "-q", "--bare", remote);
+      const { branch } = yield* bring(false);
+      const push = (head: string) => workspaces.push(threadId, { branch, head });
+      write(root, "one.md", "one\n");
+      const first = commitAll(root, "one");
+      yield* bring();
+      assert.strictEqual((yield* push(first)).pushProblem?.kind, "refused");
+      assert.deepEqual(yield* workspaces.branch(threadId, branch), {
+        branchState: "here",
+        remote: null,
+      });
+
+      const ran = NodePath.join(dir, "ran");
+      write(project, ".git/hooks/pre-push", `#!/bin/sh\ntouch '${ran}'\nexit 1\n`);
+      NodeFS.chmodSync(NodePath.join(project, ".git/hooks/pre-push"), 0o755);
+      git(project, "remote", "add", "origin", remote);
+      assert.deepEqual(yield* push(first), { pushed: true });
+      assert.isFalse(NodeFS.existsSync(ran));
+      assert.strictEqual(
+        git(remote, "for-each-ref", "--format=%(refname)").trim(),
+        `refs/heads/${branch}`,
+      );
+      assert.strictEqual((yield* workspaces.branch(threadId, branch)).branchState, "pushed");
+
+      const refuse = "#!/bin/sh\necho 'Secrets are not allowed: config.ts:3' >&2\nexit 1\n";
+      write(remote, "hooks/pre-receive", refuse);
+      NodeFS.chmodSync(NodePath.join(remote, "hooks/pre-receive"), 0o755);
+      write(root, "two.md", "two\n");
+      const second = commitAll(root, "two");
+      yield* bring();
+      const { pushProblem } = yield* push(second);
+      assert.strictEqual(pushProblem?.kind, "refused");
+      assert.include(pushProblem?.message, "Secrets are not allowed: config.ts:3");
+      assert.strictEqual((yield* workspaces.branch(threadId, branch)).branchState, "here");
+
+      NodeFS.rmSync(NodePath.join(remote, "hooks/pre-receive"));
+      const theirs = git(remote, "commit-tree", `${first}^{tree}`, "-m", "theirs").trim();
+      git(remote, "update-ref", `refs/heads/${branch}`, theirs);
+      assert.include((yield* push(second)).pushProblem?.message, "never overwrites");
+
+      assert.strictEqual(yield* workspaces.branchName(threadId), "t3/thread-2");
+      const name = yield* workspaces.branchName(threadId, "t3/Refactor: Billing/Retries");
+      assert.strictEqual(name, "t3/refactor-billing-retries");
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

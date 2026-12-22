@@ -61,6 +61,7 @@ import {
   withheldFields,
   type ManifestContent,
 } from "./Manifest.ts";
+import { makePublish } from "./Publish.ts";
 import { removeUnused } from "./Retention.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 
@@ -83,6 +84,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
   const { download, upload } = yield* makeTransfer(blobs);
+  const publish = yield* makePublish;
 
   yield* Clock.currentTimeMillis.pipe(
     // Anything newer may belong to a capture or move that is still under way.
@@ -287,7 +289,7 @@ const make = Effect.gen(function* () {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
   ) {
-    const own = `t3/${fingerprint(input.threadId).slice(0, 12)}`;
+    const { own } = input;
     const first = yield* commitsTo(input.branch ?? own, from, input);
     const taken = ({ problems: [problem] }: ComputeCommits) =>
       problem && isTaken(problem.rule) ? problem.rule : null;
@@ -299,6 +301,23 @@ const make = Effect.gen(function* () {
       if (!taken(next)) return { ...next, instead: { branch, reason } };
     }
     return first;
+  });
+
+  const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
+    threadId: ThreadId,
+    name?: string,
+  ) {
+    const { title } = yield* storage(projections.getThread(threadId));
+    return yield* publish.freeName(yield* projectFolder(threadId), name ?? title);
+  });
+  const branch = Effect.fnUntraced(function* (threadId: ThreadId, name: string) {
+    return yield* publish.branch(yield* projectFolder(threadId), name);
+  });
+  const push = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    commits: Pick<ComputeCommits, "branch" | "head">,
+  ) {
+    return yield* publish.push(yield* projectFolder(threadId), commits);
   });
 
   /** Checkouts this machine's agents load skills from, with the names of those skills. */
@@ -498,6 +517,9 @@ const make = Effect.gen(function* () {
     prepare,
     capture,
     commits,
+    branchName,
+    branch,
+    push,
     restore,
     attach,
     context,

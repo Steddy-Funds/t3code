@@ -16,6 +16,7 @@ import {
   ComputeBudget,
   ComputeBudgetPolicy,
   ComputeClientRequestId,
+  ComputeCommit,
   ComputeDigest,
   ComputeEligibility,
   ComputeFailure,
@@ -49,6 +50,7 @@ import {
   ComputeRunRecord,
   ComputeCaptureExceptions,
   ComputeCaptureResult,
+  ComputeCommits,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
   ComputeWithheldFile,
@@ -210,6 +212,17 @@ export const ComputeCommitsInput = Schema.Struct({
 });
 export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
 
+/** A repeated call only pushes: commits that already came out stay as they are. */
+export const ComputeBringCommitsInput = Schema.Struct({
+  ...BoundRequest,
+  /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
+  expectedHead: ComputeCommit,
+  /** The `branch` that was shown, or one a person typed. */
+  branch: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  push: Schema.Boolean,
+});
+export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
+
 /** Moves a thread whose sandbox is gone. Only the server asks for it. */
 export const ComputeContinueInput = Schema.Struct({ ...BoundRequest, target: ComputeTargetRef });
 export type ComputeContinueInput = typeof ComputeContinueInput.Type;
@@ -254,6 +267,8 @@ export const COMPUTE_WS_METHODS = {
   computeTerminal: "compute.terminal",
   computeJobEvents: "compute.jobEvents",
   computeCapture: "compute.capture",
+  computeCommits: "compute.commits",
+  computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
   computeOffload: "compute.offload",
   computeReplace: "compute.replace",
@@ -320,6 +335,12 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeCapture, {
     payload: ComputeCaptureInput,
     success: ComputeCaptureResult,
+    error,
+  }),
+  Rpc.make(M.computeCommits, { payload: ComputeCommitsInput, success: ComputeCommits, error }),
+  Rpc.make(M.computeBringCommits, {
+    payload: ComputeBringCommitsInput,
+    success: ComputeCommits,
     error,
   }),
   Rpc.make(M.computeSnapshot, {

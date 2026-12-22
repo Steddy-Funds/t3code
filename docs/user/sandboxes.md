@@ -21,7 +21,7 @@ With administrator access:
 2. To put a thread you already have into a sandbox, right-click it and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in a folder of its own there until its access to create sandboxes ends. One billed by the hour is reserved for that thread until it ends. Its whole time limit is set aside from your spending limit at the start. Once it has stopped, only the time it ran counts, and the rest is free again. T3 Code stops it shortly before its time limit ends. If it still runs after that, the extra time counts too, until your spending limit is full. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Folders must then be below `/home/t3-job`, where threads aren't [kept apart](#threads-that-share-a-sandbox).
 
-The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 7 days for one sandbox, which [stops much sooner when nobody uses it](#when-a-sandbox-ends). Change them on the same page. Prices come from the provider. For Boat, the kinds `small` and `default` are turned on.
+The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 7 days for one sandbox, which [stops much sooner when nobody uses it](#when-a-sandbox-ends). Change them on the same page. Prices come from the provider. For Boat, the kinds `small`, `default` and `large` are turned on.
 
 A spending limit ends on the day you choose. Choose **every month** beside the amount and it starts again every month instead, counted from the day you save it. What is spent by then still counts in the first month. Nothing left over is carried into the next month. A sandbox that runs across the change counts in each month for its time there. A provider's own limit can have a month of its own, and otherwise starts again together with the limit for everything.
 
@@ -63,7 +63,7 @@ Threads in a [project with several repositories](./multi-repo-projects.md) stay 
 
 An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
-An agent in a sandbox gives each task it hands out files of its own too: in the agent's own sandbox if it has room, else in another one with room or a new one. They start as the agent's files are then, uncommitted changes included. The agent brings the work back as a branch and merges it. When no sandbox has room and none can be made, the agent hears what is in use, and can run the task in its own folder instead.
+An agent in a sandbox gives each task it hands out files of its own too: in the agent's own sandbox if it has room, else in another one with room or a new one. For a task that should have a new sandbox in any case, tell the agent so. They start as the agent's files are then, uncommitted changes included. The agent brings the work back as a branch and merges it. When no sandbox has room and none can be made, the agent hears what is in use, and can run the task in its own folder instead.
 
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
 
@@ -82,11 +82,19 @@ Both apply to sandboxes started from then on. With no project chosen, they apply
 
 Containers keep running when the agent's command is stopped or T3 Code restarts, until something stops them or the sandbox ends. Images, containers and volumes don't come along to another sandbox, and no save has them. Keep a database in a named volume rather than a project folder, and write a dump into the project if you need its content later.
 
+A container can mount files from the project's folder. It doesn't see what the agent keeps in `/tmp`: a folder mounted from there lacks the agent's files, and a single file turns into an empty folder.
+
 ## Threads that share a sandbox
 
-T3 Code starts a sandbox with 4 CPU and 8 GB of memory. With Docker Sandboxes that is room for four threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for three. A thread that waits for you counts as a quarter, and a finished task doesn't count, so ten threads usually need one or two sandboxes.
+T3 Code starts one large sandbox rather than several small ones, so that a project's threads and their subagents pay for few starts. It has 8 CPU and 16 GB of memory. With Docker Sandboxes that is room for eight threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for seven. A thread that waits for you counts as a quarter, and a finished task doesn't count.
 
-When your limits don't allow that size, the sandbox is smaller, down to what one thread needs. It has 2 CPU and 4 GB when the larger one would leave less than that for another sandbox, so limits of 4 CPU and 8 GB hold two projects. On Boat, 4 CPU and 8 GB is the kind `default`, which costs twice as much an hour as `small`. T3 Code uses `small`, with 2 CPU and 4 GB for one thread, when `default` is not turned on in **Settings → Compute** or doesn't fit your limits. A sandbox an agent creates itself also has 2 CPU and 4 GB, because T3 Code sends no other thread there, and so does one with [Docker](#docker-and-larger-sandboxes), unless the project asks for a size.
+T3 Code takes the next smaller size, 4 CPU and 8 GB and then 2 CPU and 4 GB, in these cases:
+
+- **Your limits.** The larger one would leave less than 2 CPU and 4 GB for another sandbox. For the largest, allow at least 10 CPU and 20 GB in all. Limits of 4 CPU and 8 GB hold two projects.
+- **Your spending cap.** The first hours of the larger one would cost more than half of what is left.
+- **Not turned on.** On Boat the sizes are the kinds `large`, `default` and `small`, and each costs twice as much an hour as the next. T3 Code uses those turned on in **Settings → Compute**.
+
+Docker Sandboxes gives a sandbox no more CPU than your machine has, and at most half of its memory. A sandbox an agent creates itself has 2 CPU and 4 GB, because T3 Code sends only that agent's own tasks there, and no other thread of the project. So does one with [Docker](#docker-and-larger-sandboxes), unless the project asks for a size.
 
 A new thread in **Full access** joins a running sandbox when T3 Code started that one for the same project, it lasts at least another hour, and 1 CPU, 2 GB of memory, and disk for the project's copy plus 3 GB are free. For CPU and memory, the average of the last 5 minutes counts, so a short install doesn't send the next thread elsewhere. A task goes to the sandbox of the thread that handed it out first. For all others T3 Code fills the fullest one first, so that few run. When one is full, agents see why. It joins none that is smaller than [its project asks for](#docker-and-larger-sandboxes), and one with Docker only if it does a task for the thread there. A thread in **Auto** gets a sandbox of its own.
 
@@ -94,11 +102,11 @@ Each thread has its own account in the sandbox, with its own home folder, projec
 
 Some things are shared:
 
-- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and up to 6.2 of 8 GB in its `default`. When they reach that limit, the largest one is ended, which can be another thread's.
+- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved. When several threads are busy at once, each gets an equal part of the CPU, however many processes it runs, so two test suites don't hold up a third thread's short command. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and up to 6.2 of 8 GB in its `default`. When they reach that limit, the largest one is ended, which can be another thread's.
 - **Ports.** When two dev servers want the same port, the second one can't start there. The agent picks another. Commands of one thread can reach a server that another one runs.
 - **What runs.** Commands can list the other threads' processes with their command lines, and see the sandbox's load.
 
-Put code you don't trust in a sandbox without other threads: ask the agent for a new one. T3 Code sends no other thread there, but you or an agent can still choose it for one.
+Put code you don't trust in a sandbox without other threads: ask the agent for a new one. T3 Code sends no thread there except the tasks that agent hands out, but you or an agent can still choose it for one.
 
 Sandboxes made before this version, and folders you give access to yourself, work as before: commands there can read and change the files of every thread in them.
 

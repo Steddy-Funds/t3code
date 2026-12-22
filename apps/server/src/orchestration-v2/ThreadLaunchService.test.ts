@@ -1003,8 +1003,8 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
   const sandboxAdapterId = "adapter:docker" as ComputeAdapterId;
   const picked: Array<unknown> = [];
   const compute = layerStarts(
-    ({ source, only }) => {
-      sources.push(source);
+    ({ source, only, fresh }) => {
+      sources.push({ ...source, fresh });
       picked.push(only);
       return sources.length === 1
         ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
@@ -1028,7 +1028,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
         command: "command:launch:sandbox",
         thread: "thread:launch:sandbox",
         message: "First message",
-        workspace: { type: "worktree", baseRef: "main", sandboxAdapterId },
+        workspace: { type: "worktree", baseRef: "main", sandboxAdapterId, newSandbox: true },
       }),
       place: "sandbox",
     });
@@ -1062,8 +1062,8 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
     assert.equal(started.runs[0]?.id, failed?.id);
     assert.isUndefined(started.runs[0]?.workspacePreparation);
     assert.deepEqual(sources, [
-      { commit: "a".repeat(40), branch: "main" },
-      { commit: "a".repeat(40), branch: "main" },
+      { commit: "a".repeat(40), branch: "main", fresh: true },
+      { commit: "a".repeat(40), branch: "main", fresh: true },
     ]);
     assert.deepEqual(picked, [sandboxAdapterId, sandboxAdapterId]);
     assert.isNull(started.thread.worktreePath);
@@ -1084,7 +1084,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       place: "sandbox",
     });
     yield* awaitRunStatus(onCommit.threadId, "starting");
-    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40) });
+    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40), fresh: false });
   }).pipe(Effect.provide(harness.layer));
 });
 

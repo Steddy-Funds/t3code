@@ -11,6 +11,7 @@ import {
   type ComputeResources,
   ComputeSandboxStart,
   type ComputeSandboxTarget,
+  type ComputeStartChoice,
   type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStart,
@@ -37,7 +38,7 @@ import {
   priceOf,
   productSize,
   readChoices,
-  sizeFor,
+  sizesFor,
   wantedFor,
 } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
@@ -321,8 +322,8 @@ export function starts(
   const startPlace = Effect.fn("ComputeService.startPlace")(function* (
     project: ProjectSandbox = { size: "standard", docker: false },
   ) {
-    const size = sizeFor(project);
-    const found = yield* readChoices(ports, size);
+    const wanted = sizesFor(project);
+    const found = yield* readChoices(ports, wanted);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -332,14 +333,22 @@ export function starts(
         : found.choices.length
           ? null
           : { reason: "emptying" };
-    const choices = found.choices.flatMap(({ adapter, rate }) => {
-      const plan = longest(found.budget, rate, now);
-      const resources = productSize(adapter.provider, rate.product) ?? size;
+    const choices: ComputeStartChoice[] = [];
+    for (const choice of found.choices) {
+      const { adapter, steps } = choice;
       const maxStartMicros = mostForStart(found.budget, adapter.adapterId);
-      return plan.ttlSeconds > 0
-        ? [choiceOf({ adapter, plan: { ...plan, resources }, maxStartMicros })]
-        : [];
-    });
+      const allowed = yield* allowance(store, wanted, found.budget, choice);
+      if ("plan" in allowed) {
+        choices.push(choiceOf({ adapter, plan: allowed.plan, maxStartMicros }));
+        continue;
+      }
+      // What is in the way now can be gone when the thread starts.
+      const last = steps.at(-1);
+      const plan = last && longest(found.budget, last.rate, now);
+      if (!plan || plan.ttlSeconds <= 0) continue;
+      const resources = productSize(adapter.provider, last.rate.product) ?? last.size;
+      choices.push(choiceOf({ adapter, plan: { ...plan, resources }, maxStartMicros }));
+    }
     const place: ComputeThreadStart = {
       default: startInSandbox === false ? "machine" : "sandbox",
       ...(problem && { problem }),
@@ -421,7 +430,7 @@ export function starts(
 
   const wants = Effect.fn("ComputeStart.wants")(function* (threadId: ThreadId) {
     const wanted = yield* wantedFor(ports, threadId);
-    return { ...wanted, found: yield* readChoices(ports, wanted.size) };
+    return { ...wanted, found: yield* readChoices(ports, wanted) };
   }, publicResult);
 
   const make = Effect.fn("ComputeStart.make")(function* (
@@ -508,7 +517,7 @@ export function starts(
         if (Result.isSuccess(made)) return { target: made.success, start: here };
         // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
         // No room is made for the full size where a smaller one does as well.
-        if (wanted.whole || !choice.smaller || rate === choice.smaller) {
+        if (!choice.steps.some(({ size }) => size.cpuMillicores < plan.resources.cpuMillicores)) {
           full ??= made.failure.quota;
           if (made.failure.quota) fullFor.push(adapter);
         }
@@ -574,14 +583,14 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { size, docker, whole } = yield* wants(threadId);
+      const { least, docker } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
         ((made.docker === true) === docker &&
-          (!whole ||
-            (has.cpuMillicores >= size.cpuMillicores && has.memoryBytes >= size.memoryBytes)));
+          (!least ||
+            (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
       return yield* latest(
         threadId,
         (made, has) => (usable?.(made) ?? true) && asWanted(made, has),

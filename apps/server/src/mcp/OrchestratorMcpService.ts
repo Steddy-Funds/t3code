@@ -3536,7 +3536,13 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, given) {
+      const input = given.newSandbox ? { ...given, place: given.place ?? "sandbox" } : given;
+      if (input.newSandbox && input.place === "machine")
+        return yield* failure(
+          "invalid_request",
+          "A task on the machine gets no sandbox. Omit newSandbox or place.",
+        );
       if (input.place === "machine" && !mayUseMachine(callerScope, callerScope.environmentId)) {
         return yield* machineRefused("That task");
       }
@@ -3746,6 +3752,8 @@ const make = Effect.gen(function* () {
         parent.thread.worktreePath === null
       )
         workspaceStrategy = { ...workspaceStrategy, ...(yield* childRepositories()) };
+      if (input.newSandbox && workspaceStrategy?.type === "worktree")
+        workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.

@@ -664,7 +664,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal(late.status.exit.kind, "terminated");
       assert.equal(large.status.exit.kind, "terminated");
       assert.include(large.status.output?.stderr, "more memory than it is allowed");
-      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
+      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {
         const fresh = `${ACCOUNT}/fresh/${name}`;
@@ -816,6 +816,14 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal(
         yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`),
         "x\nx\nx\n",
+      );
+      const groups = "/sys/fs/cgroup/t3-compute";
+      assert.equal(
+        yield* output(
+          other,
+          `grep -ow cpu ${groups}/cgroup.subtree_control; cat ${groups}/t3-*/cpu.weight; cat ${groups}/t3-*/*/cgroup.procs | grep -xc ${pid}`,
+        ),
+        "cpu\n100\n100\n1\n",
       );
       const inspect = one.message({ kind: "inspect", jobId: running.jobId });
       assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");

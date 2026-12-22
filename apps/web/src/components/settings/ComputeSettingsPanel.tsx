@@ -191,7 +191,7 @@ function NewThreads({
     <SettingsSection title={<T>New threads</T>}>
       <SettingsRow
         title={gt`Start new threads in a sandbox`}
-        status={<ComputeError>{error}</ComputeError>}
+        status={error ? <ComputeError>{error}</ComputeError> : null}
         control={
           covered ? (
             control
@@ -419,7 +419,7 @@ function QuotaRow({
       status={error ? <ComputeError>{error}</ComputeError> : status}
       control={
         <form
-          className="flex flex-wrap items-center gap-2 text-sm"
+          className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"
           onSubmit={(event) => {
             event.preventDefault();
             if (next) save({ quota: next });
@@ -494,7 +494,7 @@ function SpendRow({
       }
       control={
         <form
-          className="flex flex-wrap items-center gap-2 text-sm"
+          className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"
           onSubmit={(event) => {
             event.preventDefault();
             if (capMicros !== null && endsAtMs !== null && !dayInvalid)
@@ -512,6 +512,7 @@ function SpendRow({
           <T context="between an amount and a date">until</T>
           <Input
             type="date"
+            className="w-36"
             size="sm"
             nativeInput
             aria-label={gt`Last day`}

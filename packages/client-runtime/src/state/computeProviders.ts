@@ -137,10 +137,18 @@ export const computeSizeLabel = ({ size }: Pick<ComputeSize, "size">, resolve: M
         msg`${{ cpu: size.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(size.memoryBytes) }} GB`,
       );
 
+/** An hour costs fractions of a cent, which a price rounded like an amount would hide. */
+const formatHourly = (micros: number): string =>
+  new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 6,
+  }).format(micros / COMPUTE_MICROS);
+
 export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
   hourlyMicros === 0
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
-    : resolve(msg`${{ price: formatMicros(hourlyMicros) }} an hour`);
+    : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
 /** What a provider costs: its lowest price, and how much of its own limit is gone. */
 export function computeProviderCost(
@@ -194,7 +202,8 @@ export function computeProviderFailureCopy(
     case "signed_out":
       return resolve(msg`${{ provider: name }} didn’t accept this sign-in.`);
     case "account": {
-      const other = providers.find(({ adapterId }) => adapterId === failure.adapterId);
+      const used = "adapterId" in failure ? failure.adapterId : undefined;
+      const other = providers.find(({ adapterId }) => adapterId === used);
       return other
         ? resolve(
             msg`${{ provider: computeProviderTitle(other, resolve) }} already uses this account.`,

@@ -40,6 +40,7 @@ import {
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import {
   ComputeAmountInput,
@@ -120,9 +121,12 @@ export function ComputeProviderRow({
         provider={entry.provider}
         className="size-4 shrink-0 text-muted-foreground"
       />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>
+      <SharedTooltipTrigger
+        render={<span className="min-w-0 flex-1 truncate text-sm font-medium" />}
+        label={title}
+      >
         {title}
-      </span>
+      </SharedTooltipTrigger>
       {trouble ? (
         <span className="min-w-0 flex-[2] truncate text-sm text-destructive">{trouble}</span>
       ) : (
@@ -162,7 +166,7 @@ export function ComputeProviderRow({
         {setup ? (
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-expanded={open}
             aria-controls={open ? panelId : undefined}
             onClick={() => onOpenChange(!open)}

@@ -42,7 +42,10 @@ export async function searchWorkspace(repository: GitOptions, search: ComputeFil
   const listed = (await list(repository)) ?? (await withRepository(repository, list));
   if (!listed) throw failure("unavailable", "workspace");
   // Another repository in it ends with a slash. A file in conflict is listed more than once.
-  const names = listed.toString("utf8").split("\0").map((name) => name.replace(/\/$/, ""));
+  const names = listed
+    .toString("utf8")
+    .split("\0")
+    .map((name) => name.replace(/\/$/, ""));
   const files = new Set(names.filter((name) => name !== ""));
   return searchPaths([...files], search, async (path) => {
     try {

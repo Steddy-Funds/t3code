@@ -695,7 +695,7 @@ it.effect("finds a sandbox's files by name, and the same in its last save", () =
       NodeFS.symlinkSync("again/by-agent.md", NodePath.join(root, "made/far.md"));
       NodeFS.symlinkSync("/etc", NodePath.join(root, "made/outside"));
       write(root, "scripts/art.ts", "has the letters of start.ts\n");
-      write(root, "made/further/down/Start.ts", "the name itself\n");
+      write(root, "deep/further/down/Start.ts", "the name itself\n");
       const saved = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unapproved" }));
       for (const from of [access, saved]) {
         const find = (query: string, limit = 20) => workspaces.searchFiles(from, { query, limit });
@@ -719,7 +719,7 @@ it.effect("finds a sandbox's files by name, and the same in its last save", () =
         assert.deepEqual((yield* find("only.md")).entries, []);
         assert.deepEqual(
           (yield* find("Start.ts")).entries.map(({ path }) => path),
-          ["made/further/down/Start.ts", "scripts/art.ts"],
+          ["deep/further/down/Start.ts", "scripts/art.ts"],
         );
       }
       const search = { query: "by-agent", limit: 20 };

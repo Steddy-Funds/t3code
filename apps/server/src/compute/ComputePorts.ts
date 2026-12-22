@@ -241,6 +241,14 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     commits: { readonly branch: string; readonly head: string; readonly pack: ComputeDigest },
   ) => Result<string | null>;
+  /**
+   * The commits that `from` has on this machine after `start` and `tip`. `ahead` is null where it
+   * doesn't come after `start`, and a pack is missing where there are none or too many.
+   */
+  readonly machineCommits: (
+    threadId: ThreadId,
+    commits: { readonly start: string; readonly tip: string | null; readonly from: string },
+  ) => Result<Omit<Extract<ComputeWorkerResult, { readonly kind: "commits" }>, "kind">>;
   /** A free branch name from `name` or the thread's title. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (

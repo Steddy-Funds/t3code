@@ -232,6 +232,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     unbind: command(WS_METHODS.computeUnbind),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
+    switch: command(WS_METHODS.computeSwitch),
     capture: command(WS_METHODS.computeCapture),
     bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),

@@ -3911,6 +3911,7 @@ export const layer: Layer.Layer<
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
           const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
+          yield* compute.applySwitch(input.threadId);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
           let admission;
           if (input.launchSlot && isDelegatedAppThread(thread)) {

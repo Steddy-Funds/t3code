@@ -36,10 +36,12 @@ import {
   sameTarget,
   START,
   updateReceipt,
+  written,
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import { bringMachineWork } from "./Switch.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
@@ -480,6 +482,16 @@ export function starts(
         return { startedFrom };
       }
     }
+    const left = status.onMachine?.snapshotDigest;
+    if (left) {
+      yield* startFromParent(actor, {
+        ...request,
+        expectedRevision,
+        parentSnapshot: left,
+        own: true,
+      });
+      return {};
+    }
     if (!source) return yield* failure("not_found", "workspace");
     if ("snapshotDigest" in source) {
       yield* startFromParent(actor, {
@@ -527,6 +539,12 @@ export function starts(
               ),
             );
             yield* giveUp(threadId).pipe(Effect.ignore);
+            if (status.onMachine)
+              yield* bringMachineWork(ports, threadId).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Work on the machine was not read", { threadId, error }),
+                ),
+              );
             return { ...here, ...filled };
           }),
         ).pipe(Effect.onError(() => endLater(threadId, target)));
@@ -556,7 +574,10 @@ export function starts(
   /** Gives up what `startSandbox` made, so that the thread starts on this machine. */
   const dropSandbox = Effect.fn("ComputeService.dropSandbox")(function* (threadId: ThreadId) {
     // Bound to one that has ended, or to one it was given, it would still not run here.
-    const { status } = yield* readBinding(store, threadId);
+    const { row, status } = yield* readBinding(store, threadId);
+    const { switching, ...rest } = status;
+    if (row && !status.binding && switching)
+      yield* written(yield* store.bindings.replace(rest, row.version));
     if (status.binding)
       yield* leave(actorOf(threadId), {
         threadId,

@@ -48,7 +48,7 @@ import {
   skillIndex,
 } from "../skills/Bundle.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
-import { branchTip, importCommits, savedCommits } from "./Commits.ts";
+import { branchTip, exportCommits, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
@@ -304,6 +304,13 @@ const make = Effect.gen(function* () {
     const result = yield* access.request({ kind: "receive", ...commits });
     if (result.kind !== "received") return yield* failure("snapshot_mismatch", "protocol");
     return result.branch;
+  });
+
+  const machineCommits: ComputeWorkspacePort["machineCommits"] = Effect.fn(
+    "ComputeWorkspaces.machineCommits",
+  )(function* (threadId, commits) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
   });
 
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
@@ -588,6 +595,7 @@ const make = Effect.gen(function* () {
     commits,
     projectFolder,
     receive,
+    machineCommits,
     branchName,
     branch,
     push,

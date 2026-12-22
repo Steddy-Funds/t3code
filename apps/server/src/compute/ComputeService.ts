@@ -30,6 +30,7 @@ import type {
   ComputeListInput,
   ComputeMachine,
   ComputeMachineRequest,
+  ComputeOnMachine,
   ComputeOffloadInput,
   ComputePlaceInput,
   ComputeReleaseInput,
@@ -47,6 +48,7 @@ import type {
   ComputeSnapshotPage,
   ComputeStopInput,
   ComputeStopSandboxInput,
+  ComputeSwitchInput,
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeThreadStart,
@@ -99,9 +101,15 @@ export class ComputeService extends Context.Service<
       ComputeSessionContext | null
     >;
     /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
-    readonly returned: (
-      threadId: ThreadId,
-    ) => Effect.Effect<{ readonly machine: string; readonly branch?: string }, ComputeFailure>;
+    readonly returned: (threadId: ThreadId) => Effect.Effect<
+      {
+        readonly machine: string;
+        readonly branch?: string;
+        /** Set where it switched, and can go back to what it left. */
+        readonly switched?: ComputeOnMachine;
+      },
+      ComputeFailure
+    >;
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
@@ -172,6 +180,12 @@ export class ComputeService extends Context.Service<
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
     /** Asks for a move, which goes on by itself, also after a restart, or takes one back. */
     readonly move: Call<ComputeMoveInput, ComputeBindingStatus>;
+    /** Asks for a change between the sandbox and the machine at the next turn, or takes it back. */
+    readonly switchTo: Call<ComputeSwitchInput, ComputeBindingStatus>;
+    /** Before a turn starts: takes the thread to the machine if it has to go there now. */
+    readonly applySwitch: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
+    /** Whether the next turn waits for a sandbox to come back to. */
+    readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */

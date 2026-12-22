@@ -40,7 +40,7 @@ import { offloadWork, type jobFiles } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { ASKED, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
-import { approvedIn, captureExceptions, sortEntries, wasShown } from "./workspace/Manifest.ts";
+import { approvedIn, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
   hidesFrom,
@@ -71,7 +71,7 @@ const content = (manifest: ComputeSnapshotManifest) => {
   return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
 };
 
-const files = (
+const filesOf = (
   { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
   without: ReadonlyArray<{ readonly root: number; readonly path: string }>,
 ) =>
@@ -287,7 +287,7 @@ export function snapshots(
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       const next = saved(status);
       // Before a deadline, newer work counts for more than an older state of these files.
-      const keeps = reclaims || files(previous, lost) === files(result, []);
+      const keeps = reclaims || filesOf(previous, lost) === filesOf(result, []);
       if (keeps && !isTold(next.untold, savedAtMs)) {
         if (row) yield* store.bindings.replace(next, row.version);
         return { kind: "captured", snapshot: summary(result) };

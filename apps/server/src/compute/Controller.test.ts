@@ -2298,6 +2298,91 @@ it.effect.each(["stopped", "missing", "no answer", "restarted", "never listed"] 
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("counts a sandbox that runs past its time until it has stopped, over the limit too", () =>
+  Effect.gen(function* () {
+    const { ports, service, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, hourly);
+    state.hourlyMicros = 36_000;
+    const created = yield* service.create(owner, anHour);
+    const at = (seconds: number) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(now + seconds * 1000);
+        yield* reconcile(ports);
+        const { value } = (yield* store.budget.get(1))!;
+        const inUse = (yield* store.operations.provisions(now + seconds * 1000)).length;
+        return [value.reservedMicros, value.committedMicros, value.providers?.[0]?.usedMicros, inUse];
+      });
+    assert.deepEqual(yield* at(3599), [36_000, 0, 36_000, 1]);
+    // A minute ahead of what a listing shows, so that nothing takes that money until the next one.
+    assert.deepEqual(yield* at(3600), [36_600, 0, 36_600, 1]);
+    assert.deepEqual(yield* at(4200), [42_600, 0, 42_600, 1]);
+    state.unlisted = true;
+    assert.deepEqual(yield* at(5000), [42_600, 0, 42_600, 1]);
+    state.unlisted = false;
+    assert.deepEqual(yield* at(5001), [50_610, 0, 50_610, 1]);
+    state.targets = [{ ...created, status: "stopped" }];
+    assert.deepEqual(yield* at(5030), [0, 50_300, 50_300, 0]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("can stop a sandbox again whose stop came to nothing", () =>
+  Effect.gen(function* () {
+    const { ports, service, calls, store } = yield* fixture([]);
+    yield* service.setBudget(admin, hourly);
+    const created = yield* service.create(owner, { ...anHour, maxCostMicros: 36_000 });
+    const status = reconcile(ports).pipe(
+      Effect.andThen(store.targets.get(created.targetId)),
+      Effect.map((row) => row?.value.status),
+    );
+    const stop = { threadId, clientRequestId: "stop", target: ref(created) };
+    yield* service.stop(owner, stop);
+    yield* TestClock.setTime(now + 299_999);
+    assert.equal(yield* status, "stopping");
+    yield* TestClock.setTime(now + 300_000);
+    assert.equal(yield* status, "running");
+    yield* service.stopSandbox(admin, { target: ref(created), clientRequestId: "again" });
+    assert.lengthOf(
+      calls.filter((call) => call === "stop"),
+      2,
+    );
+    assert.equal(yield* status, "stopping");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["this machine", "a linked one"] as const)(
+  "looks until a sandbox has stopped before its provider is removed: %s",
+  (where) =>
+    Effect.gen(function* () {
+      const { service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, hourly);
+      state.hourlyMicros = 36_000;
+      const made = yield* service.create(owner, anHour);
+      const environmentId =
+        where === "this machine" ? made.environmentId : EnvironmentId.make("linked");
+      const adapter = (yield* store.adapters.get(made.adapterId))!;
+      yield* store.adapters.replace({ ...adapter.value, environmentId }, adapter.version);
+      const row = (yield* store.targets.get(made.targetId))!;
+      yield* store.targets.replace({ ...row.value, environmentId }, row.version);
+      state.targets = [{ ...made, environmentId }];
+      yield* TestClock.setTime(now + 100_000);
+      const removal = yield* Effect.forkChild(
+        service.removeProvider(admin, {
+          clientRequestId: "remove",
+          adapterId: made.adapterId,
+          expectedRevision: adapter.value.revision,
+          stopRunning: true,
+          withoutSaving: [threadId],
+        }),
+      );
+      yield* TestClock.adjust("5 seconds");
+      state.targets = [{ ...made, environmentId, status: "stopped" }];
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(removal);
+      const { value } = (yield* store.budget.get(1))!;
+      assert.deepEqual([value.reservedMicros, value.committedMicros], [0, 1100]);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("leaves a sandbox alone that was counted in full before", () =>
   Effect.gen(function* () {
     const { ports, service, state, store } = yield* fixture([]);

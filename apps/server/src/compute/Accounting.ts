@@ -70,11 +70,12 @@ export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
   adapterId: ComputeAdapterId,
   amount: number,
-  action: "reserve" | "release" | "commit",
+  action: "reserve" | "overrun" | "release" | "commit",
 ) {
   if (amount === 0) return;
   const { value, version } = yield* required(yield* store.budget.get(1), "cap");
-  const reservedMicros = value.reservedMicros + (action === "reserve" ? amount : -amount);
+  const change = { reserve: amount, overrun: amount, release: -amount, commit: 0 }[action];
+  const reservedMicros = value.reservedMicros + (action === "commit" ? -amount : change);
   const committedMicros = value.committedMicros + (action === "commit" ? amount : 0);
   if (
     reservedMicros < 0 ||
@@ -84,7 +85,6 @@ export const charge = Effect.fn("ComputeController.charge")(function* (
         isOverOwnCap(value, adapterId, amount)))
   )
     return yield* failure("budget_exceeded", "cap");
-  const change = { reserve: amount, release: -amount, commit: 0 }[action];
   const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) =>
     one.adapterId === adapterId
       ? { ...one, usedMicros: Math.max(0, one.usedMicros + change) }
@@ -104,7 +104,7 @@ const providerOf = Effect.fnUntraced(function* (store: Store, target: ComputeTar
  * Counts the time from a request to its end, at most what was reserved for it, and gives back the
  * rest. Providers bill by the second, and a part of one counts as a whole one here.
  */
-export const settle = Effect.fn("ComputeController.settle")(function* (
+const settle = Effect.fn("ComputeController.settle")(function* (
   store: Store,
   { operationId }: Pick<ComputeReceipt, "operationId">,
   endedAtMs: number,
@@ -123,10 +123,49 @@ export const settle = Effect.fn("ComputeController.settle")(function* (
   yield* written(yield* store.operations.replace(settled, version));
 });
 
+/** How a sandbox is listed that still costs money. */
+const COSTS = new Set<string>(["starting", "running", "stopping"]);
+/** Reserved ahead for one that runs past its time. The next look comes within it. */
+const NEXT_LOOK_MS = 60_000;
+
+/**
+ * Reserves more for what a listing just showed past its time, beyond the limits too: it runs, so it
+ * costs that. Only a listing does so, as one that no longer comes says nothing about how long it ran.
+ */
+export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(function* (
+  store: Store,
+  adapterId: ComputeAdapterId,
+  now: number,
+) {
+  for (const { value, version } of yield* store.operations.unsettled()) {
+    const { verb, quote, target, createdAtMs } = value;
+    if (verb !== "create" || !quote || !target || quote.validUntilMs > now) continue;
+    const made = (yield* store.targets.get(target.targetId))?.value;
+    if (made?.adapterId !== adapterId || !COSTS.has(made.status)) continue;
+    const seconds = Math.ceil((now + NEXT_LOOK_MS - createdAtMs) / 1000);
+    const reservedMicros = costMicros(quote.hourlyMicros, seconds);
+    if (reservedMicros <= quote.reservedMicros) continue;
+    yield* charge(store, adapterId, reservedMicros - quote.reservedMicros, "overrun");
+    const next = { ...value, quote: { ...quote, reservedMicros } };
+    yield* written(yield* store.operations.replace(next, version));
+  }
+});
+
+/** Whether a sandbox was last listed as running, by a provider that is still asked. */
+const mayStillRun = Effect.fnUntraced(function* (
+  store: Store,
+  { verb, target }: ComputeReceipt,
+) {
+  const made = verb === "create" && target && (yield* store.targets.get(target.targetId))?.value;
+  if (!made || !COSTS.has(made.status)) return false;
+  return (yield* store.adapters.get(made.adapterId))?.value.enabled === true;
+});
+
 /**
  * Settles what has verifiably ended. Only a listing that shows a sandbox as stopped proves that. The
  * answer to a stop and a lost line don't, nor does one that is missing: the provider's command may be
- * signed in to another account by now. Without that proof all of it counts once its time is up.
+ * signed in to another account by now. Without that proof all of it counts once its time is up,
+ * unless it was last listed as running.
  */
 export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* (store: Store) {
   const now = yield* Clock.currentTimeMillis;
@@ -138,7 +177,8 @@ export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* 
       made?.status === "running" &&
       made.connection !== "lost" &&
       (yield* store.holds.get(ComputeHoldId.make(value.operationId)))?.value.state === "released";
-    if (!stopped && !released && value.quote && value.quote.validUntilMs > now) continue;
+    const hasTime = value.quote && value.quote.validUntilMs > now;
+    if (!stopped && !released && (hasTime || (yield* mayStillRun(store, value)))) continue;
     yield* store
       .transaction(settle(store, value, now))
       .pipe(Effect.catch((error) => Effect.logWarning("Could not count what was used", { error })));

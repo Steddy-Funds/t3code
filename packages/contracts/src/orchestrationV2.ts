@@ -4288,6 +4288,8 @@ export const OrchestrationV2Command = Schema.Union([
      * and starts in the project's own default workspace.
      */
     place: Schema.optional(ComputeStartPlace),
+    /** Its message was for a sandbox the thread has left, so away from one it ends without a turn. */
+    heldForPerson: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("subagent.stop"),

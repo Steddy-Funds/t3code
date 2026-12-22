@@ -358,8 +358,7 @@ export function capacity(
           );
           const { quote, adapterId } = value;
           const over = value.state !== "dispatched" || value.givenUp;
-          if (over || !quote || quote.start || !adapterId)
-            return yield* failure("busy", "storage");
+          if (over || !quote || quote.start || !adapterId) return yield* failure("busy", "storage");
           const asked = yield* limitExtraStart(store, adapterId, none);
           const { micros = 0, limit } = asked.extraStart ?? {};
           if (micros === 0 || limit || micros > most)
@@ -399,7 +398,8 @@ export function capacity(
           state: "failed",
           failure: error,
           // Only those that were paid count for the month.
-          ...(receipt.quote?.start && spent === 0 && { quote: Struct.omit(receipt.quote, ["start"]) }),
+          ...(receipt.quote?.start &&
+            spent === 0 && { quote: Struct.omit(receipt.quote, ["start"]) }),
         });
       }),
     );

@@ -1033,7 +1033,11 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const pay = (_: NoStarts, reserve: boolean) =>
         Effect.suspend(() => {
           asked.push(reserve);
-          return write("limits.json", { nextStartDollars: 0, starts });
+          return write("limits.json", { nextStartDollars: 0, starts }).pipe(
+            Effect.delay("500 millis"),
+            Effect.forkDetach,
+            Effect.asVoid,
+          );
         });
       yield* drivers.create(route, yield* provision("boat"), pay);
       assert.deepEqual(asked, [false]);

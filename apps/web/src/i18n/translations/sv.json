@@ -25039,6 +25039,7 @@
   "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
   "94080c06096dcd23": "Något gick fel i sandlådan. Försök igen.",
   "14ed568fe04bc717": "Sandlådan går inte att nå.",
+  "b1d4ba4967c3c897": "Den här sandlådan startades före en uppdatering och kan inte visa vad en enskild commit ändrade.",
   "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
   "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
   "123bea1f28ffe878": "Trådens sandlåda har ändrats under tiden. Kontrollera den och försök igen.",
@@ -25054,6 +25055,7 @@
   "42533f0c8982170a": "Trådar använder fortfarande den sandlådan.",
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
   "3dbcfd7ae32bab5a": "Ändringarna kan inte visas: commiten som den här tråden började på sparades inte med dess filer.",
+  "15d9609f0f761c59": "Det går inte att visa vad denna commit ändrade, eftersom föregående commit saknas.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
   "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
@@ -25487,6 +25489,7 @@
   "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
   "dfa4280847af3996": "Sandlådan har inga nya commits.",
   "a85b47a3f605095c": "Commits",
+  "53158875ff4da837": ["På ", ["machine"]],
   "7b41e8631090473c": [
     [
       "count",

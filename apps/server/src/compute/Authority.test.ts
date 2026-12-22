@@ -692,7 +692,7 @@ it.effect(
           permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
-      assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
+      assert.deepEqual(listed("switch_to_sandbox"), ["switched", "open", "offered"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
       assert.sameMembers(
@@ -727,7 +727,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   const refused = { code: "budget_exceeded", reason: "quota" } as const;
   const fits = refusalText("create_compute", { ...refused, quota });
   assert.include(fits, "at most 2 CPU, 2.0 GB memory");
-  assert.notInclude(fits, "Stop here");
+  assert.notInclude(fits, "tell the user what stood in the way");
   const full = { ...quota, inUse: size(8) };
   for (const failure of [
     { ...refused, quota: full },
@@ -736,7 +736,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   ] as const)
     assert.match(
       refusalText("create_compute", failure),
-      /Stop here and tell the user\. Do not do the work on this machine.*is not a T3 sandbox/,
+      /If you chose the sandbox yourself, go on here\..*stop and tell the user.*is not a T3 sandbox/,
     );
   assert.match(
     refusalText("compute_exec", { code: "denied", reason: "grant" }),
@@ -746,9 +746,9 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   const plan = { runtimeMode: "full-access", interactionMode: "plan", own: true } as const;
   // It can go on with what the mode allows, but not on this machine.
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
-  assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
+  assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*go on here/);
   assert.notInclude(refusalText("compute_exec", barred, { ...plan, own: false }), "The user can");
-  assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
+  assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "go on here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);
 });

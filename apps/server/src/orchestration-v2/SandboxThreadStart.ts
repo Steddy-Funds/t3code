@@ -338,9 +338,9 @@ export const make = Effect.gen(function* () {
     /** What its agent chose by itself does not hold the work up. It goes on here and hears why. */
     const goOnHere = Effect.fnUntraced(function* <E>(error: E) {
       const problem = startFailureOf(error).start.problem ?? { reason: "other" };
-      const asked = yield* compute
-        .startFailed(threadId, problem)
-        .pipe(Effect.orElseSucceed(() => false));
+      const asked =
+        switching?.to === "sandbox" &&
+        (yield* compute.startFailed(threadId, problem).pipe(Effect.orElseSucceed(() => false)));
       if (!asked) return yield* Effect.fail(error);
       yield* Effect.logWarning("A thread stays on the machine, as its sandbox did not start", {
         threadId,

@@ -4,6 +4,7 @@ import {
   AuthSessionId,
   CommandId,
   type ComputeDigest,
+  type ComputeStartProblem,
   EventId,
   GitCommandError,
   MessageId,
@@ -1587,6 +1588,140 @@ it.effect("a shutdown keeps what an agent goes on with while it waits for its sa
     );
   }).pipe(Effect.provide(harness.layerServices));
 });
+
+it.effect.each([
+  { who: "its agent", status: "starting" },
+  { who: "a person", status: "failed" },
+] as const)("a sandbox $who asked for that does not start leaves the turn $status", (asks) => {
+  const byAgent = asks.who === "its agent";
+  const sources: Array<unknown> = [];
+  const switching = {
+    clientRequestId: "asked",
+    requestedAtMs: 0,
+    to: "sandbox" as const,
+    ...(byAgent && { byAgent: true as const }),
+  };
+  let problem: ComputeStartProblem | undefined;
+  const dropped = vi.fn(() => Effect.void);
+  const { layer, say, launch } = makeSwitchedFixture(
+    { commit: "a".repeat(40) },
+    {
+      git: sandboxGit,
+      compute: layerStub({
+        startPlace: () => Effect.succeed({ default: "machine" }),
+        binding: (_, { threadId }) =>
+          Effect.succeed({ threadId, revision: 1, binding: null, switching }),
+        bound: () => Effect.succeed(false),
+        settled: () => Effect.void,
+        applySwitch: () => Effect.succeed(null),
+        returning: () => Effect.sync(() => problem === undefined),
+        returned: () =>
+          Effect.sync(() => ({
+            machine: "Laptop",
+            ...(problem && { problem: { reason: "other" as const, start: problem, atMs: 0 } }),
+          })),
+        parentFiles: () => Effect.succeed(null),
+        startSandbox: ({ source }) => {
+          sources.push(source);
+          return Effect.fail(cannotStart({ reason: "no_room" }));
+        },
+        startFailed: (_, start) =>
+          Effect.sync(() => {
+            if (byAgent) problem = start;
+            return byAgent;
+          }),
+        dropSandbox: dropped,
+      }),
+    },
+  );
+  return Effect.gen(function* () {
+    yield* launch;
+    const run = yield* (yield* say("agent", "Go on"))(asks.status);
+    assert.equal(run.place, byAgent ? undefined : "sandbox");
+    assert.deepEqual(problem, byAgent ? { reason: "no_room" } : undefined);
+    assert.equal(dropped.mock.calls.length, byAgent ? 1 : 0);
+    assert.lengthOf(sources, 1);
+  }).pipe(Effect.provide(layer));
+});
+
+it.live("says what a sandbox would start with, and refuses what would leave work behind", () =>
+  withGitRepo("launch-move-", ({ tmp, repo, git }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const run = (cwd: string, ...args: string[]) =>
+        git
+          .execute({ operation: "launch-test", cwd, args })
+          .pipe(Effect.map(({ stdout }) => stdout.trim()));
+      const commit = (cwd: string, message: string) =>
+        run(cwd, "commit", "-q", "--allow-empty", "-m", message);
+      const head = (cwd: string) => run(cwd, "rev-parse", "HEAD");
+      const start = yield* head(repo);
+      yield* commit(repo, "upstream");
+      const upstream = yield* head(repo);
+      yield* run(repo, "remote", "add", "origin", repo);
+      yield* run(repo, "fetch", "-q", "origin");
+      yield* run(repo, "branch", "-q", "--set-upstream-to=origin/main");
+      yield* run(repo, "reset", "-q", "--hard", start);
+      yield* commit(repo, "mine");
+      const mine = yield* head(repo);
+      const worktree = path.join(tmp, "own");
+      yield* run(repo, "worktree", "add", "-q", "-b", "t3/own", worktree);
+      const { layer } = makeSandboxFixture({
+        workspaceRoot: repo,
+        adapters: [{ ...codexAdapter, computeV1: true }],
+        compute: layerStub({
+          startPlace: () => Effect.succeed({ default: "machine" }),
+          startProblem: () => Effect.succeed(null),
+          bound: () => Effect.succeed(false),
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const thread = (name: string, workspace?: ThreadLaunch.ThreadLaunchWorkspaceStrategy) =>
+          launches.launch({
+            ...launchInput({
+              command: `command:launch:${name}`,
+              thread: `thread:launch:${name}`,
+              ...(workspace && { workspace }),
+            }),
+            place: "machine",
+          });
+        const folder = yield* thread("folder");
+        yield* fileSystem.writeFileString(path.join(repo, "notes.md"), "the user's\n");
+        const follows = { follows: "origin/main", behind: 1, ahead: 1 };
+        assert.deepEqual(yield* launches.checkMove(folder.threadId), {
+          starts: { commit: mine, branch: "main", ...follows },
+          ownWorktree: false,
+          comes: 0,
+          stays: ["notes.md"],
+          commitsLeft: 0,
+        });
+        assert.deepInclude(yield* launches.checkMove(folder.threadId, upstream), {
+          base: { commit: upstream },
+          commitsLeft: 1,
+        });
+        assert.deepInclude(yield* launches.checkMove(folder.threadId, "origin/gone"), {
+          problem: "There is no branch or commit `origin/gone` here, and none could be fetched.",
+        });
+
+        const own = yield* thread("own", { type: "existing_worktree", worktreePath: worktree });
+        yield* fileSystem.writeFileString(path.join(worktree, "new.md"), "new\n");
+        yield* fileSystem.writeFileString(path.join(worktree, ".env.local"), "TOKEN=stays\n");
+        assert.deepInclude(yield* launches.checkMove(own.threadId), {
+          ownWorktree: true,
+          comes: 1,
+          stays: [".env.local"],
+        });
+        const lost = yield* launches.checkMove(own.threadId, "origin/main");
+        assert.match(
+          "problem" in lost ? lost.problem : "",
+          /2 uncommitted files and 1 commit that `origin\/main` lacks/,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
+);
 
 it.effect("takes back what an agent would go on with, along with its switch", () => {
   const waits = Deferred.makeUnsafe<void>();

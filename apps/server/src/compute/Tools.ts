@@ -212,6 +212,9 @@ function startText(
         ? ` If the work needs what is newer in ${follows}, fetch and merge it here, then call again.`
         : ` If the work needs what is newer in ${follows}, call again with baseRef \`${follows}\`.`;
   return [
+    ownWorktree
+      ? "Commits made in the sandbox come back on a new branch, so a pull request that is open from this worktree's branch does not get them."
+      : "",
     follows
       ? `The sandbox starts from ${commit}, which is ${away} ${follows} as this machine last fetched it. Nothing can be fetched in the sandbox.${behind ? newest : ""}`
       : `The sandbox starts from ${commit}. Nothing can be fetched there.`,

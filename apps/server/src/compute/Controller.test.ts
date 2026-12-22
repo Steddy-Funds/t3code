@@ -1527,6 +1527,48 @@ it.effect("works on the machine from the next turn, and back in a sandbox with b
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("moves a thread that never had a sandbox into one once its agent asks", () =>
+  Effect.gen(function* () {
+    const made = yield* bySetting();
+    const { service, state } = made;
+    const status = service.binding(owner, { threadId });
+    const ask = (actor: ComputeActor, clientRequestId: string) =>
+      Effect.flatMap(status, ({ revision: bindingRevision }) =>
+        service.switchTo(
+          actor,
+          { threadId, bindingRevision, clientRequestId, to: "sandbox" },
+          actor === owner ? { base: { commit: "c".repeat(40) } } : undefined,
+        ),
+      );
+    assert.equal((yield* ask(admin, "a person first").pipe(Effect.flip)).code, "invalid_request");
+    assert.isNull(yield* service.startProblem(threadId));
+
+    yield* ask(owner, "asked");
+    assert.isTrue(yield* service.returning(threadId));
+    // The turn runs here then, and says why. Nothing it could go back to is needed for that.
+    assert.isTrue(yield* service.startFailed(threadId, { reason: "no_answer" }));
+    yield* service.dropSandbox(threadId);
+    assert.isFalse(yield* service.returning(threadId));
+    const { problem } = yield* service.returned(threadId);
+    assert.match(returnProblemText(problem!), /didn't answer.*If you chose the sandbox yourself/);
+
+    // What a person asks for again waits for them, and starts from what the agent had named.
+    yield* ask(admin, "again");
+    assert.isFalse(yield* service.startFailed(threadId, { reason: "no_answer" }));
+    const base = (yield* status).switching?.base;
+    assert.deepEqual(base, { commit: "c".repeat(40) });
+    yield* service.startSandbox({ threadId, source: base!, onProgress: () => Effect.void });
+    const moved = yield* status;
+    assert.notProperty(moved, "switching");
+    assert.deepInclude(moved.cameBack, { machine: "Workshop", started: base });
+    const news = newsText((yield* service.session(owner, { threadId }))!);
+    assert.include(news, "moved from the user's machine Workshop into a sandbox");
+
+    state.revoked = true;
+    assert.equal(yield* service.startProblem(threadId), "not_allowed");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("works on the machine from its second turn when the first had nothing to bring", () =>
   Effect.gen(function* () {
     const made = yield* movable;
@@ -1680,7 +1722,7 @@ it.effect.each(["machine", "sandbox"] as const)(
       assert.isFalse(yield* service.returning(threadId));
       if (to === "sandbox") {
         const { takenBack } = yield* service.returned(threadId);
-        assert.include(takenBackText(takenBack), "The user took back the return to a sandbox");
+        assert.include(takenBackText(takenBack), "The user took back the move to a sandbox");
         return;
       }
       const news = Effect.map(service.session(owner, { threadId }), (now) => newsText(now!));

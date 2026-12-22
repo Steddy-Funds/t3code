@@ -1,4 +1,9 @@
-import { OrchestratorMcpFailure, type ThreadId } from "@t3tools/contracts";
+import {
+  OrchestratorMcpFailure,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+  type ThreadRecordReadResult,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,6 +13,7 @@ import * as ThreadArtifacts from "../../../persistence/ThreadArtifacts.ts";
 import * as ArtifactFolder from "../../../threadRecords/ArtifactFolder.ts";
 import * as CloudflareArtifacts from "../../../threadRecords/CloudflareArtifacts.ts";
 import { isUnfinished, renderRecord } from "../../../threadRecords/threadRecordText.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -27,10 +33,13 @@ const OTHER_THREADS =
 const noRecord = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
-/** The calling thread, then its parents, nearest first. */
-const ownLine = Effect.fnUntraced(function* ({ caller, threads }: Caller) {
+/** A thread, then those it came from, nearest first. */
+const lineOf = Effect.fnUntraced(function* (
+  threads: Caller["threads"],
+  start: OrchestrationV2ThreadShell | null,
+) {
   const line: Array<ThreadId> = [];
-  let shell = caller ?? null;
+  let shell = start;
   while (shell !== null && !line.includes(shell.id) && line.length < MAX_ANCESTORS) {
     line.push(shell.id);
     const parentId: ThreadId | null = shell.lineage.parentThreadId;
@@ -46,6 +55,7 @@ const make = Effect.gen(function* () {
   const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
   const folder = yield* ArtifactFolder.ArtifactFolder;
   const cloudflare = yield* CloudflareArtifacts.CloudflareArtifacts;
+  const settings = yield* ServerSettings.ServerSettingsService;
 
   const recorded = Effect.fnUntraced(function* (threadId: ThreadId) {
     const artifact = Option.getOrNull(yield* artifacts.get(threadId));
@@ -59,7 +69,7 @@ const make = Effect.gen(function* () {
     t3_record_read: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const context = yield* readCaller();
-        const line = yield* ownLine(context);
+        const line = yield* lineOf(context.threads, context.caller ?? null);
         if (input.threadId === undefined && line.length === 0) {
           return yield* new OrchestratorMcpFailure({
             code: "target_required",
@@ -99,6 +109,18 @@ const make = Effect.gen(function* () {
           );
         }
         const names = notes.map(({ name }) => name);
+        const parents: Array<(typeof ThreadRecordReadResult.Type)["parents"][number]> = [];
+        for (const parentId of (yield* lineOf(context.threads, shell)).slice(1)) {
+          const parent = yield* context.threads
+            .getThreadShell(parentId)
+            .pipe(Effect.mapError(unavailable));
+          if (parent === null || (yield* recorded(parentId)) === null) continue;
+          parents.push({
+            threadId: parentId,
+            title: parent.title,
+            link: McpInvocationContext.threadLinkFor(context.scope, parentId, parent.title),
+          });
+        }
         return {
           threadId,
           link: McpInvocationContext.threadLinkFor(context.scope, threadId, shell.title),
@@ -109,6 +131,7 @@ const make = Effect.gen(function* () {
               : renderRecord(shell.title, artifact.record, names)),
           path: yield* folder.recordPath(threadId),
           notes: names,
+          parents,
           updatedAt: artifact.updatedAt,
           behind: artifact.dueAt !== null,
           cloudflare: !(yield* cloudflare.connected)
@@ -151,6 +174,10 @@ const make = Effect.gen(function* () {
           return yield* noRecord(
             "A delegated child keeps no notes. Put what must last in your result; the parent can save it.",
           );
+        }
+        const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (!threadRecords.enabled) {
+          return yield* noRecord("Thread records are off in Settings → Threads.");
         }
         const { threadId } = thread;
         yield* artifacts

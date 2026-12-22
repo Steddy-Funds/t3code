@@ -55,11 +55,16 @@ export interface ArtifactContents {
   readonly notes: ReadonlyArray<ThreadArtifactNote>;
 }
 
-export interface NewerArtifact {
-  readonly revision: number;
-  readonly record: ThreadRecord;
-  readonly notes: ReadonlyArray<ThreadArtifactNote>;
-}
+export type PushResult =
+  | { readonly _tag: "Pushed"; readonly commit: string }
+  /** Cloudflare holds a commit this database does not know. Nothing was replaced. */
+  | {
+      readonly _tag: "Newer";
+      readonly commit: string;
+      readonly revision: number;
+      readonly record: ThreadRecord | null;
+      readonly notes: ReadonlyArray<ThreadArtifactNote>;
+    };
 
 /** Each thread's artifact as a normal folder and Git repository, rebuilt from the database at will. */
 export class ArtifactFolder extends Context.Service<
@@ -71,13 +76,13 @@ export class ArtifactFolder extends Context.Service<
     readonly recordPath: (threadId: ThreadId) => Effect.Effect<string>;
     readonly write: (contents: ArtifactContents) => Effect.Effect<void, ArtifactFolderError>;
     /**
-     * Pushes the last commit. When Cloudflare holds a newer revision, which happens after this
-     * machine's database was restored from a backup, returns that instead of replacing it.
+     * Pushes the last commit if Cloudflare still holds `savedCommit`. It holds another one after
+     * this machine's database was restored from a backup, so that copy comes back instead.
      */
     readonly push: (
-      contents: ArtifactContents,
+      input: { readonly threadId: ThreadId; readonly savedCommit: string | null },
       remote: ArtifactsRemote,
-    ) => Effect.Effect<Option.Option<NewerArtifact>, ArtifactFolderError>;
+    ) => Effect.Effect<PushResult, ArtifactFolderError>;
   }
 >()("t3/threadRecords/ArtifactFolder") {}
 
@@ -141,11 +146,11 @@ const make = Effect.gen(function* () {
     return result.stdout;
   });
 
-  const commit = Effect.fnUntraced(function* (folder: string, revision: number) {
+  const commit = Effect.fnUntraced(function* (folder: string, message: string) {
     yield* mustGit("commit", folder, ["add", "--all", "."]);
     const unchanged = yield* git("commit", folder, ["diff", "--cached", "--quiet", "HEAD"]);
     if (unchanged.ok) return;
-    yield* mustGit("commit", folder, ["commit", "--quiet", "-m", `Record revision ${revision}`]);
+    yield* mustGit("commit", folder, ["commit", "--quiet", "-m", message]);
   });
 
   const write: ArtifactFolder["Service"]["write"] = Effect.fn("ArtifactFolder.write")(
@@ -161,6 +166,8 @@ const make = Effect.gen(function* () {
       });
       yield* fileSystem.remove(notesDir, { recursive: true, force: true });
       yield* fileSystem.makeDirectory(notesDir, { recursive: true });
+      // Only this worker writes here, so a lock is what a killed Git process left behind.
+      yield* fileSystem.remove(path.join(folder, ".git", "index.lock"), { force: true });
       if (!(yield* fileSystem.exists(path.join(folder, ".git")))) {
         yield* mustGit("commit", folder, ["init", "--quiet", "--initial-branch=main"]);
       }
@@ -176,7 +183,7 @@ const make = Effect.gen(function* () {
           contents.notes.map(({ name }) => name),
         ),
       );
-      yield* commit(folder, contents.revision);
+      yield* commit(folder, `Record revision ${contents.revision}`);
     },
     Effect.mapError((cause) =>
       cause._tag === "ArtifactFolderError"
@@ -185,42 +192,89 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const readFetched = Effect.fnUntraced(function* (folder: string) {
-    const show = (file: string) => mustGit("fetch", folder, ["show", `FETCH_HEAD:${file}`]);
+  /** The fetched copy, and from here on the folder's history. Its files stay as they are. */
+  const goOnFromFetched = Effect.fnUntraced(function* (folder: string, fetched: string) {
+    const show = (file: string) => mustGit("fetch", folder, ["show", `${fetched}:${file}`]);
     const saved = yield* show(DATA_FILE).pipe(Effect.flatMap(decodeSaved), Effect.option);
-    if (Option.isNone(saved) || saved.value.record === null) return Option.none<NewerArtifact>();
-    const files = (yield* mustGit("fetch", folder, [
+    const listed = yield* mustGit("fetch", folder, [
       "ls-tree",
       "-r",
       "--name-only",
-      "FETCH_HEAD",
+      fetched,
       `${NOTES_DIR}/`,
-    ]))
-      .split("\n")
-      .filter((file) => file.endsWith(".md"));
-    const notes = yield* Effect.forEach(files, (file) =>
-      show(file).pipe(
-        Effect.map((text) => ({ name: file.slice(NOTES_DIR.length + 1, -".md".length), text })),
-      ),
+    ]);
+    const notes = yield* Effect.forEach(
+      listed.split("\n").filter((file) => file.endsWith(".md")),
+      (file) =>
+        show(file).pipe(
+          Effect.map((text) => ({ name: file.slice(NOTES_DIR.length + 1, -".md".length), text })),
+        ),
     );
-    return Option.some({ revision: saved.value.revision, record: saved.value.record, notes });
+    yield* mustGit("fetch", folder, ["reset", "--quiet", "--soft", fetched]);
+    return {
+      _tag: "Newer" as const,
+      commit: fetched,
+      revision: Option.isSome(saved) ? saved.value.revision : 0,
+      record: Option.isSome(saved) ? saved.value.record : null,
+      notes,
+    };
   });
 
-  const push: ArtifactFolder["Service"]["push"] = Effect.fn("ArtifactFolder.push")(
-    function* (contents, remote) {
-      const folder = yield* folderOf(contents.threadId);
-      const pushHead = git("push", folder, ["push", "--quiet", remote.url, "HEAD:main"], remote);
-      if ((yield* pushHead).ok) return Option.none();
-      // Refused, so the repo has commits this folder lacks. Go on from them, never over them.
-      yield* mustGit("fetch", folder, ["fetch", "--quiet", remote.url, "main"], remote);
-      const saved = yield* readFetched(folder);
-      yield* mustGit("fetch", folder, ["reset", "--quiet", "--soft", "FETCH_HEAD"]);
-      if (Option.isSome(saved) && saved.value.revision > contents.revision) return saved;
-      yield* commit(folder, contents.revision);
-      if (!(yield* pushHead).ok) return yield* new ArtifactFolderError({ operation: "push" });
-      return Option.none();
-    },
-  );
+  const push: ArtifactFolder["Service"]["push"] = Effect.fn("ArtifactFolder.push")(function* (
+    { threadId, savedCommit },
+    remote,
+  ) {
+    const folder = yield* folderOf(threadId);
+    const revision = (name: string) =>
+      mustGit("push", folder, ["rev-parse", name]).pipe(Effect.map((text) => text.trim()));
+    const fetch = git("fetch", folder, ["fetch", "--quiet", remote.url, "main"], remote).pipe(
+      Effect.flatMap(({ ok }) => (ok ? Effect.asSome(revision("FETCH_HEAD")) : Effect.succeedNone)),
+    );
+    // The lease makes Cloudflare refuse the push unless its branch is where we last left it.
+    const pushOnto = (expected: string | null) =>
+      git(
+        "push",
+        folder,
+        [
+          "push",
+          "--quiet",
+          `--force-with-lease=refs/heads/main:${expected ?? ""}`,
+          remote.url,
+          "HEAD:refs/heads/main",
+        ],
+        remote,
+      );
+    const pushed = revision("HEAD").pipe(
+      Effect.map((commit) => ({ _tag: "Pushed" as const, commit })),
+    );
+
+    // A folder made anew has no history yet, and the lease alone would let it replace the old one.
+    const follows =
+      savedCommit === null ||
+      (yield* git("push", folder, ["merge-base", "--is-ancestor", savedCommit, "HEAD"])).ok;
+    if (!follows) {
+      const fetched = yield* fetch;
+      if (Option.isSome(fetched) && fetched.value === savedCommit) {
+        yield* mustGit("push", folder, ["reset", "--quiet", "--soft", savedCommit]);
+        yield* commit(folder, "Record");
+      } else if (Option.isSome(fetched)) {
+        return yield* goOnFromFetched(folder, fetched.value);
+      }
+    }
+    if ((yield* pushOnto(savedCommit)).ok) return yield* pushed;
+    const fetched = yield* fetch;
+    if (Option.isNone(fetched)) {
+      // The repo is empty, as after someone deleted it there, or Cloudflare cannot be reached.
+      if ((yield* pushOnto(null)).ok) return yield* pushed;
+      return yield* new ArtifactFolderError({ operation: "push" });
+    }
+    // An earlier push arrived, and the server stopped before it could note that.
+    if ((yield* revision("HEAD^{tree}")) === (yield* revision(`${fetched.value}^{tree}`))) {
+      yield* mustGit("push", folder, ["reset", "--quiet", "--soft", fetched.value]);
+      return { _tag: "Pushed", commit: fetched.value };
+    }
+    return yield* goOnFromFetched(folder, fetched.value);
+  });
 
   return ArtifactFolder.of({
     root,

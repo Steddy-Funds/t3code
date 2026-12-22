@@ -2,12 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  GuestMessageId,
   MessageId,
   type ModelSelection,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   RunId,
   TextGenerationError,
   ThreadId,
-  type ThreadRecord,
   type ThreadRecordChanges,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -16,6 +19,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -113,14 +117,29 @@ it("removes secrets and keeps the evidence a record cites", () => {
   for (const secret of [
     "ghp_abcdefghijklmnop1234567890",
     "art_v2_x_0123456789abcdef0123456789abcdef01234567",
+    "sk_test_4eC39HqLyjWD",
+    "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLE9k2",
     "postgres://admin:hunter2@db.internal/prod",
     "someone@example.com",
-    "DB_PASSWORD=correct-horse",
-    "Authorization: Bearer abcdefghijklmnop.qrstuv",
-    "-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----",
+    "correct-horse",
+    "abcdefghijklmnop.qrstuv",
+    "battery staple",
+    "abc,defghij",
+    "MIIEvQ",
   ]) {
-    assert.notInclude(scrubSecrets(`before ${secret} after`), secret, secret);
+    const text = [
+      `see ${secret} here`,
+      `DB_PASSWORD=${secret}`,
+      `Authorization: Bearer ${secret}`,
+      `password: "correct horse, ${secret}"`,
+      `{"password":"${secret}"}`,
+      `passphrase: '${secret}'`,
+      `-----BEGIN PRIVATE KEY-----\n${secret}\n-----END PRIVATE KEY-----`,
+    ].slice(/^(?:correct|abcdef|battery|abc,|MII)/u.test(secret) ? 3 : 0);
+    for (const line of text) assert.notInclude(scrubSecrets(line), secret, line);
   }
+  assert.notInclude(scrubSecrets("DB_PASSWORD=correct-horse"), "correct-horse");
+  assert.notInclude(scrubSecrets("Authorization: Bearer abcdefghijklmnop.qrstuv"), "qrstuv");
 });
 
 const testLayer = () =>
@@ -166,26 +185,53 @@ const outside = (
     }),
   );
 
-it.effect("reads each message once, falls back between writers and misses nothing meanwhile", () =>
+const threadDriver = Effect.fnUntraced(function* () {
+  const sink = yield* EventSink.EventSinkV2;
+  yield* sink.write({ events: [threadCreatedEvent("created", makeThread(threadId, at(0)))] });
+  let events = 0;
+  const run = Effect.fnUntraced(function* (
+    ordinal: number,
+    minute: number,
+    status: OrchestrationV2Run["status"],
+    overrides: Partial<OrchestrationV2Run> = {},
+  ) {
+    const id = RunId.make(`run-${ordinal}`);
+    const row = makeRun(threadId, id, at(minute), { ordinal, status, ...overrides });
+    const event = runEvent(`event-${++events}`, "run.updated", row);
+    yield* sink.write({ events: [event] });
+    return event;
+  });
+  const says = Effect.fnUntraced(function* (
+    ordinal: number,
+    minute: number,
+    text: string,
+    overrides: Partial<OrchestrationV2ConversationMessage> = {},
+  ) {
+    const row = makeMessage(threadId, MessageId.make(`message-${ordinal}-${minute}`), at(minute), {
+      role: "user",
+      runId: RunId.make(`run-${ordinal}`),
+      text,
+      ...overrides,
+    });
+    const event = messageUpdatedEvent(`event-${++events}`, row);
+    yield* sink.write({ events: [event] });
+    return event;
+  });
+  const reports = (ordinal: number, minute: number, text: string) =>
+    says(ordinal, minute, text, {
+      role: "assistant",
+      createdBy: "agent",
+      creationSource: "provider",
+    });
+  return { run, says, reports };
+});
+
+it.effect("falls back between writers and misses nothing that arrives while one writes", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
-    const sink = yield* EventSink.EventSinkV2;
     const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
-    const runId = RunId.make("run-1");
-    yield* sink.write({
-      events: [
-        threadCreatedEvent("created", makeThread(threadId, at(0))),
-        runEvent("run", "run.created", makeRun(threadId, runId, at(1), { status: "running" })),
-      ],
-    });
-    const says = Effect.fnUntraced(function* (id: string, minute: number, text: string) {
-      const event = messageUpdatedEvent(
-        id,
-        makeMessage(threadId, MessageId.make(id), at(minute), { role: "user", runId, text }),
-      );
-      yield* sink.write({ events: [event] });
-      return event;
-    });
+    const thread = yield* threadDriver();
+    yield* thread.run(1, 1, "running");
     const asked: Array<string> = [];
     const seen: Array<string> = [];
     let meanwhile: Effect.Effect<void> = Effect.void;
@@ -207,59 +253,106 @@ it.effect("reads each message once, falls back between writers and misses nothin
       ),
     );
 
-    yield* worker.observe(yield* says("one", 1, "I want owner tabs"));
+    yield* worker.observe(yield* thread.says(1, 1, "I want owner tabs"));
     yield* TestClock.adjust("61 seconds");
-    yield* worker.tick();
+    yield* worker.updateNext();
     assert.deepEqual(asked, [], "one short message is no record yet");
 
-    yield* worker.observe(yield* says("two", 2, "And ship it in the next release"));
-    meanwhile = says("three", 3, "Actually keep the old sidebar").pipe(
-      Effect.flatMap(worker.observe),
-      Effect.orDie,
-    );
+    yield* worker.observe(yield* thread.says(1, 2, "And ship it in the next release"));
+    meanwhile = thread
+      .says(1, 3, "Actually keep the old sidebar")
+      .pipe(Effect.flatMap(worker.observe), Effect.orDie);
     yield* TestClock.adjust("61 seconds");
-    yield* worker.tick();
+    yield* worker.updateNext();
     assert.deepEqual(asked, ["claude-opus-5-6", "gemini-4-neon"]);
-    assert.include(seen[0], "owner tabs");
 
     meanwhile = Effect.void;
     yield* TestClock.adjust("61 seconds");
-    yield* worker.tick();
+    yield* worker.updateNext();
     assert.include(seen[1], "keep the old sidebar");
-    assert.notInclude(seen[1], "next release");
-
-    // The turn's own report is read once it ends.
-    const report = makeMessage(threadId, MessageId.make("report"), at(4), {
-      runId,
-      text: "Built in PR 1175",
-    });
-    const ended = runEvent(
-      "ended",
-      "run.updated",
-      makeRun(threadId, runId, at(1), { completedAt: at(5) }),
-    );
-    yield* sink.write({ events: [messageUpdatedEvent("report", report), ended] });
-    yield* worker.observe(ended);
-    yield* TestClock.adjust("301 seconds");
-    yield* worker.tick();
-    assert.include(seen[2], "PR 1175");
+    assert.notInclude(seen[1], "next release", "no message is read twice");
 
     const stored = Option.getOrThrow(yield* artifacts.get(threadId));
     assert.deepEqual(
       stored.record?.asks.map(({ summary }) => summary),
-      ["Ask 1", "Ask 2", "Ask 3"],
+      ["Ask 1", "Ask 2"],
     );
     assert.isNull(stored.dueAt);
   }).pipe(Effect.provide(testLayer())),
 );
 
-it.effect("pushes every revision and takes back a newer record after a database restore", () =>
+it.effect("reads turns whole and in order, around a changing queue", () =>
   Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+    const thread = yield* threadDriver();
+    const seen: Array<string> = [];
+    const worker = yield* ThreadRecordWorker.make.pipe(
+      Effect.provide(
+        outside((_, messages) =>
+          Effect.sync(() => {
+            seen.push(messages);
+            return { ...NO_CHANGES, asks: [ask({ summary: `Ask ${seen.length}` })] };
+          }),
+        ),
+      ),
+    );
+    const update = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+      yield* worker.observe(event);
+      yield* TestClock.adjust("301 seconds");
+      yield* worker.updateNext();
+      return seen.at(-1) ?? "";
+    });
+
+    yield* thread.run(1, 1, "running");
+    // T3 stores some of the user's own words itself, such as answers and imported messages.
+    yield* thread.says(1, 1, "I want owner tabs", { creationSource: "server" });
+    yield* thread.run(2, 3, "queued");
+    yield* thread.says(2, 3, "Draft wording");
+    yield* thread.run(3, 4, "queued");
+    const queued = yield* thread.says(3, 4, "Taken out of the queue");
+    yield* thread.says(1, 2, "Second ask");
+    const first = yield* update(queued);
+    assert.include(first, "user, 2026-11-12T10:01\nI want owner tabs");
+    assert.notInclude(first, "Draft wording");
+
+    // The queued message goes away before the running turn ends, then the other is edited.
+    yield* update(yield* thread.run(3, 4, "cancelled", { startedAt: null, completedAt: at(5) }));
+    yield* thread.says(2, 3, "Final wording");
+    yield* thread.reports(1, 6, "Built in PR 1175");
+    const ended = yield* update(yield* thread.run(1, 1, "completed", { completedAt: at(7) }));
+    assert.include(ended, "Built in PR 1175");
+    yield* thread.run(2, 8, "running");
+    yield* thread.says(2, 9, "A guest wants it blue", {
+      context: {
+        version: 1,
+        records: [],
+        guest: { guestMessageId: GuestMessageId.make("guest-1"), name: "Sam", text: "Blue" },
+      },
+    });
+    yield* thread.reports(2, 10, "Wording done");
+    const last = yield* update(yield* thread.run(2, 8, "completed", { completedAt: at(11) }));
+    assert.include(last, "user, 2026-11-12T10:03\nFinal wording");
+    assert.include(last, "guest, 2026-11-12T10:09");
+    assert.include(last, "Wording done");
+    const all = seen.join("\n");
+    assert.notInclude(all, "Draft wording");
+    assert.notInclude(all, "Taken out of the queue");
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect.each([
+  { name: "the folder kept", folderGone: false },
+  { name: "the folder gone", folderGone: true },
+])("takes a newer record back after a database restore, with $name", ({ folderGone }) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+    const sql = yield* SqlClient.SqlClient;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const processes = yield* ProcessRunner.ProcessRunner;
     const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
     const folder = yield* ArtifactFolder.ArtifactFolder;
+    const thread = yield* threadDriver();
     const directory = yield* fileSystem.makeTempDirectoryScoped();
     const remote = path.join(directory, "remote.git");
     const git = (...args: ReadonlyArray<string>) =>
@@ -267,48 +360,71 @@ it.effect("pushes every revision and takes back a newer record after a database 
         .run({ command: "git", args, cwd: directory })
         .pipe(Effect.map(({ stdout }) => stdout.trim()));
     yield* git("init", "--bare", "-b", "main", remote);
-    const now = "2026-11-12T10:00:00.000Z";
-    const record = (goal: string, runOrdinal = 0): ThreadRecord => ({
-      ...EMPTY_RECORD,
-      goal,
-      cursor: { ...EMPTY_RECORD.cursor, runOrdinal },
-    });
+    const seen: Array<string> = [];
     const worker = yield* ThreadRecordWorker.make.pipe(
-      Effect.provide(outside(() => Effect.succeed(NO_CHANGES), remote)),
+      Effect.provide(
+        outside(
+          (_, messages) =>
+            Effect.sync(() => {
+              seen.push(messages);
+              return { ...NO_CHANGES, asks: [ask({ summary: messages.split("\n")[1] ?? "" })] };
+            }),
+          remote,
+        ),
+      ),
     );
-    const store = Effect.fnUntraced(function* (goal: string, runOrdinal = 0) {
-      const changed = {
-        threadId,
-        activity: 0,
-        record: record(goal, runOrdinal),
-        changed: true,
-        dueAt: null,
-      };
-      yield* artifacts.finish({ ...changed, now });
-      yield* worker.tick();
+    const turn = Effect.fnUntraced(function* (ordinal: number, minute: number, text: string) {
+      yield* thread.run(ordinal, minute, "running");
+      yield* worker.observe(yield* thread.says(ordinal, minute, text));
+      yield* worker.observe(
+        yield* thread.run(ordinal, minute, "completed", { completedAt: at(minute + 1) }),
+      );
+      yield* TestClock.adjust("61 seconds");
+      yield* worker.updateNext();
     });
+    const now = "2026-11-12T10:00:00.000Z";
+    const long = " and a reason that is long enough to be worth a record".repeat(10);
+
+    yield* turn(1, 1, `Owner tabs${long}`);
+    yield* worker.saveChanged();
+    yield* sql`CREATE TABLE artifacts_backup AS SELECT * FROM thread_artifacts`;
     yield* artifacts.setNote({ threadId, name: "design", text: "Tabs, no sidebar", now });
-    yield* store("First");
-    yield* store("Second", 9);
-    assert.equal(
-      yield* git("-C", remote, "log", "--format=%s"),
-      "Record revision 3\nRecord revision 2",
-    );
-
-    // As after restoring a backup: older rows, and no folder.
-    const backup = { threadId, record: record("Backup"), notes: [], revision: 0 };
-    yield* artifacts.adopt({ ...backup, dueAt: Number.MAX_SAFE_INTEGER, now });
-    yield* fileSystem.remove(path.dirname(yield* folder.recordPath(threadId)), { recursive: true });
-    yield* store("Backup", 4);
-    const restored = Option.getOrThrow(yield* artifacts.get(threadId));
-    assert.equal(restored.record?.goal, "Second");
-    assert.equal(restored.record?.cursor.runOrdinal, 4, "turns after the backup are still read");
-    assert.deepEqual(yield* artifacts.notes(threadId), [
-      { name: "design", text: "Tabs, no sidebar" },
-    ]);
-
-    yield* store("Third");
-    assert.include(yield* git("-C", remote, "show", "main:RECORD.md"), "Third");
+    yield* turn(2, 3, `Next release${long}`);
+    yield* worker.saveChanged();
+    yield* turn(3, 5, `Keep it blue${long}`);
+    yield* worker.saveChanged();
     assert.equal(yield* git("-C", remote, "rev-list", "--count", "main"), "3");
+
+    // The backup knows the first turn only, and the thread goes on from there.
+    yield* sql`DELETE FROM thread_artifacts`;
+    yield* sql`DELETE FROM thread_artifact_notes`;
+    yield* sql`INSERT INTO thread_artifacts SELECT * FROM artifacts_backup`;
+    yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id IN ('run-2', 'run-3')`;
+    yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE run_id IN ('run-2', 'run-3')`;
+    if (folderGone) {
+      yield* fileSystem.remove(path.dirname(yield* folder.recordPath(threadId)), {
+        recursive: true,
+      });
+    }
+    yield* artifacts.setNote({ threadId, name: "after", text: "Written since", now });
+    yield* turn(2, 20, `After the restore${long}`);
+    yield* worker.saveChanged();
+    yield* worker.updateNext();
+    yield* worker.saveChanged();
+
+    const restored = Option.getOrThrow(yield* artifacts.get(threadId));
+    assert.deepEqual(
+      restored.record?.asks.map(({ summary }) => summary.slice(0, 12)),
+      ["Owner tabs a", "Next release", "Keep it blue", "After the re"],
+    );
+    assert.deepEqual(
+      (yield* artifacts.notes(threadId)).map(({ name }) => name),
+      ["after", "design"],
+    );
+    assert.equal(restored.savedRevision, restored.revision);
+    const saved = yield* git("-C", remote, "show", "main:RECORD.md");
+    for (const text of ["Keep it blue", "After the restore"]) assert.include(saved, text);
+    assert.include(yield* git("-C", remote, "log", "--format=%s"), "Record revision");
+    assert.isAtLeast(Number(yield* git("-C", remote, "rev-list", "--count", "main")), 4);
   }).pipe(Effect.provide(testLayer())),
 );

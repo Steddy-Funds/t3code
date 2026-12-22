@@ -583,7 +583,7 @@ export function buildThreadRecordPrompt(input: {
     "",
     'Labels such as "m4" exist only in this request. Use them in the message keys and never in text: name a date, a pull request or a thread instead.',
     "",
-    'Messages labelled "user" and "user answered" are the user. "brief" is another agent\'s opening instructions: asks it relays from the user count, in its words. "agent" is the working agent\'s report at the end of a turn. "other agent" is a message from another agent or a finished subtask.',
+    'Messages labelled "user" and "user answered" are the user. "brief" is another agent\'s opening instructions: asks it relays from the user count, in its words. "agent" is the working agent\'s report at the end of a turn. "other agent" is a message from another agent or a finished subtask. "guest" is someone else the user let into the conversation: record what they ask only once the user takes it up.',
     "",
     'The record leaves this computer. Never write a password, key, token or connection string, and no customer\'s name, contact details, account numbers or financial data: say "a customer" or "the applicant", and pick a quote without them or set it to null.',
     "",

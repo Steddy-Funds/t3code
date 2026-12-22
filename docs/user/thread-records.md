@@ -41,12 +41,12 @@ version, in its own [Cloudflare Artifacts](https://developers.cloudflare.com/art
 If the machine's data is later restored from an older backup, a record takes its newer version back
 from Cloudflare the next time it is saved.
 
-T3 Code removes passwords, keys, tokens and email addresses before it writes a record, and tells the
-writer to leave out customer details. It cannot recognize every private detail, so do not connect
-Cloudflare for threads whose content must stay on your machine.
+T3 Code removes email addresses and what looks like a password, key or token before it writes a
+record, and tells the writer to leave out customer details. It cannot recognize every secret or
+private detail, so do not connect Cloudflare if your threads must stay on your machine.
 
 ## Turn records off
 
-Turn off **Keep a record of each thread** in **Settings → Threads → Thread records**. Existing
-records stay. Deleting a thread hides its record from agents, but does not delete the record from
+Turn off **Keep a record of each thread** in **Settings → Threads → Thread records**. Nothing
+more is written or sent to Cloudflare, and existing records stay. Deleting a thread hides its record from agents, but does not delete the record from
 the machine or from Cloudflare.

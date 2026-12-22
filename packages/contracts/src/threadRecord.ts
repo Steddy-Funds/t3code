@@ -50,8 +50,14 @@ export const ThreadRecord = Schema.Struct({
   questions: Schema.Array(ThreadRecordQuestion),
   /** How far into the thread this record reads. */
   cursor: Schema.Struct({
-    messageAt: Schema.NullOr(IsoDateTime),
+    /** Every turn up to this one is read, its messages and its outcome. */
     runOrdinal: NonNegativeInt,
+    /** Messages already read from later turns, which have not ended. */
+    readMessageIds: Schema.Array(Schema.String),
+    /** The last imported message read. Those belong to no turn. */
+    importedAt: Schema.NullOr(IsoDateTime),
+    /** When the latest thing read happened. */
+    readThrough: Schema.NullOr(IsoDateTime),
     /** False while the first pass over an older thread's history is still under way. */
     caughtUp: Schema.Boolean,
   }),
@@ -138,6 +144,10 @@ export const ThreadRecordReadResult = Schema.Struct({
   path: Schema.String,
   notes: Schema.Array(Schema.String),
   updatedAt: IsoDateTime,
+  /** Threads this one came from that have their own record: a fork's or child's earlier asks. */
+  parents: Schema.Array(
+    Schema.Struct({ threadId: ThreadId, title: Schema.String, link: Schema.String }),
+  ),
   /** True while messages the record does not cover yet wait for its writer. */
   behind: Schema.Boolean,
   cloudflare: Schema.Literals(["off", "saved", "waiting", "failing"]),

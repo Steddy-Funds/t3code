@@ -9,7 +9,7 @@ import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 
 /** One thing that happened in the thread, as the writer model sees it. */
 export interface RecordEntry {
-  readonly kind: "user" | "user answered" | "brief" | "agent" | "other agent";
+  readonly kind: "user" | "user answered" | "guest" | "brief" | "agent" | "other agent";
   readonly at: string;
   readonly text: string;
 }
@@ -19,7 +19,13 @@ export const EMPTY_RECORD: ThreadRecord = {
   asks: [],
   decisions: [],
   questions: [],
-  cursor: { messageAt: null, runOrdinal: 0, caughtUp: false },
+  cursor: {
+    runOrdinal: 0,
+    readMessageIds: [],
+    importedAt: null,
+    readThrough: null,
+    caughtUp: false,
+  },
   writer: null,
 };
 

@@ -15263,5 +15263,9 @@
   "6556a9510af2abd8": ["Stops at ", ["time"]],
   "aa45e138e873a9ef": ["until ", ["until"], ", up to ", ["price"]],
   "9ce5b65e946b7361": ["until ", ["until"]],
-  "10c3638d0c60eb2d": "No sandbox"
+  "10c3638d0c60eb2d": "No sandbox",
+  "b2f0b69f3005fa52": "It cannot be started again from here.",
+  "0a4b085e95686882": "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
+  "16d131ad0de999e7": "Stop sandbox",
+  "2de369b3318ad385": ["Stop ", ["sandbox"], "?"]
 }

@@ -15377,5 +15377,9 @@
   "6556a9510af2abd8": ["Stoppas ", ["time"]],
   "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
   "9ce5b65e946b7361": ["till ", ["until"]],
-  "10c3638d0c60eb2d": "Ingen sandlåda"
+  "10c3638d0c60eb2d": "Ingen sandlåda",
+  "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
+  "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
+  "16d131ad0de999e7": "Stoppa sandlådan",
+  "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"]
 }

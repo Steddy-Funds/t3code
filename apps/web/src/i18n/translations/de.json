@@ -25901,5 +25901,8 @@
   "10c3638d0c60eb2d": "Keine Sandbox",
   "d45e37ea292f15a2": "Jedes Modell startet in einer eigenen Sandbox.",
   "ed2a49ba479f0c69": "Jedes Modell startet in einer eigenen Sandbox oder, wenn sein Agent dort nicht laufen kann, in einem eigenen Worktree.",
-  "6da7fbd1a94d55d5": "Threads in dieser Sandbox"
+  "6da7fbd1a94d55d5": "Threads in dieser Sandbox",
+  "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
+  "0a4b085e95686882": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher nach Möglichkeit gespeichert, das kann zwei Minuten dauern.",
+  "16d131ad0de999e7": "Sandbox stoppen"
 }

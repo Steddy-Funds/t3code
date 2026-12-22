@@ -25956,5 +25956,8 @@
   "10c3638d0c60eb2d": "Pas de bac à sable",
   "d45e37ea292f15a2": "Chaque modèle démarre dans son propre bac à sable.",
   "ed2a49ba479f0c69": "Chaque modèle démarre dans son propre bac à sable, ou dans son propre worktree si son agent ne peut pas y tourner.",
-  "6da7fbd1a94d55d5": "Fils dans ce bac à sable"
+  "6da7fbd1a94d55d5": "Fils dans ce bac à sable",
+  "b2f0b69f3005fa52": "Il ne peut pas être relancé d’ici.",
+  "0a4b085e95686882": "L’arrêt met fin à ce que ces fils y exécutent. Leurs fichiers sont d’abord enregistrés si possible, ce qui peut prendre deux minutes.",
+  "16d131ad0de999e7": "Arrêter le bac à sable"
 }

@@ -15575,5 +15575,9 @@
   "6556a9510af2abd8": ["Stoppt um ", ["time"]],
   "aa45e138e873a9ef": ["bis ", ["until"], ", höchstens ", ["price"]],
   "9ce5b65e946b7361": ["bis ", ["until"]],
-  "10c3638d0c60eb2d": "Keine Sandbox"
+  "10c3638d0c60eb2d": "Keine Sandbox",
+  "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
+  "0a4b085e95686882": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher nach Möglichkeit gespeichert, das kann zwei Minuten dauern.",
+  "16d131ad0de999e7": "Sandbox stoppen",
+  "2de369b3318ad385": [["sandbox"], " stoppen?"]
 }

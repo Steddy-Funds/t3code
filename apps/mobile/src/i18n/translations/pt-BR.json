@@ -15514,5 +15514,9 @@
   "6556a9510af2abd8": ["Para: ", ["time"]],
   "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
   "9ce5b65e946b7361": ["até ", ["until"]],
-  "10c3638d0c60eb2d": "Sem sandbox"
+  "10c3638d0c60eb2d": "Sem sandbox",
+  "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
+  "0a4b085e95686882": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, se possível, o que pode levar dois minutos.",
+  "16d131ad0de999e7": "Parar sandbox",
+  "2de369b3318ad385": ["Parar ", ["sandbox"], "?"]
 }

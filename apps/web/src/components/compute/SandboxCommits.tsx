@@ -15,7 +15,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { GitBranchIcon, GitCommitHorizontalIcon, UploadIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -58,6 +58,10 @@ import {
 } from "./sandbox.logic";
 import { SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
+
+const SandboxCommit = lazy(() =>
+  import("./SandboxCommit").then((module) => ({ default: module.SandboxCommit })),
+);
 
 /** What a sandboxed thread has to bring out, where other threads commit and push. */
 export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -200,6 +204,7 @@ export function SandboxCommits({
   const [refused, setRefused] = useState<ComputeCommits | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
+  const [opened, setOpened] = useState<ComputeCommits["commits"][number] | null>(null);
   const announce = useAnnounceBranch(threadRef);
 
   const found = refused ?? query.data;
@@ -384,21 +389,35 @@ export function SandboxCommits({
           className="flex max-h-64 flex-col overflow-y-auto rounded-lg border"
           aria-label={gt`Commits`}
         >
-          {found.commits.map(({ id, subject, files }) => (
-            <li
-              key={id}
-              className="flex min-h-8 shrink-0 items-center gap-3 border-b px-3 text-xs last:border-b-0"
-            >
-              <span className="font-mono text-muted-foreground">{shortCommit(id)}</span>
-              <span className="min-w-0 flex-1 truncate">
-                <Var>{subject}</Var>
-              </span>
-              <span className="shrink-0 text-muted-foreground">
-                {gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })}`}
-              </span>
+          {found.commits.map((commit) => (
+            <li key={commit.id} className="shrink-0 border-b last:border-b-0">
+              <button
+                type="button"
+                disabled={pending}
+                className="flex min-h-8 w-full items-center gap-3 px-3 text-left text-xs -outline-offset-2 enabled:hover:bg-accent"
+                onClick={() => setOpened(commit)}
+              >
+                <span className="font-mono text-muted-foreground">{shortCommit(commit.id)}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <Var>{commit.subject}</Var>
+                </span>
+                <span className="shrink-0 text-muted-foreground">
+                  {gt`${plural({ count: commit.files }, { one: part`${{ count: commit.files }} file`, other: part`${{ count: commit.files }} files` })}`}
+                </span>
+              </button>
             </li>
           ))}
         </ul>
+      )}
+      {opened === null ? null : (
+        <Suspense>
+          <SandboxCommit
+            threadRef={threadRef}
+            binding={binding}
+            commit={opened}
+            onBack={() => setOpened(null)}
+          />
+        </Suspense>
       )}
       {found.uncommitted === 0 ? null : (
         <div className="flex flex-wrap items-center gap-3">

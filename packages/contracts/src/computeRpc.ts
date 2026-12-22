@@ -53,6 +53,7 @@ import {
   ComputeCaptureExceptions,
   ComputeCaptureResult,
   ComputeChanges,
+  ComputeCommitChanges,
   ComputeCommits,
   ComputeFile,
   ComputeFiles,
@@ -277,6 +278,11 @@ export const ComputeChangesRequest = Schema.Struct({
   known: Schema.optionalKey(ComputeDigest),
 });
 export type ComputeChangesRequest = typeof ComputeChangesRequest.Type;
+export const ComputeCommitChangesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  commit: ComputeCommit,
+});
+export type ComputeCommitChangesInput = typeof ComputeCommitChangesInput.Type;
 export const ComputeFilesInput = Schema.Struct({
   ...ComputeChangesInput.fields,
   /** In the thread's folder. Empty for that folder. */
@@ -330,6 +336,7 @@ export const COMPUTE_WS_METHODS = {
   computeFiles: "compute.files",
   computeFile: "compute.file",
   computeChanges: "compute.changes",
+  computeCommitChanges: "compute.commitChanges",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
@@ -416,6 +423,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
   Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
   Rpc.make(M.computeChanges, { payload: ComputeChangesRequest, success: ComputeChanges, error }),
+  Rpc.make(M.computeCommitChanges, {
+    payload: ComputeCommitChangesInput,
+    success: ComputeCommitChanges,
+    error,
+  }),
   Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),
   Rpc.make(M.computeReplace, {
     payload: ComputeReplaceInput,

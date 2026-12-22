@@ -254,6 +254,22 @@ export const ComputeChanges = Schema.Struct({
 });
 export type ComputeChanges = typeof ComputeChanges.Type;
 
+export const ComputeCommitDetails = Schema.Struct({
+  /** Cut when it is very long. */
+  message: Schema.String,
+  /** It has more than one parent. `changes` compares it with the first. */
+  merge: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeCommitDetails = typeof ComputeCommitDetails.Type;
+
+/** What one commit changed. */
+export const ComputeCommitChanges = Schema.Struct({
+  ...ComputeCommitDetails.fields,
+  changes: ComputeChanges,
+  ...Seen,
+});
+export type ComputeCommitChanges = typeof ComputeCommitChanges.Type;
+
 export const ComputeSkillBundle = Schema.Struct({
   ...ComputeSkillSource.fields,
   digest: ComputeDigest,

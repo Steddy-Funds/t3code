@@ -749,6 +749,64 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
   }).pipe(Effect.scoped),
 );
 
+it.effect("shows what one commit of a sandbox changed, and the same from its last save", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, root, start } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      git(root, "mv", "both.txt", "renamed.txt");
+      write(root, "same.txt", "one\r\n");
+      write(root, ".env", "TOKEN=stays\n");
+      const first = commitAll(root, "First\n\nparent of all that follows");
+      write(root, "same.txt", "two\r\n");
+      const second = commitAll(root, "Second");
+      const orphan = git(root, "commit-tree", `${start}^{tree}`, "-m", "No parent").trim();
+      const parents = ["-p", second, "-p", orphan];
+      const merge = git(root, "commit-tree", `${first}^{tree}`, ...parents, "-m", "Merge").trim();
+      git(root, "reset", "-q", "--hard", merge);
+      write(root, "same.txt", "in no commit\r\n");
+      const saved = snapshotOf(yield* workspaces.capture(access, {}));
+
+      for (const from of [access, saved]) {
+        const show = (commit: string) => workspaces.commitChanges(from, commit);
+        const { message, merge: merged, changes } = yield* show(first);
+        assert.strictEqual(message, "First\n\nparent of all that follows");
+        assert.isUndefined(merged);
+        assert.sameDeepMembers(
+          [...changes.files],
+          [
+            {
+              path: "renamed.txt",
+              previousPath: "both.txt",
+              change: "renamed",
+              additions: 0,
+              deletions: 0,
+            },
+            { path: "same.txt", change: "modified", additions: 1, deletions: 1 },
+          ],
+        );
+        assert.strictEqual(changes.withheld, 1);
+        assert.include(changes.patch, "+one");
+        assert.notInclude(changes.patch, "stays");
+
+        const other = yield* show(merge);
+        assert.isTrue(other.merge);
+        assert.include(other.changes.patch, "-two\n+one\n");
+        const whole = yield* show(orphan);
+        assert.isTrue(whole.changes.files.every(({ change }) => change === "added"));
+        assert.include(whole.changes.patch, "+same again");
+        assert.strictEqual((yield* show("a".repeat(40)).pipe(Effect.flip)).code, "not_found");
+      }
+      // An older worker answers with all changes of the thread.
+      const all = { files: [], patch: "all", truncated: false, withheld: 0 };
+      const older = { ...access, request: () => Effect.succeed({ kind: "changes", changes: all }) };
+      const refused = workspaces.commitChanges(older as ComputeWorkspaceAccess, first);
+      assert.strictEqual((yield* refused.pipe(Effect.flip)).reason, "protocol");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("takes other branches and stashes along to a new sandbox, but not to the project", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

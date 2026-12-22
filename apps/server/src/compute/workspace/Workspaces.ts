@@ -68,6 +68,7 @@ import {
 import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
+import { changesOfCommit } from "./Changes.ts";
 import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 
@@ -364,6 +365,18 @@ const make = Effect.gen(function* () {
     const result = yield* from.request({ kind: "changes", ...(start && { start }) });
     if (result.kind !== "changes") return yield* failure("unavailable", "protocol");
     return result.changes;
+  });
+
+  const commitChanges = Effect.fn("ComputeWorkspaces.commitChanges")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    commit: string,
+  ) {
+    if (!("request" in from))
+      return yield* fromSave(from, ({ repository }) => changesOfCommit(repository, commit));
+    const result = yield* from.request({ kind: "changes", commit });
+    if (result.kind !== "changes" || !result.commit)
+      return yield* failure("unavailable", "protocol");
+    return { ...result.commit, changes: result.changes };
   });
 
   const commits = Effect.fn("ComputeWorkspaces.commits")(function* (
@@ -677,6 +690,7 @@ const make = Effect.gen(function* () {
     files,
     file,
     changes,
+    commitChanges,
     projectFolder,
     receive,
     branchName,

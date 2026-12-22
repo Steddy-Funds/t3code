@@ -186,6 +186,11 @@ export function createComputeEnvironmentAtoms<R, E>(
       },
     },
   });
+  const commitChanges = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:commit-changes",
+    tag: WS_METHODS.computeCommitChanges,
+    idleTtlMs: 0,
+  });
   /**
    * The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. `top`
    * has the oldest `savedAtMs` of them all.
@@ -310,6 +315,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     folders,
     file,
     changes,
+    commitChanges,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     rows: (environmentId: EnvironmentId) => rows({ environmentId, input: {} }),
     rowsPermissionAtom: (environmentId: EnvironmentId) =>

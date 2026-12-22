@@ -2,6 +2,7 @@ import type {
   ComputeChanges,
   ComputeChangesInput,
   ComputeChangesRequest,
+  ComputeCommitChangesInput,
   ComputeFailure,
   ComputeFilesInput,
 } from "@t3tools/contracts";
@@ -108,5 +109,10 @@ export function threadFiles(ports: ControllerPorts) {
       const same = known === digest && { files: [], patch: "", unchanged: true as const };
       return { ...found, ...same, digest, ...(savedAtMs !== undefined && { savedAtMs }) };
     }, publicResult),
+    commitChanges: Effect.fn("ComputeService.commitChanges")(
+      (actor: ComputeActor, input: ComputeCommitChangesInput) =>
+        view(actor, input, (from) => workspaces.commitChanges(from, input.commit)),
+      publicResult,
+    ),
   };
 }

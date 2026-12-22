@@ -46,6 +46,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeFiles]: (input) => compute.files(computeActor, input),
     [WS_METHODS.computeFile]: (input) => compute.file(computeActor, input),
     [WS_METHODS.computeChanges]: (input) => compute.changes(computeActor, input),
+    [WS_METHODS.computeCommitChanges]: (input) => compute.commitChanges(computeActor, input),
     [WS_METHODS.computeRun]: (input) => compute.run(computeActor, input),
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),

@@ -168,7 +168,7 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 pnpm mcp-tool-use --cases mcp-tool-use/cases/sandboxes.ndjson --samples 3 --out runs/sandboxes
 ```
 
-2026-12-22, 3 samples per case, the 19 cases there were then: Haiku 5.5 55/57, Sonnet 5.6 56/57, Opus 5.6 56/57. No case failed more than one of its three samples. `sandbox-work-goes-out` came later: 18/18, 6 samples on each model. So did `sandbox-withheld-env`, and `sandbox-child-no-room` now takes its refusal from the product: 18/18 each. A full run costs about $0.30, $2.30 and $5.20 at list prices. Texts that these cases changed:
+2026-12-22, 3 samples per case, the 19 cases there were then: Haiku 5.5 55/57, Sonnet 5.6 56/57, Opus 5.6 56/57. No case failed more than one of its three samples. `sandbox-work-goes-out` came later: 18/18, 6 samples on each model. So did `sandbox-withheld-env`, and `sandbox-child-no-room` now takes its refusal from the product: 18/18 each. `sandbox-commit-without-name` covers a machine without a Git name: 18/18, where the older text sent Sonnet to the user's machine for it once in 6. A full run costs about $0.30, $2.30 and $5.20 at list prices. Texts that these cases changed:
 
 | Case                      | Model     | Old text | New text |
 | ------------------------- | --------- | -------- | -------- |

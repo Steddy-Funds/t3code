@@ -6,6 +6,7 @@ import {
   type ComputeAdapterId,
   type ComputeBudget,
   type ComputeCreateGrant,
+  type ComputeFailure,
   type ComputeProvider,
   type ComputeResources,
   type ComputeStartChoice,
@@ -17,8 +18,17 @@ import * as Effect from "effect/Effect";
 
 import { currentBudget, monthAt, quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
-import { askedForDocker, failure, pickedProvider, taskParent, type Store } from "./Core.ts";
-import type { ProjectSandbox } from "./ComputePorts.ts";
+import type { ComputeLinkState, ProjectSandbox } from "./ComputePorts.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
+import {
+  askedForDocker,
+  failure,
+  isUnasked,
+  linkOfIssuer,
+  pickedProvider,
+  taskParent,
+  type Store,
+} from "./Core.ts";
 import { FIRST_TTL_SECONDS, LEAST, OWN_SIZE, SHARED_SIZE } from "./Limits.ts";
 import { dimensions, providerBudgets } from "./Placement.ts";
 import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
@@ -73,6 +83,19 @@ type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "size" | "whole
 
 type Choosing = Pick<ControllerPorts, "store" | "providers" | "isIdle" | "lent">;
 
+/** Whether an administrator lets a linked machine use this one's providers, while its link holds. */
+export const linkState = Effect.fn("ComputeAllowance.linkState")(function* (
+  { store, linkName }: Pick<ControllerPorts, "store" | "linkName">,
+  link: string,
+): Effect.fn.Return<ComputeLinkState, ComputeFailure | ComputeStoreError> {
+  if ((yield* linkName(link)) === null) return "ended";
+  const links = (yield* currentBudget(store))?.value.links ?? [];
+  return links.includes(link) ? "allowed" : "not_allowed";
+});
+
+export const isLinkAllowed = (ports: Pick<ControllerPorts, "store" | "linkName">, link: string) =>
+  Effect.map(linkState(ports, link), (state) => state === "allowed");
+
 /** How the providers compare that a linked machine lends. One that doesn't answer comes last. */
 const compareLent = Effect.fnUntraced(function* (
   { lent }: Pick<ControllerPorts, "lent">,
@@ -98,6 +121,8 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   { store, providers, isIdle, lent }: Choosing,
   size: ComputeResources = SHARED_SIZE,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+  /** Without what linked machines lend. */
+  ownOnly = false,
 ) {
   const budget = (yield* currentBudget(store))?.value;
   const choices: ComputeChoice[] = [];
@@ -118,7 +143,7 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
       )
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
     const [cheapest] = rates;
-    if (!adapter || !cheapest) continue;
+    if (!adapter || !cheapest || (ownOnly && adapter.linkId !== null)) continue;
     const rate = rates.find((one) => holds(adapter.provider, one, size)) ?? cheapest;
     const smaller = rate.hourlyMicros > cheapest.hourlyMicros ? cheapest : null;
     if (takesNew(adapter)) choices.push({ adapter, rate, smaller });
@@ -321,8 +346,8 @@ const rightsOf = Effect.fn("ComputeAllowance.rightsOf")(function* (
   const authority = yield* policy
     .resolve({ kind: "thread", threadId }, threadId)
     .pipe(Effect.orElseSucceed(() => null));
-  const rights = (authority?.grants ?? []).flatMap(({ issuer, scope }) =>
-    issuer === "setting" && scope.kind === "create" ? [scope] : [],
+  const rights = (authority?.grants ?? []).flatMap((grant) =>
+    isUnasked(grant) && grant.scope.kind === "create" ? [grant.scope] : [],
   );
   return { authority, rights };
 });
@@ -434,13 +459,26 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   return first && { problem: first };
 });
 
+/** What a thread that came over a link may create, or undefined for any other thread. */
+export const linkRights = Effect.fn("ComputeAllowance.linkRights")(function* (
+  { policy }: Pick<ControllerPorts, "policy">,
+  threadId: ThreadId,
+) {
+  const { grants } = yield* policy.resolve({ kind: "thread", threadId }, threadId);
+  const rights = grants.flatMap((grant) =>
+    linkOfIssuer(grant) !== null && grant.scope.kind === "create" ? [grant.scope] : [],
+  );
+  return rights.length ? rights : undefined;
+});
+
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
 export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   ports: Choosing & Pick<ControllerPorts, "policy">,
   threadId: ThreadId,
 ) {
   const picked = yield* pickedProvider(ports.store, threadId);
-  const next = yield* nextSandbox(ports, threadId, { picked });
+  const linked = yield* linkRights(ports, threadId).pipe(Effect.orElseSucceed(() => undefined));
+  const next = yield* nextSandbox(ports, threadId, { rights: linked, picked });
   if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
   const { authority, rights } = yield* rightsOf(ports, threadId);
   if (!authority) return null;

@@ -14,7 +14,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn, mayStart, readChoices, wantedFor } from "./Allowance.ts";
+import {
+  goesOn,
+  isLinkAllowed,
+  linkRights,
+  mayStart,
+  readChoices,
+  wantedFor,
+} from "./Allowance.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -351,7 +358,7 @@ export function reclaim(
     for (const user of users) {
       const picked = yield* pickedProvider(store, user);
       const { size } = yield* wantedFor(ports, user);
-      const choices = (yield* readChoices(ports, size))?.choices ?? [];
+      const choices = (yield* readChoices(ports, size, yield* linkRights(ports, user)))?.choices ?? [];
       const found = yield* Effect.findFirst(choices, ({ adapter }) =>
         picked && adapter.adapterId !== picked
           ? Effect.succeed(false)
@@ -403,7 +410,7 @@ export function reclaim(
     receipt: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
-    const { threadId: creator, clientRequestId } = receipt;
+    const { threadId: creator, clientRequestId, link } = receipt;
     const { cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
@@ -411,9 +418,11 @@ export function reclaim(
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const leaving =
-      (target.leaving === true ||
+      // Its threads get no other one, but what they did there is saved first.
+      (link !== undefined && !(yield* isLinkAllowed(ports, link))) ||
+      ((target.leaving === true ||
         (yield* store.adapters.get(target.adapterId))?.value.draining === true) &&
-      (yield* allGoOn(receipt, threads));
+        (yield* allGoOn(receipt, threads)));
     const after = leaving
       ? drainIdleAfter
       : started && (yield* isTasksAlone(target))

@@ -25,7 +25,7 @@ import * as Schema from "effect/Schema";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { failure, isFailure } from "../compute/Core.ts";
 import { linkRefusal } from "../compute/Refusals.ts";
-import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
+import { cannotStart, ComputeStartFailure, modeProblem, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -77,7 +77,7 @@ export interface SandboxPreparation {
 
 interface SandboxPlace {
   readonly place: ComputeStartPlace;
-  readonly rule?: "message" | "link" | "folder";
+  readonly rule?: "message" | "step" | "link" | "folder";
   /** What an agent reads where the rule is "link". */
   readonly linkRefusal?: string;
   /** Why it can't have the sandbox it would get by default. */
@@ -124,11 +124,9 @@ export const make = Effect.gen(function* () {
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
       return { reason: "agent_login" } satisfies ComputeStartProblem;
     const ceiling = settings.managedPolicy?.limits?.maxRuntimeMode ?? "full-access";
-    if (isRuntimeModeAbove("auto", runtimeMode) || isRuntimeModeAbove("auto", ceiling))
+    if (isRuntimeModeAbove("auto", ceiling))
       return { reason: "access_mode" } satisfies ComputeStartProblem;
-    if (interactionMode !== "default")
-      return { reason: "interaction_mode" } satisfies ComputeStartProblem;
-    return null;
+    return modeProblem({ runtimeMode, interactionMode });
   });
 
   const projectProblem = Effect.fn("SandboxThreadStart.projectProblem")(function* (
@@ -174,16 +172,18 @@ export const make = Effect.gen(function* () {
 
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
-    input: ComputeThreadStartInput,
+    input: ComputeThreadStartInput & {
+      readonly linkOrigin?: ThreadLaunchInput["linkOrigin"] | undefined;
+    },
   ) {
     const { settings: saved, sources } = yield* settings.getSettings.pipe(
       Effect.map((all) => resolveProjectSettings(all, input.projectId)),
       Effect.mapError(() => failure("unavailable", "storage")),
     );
-    const place = yield* compute.startPlace({
-      size: saved.sandboxSize,
-      docker: saved.sandboxDocker,
-    });
+    const place = yield* compute.startPlace(
+      { size: saved.sandboxSize, docker: saved.sandboxDocker },
+      input.linkOrigin !== undefined,
+    );
     if (!place) return null;
     const problem = (yield* threadProblem(input)) ?? place.problem;
     const { newThreadPlace } = saved;
@@ -226,20 +226,42 @@ export const make = Effect.gen(function* () {
       strategy.type === "existing_worktree" ||
       (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
-    const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
+    const link =
+      initialMessage && linkOrigin && !workflowRun && place !== "machine"
+        ? yield* compute
+            .linkState(linkOrigin.sessionId)
+            .pipe(Effect.orElseSucceed(() => "not_allowed" as const))
+        : "allowed";
+    const refusedLink = linkOrigin && link !== "allowed" && { linkOrigin, state: link };
+    const rule = !initialMessage
+      ? "message"
+      : workflowRun
+        ? "step"
+        : refusedLink
+          ? "link"
+          : inFolder
+            ? "folder"
+            : null;
     const machine: SandboxPlace = {
       place: "machine",
       ...(rule && { rule }),
-      ...(rule === "link" &&
-        linkOrigin && { linkRefusal: linkRefusal(linkOrigin, yield* compute.thisMachine, "new") }),
+      ...(refusedLink && {
+        linkRefusal: linkRefusal(
+          refusedLink.linkOrigin,
+          yield* compute.thisMachine,
+          "new",
+          refusedLink.state,
+        ),
+      }),
     };
     // Neither has the right to make a sandbox without someone being asked.
-    if (!initialMessage || linkOrigin || workflowRun) return machine;
+    if (!initialMessage || refusedLink || workflowRun) return machine;
     if (place) return { ...machine, place };
     // A thread that exists stays where it is.
     if (reuseExistingThread || inFolder) return machine;
     const start = yield* threadStart({
       ...input,
+      ...(linkOrigin && { linkOrigin }),
       providerInstanceId: modelSelection.instanceId,
     }).pipe(
       Effect.tapError((cause) => Effect.logWarning("Could not read the sandbox default", cause)),

@@ -43,7 +43,9 @@ import {
   failure,
   fingerprint,
   isFailure,
+  isUnasked,
   lineage,
+  linkOfIssuer,
   newReceipt,
   openThread,
   operationId,
@@ -500,12 +502,16 @@ export function capacity(
         const grant = createGrant(authority, input);
         if (!grant) return yield* failure("denied", "grant");
         const byPerson = actor.kind === "client";
-        if (!byPerson && grant.issuer === "setting") {
+        if (!byPerson && isUnasked(grant)) {
           // A person picked where this thread's sandboxes are made, and maybe what they cost.
           const picked = yield* pickedProvider(store, threadId);
           if (picked && adapterId !== picked) return yield* failure("denied", "grant");
         }
-        const receipt = yield* newReceipt(authority.namespace, "create", input);
+        const link = linkOfIssuer(grant);
+        const receipt = {
+          ...(yield* newReceipt(authority.namespace, "create", input)),
+          ...(link !== null && { link }),
+        };
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);

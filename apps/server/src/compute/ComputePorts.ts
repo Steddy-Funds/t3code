@@ -95,6 +95,8 @@ export interface ComputeAuthority {
   readonly orphaned?: boolean;
   /** It is a task in a narrower mode than the thread that started it, or below such a task. */
   readonly narrowed?: boolean;
+  /** Whether a person sets its modes, and not the thread that started it. */
+  readonly ownModes?: boolean;
 }
 
 export interface ProjectSandbox {
@@ -109,6 +111,9 @@ export interface ComputeRunRequest {
   readonly attachments: number;
   readonly modelSelection: ModelSelection;
 }
+
+/** Whether an administrator lets a link's threads and machine use what is here, or that it is over. */
+export type ComputeLinkState = "allowed" | "not_allowed" | "ended";
 
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */

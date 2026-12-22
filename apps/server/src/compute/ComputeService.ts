@@ -78,6 +78,7 @@ import type {
   ComputeChildWork,
   ComputeChildWorkInput,
   ComputeLender,
+  ComputeLinkState,
   ComputeRunRequest,
   ProjectSandbox,
 } from "./ComputePorts.ts";
@@ -277,11 +278,14 @@ export class ComputeService extends Context.Service<
     readonly thisMachine: Effect.Effect<string>;
     /**
      * Where new threads of such a project start, and what a sandbox costs them. Null where none can be
-     * made without asking.
+     * made without asking. `ownOnly` leaves out what linked machines lend.
      */
     readonly startPlace: (
       project?: ProjectSandbox,
+      ownOnly?: boolean,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** Only threads that came over an allowed link may start in a sandbox. */
+    readonly linkState: (link: string) => Effect.Effect<ComputeLinkState, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

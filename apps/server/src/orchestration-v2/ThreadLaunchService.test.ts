@@ -2061,6 +2061,8 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
     compute: layerStub({
       startPlace: () =>
         readable ? Effect.succeed({ default: "sandbox" }) : Effect.fail(failure("unavailable")),
+      linkState: (link) =>
+        Effect.succeed(link === "allowed" || link === "ended" ? link : "not_allowed"),
     }),
     git: sandboxGit,
     folders,
@@ -2086,20 +2088,28 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       place: "sandbox",
       rule: "folder",
     });
-    const linkOrigin = { sessionId: "link", label: "Peer", access: "full-access" };
+    const linkOrigin = { sessionId: "link", label: "Peer", access: "full-access" } as const;
+    const allowed = { ...thread, linkOrigin: { ...linkOrigin, sessionId: "allowed" } };
+    assert.deepEqual(yield* placeOf(allowed), { place: "sandbox" });
+    assert.deepEqual(yield* placeOf({ ...allowed, place: "sandbox" }), { place: "sandbox" });
     for (const [change, rule] of [
       [{ place: "machine" }],
       [{ workspaceStrategy: inFolder }, "folder"],
       [{ initialMessage: undefined }, "message"],
       [{ reuseExistingThread: true }],
       [{ place: "sandbox", linkOrigin }, "link"],
-      [{ place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } }],
-    ] as ReadonlyArray<[object, ("folder" | "link" | "message")?]>)
+      [{ place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } }, "step"],
+    ] as ReadonlyArray<[object, ("folder" | "link" | "message" | "step")?]>)
       assert.deepEqual(yield* placeOf({ ...thread, ...change }), {
         place: "machine",
         ...(rule && { rule }),
-        ...(rule === "link" && { linkRefusal: linkRefusal(linkOrigin, "Workshop", "new") }),
+        ...(rule === "link" && {
+          linkRefusal: linkRefusal(linkOrigin, "Workshop", "new", "not_allowed"),
+        }),
       });
+    const over = yield* placeOf({ ...thread, linkOrigin: { ...linkOrigin, sessionId: "ended" } });
+    assert.include(over.linkRefusal, "over a link that has ended");
+    assert.notInclude(over.linkRefusal, "administrator");
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],
       [{ runtimeMode: "auto-accept-edits" }, "access_mode"],

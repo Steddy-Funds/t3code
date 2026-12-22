@@ -28291,7 +28291,6 @@
   "c34d2e73cca48a46": "Wyłącz i przenieś",
   "0fff8c7fe6a2a1af": "Żaden dostawca nie ma tam włączonego „Tworzenia bez pytania”.",
   "2667e47a2ed9f8c6": "Wył.",
-  "ae76be447e20bee2": "Powiązane komputery, które włączysz, dostają piaskownice od tutejszych dostawców z włączonym „Tworzeniem bez pytania”. Ich użycie liczy się do limitów powyżej.",
   "fd22687cbd3524a3": "Bez zezwolenia",
   "23ddf84cc3a9ccbe": "Najpierw dodaj dostawcę.",
   "d0585e172d2900d1": "Teraz nic nie udostępnia",
@@ -28306,5 +28305,6 @@
   "b673dea00adb5b7d": [
     "Najpierw zatrzymaj te, tutaj lub na komputerze, który je utworzył: ",
     ["sandboxes"]
-  ]
+  ],
+  "05fc5c3ed3d2a693": "Powiązane komputery, które włączysz, dostają piaskownice od tutejszych dostawców z włączonym „Tworzeniem bez pytania”. Wątki, które tu uruchamiają, też dostają piaskownicę, zamiast pracować w folderze projektu. Ich użycie liczy się do limitów powyżej."
 }

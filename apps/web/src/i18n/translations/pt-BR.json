@@ -26510,7 +26510,6 @@
   "c34d2e73cca48a46": "Desativar e transferir",
   "0fff8c7fe6a2a1af": "Nenhum provedor de lá está com “Criar sem perguntar” ativado.",
   "2667e47a2ed9f8c6": "Desativado",
-  "ae76be447e20bee2": "As máquinas vinculadas que você ativar recebem sandboxes dos provedores daqui que estão com “Criar sem perguntar” ativado. O que elas usam conta nos limites acima.",
   "fd22687cbd3524a3": "Não permitida",
   "23ddf84cc3a9ccbe": "Adicione um provedor primeiro.",
   "d0585e172d2900d1": "Não empresta nada no momento",
@@ -26522,5 +26521,6 @@
   "98136af50f89d07a": "Nada mudou: os limites de gastos daquela máquina terminaram.",
   "6c7acfe260732be7": "Atualize primeiro o T3 Code naquela máquina.",
   "91af52bddebae9ef": "Nada mudou: aquela máquina não respondeu. Tente novamente.",
-  "b673dea00adb5b7d": ["Pare estes primeiro, aqui ou na máquina que os criou: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Pare estes primeiro, aqui ou na máquina que os criou: ", ["sandboxes"]],
+  "05fc5c3ed3d2a693": "As máquinas vinculadas que você ativar recebem sandboxes dos provedores daqui que estão com “Criar sem perguntar” ativado. As threads que elas iniciam aqui também recebem um, em vez de trabalhar na pasta do projeto. O que elas usam conta nos limites acima."
 }

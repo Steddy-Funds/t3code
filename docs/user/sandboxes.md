@@ -58,6 +58,12 @@ Providers of a linked machine that you turned on in an earlier version follow th
 2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
 3. Then switch the next machine.
 
+### Let work from a linked machine use sandboxes
+
+Threads that a linked machine starts here follow the same switch under **Used by**. Once an administrator allows the machine, those threads and their tasks can start in a sandbox as yours do, if the link gives them **Full access**. They use only this machine's own providers, count toward your spending limit, and don't share a sandbox with other threads. The switch gives them no access to a machine.
+
+When you turn the switch off or remove the link, no new sandbox starts, and the ones those threads have are saved and stopped as soon as nothing runs in them. Linking the machine again ends the old link too: threads from before then get no sandbox any more, new ones do once you allow the new link. To let one of those threads go on, give it access with **Sandbox…** in its menu, then choose a new sandbox for it: the one it had still stops.
+
 ## Start new threads in a sandbox
 
 A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread in **Full access** or **Auto** on this T3 Code server:
@@ -72,7 +78,7 @@ Your spending cap and other limits still apply. The settings show what is in use
 
 To decide it for one project, or for all of them, open **Settings → Threads**, pick the project or all projects at the top, and set **Start new threads** to **In a sandbox** or **On the machine**. **Server default** follows the switch above. The choice needs **Create without asking** and covers threads you, your agents and new schedules start. A place named for a thread wins. A fork goes on where the thread it continues works, and a task that an agent in a sandbox hands out gets a sandbox. In the message box, the sandbox entry says where the default comes from.
 
-These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. To let a single thread from a linked machine use sandboxes, right-click it, choose **Sandbox…**, and give it access. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
+These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here unless you [allow that machine](#let-work-from-a-linked-machine-use-sandboxes). A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. To let a single thread from a linked machine use sandboxes, right-click it, choose **Sandbox…**, and give it access. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
 
 Threads in a [project with several repositories](./multi-repo-projects.md) stay on the machine too, because a sandbox gets only one repository. To use a sandbox there, list the repositories inside the project folder under `ignoreRepositories` in its `t3.json`, and remove repositories you added in **Settings → Projects → Repositories**. T3 Code then leaves them out of the project everywhere, not only in sandboxes.
 

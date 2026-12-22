@@ -14,6 +14,7 @@ import {
   type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStart,
+  type ComputeThreadStartInput,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -29,6 +30,7 @@ import {
   allowance,
   capProblem,
   choiceOf,
+  linkRights,
   longest,
   mayStart,
   otherChoices,
@@ -74,6 +76,17 @@ export const AMOUNT = {
   diskBytes: toGib,
 };
 export const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
+
+/** Why a thread in these modes gets no new sandbox, whatever else is in the way. */
+export const modeProblem = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeThreadStartInput, "runtimeMode" | "interactionMode">): ComputeStartProblem | null =>
+  isRuntimeModeAbove("auto", runtimeMode)
+    ? { reason: "access_mode" }
+    : interactionMode !== "default"
+      ? { reason: "interaction_mode" }
+      : null;
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {
@@ -301,9 +314,10 @@ export function starts(
 
   const startPlace = Effect.fn("ComputeService.startPlace")(function* (
     project: ProjectSandbox = { size: "standard", docker: false },
+    ownOnly = false,
   ) {
     const size = sizeFor(project);
-    const found = yield* readChoices(ports, size);
+    const found = yield* readChoices(ports, size, undefined, ownOnly);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -400,7 +414,8 @@ export function starts(
 
   const wants = Effect.fn("ComputeStart.wants")(function* (threadId: ThreadId) {
     const wanted = yield* wantedFor(ports, threadId);
-    return { ...wanted, found: yield* readChoices(ports, wanted.size) };
+    const rights = yield* linkRights(ports, threadId);
+    return { ...wanted, found: yield* readChoices(ports, wanted.size, rights) };
   }, publicResult);
 
   const make = Effect.fn("ComputeStart.make")(function* (

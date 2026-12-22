@@ -82,6 +82,7 @@ function makeAll(
     ...bound,
     thisMachine: ports.policy.thisMachine,
     startPlace,
+    linkState: lending.linkState,
     startSandbox,
     dropSandbox,
     move,

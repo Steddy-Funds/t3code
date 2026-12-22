@@ -14,7 +14,7 @@ import { observe } from "./Accounting.ts";
 import { nextSandbox, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { isUnasked, pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -134,9 +134,10 @@ export function advice(
       };
     });
     const picked = yield* pickedProvider(store, threadId);
-    const rights = authority.grants.flatMap(({ issuer, scope }) =>
-      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
-        ? [scope]
+    const rights = authority.grants.flatMap((grant) =>
+      grant.scope.kind === "create" &&
+      (!isUnasked(grant) || !picked || grant.scope.adapterId === picked)
+        ? [grant.scope]
         : [],
     );
     // Only those T3 starts by itself are joined.

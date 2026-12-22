@@ -23,7 +23,7 @@ import * as Schedule from "effect/Schedule";
 
 import { currentBudget } from "./Accounting.ts";
 import { administrator } from "./Administration.ts";
-import { allowance, readChoices } from "./Allowance.ts";
+import { allowance, linkState, readChoices } from "./Allowance.ts";
 import { stopTarget, type capacity } from "./Capacity.ts";
 import type { ComputeActor, ComputeLender, ComputeTransport } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -50,6 +50,9 @@ const silentAfter = 60 * 60_000;
 const LEAST_SECONDS = 60;
 const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
 const running = ["starting", "running", "unknown"];
+
+/** Whether a linked machine asked for it. A thread that came over a link has its files here. */
+const isLent = ({ link, threadId }: ComputeReceipt) => link !== undefined && threadId === null;
 
 /** Who asks, and whose requests and sandboxes are theirs. */
 interface Borrower {
@@ -126,17 +129,21 @@ export function hub(
     return lent;
   });
 
-  /** Every sandbox made for a linked machine that may still run. */
-  const made = Effect.fn("ComputeHub.made")(function* () {
-    const found: (Borrower & { readonly target: ComputeSandboxTarget })[] = [];
+  /** Every sandbox that may still run of a linked machine, or of a thread that came from one. */
+  const booked = Effect.fn("ComputeHub.booked")(function* () {
+    const found: (Borrower & {
+      readonly target: ComputeSandboxTarget;
+      readonly lent: boolean;
+    })[] = [];
     for (const { value } of yield* store.operations.provisions(yield* Clock.currentTimeMillis)) {
       const { link, namespace } = value;
       const target = value.target && (yield* store.targets.get(value.target.targetId))?.value;
       if (link !== undefined && target && target.status !== "deleted")
-        found.push({ link, namespace, target });
+        found.push({ link, namespace, target, lent: isLent(value) });
     }
     return found;
   });
+  const made = () => Effect.map(booked(), (all) => all.filter((one) => one.lent));
 
   const hasDocker = ({ adapterId: id }: Pick<ComputeAdapter, "adapterId">) =>
     drivers.enrolled(environmentId, id).pipe(
@@ -514,7 +521,7 @@ export function hub(
   /** The linked machines, and whether they may create here. */
   const links = Effect.fn("ComputeHub.links")(function* () {
     const allowed = (yield* currentBudget(store))?.value.links ?? [];
-    const all = yield* made();
+    const all = yield* booked();
     const lends = (yield* store.adapters.all()).some(
       ({ value }) => value.environmentId === environmentId && !value.removed,
     );
@@ -528,6 +535,8 @@ export function hub(
     }
     return found;
   });
+
+  const stateOfLink = (link: string) => publicResult(linkState(ports, link));
 
   const allowLink = Effect.fn("ComputeHub.allowLink")(function* (
     actor: ComputeActor,
@@ -557,7 +566,10 @@ export function hub(
 
   const borrowerOf = Effect.fn("ComputeHub.borrowerOf")(function* (target: ComputeTargetRef) {
     const creator = yield* creatorOf(target);
-    if (creator) return creator.link === undefined ? null : yield* ports.linkName(creator.link);
+    if (creator)
+      return creator.link !== undefined && isLent(creator)
+        ? yield* ports.linkName(creator.link)
+        : null;
     const row = yield* store.targets.get(target.targetId);
     if (!row) return null;
     const lent = yield* store.operations.lent(row.value.adapterId, yield* Clock.currentTimeMillis);
@@ -597,5 +609,5 @@ export function hub(
   );
 
   const lender: ComputeLender = { transport, older, lent };
-  return { lender, links, allowLink, borrowerOf, waitsFor, stopLeft };
+  return { lender, links, linkState: stateOfLink, allowLink, borrowerOf, waitsFor, stopLeft };
 }

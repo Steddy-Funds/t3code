@@ -26146,7 +26146,6 @@
   "c34d2e73cca48a46": "Turn off and move",
   "0fff8c7fe6a2a1af": "None there has Create without asking on.",
   "2667e47a2ed9f8c6": "Off",
-  "ae76be447e20bee2": "Linked machines you turn on get sandboxes from the providers here that have Create without asking on. What they use counts under the limits above.",
   "fd22687cbd3524a3": "Not allowed",
   "23ddf84cc3a9ccbe": "Add a provider first.",
   "d0585e172d2900d1": "Lends nothing right now",
@@ -26158,5 +26157,6 @@
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "05fc5c3ed3d2a693": "Linked machines you turn on get sandboxes from the providers here that have Create without asking on. The threads they start here get one too, instead of working in the project’s folder. What they use counts under the limits above."
 }

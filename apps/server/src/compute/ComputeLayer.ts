@@ -1,6 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isIdle } from "@t3tools/shared/nodeVerdict";
-import { AuthSessionId, type ComputeAdapter, type EnvironmentId } from "@t3tools/contracts";
+import type { ComputeAdapter, EnvironmentId } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -89,19 +89,7 @@ export const layer = Controller.layer(
       policy: yield* Policy.ComputePolicy,
       peers,
       lent: yield* makeLent(peers),
-      linkName: Effect.fn("ComputeLayer.linkName")(function* (link: string) {
-        const session = yield* sessions
-          .getById({ sessionId: AuthSessionId.make(link) })
-          .pipe(Effect.mapError(() => failure("unavailable", "storage")));
-        const now = yield* DateTime.now;
-        return Option.match(session, {
-          onNone: () => null,
-          onSome: ({ client, expiresAt, revokedAt }) =>
-            revokedAt || DateTime.isLessThanOrEqualTo(expiresAt, now)
-              ? null
-              : (client.label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? link),
-        });
-      }),
+      linkName: Policy.linkName(sessions),
       openLinks: Effect.gen(function* () {
         const active = yield* sessions
           .listActive({ now: yield* DateTime.now })

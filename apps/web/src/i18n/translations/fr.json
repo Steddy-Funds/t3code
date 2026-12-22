@@ -26627,7 +26627,6 @@
   "c34d2e73cca48a46": "Désactiver et transférer",
   "0fff8c7fe6a2a1af": "Aucun fournisseur n’y a « Créer sans demander » activé.",
   "2667e47a2ed9f8c6": "Désactivé",
-  "ae76be447e20bee2": "Les machines associées que vous activez obtiennent des bacs à sable des fournisseurs d’ici pour lesquels « Créer sans demander » est activé. Ce qu’elles utilisent compte dans les limites ci-dessus.",
   "fd22687cbd3524a3": "Non autorisée",
   "23ddf84cc3a9ccbe": "Ajoutez d’abord un fournisseur.",
   "d0585e172d2900d1": "Ne prête rien pour le moment",
@@ -26642,5 +26641,6 @@
   "b673dea00adb5b7d": [
     "Arrêtez d’abord ceux-ci, ici ou sur la machine qui les a créés : ",
     ["sandboxes"]
-  ]
+  ],
+  "05fc5c3ed3d2a693": "Les machines associées que vous activez obtiennent des bacs à sable des fournisseurs d’ici pour lesquels « Créer sans demander » est activé. Les fils qu’elles démarrent ici en obtiennent un aussi, au lieu de travailler dans le dossier du projet. Ce qu’elles utilisent compte dans les limites ci-dessus."
 }

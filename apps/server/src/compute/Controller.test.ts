@@ -6655,6 +6655,97 @@ it.effect.each(["saved", "not saved", "saved before it went on", "never answered
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+/** The machine that lends, whose first thread was started over the link. */
+const cameOver = Effect.fn("compute.cameOver")(function* () {
+  const { hub, ports, portsWith, link, names } = yield* lending();
+  const { store, threads } = hub;
+  const from = { linkOrigin: { sessionId: link, label: "Laptop", access: "full-access" as const } };
+  const linked = {
+    findThread: (id: ThreadId) =>
+      Effect.map(threads.findThread(id), (thread) =>
+        id === threadId ? { ...thread, ...from } : thread,
+      ),
+  };
+  const policy: ControllerPorts["policy"] = {
+    ...ports.policy,
+    resolve: (actor, id) => effectiveAuthority(store, linked, actor, id),
+  };
+  const allow = (service: ComputeService["Service"], allowed: boolean) =>
+    service.allowLink(admin, { clientRequestId: `${allowed}`, link, allowed });
+  return { hub, ports: { ...ports, policy }, portsWith, link, names, allow };
+});
+
+it.effect.each(["right", "link"] as const)(
+  "saves and stops the sandbox of a thread from a linked machine once its %s ends",
+  (ends) =>
+    Effect.gen(function* () {
+      const { hub, ports, portsWith, link, names, allow } = yield* cameOver();
+      yield* overTime(
+        { ports, state: hub.state },
+        Effect.fnUntraced(function* (service, pass) {
+          yield* startWith(service).pipe(Effect.flip);
+          assert.notInclude(hub.calls, "create");
+          assert.equal(yield* service.linkState(link), "not_allowed");
+          const [asks] = (yield* allow(service, true)).setup?.links ?? [];
+          assert.deepInclude(asks, { link, running: 0 });
+          assert.equal(yield* service.linkState(link), "allowed");
+
+          yield* startWith(service);
+          const { binding } = yield* service.binding(owner, { threadId });
+          if (!binding) return assert.fail("the thread has its sandbox");
+          const listed = yield* service.subscribeProviders(admin).pipe(Stream.runHead);
+          const [uses] = Option.getOrThrow(listed).setup?.links ?? [];
+          assert.deepInclude(uses, { link, running: 1 });
+
+          // The machine it came from neither sees nor stops it, and its silence ends nothing.
+          const there = portsWith(service).peers;
+          for (const provider of ["sbx", COMPUTE_MACHINE]) {
+            const route = {
+              adapter: { ...adapter("sbx"), provider },
+              operationId: operationId(),
+              namespace: "a",
+              runtimeMode: "full-access" as const,
+              interactionMode: "default" as const,
+            };
+            assert.deepEqual(yield* there.inventory(route), []);
+            assert.equal(
+              (yield* there.stop(route, binding.target).pipe(Effect.flip)).code,
+              "not_found",
+            );
+          }
+          yield* pass(20);
+          assert.notInclude(hub.calls, "stop");
+
+          if (ends === "right") yield* allow(service, false);
+          else names.delete(link);
+          yield* pass(3);
+          assert.include(hub.calls, "stop");
+          const { savedAtMs, continues } = yield* service.binding(owner, { threadId });
+          assert.isDefined(savedAtMs);
+          assert.isUndefined(continues);
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("leaves no sandbox running when a link's right is taken back during a start", () =>
+  Effect.gen(function* () {
+    const { hub, ports, allow } = yield* cameOver();
+    yield* overTime(
+      { ports, state: hub.state },
+      Effect.fnUntraced(function* (service, pass) {
+        yield* allow(service, true);
+        hub.state.whileCreating = allow(service, false).pipe(Effect.orDie, Effect.asVoid);
+        yield* startWith(service).pipe(Effect.flip);
+        yield* pass(1);
+        assert.include(hub.calls, "create");
+        assert.include(hub.calls, "stop");
+        assert.equal((yield* service.binding(owner, { threadId })).binding, null);
+      }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("moves a machine's own spending to the one that lends, all at once or not at all", () =>
   Effect.gen(function* () {
     const { hub, ports, portsWith, store, own, link, reach, save, spent } = yield* lending();

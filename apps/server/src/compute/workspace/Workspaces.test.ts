@@ -1302,9 +1302,11 @@ describe("a return over files that came along", () => {
     const workspace = yield* workspaces.prepare(access, source, true);
     yield* store.workspaces.insert(workspace);
     write(root, "run.sh", "echo from there\n");
-    write(root, "both.txt", "from there\r\n");
+    write(root, "both.txt", "from there\n");
+    // The commit also says that these files have other line ends from now on.
+    write(root, ".gitattributes", "*.txt text eol=lf\n");
     write(root, "loose.md", "loose there\n");
-    git(root, "add", "-A", "--", "run.sh", "both.txt", "loose.md", "gone.txt");
+    git(root, "add", "-A", "--", ".gitattributes", "run.sh", "both.txt", "loose.md", "gone.txt");
     git(root, "commit", "-qm", "one");
     write(root, "run.sh", "echo from there, again\n");
     write(root, "left.md", "left there\n");
@@ -1325,7 +1327,7 @@ describe("a return over files that came along", () => {
       assert.strictEqual(git(own, "rev-parse", "HEAD"), git(root, "rev-parse", "HEAD"));
       assert.strictEqual(git(own, "status", "--porcelain"), " M run.sh\n?? left.md\n");
       assert.strictEqual(text(own, "run.sh"), "echo from there, again\n");
-      assert.strictEqual(text(own, "both.txt"), "from there\r\n");
+      assert.strictEqual(text(own, "both.txt"), "from there\n");
       assert.strictEqual(text(own, "loose.md"), "loose there\n");
       assert.strictEqual(text(own, "left.md"), "left there\n");
       assert.isFalse(exists(own, "gone.txt"));

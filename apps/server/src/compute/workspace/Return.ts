@@ -93,12 +93,27 @@ const staging = async (options: GitOptions) =>
 const names = (args: readonly string[], options: GitOptions) =>
   gitRecords(["diff-tree", "-r", "-z", "--name-only", "--no-renames", ...args], options);
 
+const setIndex = (lines: readonly string[], options: GitOptions) =>
+  git(["update-index", "-z", "--index-info"], {
+    ...options,
+    input: lines.map((line) => `${line}\0`).join(""),
+  });
+
 /**
- * Writes files as the index has them. Git does that to a file in place, so it writes beside them and
- * none is ever half written or missing.
+ * Gives files the version that `later` has of them, in the index too. Git writes a file in place, so
+ * it does that beside them and none is ever half written or missing.
  */
-async function writeFromIndex(paths: readonly string[], options: GitOptions) {
+async function writeLater(
+  paths: readonly string[],
+  later: ReadonlyMap<string, string>,
+  options: GitOptions,
+) {
   if (!paths.length) return;
+  // Without the size of the file it had before, by which Git would call the new one changed.
+  await setIndex(
+    paths.map((path) => `${later.get(path)}\t${path}`),
+    options,
+  );
   const beside = await NodeFSP.mkdtemp(NodePath.join(options.cwd, ".t3-return-"));
   try {
     await git(["checkout-index", "-q", `--prefix=${NodePath.basename(beside)}/`, "-z", "--stdin"], {
@@ -129,21 +144,17 @@ async function replace(
   if (!paths.length) return;
   const gone = paths.filter((path) => !later.has(path));
   const kept = paths.filter((path) => later.has(path));
-  const lines = [
-    ...gone.map((path) => `0 ${"0".repeat(head.length)}\t${path}`),
-    ...kept.map((path) => `${later.get(path)}\t${path}`),
-  ];
-  await git(["update-index", "-z", "--index-info"], {
-    ...options,
-    input: lines.map((line) => `${line}\0`).join(""),
-  });
+  await setIndex(
+    gone.map((path) => `0 ${"0".repeat(head.length)}\t${path}`),
+    options,
+  );
   const deleted = { kind: "deleted" as const };
   await applyWorktree(
     options.cwd,
     gone.map((path) => ({ path, value: deleted })),
     blobs,
   );
-  await writeFromIndex(kept, options);
+  await writeLater(kept, later, options);
 }
 
 export interface Arrival {
@@ -245,10 +256,8 @@ export async function arrive(
     const file = NodePath.join(cwd, path);
     const value = wanted.get(path);
     if (moved.has(path)) {
-      if (!quiet.has(path)) {
-        if (await arrived(path)) return true;
-        if (await cameAlong(path)) return replaced.push(path) > 0;
-      }
+      if (!quiet.has(path) && ((await arrived(path)) || (await cameAlong(path))))
+        return replaced.push(path) > 0;
     } else if (value && ((await isThere(path, value)) || (await cameAlong(path)))) return true;
     if (changed.has(path) || (value && newer.has(path))) return false;
     if (quiet.has(path) && (await statOf(file))) return false;
@@ -287,8 +296,9 @@ export async function arrive(
     await git(merge, own);
     // The commits can say how those files are written, and Git left them alone.
     if ([...moved].some((path) => NodePath.basename(path) === ".gitattributes"))
-      await writeFromIndex(
+      await writeLater(
         replaced.filter((path) => later.has(path)),
+        later,
         own,
       );
   }

@@ -28266,7 +28266,6 @@
   ],
   "7d78550a67f82540": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać. Zatrzymanie bez zapisywania oznacza jej utratę.",
   "c00765393e8d00bd": "Powiązany komputer, używa jego dostawców i limitów",
-  "b942293e3c3cff08": "Każdy wątek z pełnym dostępem może tworzyć tam piaskownice w ramach limitów tamtego komputera.",
   "d35ba4711d17ed37": "Zastępuje",
   "85491323fb5e3e87": [
     "Tutaj zostaną wyłączeni. Wydana kwota przechodzi razem z nimi i liczy się do limitu ",
@@ -28306,5 +28305,6 @@
     "Najpierw zatrzymaj te, tutaj lub na komputerze, który je utworzył: ",
     ["sandboxes"]
   ],
-  "05fc5c3ed3d2a693": "Powiązane komputery, które włączysz, dostają piaskownice od tutejszych dostawców z włączonym „Tworzeniem bez pytania”. Wątki, które tu uruchamiają, też dostają piaskownicę, zamiast pracować w folderze projektu. Ich użycie liczy się do limitów powyżej."
+  "05fc5c3ed3d2a693": "Powiązane komputery, które włączysz, dostają piaskownice od tutejszych dostawców z włączonym „Tworzeniem bez pytania”. Wątki, które tu uruchamiają, też dostają piaskownicę, zamiast pracować w folderze projektu. Ich użycie liczy się do limitów powyżej.",
+  "bb3a49f41b94f7f0": "Każdy wątek w trybie „Auto” lub „Pełny dostęp” może tworzyć tam piaskownice w ramach limitów tamtego komputera."
 }

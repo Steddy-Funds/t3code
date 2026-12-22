@@ -26277,7 +26277,6 @@
   ],
   "7d78550a67f82540": "Inte stoppad: en del av arbetet i den här sandlådan kunde inte sparas. Det går förlorat om du stoppar utan att spara.",
   "c00765393e8d00bd": "Länkad maskin, använder dess leverantörer och gränser",
-  "b942293e3c3cff08": "Alla trådar med full åtkomst får skapa sandlådor där, inom den maskinens gränser.",
   "d35ba4711d17ed37": "Ersätter",
   "85491323fb5e3e87": [
     "Stängs av här. Det som använts följer med och räknas mot gränsen för ",
@@ -26317,5 +26316,6 @@
     "Stoppa de här först, här eller på maskinen som skapade dem: ",
     ["sandboxes"]
   ],
-  "05fc5c3ed3d2a693": "Länkade maskiner som du slår på får sandlådor från leverantörerna här som har ”Skapa utan att fråga” på. Trådarna de startar här får också en, i stället för att arbeta i projektets mapp. Det de använder räknas mot gränserna ovan."
+  "05fc5c3ed3d2a693": "Länkade maskiner som du slår på får sandlådor från leverantörerna här som har ”Skapa utan att fråga” på. Trådarna de startar här får också en, i stället för att arbeta i projektets mapp. Det de använder räknas mot gränserna ovan.",
+  "bb3a49f41b94f7f0": "Alla trådar i ”Auto” eller ”Full åtkomst” får skapa sandlådor där, inom den maskinens gränser."
 }

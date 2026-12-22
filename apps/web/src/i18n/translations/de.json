@@ -26559,7 +26559,6 @@
   ],
   "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
   "c00765393e8d00bd": "Verknüpfter Rechner, nutzt dessen Anbieter und Limits",
-  "b942293e3c3cff08": "Jeder Thread mit vollem Zugriff darf dort Sandboxes erstellen, innerhalb der Limits dieses Rechners.",
   "d35ba4711d17ed37": "Ersetzt",
   "85491323fb5e3e87": [
     "Wird hier ausgeschaltet. Was ausgegeben wurde, zieht mit um und zählt zum Limit von ",
@@ -26599,5 +26598,6 @@
     "Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ",
     ["sandboxes"]
   ],
-  "05fc5c3ed3d2a693": "Verknüpfte Rechner, die du einschaltest, bekommen Sandboxes von den Anbietern hier, bei denen „Ohne Nachfrage erstellen“ eingeschaltet ist. Auch die Threads, die sie hier starten, bekommen eine, statt im Ordner des Projekts zu arbeiten. Was sie nutzen, zählt zu den Limits oben."
+  "05fc5c3ed3d2a693": "Verknüpfte Rechner, die du einschaltest, bekommen Sandboxes von den Anbietern hier, bei denen „Ohne Nachfrage erstellen“ eingeschaltet ist. Auch die Threads, die sie hier starten, bekommen eine, statt im Ordner des Projekts zu arbeiten. Was sie nutzen, zählt zu den Limits oben.",
+  "bb3a49f41b94f7f0": "Jeder Thread in „Auto“ oder „Vollzugriff“ darf dort Sandboxes erstellen, innerhalb der Limits dieses Rechners."
 }

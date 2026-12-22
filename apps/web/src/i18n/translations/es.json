@@ -26481,7 +26481,6 @@
   ],
   "7d78550a67f82540": "No se detuvo: parte del trabajo de este sandbox no se pudo guardar. Si lo detienes sin guardar, se pierde.",
   "c00765393e8d00bd": "Máquina vinculada, usa sus proveedores y límites",
-  "b942293e3c3cff08": "Cualquier hilo con acceso completo puede crear sandboxes allí, dentro de los límites de esa máquina.",
   "d35ba4711d17ed37": "Sustituye a",
   "85491323fb5e3e87": [
     "Se desactivan aquí. Lo gastado se traslada y cuenta para el límite de ",
@@ -26518,5 +26517,6 @@
   "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
   "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
-  "05fc5c3ed3d2a693": "Las máquinas vinculadas que actives obtienen sandboxes de los proveedores de aquí que tienen activado «Crear sin preguntar». Los hilos que inician aquí también obtienen uno, en lugar de trabajar en la carpeta del proyecto. Lo que usen cuenta para los límites de arriba."
+  "05fc5c3ed3d2a693": "Las máquinas vinculadas que actives obtienen sandboxes de los proveedores de aquí que tienen activado «Crear sin preguntar». Los hilos que inician aquí también obtienen uno, en lugar de trabajar en la carpeta del proyecto. Lo que usen cuenta para los límites de arriba.",
+  "bb3a49f41b94f7f0": "Cualquier hilo en «Automático» o «Acceso completo» puede crear sandboxes allí, dentro de los límites de esa máquina."
 }

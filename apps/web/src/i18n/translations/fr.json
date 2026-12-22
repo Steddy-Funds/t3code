@@ -26602,7 +26602,6 @@
   ],
   "7d78550a67f82540": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée. Un arrêt sans enregistrer la fait perdre.",
   "c00765393e8d00bd": "Machine associée, utilise ses fournisseurs et ses limites",
-  "b942293e3c3cff08": "Tout fil avec un accès complet peut y créer des bacs à sable, dans les limites de cette machine.",
   "d35ba4711d17ed37": "Remplace",
   "85491323fb5e3e87": [
     "Désactivés ici. Ce qui a été dépensé est transféré et compte dans la limite de ",
@@ -26642,5 +26641,6 @@
     "Arrêtez d’abord ceux-ci, ici ou sur la machine qui les a créés : ",
     ["sandboxes"]
   ],
-  "05fc5c3ed3d2a693": "Les machines associées que vous activez obtiennent des bacs à sable des fournisseurs d’ici pour lesquels « Créer sans demander » est activé. Les fils qu’elles démarrent ici en obtiennent un aussi, au lieu de travailler dans le dossier du projet. Ce qu’elles utilisent compte dans les limites ci-dessus."
+  "05fc5c3ed3d2a693": "Les machines associées que vous activez obtiennent des bacs à sable des fournisseurs d’ici pour lesquels « Créer sans demander » est activé. Les fils qu’elles démarrent ici en obtiennent un aussi, au lieu de travailler dans le dossier du projet. Ce qu’elles utilisent compte dans les limites ci-dessus.",
+  "bb3a49f41b94f7f0": "Tout fil en mode « Auto » ou « Accès complet » peut y créer des bacs à sable, dans les limites de cette machine."
 }

@@ -102,6 +102,7 @@ import {
   deliverContextHandoffs,
   isSlashCommandMessage,
   scheduledResponseContext,
+  typedLengthOf,
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
@@ -2124,10 +2125,30 @@ export const layer: Layer.Layer<
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
+      const namesRun = (item: OrchestrationV2TurnItem) =>
+        item.type === "user_message" && item.fromRun !== undefined;
+      // A turn stopped before the agent got its message told it nothing, so the next one does.
+      const startsFromRun =
+        computeBinding &&
+        (projection.turnItems.some((item) => item.runId === run.id && namesRun(item)) ||
+          (deliveredRunIds().size === 0 &&
+            (yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["user_message"],
+            })).turnItems.some(namesRun)));
       const userText =
-        run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+        goalCommand || isProviderCommand(providerMessage)
           ? promptText
-          : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+          : [
+              promptText,
+              ...(startsFromRun ? [SandboxTurnStart.FROM_RUN_NOTE] : []),
+              ...(run.outputSchema === undefined ? [] : [outputInstructions(run.outputSchema)]),
+            ].join("\n\n");
+      // A resumed run sends its own unsent message, which the person who resumed it did not type.
+      const typedLength =
+        providerMessage !== message &&
+        (providerMessage.createdBy !== "user" || providerMessage.scheduledTaskId !== undefined)
+          ? 0
+          : typedLengthOf(providerMessage, userText);
       // A scheduled side session can leave the last visible answer outside the conversation we resume.
       // An undelivered send stays in the retry handoff until a prompt reaches the provider.
       const earlierRuns = projection.runs.filter((source) => source.ordinal < followUp.ordinal);
@@ -3911,6 +3932,7 @@ export const layer: Layer.Layer<
           ...(message.senderThreadId === undefined
             ? {}
             : { senderThreadId: message.senderThreadId }),
+          ...(typedLength === undefined ? {} : { typedLength }),
         },
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,

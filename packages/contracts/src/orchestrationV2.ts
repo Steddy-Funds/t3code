@@ -54,6 +54,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
+  ComputeAdapterId,
   ComputeGrantId,
   ComputeMachineRequest,
   ComputeMachineRequestStatus,
@@ -977,6 +978,9 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
+/** Only for a sandbox: it is made at this provider and at no other. */
+const sandboxAdapterId = Schema.optional(ComputeAdapterId);
+
 const WorktreeLaunchStrategy = Schema.Struct({
   type: Schema.Literal("worktree"),
   baseRef: GitRefName,
@@ -998,6 +1002,7 @@ const WorktreeLaunchStrategy = Schema.Struct({
   discoveredOptional: Schema.optional(Schema.Boolean),
   /** The branch its pull request goes to, where `baseRef` names a commit. */
   mergesInto: Schema.optional(GitRefName),
+  sandboxAdapterId,
 });
 
 const ExistingWorkspaceLaunchStrategies = [
@@ -1006,6 +1011,7 @@ const ExistingWorkspaceLaunchStrategies = [
     branch: Schema.optional(GitRefName),
     /** Only for a sandbox: it gets the files and skills this run of the same project started with. */
     fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
+    sandboxAdapterId,
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
@@ -2380,6 +2386,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
       workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
       freshContext: OrchestrationV2Run.fields.freshContext,
+      /** The run whose files and skills this thread started with. */
+      fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
       inputIntent: OrchestrationV2UserMessageInputIntent,
       text: Schema.String,
       /** Same as the text of message `messageId`. */
@@ -4216,6 +4224,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),
+    createdBy: Schema.optional(OrchestrationV2CreationFields.createdBy),
     modelSelection: Schema.optional(ModelSelection),
     context: Schema.optional(OrchestrationMessageContext),
     commandId: CommandId,
@@ -4263,6 +4272,10 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    /** The most the fork may do. It never gets more than its source. */
+    runtimeMode: Schema.optional(RuntimeMode),
+    /** Instead of its source's. */
+    modelSelection: Schema.optional(ModelSelection),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

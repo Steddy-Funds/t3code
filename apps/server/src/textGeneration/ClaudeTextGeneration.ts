@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
+import { breakFileReferences } from "@t3tools/shared/String";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
@@ -37,6 +38,7 @@ import {
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
+import { honorsClaudeComposedMark } from "../provider/Drivers/ClaudeSkillDispatch.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -133,6 +135,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     catalog: ClaudeModelCatalog,
     cwd: string,
   ) => Effect.Effect<ClaudeModelCatalog> = Effect.succeed,
+  installedVersion: Effect.Effect<string | null> = Effect.succeed(null),
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -310,35 +313,38 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )
       : settingsJson;
 
-    // `claude -p` accepts images only as content blocks of a stream-json user message.
+    // The prompt holds other people's text, and no file it names may be opened for that alone.
+    const composed = honorsClaudeComposedMark(yield* installedVersion);
+    const promptText = composed ? prompt : breakFileReferences(prompt);
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
     const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
-    const imageStdin =
-      imageBlocks.length > 0
-        ? `${yield* encodeJsonForOperation(
-            operation,
-            {
-              type: "user",
-              message: { role: "user", content: [{ type: "text", text: prompt }, ...imageBlocks] },
-            },
-            "Failed to encode Claude CLI input.",
-          )}\n`
-        : undefined;
+    const encodeStdin = (images: typeof imageBlocks) =>
+      encodeJsonForOperation(
+        operation,
+        {
+          type: "user",
+          message: { role: "user", content: [{ type: "text", text: promptText }, ...images] },
+          ...(composed ? { client_composed: true } : {}),
+        },
+        "Failed to encode Claude CLI input.",
+      ).pipe(Effect.map((message) => `${message}\n`));
 
     const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
       noSessionPersistence: boolean,
       withImages: boolean,
     ) {
-      const streamJson = withImages && imageStdin !== undefined;
-      const stdin = streamJson ? imageStdin : prompt;
+      const stdin = yield* encodeStdin(withImages ? imageBlocks : []);
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
           "-p",
-          ...(streamJson
-            ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-            : ["--output-format", "json"]),
+          // `claude -p` takes images and the composed mark only in a stream-json message.
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "--verbose",
           "--json-schema",
           jsonSchemaStr,
           "--model",
@@ -399,7 +405,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
       // stream-json prints one message per line and ends with the result message.
       return {
-        stdout: streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout,
+        stdout: stdout.trim().split("\n").at(-1) ?? "",
         stderr,
         exitCode,
       };
@@ -417,7 +423,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const rawStdout = yield* runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
       Effect.filterOrElse(
-        (result) => result.exitCode === 0 || imageStdin === undefined,
+        (result) => result.exitCode === 0 || imageBlocks.length === 0,
         (imageResult) =>
           runClaudeAttempt(false).pipe(
             Effect.tap((result) =>

@@ -168,9 +168,9 @@ async function packFor(
 }
 
 /**
- * Packs a commit with recent history, and as many of `refs` as fit. Files that only exist under
- * withheld names stay behind, so a committed credential never travels. Their names and IDs do,
- * which keeps every commit ID intact.
+ * Packs a commit with recent history, the commit `start`, and as many of `refs` as fit. Files that
+ * only exist under withheld names stay behind, so a committed credential never travels. Their names
+ * and IDs do, which keeps every commit ID intact.
  */
 export async function exportBase(
   options: GitOptions,
@@ -189,7 +189,7 @@ export async function exportBase(
 ): Promise<WorkspaceBase> {
   const required = new Set(commit ? (await contentOf(commit, options)).required : []);
   const withheld = new Set<string>();
-  const reached = refs.length ? await present([commit, start], options) : [];
+  const reached = await present([commit, start], options);
   const kept: Ref[] = [];
   let [commits, sizeBytes] = [0, 0];
   for (const ref of refs) {
@@ -214,17 +214,19 @@ export async function exportBase(
     ? await parentsOf([...recent, commit], options)
     : new Map<string, string[]>();
   const listed = commit ? await objectsOf([...recent, commit], options) : [];
+  // What the thread changed is compared with it, and other branches began there too.
+  const first =
+    start && reached.includes(start) && !history.has(start)
+      ? await parentsOf(["--max-count=1", start], options)
+      : new Map<string, string[]>();
   const beside = new Map<string, readonly string[]>();
   if (kept.length) {
     const tips = kept.map((ref) => ref.commit);
     for (const [id, before] of await parentsOf([...tips, "--not", ...reached], options))
       beside.set(id, before);
-    // The other branches began there too, so their commits can still come out after a switch.
-    if (start && reached.includes(start) && !history.has(start))
-      for (const [id, before] of await parentsOf(["--max-count=1", start], options))
-        beside.set(id, before);
-    if (beside.size) listed.push(...(await objectsOf(["--no-walk", ...beside.keys()], options)));
   }
+  const single = [...first.keys(), ...beside.keys()];
+  if (single.length) listed.push(...(await objectsOf(["--no-walk", ...single], options)));
   const objects = new Set<string>();
   const hidden: string[] = [];
   for (const { id, path } of listed)
@@ -235,15 +237,17 @@ export async function exportBase(
   // Git can't read a commit without the listing of every folder in it.
   for (const [id, size] of await objectSizes([], { ...options, input: `${hidden.join("\n")}\n` }))
     if (size < 0) objects.add(id);
+  const own = new Map([...history, ...first]);
   const base = {
     git: true,
     branch,
     commit,
-    shallow: await shallowOf(history, history, options),
+    ...(start && { start }),
+    shallow: await shallowOf(own, own, options),
     ...(await packFor([...objects], options, blobs, earlier)),
   };
   if (!refs.length) return base;
-  const shallow = await shallowOf(beside, new Map([...history, ...beside]), options);
+  const shallow = await shallowOf(beside, new Map([...own, ...beside]), options);
   const left = refs.length - kept.length;
   return {
     ...base,

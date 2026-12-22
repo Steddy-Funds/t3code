@@ -2343,7 +2343,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
                 id: "sizes",
                 header: "Sizes",
                 question: "Which sizes?",
-                options: [],
+                options: [{ label: "Small", description: "S" }],
                 multiSelect: true,
               },
               {
@@ -2484,6 +2484,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       }
       assert.equal(answered.messages.length, 1);
       assert.equal(answered.messages[0]?.text, "Which color?\nBlue\n\nWhich sizes?\nNone selected");
+      assert.equal(answered.messages[0]?.context?.typedLength, 0);
       assert.equal(answered.messages[0]?.role, "user");
       assert.equal(answered.runs.length, 1);
       assert.deepEqual(
@@ -2595,14 +2596,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         modelSelection: selection,
         threadId,
         requestId,
-        answers: { color: "", sizes: ["Small"], note: "" },
+        answers: { color: "", sizes: ["Small", "or @sizes.md"], note: "" },
         attachmentsByQuestionId: { color: [screenshot] },
+        createdBy: "agent",
+        creationSource: "mcp",
       });
       const answered = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(answered.runs[0]?.modelSelection, selection);
       assert.equal(answered.messages.length, 1);
-      assert.equal(answered.messages[0]?.text, "Which color?\n\nWhich sizes?\nSmall");
+      assert.equal(answered.messages[0]?.text, "Which color?\n\nWhich sizes?\nSmall, or @sizes.md");
       assert.deepEqual(answered.messages[0]?.attachments, [screenshot]);
+      // The questions and the picked option are not the answerer's words.
+      assert.equal(answered.messages[0]?.context?.typedLength, "or @sizes.md".length);
+      assert.equal(answered.messages[0]?.createdBy, "agent");
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 

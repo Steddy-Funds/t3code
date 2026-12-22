@@ -622,6 +622,8 @@ export const make = Effect.gen(function* () {
                 : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
               ...(input.autoPull === undefined ? {} : { defaultAutoPull: input.autoPull }),
             };
+            // They are read here with their values, and one may be replaced or removed meanwhile.
+            delete entry.savedValues;
             // A cleared project default inherits the machine's setting again.
             if (input.defaultModelSelection === null) delete entry.defaultModelSelection;
             if (input.defaultThreadEnvMode === null) delete entry.defaultThreadEnvMode;
@@ -941,6 +943,7 @@ export const make = Effect.gen(function* () {
           projectSettingsOverrides: {
             [projectId]: deletedProjectOverridePatch(projectSettingsOverrides[projectId]),
           },
+          projectSavedValues: { [projectId]: null },
         }),
       ),
       Effect.asVoid,

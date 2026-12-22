@@ -956,9 +956,17 @@
       "types": "./src/state/computeFleet.ts",
       "default": "./src/state/computeFleet.ts"
     },
+    "./state/compute-providers": {
+      "types": "./src/state/computeProviders.ts",
+      "default": "./src/state/computeProviders.ts"
+    },
     "./state/compute-run": {
       "types": "./src/state/computeRun.ts",
       "default": "./src/state/computeRun.ts"
+    },
+    "./state/saved-values": {
+      "types": "./src/state/savedValues.ts",
+      "default": "./src/state/savedValues.ts"
     },
     "./state/compute-start": {
       "types": "./src/state/computeStart.ts",

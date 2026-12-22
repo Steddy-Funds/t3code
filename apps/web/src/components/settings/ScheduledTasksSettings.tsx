@@ -2371,7 +2371,7 @@ function ScheduledTaskEditorForm({
                       label={computeNewSandboxLabel(messages)}
                       disabled={placeOffer?.problem !== undefined}
                     >
-                      <SandboxItemContent problem={placeOffer?.problem} runtimeMode={runtimeMode} />
+                      <SandboxItemContent offer={placeOffer} runtimeMode={runtimeMode} />
                     </SelectItem>
                   ) : null}
                   <SelectItem value="worktree">

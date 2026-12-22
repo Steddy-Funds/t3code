@@ -317,6 +317,10 @@ export function formatDayHeading(
   return formatter.format(date);
 }
 
+/** The last day before an end, such as "Dec 27". */
+export const formatLastDay = (endsAtMs: number): string =>
+  new Intl.DateTimeFormat(timestampLocale, { month: "short", day: "numeric" }).format(endsAtMs - 1);
+
 /** `timeZone` overrides the system's current zone. */
 export function formatUpcomingTimestamp(
   isoDate: string,

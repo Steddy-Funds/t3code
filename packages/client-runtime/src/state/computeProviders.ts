@@ -1,0 +1,325 @@
+import type {
+  ComputeBudgetPolicy,
+  ComputeProvider,
+  ComputeProviderEntry,
+  ComputeProviders,
+  ComputeSaveProviderInput,
+  ComputeSize,
+  ComputeStrategy,
+} from "@t3tools/contracts";
+import { type M, msg } from "gt-i18n";
+
+import {
+  computeFailureCopy,
+  computeFailureOf,
+  computeGiB,
+  computeLinkedOf,
+  computeNoStartsLabel,
+  computeProviderName,
+  formatHourly,
+  formatMicros,
+} from "./compute.ts";
+
+export const COMPUTE_MICROS = 1_000_000;
+
+type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+type Kind = NonNullable<ComputeProviders["setup"]>["kinds"][number];
+export type ComputeProviderSave = Omit<ComputeSaveProviderInput, "clientRequestId">;
+
+/** A new sign-in on its way to the server, which never gives a key back. */
+export type ComputeSignIn = NonNullable<ComputeProviderSave["account"]>;
+
+/** What everything may use together when the first provider is added. */
+export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSave["limits"]> => ({
+  capMicros: 10 * COMPUTE_MICROS,
+  endsAtMs: nowMs + 30 * 86_400_000,
+  maxTtlSeconds: 4 * 3600,
+  quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
+});
+
+/** The limit for everything that a provider's own limit needs, while the one there is too low or over. */
+export function computeNewTotal(
+  policy: ComputeBudgetPolicy | undefined,
+  capMicros: number | null,
+  nowMs: number,
+): ComputeProviderSave["total"] {
+  if (!policy || capMicros === null) return undefined;
+  const ended = policy.endsAtMs <= nowMs;
+  if (!ended && capMicros <= policy.capMicros) return undefined;
+  return {
+    expectedRevision: policy.revision,
+    capMicros: Math.max(policy.capMicros, capMicros),
+    endsAtMs: ended ? computeFirstLimits(nowMs).endsAtMs : policy.endsAtMs,
+  };
+}
+
+/** Beside a provider's own limit: what everything may spend, or will once this is saved. */
+export const computeCapNote = (
+  policy: ComputeBudgetPolicy,
+  total: ComputeProviderSave["total"],
+  formatDay: (endsAtMs: number) => string,
+  resolve: M,
+): string =>
+  total
+    ? resolve(
+        msg`Sets the limit for everything to ${{ cap: formatMicros(total.capMicros) }}, until ${{ day: formatDay(total.endsAtMs) }}`,
+      )
+    : resolve(
+        msg`Until ${{ day: formatDay(policy.endsAtMs) }}, inside the ${{ cap: formatMicros(policy.capMicros) }} for everything`,
+      );
+
+/** A size on offer, whether new sandboxes may have it, and the price typed for it. */
+export interface ComputeSizeChoice extends ComputeSize {
+  readonly on: boolean;
+  /** Only where the provider doesn't tell its price. */
+  readonly typedMicros: number | null;
+}
+
+export const computeSizeChoices = (
+  offered: readonly ComputeSize[],
+  on: Setup["sizes"],
+): readonly ComputeSizeChoice[] =>
+  offered.map((size) => {
+    const chosen = on.find(({ product }) => product === size.product);
+    return {
+      ...size,
+      on: chosen !== undefined,
+      typedMicros: size.hourlyMicros === null ? (chosen?.hourlyMicros ?? null) : null,
+    };
+  });
+
+/** A new provider starts with its smallest size. */
+export const computeFirstSizes = (
+  offered: readonly ComputeSize[],
+): readonly ComputeSizeChoice[] => {
+  const first = offered.find((size) => size.hourlyMicros !== null && !size.unavailable);
+  return computeSizeChoices(
+    offered,
+    first ? [{ product: first.product, hourlyMicros: first.hourlyMicros ?? 0 }] : [],
+  );
+};
+
+export const computeChosenSizes = (
+  choices: readonly ComputeSizeChoice[],
+): ComputeProviderSave["sizes"] =>
+  choices.flatMap(({ product, on, typedMicros }) =>
+    on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
+  );
+
+/** Said wherever Docker Sandboxes is turned on, since `computeNewProvider` asks for it. */
+export const computeClosesBrowser = (machine: string, resolve: M) =>
+  resolve(
+    msg`Sandboxes on ${{ machine }} can then no longer open pages in its browser, including those you make yourself.`,
+  );
+
+/** A new provider, as the server takes it. The first one brings the limits for everything. */
+export function computeNewProvider(
+  kind: Pick<Kind, "provider" | "accounts">,
+  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking"> & {
+    readonly sizes: readonly ComputeSizeChoice[];
+    readonly signIn: ComputeSignIn;
+    readonly capMicros: number | null;
+    readonly total?: ComputeProviderSave["total"] | undefined;
+  },
+  hasLimits: boolean,
+  nowMs: number,
+): ComputeProviderSave {
+  const { name, createWithoutAsking, sizes, signIn, capMicros, total } = input;
+  const first = computeFirstLimits(nowMs);
+  return {
+    expectedRevision: 0,
+    provider: kind.provider,
+    name: name.trim(),
+    enabled: true,
+    ...(kind.accounts && { account: signIn }),
+    sizes: computeChosenSizes(sizes),
+    createWithoutAsking,
+    ...(kind.provider === "sbx" && { closeBrowser: true as const }),
+    ...(capMicros !== null && { capMicros }),
+    ...(total && { total }),
+    ...(!hasLimits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+  };
+}
+
+/** What a provider offers: as it last said, or as its kind does while it doesn't answer. */
+export const computeOfferedSizes = (
+  { provider, setup }: ComputeProviderEntry,
+  kinds: readonly Kind[],
+): readonly ComputeSize[] =>
+  setup?.check?.sizes ?? kinds.find((kind) => kind.provider === provider)?.sizes ?? [];
+
+/** A saved provider with something changed, as the server takes it. A cap of null takes it away. */
+export function computeProviderChange(
+  entry: ComputeProviderEntry,
+  setup: Setup,
+  offered: readonly ComputeSize[],
+  change: Partial<
+    Pick<ComputeProviderSave, "name" | "enabled" | "account" | "sizes" | "createWithoutAsking">
+  > & {
+    readonly capMicros?: number | null;
+    readonly total?: ComputeProviderSave["total"] | undefined;
+  },
+): ComputeProviderSave {
+  const { capMicros = setup.capMicros ?? null, total, ...rest } = change;
+  return {
+    adapterId: entry.adapterId,
+    expectedRevision: setup.revision,
+    provider: entry.provider,
+    name: entry.name,
+    enabled: entry.enabled,
+    sizes: computeChosenSizes(computeSizeChoices(offered, setup.sizes)),
+    createWithoutAsking: setup.createWithoutAsking,
+    ...(capMicros !== null && { capMicros }),
+    ...(total && { total }),
+    ...rest,
+  };
+}
+
+/** "Boat · Work". A name that already says the provider stands alone. */
+export function computeProviderTitle(
+  { provider, name }: Pick<ComputeProviderEntry, "provider" | "name">,
+  resolve: M,
+): string {
+  const kind = computeProviderName(provider, resolve, name);
+  return name.toLowerCase().startsWith(kind.toLowerCase()) ? name : `${kind} · ${name}`;
+}
+
+/** The first free name for another provider of a kind: "Boat", then "Boat 2". */
+export function computeProviderNewName(
+  provider: ComputeProvider,
+  providers: readonly Pick<ComputeProviderEntry, "name">[],
+  resolve: M,
+): string {
+  const kind = computeProviderName(provider, resolve);
+  const taken = new Set(providers.map(({ name }) => name.toLowerCase()));
+  let name = kind;
+  for (let count = 2; taken.has(name.toLowerCase()); count++) name = `${kind} ${count}`;
+  return name;
+}
+
+const SIZE_NAMES = [msg("Small"), msg("Medium"), msg("Large"), msg("Extra large")];
+
+/** Providers name their sizes differently, so a size goes by its place among them, smallest first. */
+export const computeSizeName = (index: number, product: string, resolve: M): string => {
+  const name = SIZE_NAMES[index];
+  return name === undefined ? product : resolve(name);
+};
+
+export const computeSizeLabel = ({ size }: Pick<ComputeSize, "size">, resolve: M): string =>
+  size === undefined
+    ? resolve(msg({ context: "sizes a sandbox can have" })`Any size inside the limits`)
+    : resolve(
+        msg`${{ cpu: size.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(size.memoryBytes) }} GB`,
+      );
+
+export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
+  hourlyMicros === 0
+    ? resolve(msg({ context: "price of a sandbox" })`Free`)
+    : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
+
+/** What a provider costs: its lowest price, and how much of its own limit is gone. */
+export function computeProviderCost(
+  { sizes, capMicros, usedMicros }: Pick<Setup, "sizes" | "capMicros" | "usedMicros">,
+  resolve: M,
+): string {
+  if (sizes.length === 0) return resolve(msg("No size turned on"));
+  const price = computeSizePrice(
+    Math.min(...sizes.map(({ hourlyMicros }) => hourlyMicros)),
+    resolve,
+  );
+  if (sizes.every(({ hourlyMicros }) => hourlyMicros === 0)) return price;
+  const spent = formatMicros(usedMicros);
+  return capMicros === undefined
+    ? resolve(msg`${{ price }} · ${{ spent }} spent`)
+    : resolve(msg`${{ price }} · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
+}
+
+/** Whether a provider may give new threads a sandbox unasked, which starting them in one needs. */
+export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "providers">) =>
+  providers.some(({ enabled, setup }) => enabled && setup?.createWithoutAsking);
+
+export const computeStartsInSandbox = (compute: ComputeProviders) =>
+  computeCreatesUnasked(compute) && compute.setup?.budget?.policy.startInSandbox !== false;
+
+/** What is wrong with a provider, or null. */
+export function computeProviderTrouble(
+  {
+    provider,
+    state,
+    setup,
+    startsAgainAtMs,
+  }: Pick<ComputeProviderEntry, "provider" | "state" | "setup" | "startsAgainAtMs">,
+  resolve: M,
+): string | null {
+  switch (state) {
+    case "ready":
+      return null;
+    case "signed_out":
+      return setup?.account?.by === "key"
+        ? resolve(msg("Key expired or revoked"))
+        : resolve(msg("Signed out"));
+    case "no_starts":
+      return computeNoStartsLabel(computeProviderName(provider, resolve), startsAgainAtMs, resolve);
+    case "no_answer":
+      return resolve(msg("No answer"));
+    case "not_running":
+      return resolve(msg({ context: "a program on the machine" })`Not running`);
+    case "not_installed":
+      return resolve(msg({ context: "a program on the machine" })`Not installed`);
+    case "needs_setting":
+      return resolve(msg("Needs one setting"));
+  }
+}
+
+/** Why a provider wasn't saved or tested, or null for an error about something else. */
+export function computeProviderFailureCopy(
+  error: unknown,
+  provider: ComputeProvider,
+  signInBy: ComputeSignIn["by"],
+  { providers }: Pick<ComputeProviders, "providers">,
+  resolve: M,
+): string | null {
+  const failure = computeFailureOf(error);
+  if (failure === null) return null;
+  const linked = computeLinkedOf(error);
+  if (linked) {
+    const sandboxes = linked
+      .map(({ machine, name }) =>
+        name === undefined
+          ? resolve(msg`one still being made (${{ machine }})`)
+          : `${name} (${machine})`,
+      )
+      .join(", ");
+    return resolve(msg`Stop these on the machine that made them first: ${{ sandboxes }}`);
+  }
+  const name = computeProviderName(provider, resolve);
+  switch (failure.reason) {
+    case "signed_out":
+      return signInBy === "key"
+        ? resolve(msg`${{ provider: name }} didn’t accept this key.`)
+        : resolve(msg`${{ provider: name }} didn’t accept this sign-in.`);
+    case "account": {
+      const used = "adapterId" in failure ? failure.adapterId : undefined;
+      const other = providers.find(({ adapterId }) => adapterId === used);
+      return other
+        ? resolve(
+            msg`${{ provider: computeProviderTitle(other, resolve) }} already uses this account.`,
+          )
+        : resolve(msg("Another provider already uses this account."));
+    }
+    case "running":
+      return resolve(msg("Sandboxes still run there."));
+    default:
+      return computeFailureCopy(failure, resolve);
+  }
+}
+
+export const COMPUTE_STRATEGY_LABELS = {
+  order: msg("In this order"),
+  cheapest: msg("Cheapest first"),
+  room: msg("Most room first"),
+  idle: msg("Idle machines first"),
+} satisfies Record<ComputeStrategy, string>;
+
+/** Those a person can choose. */
+export const COMPUTE_STRATEGIES: readonly ComputeStrategy[] = ["order", "cheapest", "room"];

@@ -43,7 +43,7 @@ import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
-const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
+export const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
 
 const terminated = Effect.map(Clock.currentTimeMillis, (confirmedAtMs): ComputeWorkerJobStatus => ({
   state: "exited",
@@ -115,10 +115,10 @@ export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* 
 /** The provider's answer never came, and what it was asked for is over. The money may be spent. */
 const closeCreate = Effect.fn("ComputeController.closeCreate")(function* (
   store: Store,
-  { operationId }: ComputeReceipt,
+  { operationId, adapterId }: ComputeReceipt,
   reservedMicros: number,
 ) {
-  yield* charge(store, reservedMicros, "commit");
+  if (adapterId) yield* charge(store, adapterId, reservedMicros, "commit");
   yield* updateReceipt(store, operationId, {
     state: "failed",
     failure: failure("outcome_unknown", "expired"),

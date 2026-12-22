@@ -527,7 +527,14 @@ it.effect.each([
             [missingProjectId]: { worktreeCleanup: { mode: "off" } },
           },
         });
-        yield* ProjectSettingsOverrideSweep.sweep;
+        const forgotten: string[] = [];
+        yield* ProjectSettingsOverrideSweep.sweep.pipe(
+          Effect.provideService(ServerSettings.ServerSettingsService, {
+            ...serverSettings,
+            forgetSavedValues: (id) => Effect.sync(() => void forgotten.push(id)),
+          }),
+        );
+        assert.deepEqual(forgotten, [projectId]);
         assert.deepStrictEqual((yield* serverSettings.getSettings).projectSettingsOverrides, {
           [liveProjectId]: { defaultAutoPull: true },
           ...(worktreeCleanup === undefined

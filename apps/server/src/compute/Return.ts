@@ -18,6 +18,11 @@ import { isGone } from "./WorkspaceAccess.ts";
 
 const listed = 50;
 
+const inTheWay = (files: readonly string[]) => ({
+  files: files.slice(0, listed),
+  count: files.length,
+});
+
 const stayedThere = ({ leftOut, withheldCount }: ComputeSnapshotManifest) => ({
   ...(leftOut && { leftOut }),
   ...(withheldCount && { withheldCount }),
@@ -36,10 +41,12 @@ export const returns = (
   const undid = Effect.fn("ComputeController.undid")(function* ({
     workspaceId,
     entries,
+    leftOut,
   }: ComputeSnapshotManifest) {
     const { parentSnapshot } = (yield* store.workspaces.get(workspaceId))?.value ?? {};
     const first = parentSnapshot && (yield* store.snapshots.get(parentSnapshot))?.value;
-    const now = new Set(entries.map(({ path }) => path));
+    // One that a save left out is still there.
+    const now = new Set([...entries, ...(leftOut?.files ?? [])].map(({ path }) => path));
     return first ? first.entries.some(({ path }) => !now.has(path)) : false;
   });
   return Effect.fn("ComputeService.returnToMachine")(function* (
@@ -59,7 +66,7 @@ export const returns = (
         kind: "returned",
         status: before,
         ...(places.own && { worktreePath: places.own }),
-        ...(saved && stayedThere(saved)),
+        ...(saved && stayedThere(yield* workspaces.withoutValues(threadId, saved))),
       };
     }
     const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
@@ -72,10 +79,8 @@ export const returns = (
       yield* capture({ kind: "t3", threadId }, { ...bound, clientRequestId: operationId() });
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const digest = status.binding?.snapshotDigest;
-    const { value: snapshot } = yield* required(
-      digest ? yield* store.snapshots.get(digest) : null,
-      "digest",
-    );
+    const { value } = yield* required(digest ? yield* store.snapshots.get(digest) : null, "digest");
+    const snapshot = yield* workspaces.withoutValues(threadId, value);
     // A turn that began meanwhile would go on in the sandbox, after the save.
     yield* mayLeave(threadId);
     const arrived = { digest: snapshot.digest, attemptId };
@@ -108,18 +113,14 @@ export const returns = (
         return { kind: "clash", files: [], count: 0, thread };
       }
       const arrival = yield* workspaces.arrive(places.own, snapshot, {
+        threadId,
         changes,
         ...(status.work?.named && { brought: status.work.branch }),
       });
       if (arrival.kind === "problems") return arrival;
       if (arrival.kind === "clash") {
         const { files, diverged, ...why } = arrival;
-        return {
-          ...why,
-          files: files.slice(0, listed),
-          count: files.length,
-          ...(diverged && { diverged }),
-        };
+        return { ...why, ...inTheWay(files), ...(diverged && { diverged }) };
       }
       const { branch, commits, uncommitted } = arrival;
       return yield* go({ path: places.own, branch }, { commits, uncommitted });
@@ -130,17 +131,32 @@ export const returns = (
     const commits = found.head !== found.base;
     if (!commits && !(changes && (found.uncommitted || (yield* undid(snapshot)))))
       return done(yield* leave(actor, { ...bound, clientRequestId }, { arrived }));
-    const inTheWay = failure("busy", "workspace");
+    const refused = failure("busy", "workspace");
+    let clashes: readonly string[] = [];
     const into = (start: Parameters<ComputeReturnPlaces["create"]>[0]) =>
       places.create(start, (folder) =>
         Effect.gen(function* () {
-          const arrival = yield* workspaces.arrive(folder.path, snapshot, { changes });
-          if (arrival.kind !== "arrived") return yield* inTheWay;
+          const arrival = yield* workspaces.arrive(folder.path, snapshot, {
+            threadId,
+            changes,
+          });
+          clashes = arrival.kind === "clash" ? arrival.files : [];
+          if (arrival.kind !== "arrived") return yield* refused;
           return yield* go(folder, { commits, uncommitted: arrival.uncommitted });
         }),
       );
     const intoNewBranch = Effect.flatMap(workspaces.branchName(threadId), (newRefName) =>
       into({ refName: found.head, newRefName }),
+    ).pipe(
+      Effect.catchIf(
+        (error) => error === refused && clashes.length > 0,
+        () =>
+          Effect.succeed({
+            kind: "clash" as const,
+            ...inTheWay(clashes),
+            inNewWorktree: true as const,
+          }),
+      ),
     );
     // A branch can be checked out in one folder only.
     if (!commits || (yield* workspaces.isCheckedOut(threadId, found.branch)))
@@ -148,7 +164,7 @@ export const returns = (
     return yield* into({ refName: found.branch }).pipe(
       // The person went on there, in a file that has uncommitted changes in the sandbox.
       Effect.catchIf(
-        (error) => error === inTheWay,
+        (error) => error === refused,
         () => intoNewBranch,
       ),
     );

@@ -1,18 +1,26 @@
-import { isCompactionCommandMessage } from "@t3tools/contracts";
+import { isCompactionCommandMessage, withMessageSenderNote } from "@t3tools/contracts";
 import type {
   OrchestrationV2ContextHandoff,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2ProviderThread,
   RunId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@t3tools/provider-core/server/failure";
+import {
+  projectComposerContextForProvider,
+  rewriteOwnText,
+} from "@t3tools/shared/composerContextReferences";
+import { breakMentions } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  INLINE_USER_HEADING,
   historyCost,
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { isProviderCommand } from "./runOutput.ts";
 
 // A first word with a second slash is a path, not a command.
 const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
@@ -28,7 +36,39 @@ export const isSlashCommandMessage = (message: {
 
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>
-  context === "" ? userText : `${context}\n\nUser message:\n${userText}`;
+  context === "" ? userText : `${context}\n\n${INLINE_USER_HEADING}${userText}`;
+
+/** `prompt` is the message's text as the provider gets it. A guest's text is not its sender's. */
+export const typedLengthOf = (
+  message: Pick<OrchestrationV2ConversationMessage, "text" | "context">,
+  prompt: string,
+): number | undefined => {
+  const typed = message.context?.guest === undefined ? message.context?.typedLength : 0;
+  return typed === undefined || prompt.endsWith(message.text.slice(message.text.length - typed))
+    ? typed
+    : 0;
+};
+
+/** The message as the provider gets it. In a person's message only what they typed starts anything. */
+export const messageTextForProvider = (
+  message: Parameters<typeof withMessageSenderNote>[0] &
+    Pick<OrchestrationV2ConversationMessage, "text" | "context">,
+  options: { readonly reviewReplies: boolean },
+): string => {
+  const text = withMessageSenderNote(
+    message,
+    projectComposerContextForProvider(
+      { text: message.text, records: message.context?.records ?? [] },
+      options,
+    ),
+  );
+  const typed = message.createdBy === "user" ? typedLengthOf(message, text) : undefined;
+  if (typed === undefined) return text;
+  // T3 has read a `/compact` or `/goal` by now, and the provider has to read the same.
+  const from = isProviderCommand(message) ? text.indexOf("/") + 1 : 0;
+  const typedFrom = text.length - typed;
+  return rewriteOwnText(text.slice(0, typedFrom), breakMentions, from) + text.slice(typedFrom);
+};
 
 export const scheduledResponseContext = (response: string): string => {
   const text = response.trim();

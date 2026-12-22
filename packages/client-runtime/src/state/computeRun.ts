@@ -4,16 +4,18 @@ import {
   type ModelSelection,
   type OrchestrationV2Run,
   PROVIDER_DISPLAY_NAMES,
-  type RunId,
+  RunId,
   type ServerProvider,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import { type M, msg, part, plural } from "gt-i18n";
 
+import { stripInlineContextReferences } from "../composerEditor/inlineContextReferences.ts";
 import {
   computeFailureCopy,
   computeLeftOutLabel,
@@ -83,14 +85,16 @@ export interface StartedThread {
 }
 
 /** What the thread itself knows about a run: its message, its model and the threads it started. */
-export function threadRun(
-  projection: Pick<ThreadStructure, "runs" | "messages" | "subagents" | "visibleTurnItems">,
-  runId: RunId,
-): {
+export interface ThreadRun {
   readonly message: string;
   readonly modelSelection: ModelSelection;
   readonly started: readonly StartedThread[];
-} | null {
+}
+
+export function threadRun(
+  projection: Pick<ThreadStructure, "runs" | "messages" | "subagents" | "visibleTurnItems">,
+  runId: RunId,
+): ThreadRun | null {
   const run = projection.runs.find(({ id }) => id === runId);
   if (run === undefined) return null;
   const started = new Map<ThreadId, string | null>();
@@ -170,8 +174,39 @@ export function computeRunReason(attempt: ComputeRunAttempt, resolve: M): string
 }
 
 /** The files it started from are no longer kept, so it can't run again. */
-export const computeRunFilesRemoved = ({ files }: Pick<ComputeRunAttempt, "files">) =>
+const computeRunFilesRemoved = ({ files }: Pick<ComputeRunAttempt, "files">) =>
   files?.kind === "saved" && files.contents === "removed";
+
+/** The sandbox run whose files and skills a new thread starts with, and which files those are. */
+export const DraftFromRun = Schema.Struct({
+  threadId: ThreadId,
+  runId: RunId,
+  files: Schema.Union([
+    Schema.Struct({ savedAtMs: Schema.Number }),
+    Schema.Struct({ commit: Schema.String }),
+  ]),
+});
+export type DraftFromRun = typeof DraftFromRun.Type;
+
+/** What a draft that runs it again starts with, or null once its files are gone. */
+export function computeRunAgain(
+  threadId: ThreadId,
+  { runId, files, policy }: Pick<ComputeRunAttempt, "runId" | "files" | "policy">,
+  { message, modelSelection }: Pick<ThreadRun, "message" | "modelSelection">,
+) {
+  if (files === null || computeRunFilesRemoved({ files })) return null;
+  const fromRun: DraftFromRun = {
+    threadId,
+    runId,
+    files: files.kind === "commit" ? { commit: files.commit } : { savedAtMs: files.savedAtMs },
+  };
+  return {
+    prompt: stripInlineContextReferences(message),
+    modelSelection,
+    runtimeMode: policy.runtimeMode,
+    fromRun,
+  };
+}
 
 /** Where a run that is started again gets its files, as the workspace of the new thread. */
 export const computeRunAgainLabel = (
@@ -389,6 +424,7 @@ export function computeRunRows(
       lines: [runtimeModeName(attempt.policy.runtimeMode, resolve), ...new Set(allowed)],
     },
     { label: resolve(msg("Started")), lines: jobLines(attempt.jobs, resolve), started },
+    { label: resolve(msg("Saved values used")), lines: attempt.savedValues ?? [] },
     {
       label: resolve(msg("Cost")),
       lines:

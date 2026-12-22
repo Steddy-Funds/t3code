@@ -443,3 +443,13 @@ it.live("asks only for a machine and folders it could be given", () =>
     assert.deepEqual(yield* cards, []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.live("goes to a machine by itself only within the user's limit for agents' tasks there", () =>
+  Effect.gen(function* () {
+    const { service } = yield* setup;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    assert.isTrue(yield* service.maySwitch(threadId));
+    yield* settings.updateSettings({ agentTaskMachineMode: "auto" });
+    assert.isFalse(yield* service.maySwitch(threadId));
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);

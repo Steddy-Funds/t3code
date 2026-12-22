@@ -48,13 +48,20 @@ async function readChanges(cwd: string, cache?: LeafCache) {
   const asked = new Set(state.changes.flatMap((c) => (c.exception ? [c.path] : [])));
   const changes = state.changes.filter(({ path }) => listed.has(path) && !asked.has(path));
   const stayed = new Map<string, ComputeLeftOut["files"][number]>();
-  const stays = (path: string, reason: LeftReason, sizeBytes?: number) => {
+  const stays = (path: string, reason: LeftReason, sizeBytes?: number, unreadable?: boolean) => {
     // Git lists a repository as a folder.
     if (listed.has(path) || listed.has(`${path}/`))
-      stayed.set(path, { root: 0, path, reason, ...(sizeBytes && { sizeBytes }) });
+      stayed.set(path, {
+        root: 0,
+        path,
+        reason,
+        ...(sizeBytes && { sizeBytes }),
+        ...(unreadable && { unreadable }),
+      });
   };
   for (const path of state.withheld) stays(path, "name");
-  for (const { path, reason, sizeBytes } of state.leftOut) stays(path, reason, sizeBytes);
+  for (const { path, reason, sizeBytes, unreadable } of state.leftOut)
+    stays(path, reason, sizeBytes, unreadable);
   for (const { path, value, exception } of state.changes)
     if (exception) stays(path, exception, value.kind === "file" ? value.sizeBytes : undefined);
   return { ...state, changes, listed, stayed: [...stayed.values()] };

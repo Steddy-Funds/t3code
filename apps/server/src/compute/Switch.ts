@@ -25,6 +25,7 @@ import {
   openThread,
   operationId,
   publicResult,
+  publicStatus,
   readBinding,
   ref,
   required,
@@ -170,7 +171,7 @@ export function switches(
 
   const maySwitch = Effect.fn("ComputeService.maySwitch")(function* (threadId: ThreadId) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
-    return (yield* policy.machines(authority)).mayAsk;
+    return (yield* policy.machines(authority)).maySwitch;
   }, publicResult);
 
   /**
@@ -223,7 +224,7 @@ export function switches(
         const { switching, takenBack: _, ...rest } = status;
         // One that failed is asked for again, also under its old id.
         const asked = switching?.clientRequestId === clientRequestId && !switching.problem;
-        if ((!to && !switching) || asked) return status;
+        if ((!to && !switching) || asked) return publicStatus(status);
         // A person can only repeat what its agent asked for.
         const first = actor.kind === "thread" || switching?.to === "sandbox";
         if (to) {
@@ -263,7 +264,7 @@ export function switches(
             ? yield* store.bindings.replace(next, row.version)
             : yield* store.bindings.insert(next),
         );
-        return next;
+        return publicStatus(next);
       }),
     );
   }, publicResult);
@@ -350,11 +351,13 @@ export function switches(
     if (isLast && commitsLeft) return "one_way";
     // One that ended before its first save left nothing to come back to.
     const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
+    const left = (yield* store.targets.get(binding.target.targetId))?.value;
     const record = {
       name: yield* policy.thisMachine,
       sinceMs: yield* Clock.currentTimeMillis,
       ...(out?.uncommitted && { uncommitted: out.uncommitted }),
       ...(withheldCount && { withheldCount }),
+      ...(left?.docker && { docker: left.docker }),
       ...(saved && commitsLeft && { commitsLeft: true as const }),
       ...(lost && { lost }),
       ...(reason && { reason }),

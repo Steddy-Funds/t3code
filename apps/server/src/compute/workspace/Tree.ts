@@ -34,6 +34,7 @@ export interface Change {
 export interface LeftFile {
   readonly path: string;
   readonly reason: LeftReason;
+  readonly unreadable?: true;
   readonly sizeBytes?: number;
 }
 
@@ -52,6 +53,7 @@ export interface RootState {
 export interface Leaving {
   /** Whether a new file this large at `path` is left out unread, so one still growing is no matter. */
   readonly large: (path: string) => boolean;
+  readonly unmerged?: boolean | undefined;
 }
 
 interface Leaf {
@@ -117,13 +119,21 @@ export async function headEntries(commit: string, options: GitOptions) {
   return entries;
 }
 
-export async function indexEntries(options: GitOptions) {
+/** With `loose`, files in conflict stay as this side has them. It gets those this side deleted. */
+export async function indexEntries(options: GitOptions, loose?: Set<string>) {
   const entries = new Map<string, Entry>();
   for (const record of await gitRecords(["ls-files", "-z", "--stage", "-t"], options)) {
     const match = /^(\S) (\d{6}) ([0-9a-f]+) (\d)\t([^]+)$/.exec(record);
     if (!match?.[2] || !match[3] || !match[5]) throw unsupportedRoot();
     // An unfinished merge has no single index version to restore.
-    if (match[4] !== "0") throw failure("unsupported_surface", "merge");
+    if (match[4] !== "0") {
+      if (!loose) throw failure("unsupported_surface", "merge");
+      if (match[4] !== "2") {
+        if (!entries.has(match[5])) loose.add(match[5]);
+        continue;
+      }
+      loose.delete(match[5]);
+    }
     entries.set(match[5], { mode: match[2], object: match[3], skipped: match[1] === "S" });
   }
   return entries;
@@ -169,7 +179,10 @@ async function compare(
     ? ((await gitLine(["rev-parse", "--show-object-format"], options)) ?? "sha1")
     : "sha1";
   const head = commit ? await headEntries(commit, options) : new Map<string, Entry>();
-  const index = tracked ? await indexEntries(options) : new Map<string, Entry>();
+  const loose = new Set<string>();
+  const index = tracked
+    ? await indexEntries(options, leaving?.unmerged ? loose : undefined)
+    : new Map<string, Entry>();
   const changes: Change[] = [];
   const left = new Map<string, LeftFile>();
   const add = (
@@ -221,8 +234,27 @@ async function compare(
     }
   });
 
-  const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
-  const paths = [...index.keys(), ...others];
+  const unreadable = (path: string) => {
+    if (namePolicy(path) === "withheld") return;
+    if (!leaving) throw failure("denied", "roots");
+    if (!validPath(path)) throw unsupportedRoot();
+    left.set(path, { path, reason: "link", unreadable: true });
+  };
+  // Git passes over a folder it can't open, and names it only in a warning.
+  const closed: string[] = [];
+  let ignoresUnread = false;
+  const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], {
+    ...options,
+    onWarning: (line) => {
+      const [, folder] = /^warning: could not open directory '(.+)\/': /.exec(line) ?? [];
+      if (folder) closed.push(folder);
+      ignoresUnread ||= line.startsWith("warning: unable to access '");
+    },
+  });
+  // Without its ignore files Git lists what the project keeps out, such as local data.
+  if (ignoresUnread) throw failure("denied", "roots");
+  for (const folder of closed) unreadable(folder);
+  const paths = [...index.keys(), ...loose, ...others];
   const withheld = withheldPaths([...head.keys(), ...paths]);
   const requests = paths.flatMap((path) => {
     if (namePolicy(path.replace(/\/$/, "")) === "withheld") return [];
@@ -245,6 +277,7 @@ async function compare(
         throw submodule();
       return;
     }
+    if (found.kind === "denied") return unreadable(path);
     if (found.kind === "large") {
       if (!validPath(path)) throw unsupportedRoot();
       const { size: sizeBytes, hardLinked } = found;
@@ -306,7 +339,7 @@ export async function saveChanges(
 ) {
   const objects = new Map<string, ComputeDigest>();
   const options: GitOptions = { cwd: root, user };
-  const index = tracked ? await indexEntries(options) : null;
+  const index = tracked ? await indexEntries(options, new Set()) : null;
   const wanted: Array<{ path: string; digest: ComputeDigest }> = [];
   for (const { path, layer, value } of changes) {
     if (value.kind !== "file" || (await blobs.size(value.digest)) !== null) continue;
@@ -319,6 +352,7 @@ export async function saveChanges(
     objects.set(entry.object, value.digest);
   }
   await readFiles(root, user, wanted, async ({ digest: expected }, found, content) => {
+    if (found.kind === "denied") throw failure("denied", "roots");
     if (found.kind !== "file") throw failure("busy", "workspace");
     await blobs.create(
       (temporary) => NodeFSP.writeFile(temporary, content, { mode: 0o600 }),

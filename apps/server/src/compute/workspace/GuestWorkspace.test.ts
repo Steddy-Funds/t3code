@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -247,6 +248,58 @@ describe("GuestWorkspace", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("names what only another user can read, and doesn't take it for deleted", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      repository(root);
+      write(root, "seeds/sub/start.sql", "start\n");
+      git(root, "add", "seeds");
+      git(root, "commit", "-q", "-m", "seeds");
+      write(root, ".gitignore", "cache/\n");
+      write(root, "note.md", "note\n");
+      write(root, "owned.log", "log\n");
+      const closed = ["seeds", "services/db data", "cache/db"].map((path) =>
+        NodePath.join(root, path),
+      );
+      for (const folder of closed) write(folder, "base/1", "row\n");
+      const modes = (folders: number, file: number) => {
+        for (const folder of closed) NodeFS.chmodSync(folder, folders);
+        NodeFS.chmodSync(NodePath.join(root, "owned.log"), file);
+      };
+      modes(0o000, 0o000);
+      yield* Effect.addFinalizer(() => Effect.sync(() => modes(0o755, 0o644)));
+      const guest = worker(NodePath.join(dir, "state"), [root]);
+      const { send } = guest;
+      const saved = yield* send({ kind: "capture", revision: 2, leaveOut: "unsavable" });
+      const { entries, leftOut } = readManifest(yield* fetchBlob(guest, captured(saved)));
+      assert.deepStrictEqual(
+        leftOut?.files.map(({ path, reason, unreadable }) => [path, reason, unreadable]),
+        ["owned.log", "seeds", "seeds/sub/start.sql", "services/db data"].map((path) => [
+          path,
+          "link",
+          true as const,
+        ]),
+      );
+      const paths = entries.map(({ path }) => path);
+      assert.includeMembers(paths, [".gitignore", "note.md"]);
+      assert.deepStrictEqual(
+        paths.filter((path) => /^(seeds|services|cache|owned)/.test(path)),
+        [],
+      );
+      const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
+      assert.strictEqual(error.code, "denied");
+      // Without it Git would list the cache as new files.
+      const ignores = NodePath.join(root, ".gitignore");
+      NodeFS.chmodSync(ignores, 0o000);
+      const blind = yield* Effect.flip(
+        send({ kind: "capture", revision: 4, leaveOut: "unsavable" }),
+      );
+      NodeFS.chmodSync(ignores, 0o644);
+      assert.strictEqual(blind.code, "denied");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("saves everything beside what has to stay behind", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
@@ -331,15 +384,32 @@ describe("GuestWorkspace", () => {
       // What stops the whole save has a name.
       git(root, "checkout", "-q", "other");
       write(root, "note.md", "theirs\n");
-      git(root, "add", "note.md");
-      git(root, "commit", "-q", "-m", "theirs", "note.md");
+      write(root, "same.txt", "theirs\n");
+      git(root, "add", "note.md", "same.txt");
+      git(root, "commit", "-q", "-m", "theirs", "note.md", "same.txt");
       git(root, "checkout", "-q", "-");
       write(root, "note.md", "ours\n");
       git(root, "add", "note.md");
-      git(root, "commit", "-q", "-m", "ours", "note.md");
+      git(root, "rm", "-q", "same.txt");
+      git(root, "commit", "-q", "-m", "ours", "note.md", "same.txt");
       assert.throws(() => git(root, "merge", "other"));
       const merging = send({ kind: "capture", revision: 5, leaveOut: "unapproved", approved });
       assert.strictEqual((yield* Effect.flip(merging)).reason, "merge");
+      // As it is, a file in conflict is only a changed one, also one that this side deleted.
+      const unfinished = yield* save(5, { leaveOut: "unapproved", approved, unmerged: true });
+      assert.deepStrictEqual(
+        unfinished.entries.flatMap(({ path, layer, value }) =>
+          path === "note.md" || path === "same.txt"
+            ? [[path, layer, value.kind === "file" && value.digest]]
+            : [],
+        ),
+        ["note.md", "same.txt"].map((path) => [
+          path,
+          "worktree",
+          digest(NodeFS.readFileSync(NodePath.join(root, path))),
+        ]),
+      );
+      assert.include(text(root, "note.md"), "<<<<<<<");
     }).pipe(Effect.scoped),
   );
 
@@ -406,6 +476,17 @@ describe("GuestWorkspace", () => {
       const options = { cwd: "/", timeoutMs: 200 };
       const run = () => runTo("sh", ["-c", "kill -STOP $$"], options, output);
       assert.strictEqual((yield* Effect.flip(attempt(run))).code, "unavailable");
+
+      // So is one that nobody waits for any more.
+      const left = new NodeStream.PassThrough();
+      const long = ["-c", "echo started; exec sleep 60"];
+      const reading = yield* attempt((signal) =>
+        runTo("sh", long, { cwd: "/", signal }, left),
+      ).pipe(Effect.forkChild);
+      yield* Effect.promise(() => new Promise((resolve) => left.once("readable", resolve)));
+      const closed = new Promise((resolve) => left.resume().once("close", resolve));
+      yield* Fiber.interrupt(reading);
+      yield* Effect.promise(() => closed);
     }),
   );
 

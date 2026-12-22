@@ -9,7 +9,7 @@ import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openNewChatWithDraft } from "../../navigation/rootNavigation.ts";
 import { clearDraftAttachments } from "../../state/composerAttachments.ts";
 import { clearComposerDraft, forgetNewChatTarget } from "../../state/composerDrafts.ts";
-import { newChatDraftAtom, type PendingTask } from "../../state/newChat.ts";
+import { newChatDraftAtom, type PendingTask, reopenRunAgain } from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { clearReviewComments } from "../../state/reviewComments.ts";
 import { holdQueuedChat, removeQueuedChat, retryQueuedChat } from "../../state/threadOutbox.ts";
@@ -69,6 +69,20 @@ async function confirmDelete(task: PendingTask): Promise<boolean> {
   }
 }
 
+/** A run whose files are gone is refused each time, so its message goes back to a draft. */
+async function editRunAgain(task: Exclude<PendingTask, { readonly draft: unknown }>) {
+  try {
+    if (await reopenRunAgain(task)) openNewChatWithDraft();
+  } catch (error) {
+    alert(
+      mNow(msg("Could not restore draft")),
+      error instanceof Error
+        ? (errorDisplayMessage(error, mNow) ?? error.message)
+        : mNow(msg("An error occurred.")),
+    );
+  }
+}
+
 async function openTask(task: PendingTask, environmentLabel: string | null) {
   if ("draft" in task) {
     appAtomRegistry.set(newChatDraftAtom, task.draft);
@@ -76,16 +90,17 @@ async function openTask(task: PendingTask, environmentLabel: string | null) {
     return;
   }
   if (task.failure !== undefined) {
+    const again = task.fromRun !== undefined;
     const index = await showAlert(mNow(msg("Could not start thread")), task.failure, [
       { title: mNow(msg("Cancel")), style: "cancel" },
       {
         title: mNow(msg({ context: "verb, deletes a pending task" })`Delete`),
         style: "destructive",
       },
-      { title: mNow(msg("Retry")) },
+      { title: again ? mNow(msg("Edit task")) : mNow(msg("Retry")) },
     ]);
     if (index === 1) await confirmDelete(task);
-    if (index === 2) await retryQueuedChat(task.messageId);
+    if (index === 2) await (again ? editRunAgain(task) : retryQueuedChat(task.messageId));
     return;
   }
   const index = await showAlert(
@@ -137,7 +152,7 @@ function UnsentDivider(props: { readonly sidebarPane: boolean }) {
 
 /**
  * apps/mobile's ThreadListPendingRow: a new thread still in the outbox, which sends when its
- * environment reconnects, or one the server refused, which waits for Retry or Delete.
+ * environment reconnects, or one the server refused, which waits for Retry, Edit or Delete.
  */
 export function PendingTaskRow(props: {
   readonly task: PendingTask;
@@ -163,11 +178,13 @@ export function PendingTaskRow(props: {
   );
   const isDraft = "draft" in task;
   const failed = !isDraft && task.failure !== undefined;
+  const again = failed && task.fromRun !== undefined;
   const deleteLabel = isDraft
     ? m(msg({ context: "verb, thread action" })`Discard`)
     : m(msg({ context: "verb, thread action" })`Delete`);
   const menu: MenuEntry[] = [
     ...(failed ? [{ id: "retry", title: m(msg("Retry")), systemImage: "arrow.clockwise" }] : []),
+    ...(again ? [{ id: "edit", title: m(msg("Edit task")), systemImage: "pencil" }] : []),
     {
       id: "delete",
       title: deleteLabel,
@@ -175,10 +192,11 @@ export function PendingTaskRow(props: {
       destructive: true,
     },
   ];
-  const handleAction = (id: string): Promise<boolean> =>
-    id === "retry" && failed
-      ? retryQueuedChat(task.messageId).then(() => true)
-      : confirmDelete(task);
+  const handleAction = (id: string): Promise<boolean> => {
+    if (id === "retry" && failed) return retryQueuedChat(task.messageId).then(() => true);
+    if (id === "edit" && again) return editRunAgain(task).then(() => true);
+    return confirmDelete(task);
+  };
 
   const titleInset = project === null ? 0 : PROJECT_ICON_SIZE + 8;
   const row = (

@@ -7,6 +7,10 @@ import type {
   ComputeBudget,
   ComputeCaptureInput,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeChangesRequest,
+  ComputeCommitChanges,
+  ComputeCommitChangesInput,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
@@ -16,6 +20,9 @@ import type {
   ComputeEligibility,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
+  ComputeFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -32,8 +39,12 @@ import type {
   ComputeMachineRequest,
   ComputeOnMachine,
   ComputeOffloadInput,
+  ComputeOrderProvidersInput,
   ComputePlaceInput,
+  ComputeProviderCheck,
+  ComputeProviders,
   ComputeReleaseInput,
+  ComputeRemoveProviderInput,
   ComputeMoveInput,
   ComputeReplaceInput,
   ComputeReturnInput,
@@ -43,6 +54,8 @@ import type {
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
+  ComputeSaveProviderInput,
+  ComputeSetUpProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -55,10 +68,13 @@ import type {
   ComputeSwitchInput,
   ComputeSwitchProblem,
   ComputeTerminalInput,
+  ComputeTestProviderInput,
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
   PreviewService,
+  EnvironmentId,
+  SandboxSize,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -72,12 +88,20 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeOffloadWork,
   ComputeReturnPlaces,
+  ComputeRunRequest,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
+import type {
+  ComputeRunFileInput,
+  ComputeRunOpened,
+  ComputeRunOpenInput,
+  ComputeRunsInput,
+  ComputeRunSource,
+} from "./Runs.ts";
 import type { SwitchOptions } from "./Switch.ts";
-import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
@@ -97,6 +121,8 @@ export class ComputeService extends Context.Service<
     /** What the thread may do now, for this server's own checks. */
     readonly authority: Call<ComputeThreadInput, ComputeAuthority>;
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
+    /** Names of the saved values that the thread's commands may get. */
+    readonly savedValues: Call<ComputeThreadInput, ReadonlyArray<string>>;
     /** Those the thread may use now, and those it may ask the user for. */
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
@@ -148,6 +174,17 @@ export class ComputeService extends Context.Service<
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
     readonly setBudget: Call<ComputeSetBudgetInput, ComputeBudget>;
     readonly configureAdapter: Call<ComputeConfigureAdapterInput, ComputeAdapter>;
+    /** Money and accounts only for administrators. */
+    readonly subscribeProviders: (
+      actor: ComputeActor,
+    ) => Stream.Stream<ComputeProviders, ComputeFailure>;
+    readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
+    readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    /** Goes on by itself. `subscribeProviders` says how far it is and what it needs. */
+    readonly setUpProvider: Call<ComputeSetUpProviderInput, ComputeProviders>;
+    readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
+    readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
+    readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,
@@ -204,6 +241,13 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
+    readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
+    /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
+    readonly files: Call<ComputeFilesInput, ComputeFiles>;
+    readonly file: Call<ComputeFilesInput, ComputeFile>;
+    readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
+    readonly commitChanges: Call<ComputeCommitChangesInput, ComputeCommitChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
@@ -262,8 +306,13 @@ export class ComputeService extends Context.Service<
       threadId: ThreadId,
       turn: { readonly startedAtMs: number; readonly endedAtMs: number },
     ) => Effect.Effect<void, ComputeFailure>;
+    /** What this machine is called. */
+    readonly thisMachine: Effect.Effect<string>;
     /** Where new threads start. Null where no sandbox can be made without asking. */
-    readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** With the prices of a sandbox of that size. */
+    readonly startPlace: (
+      size?: SandboxSize,
+    ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**
      * Why a sandbox for the thread could not start now, before one is paid for. `not_allowed` where
      * T3 may not make one without asking.
@@ -291,8 +340,12 @@ export class ComputeService extends Context.Service<
     readonly run: Call<ComputeRunInput, ComputeRun>;
     /** The newest first, with those of the threads that do a task for this one. */
     readonly runs: Call<ComputeRunsInput, ReadonlyArray<ComputeRunRecord>>;
-    /** Fails with `not_found` once its files are no longer kept. */
+    /** What a run was asked, and with which model. */
+    readonly runRequest: Call<ComputeRunInput, ComputeRunRequest>;
+    /** Fails with `not_found` once neither its files nor their commit are known. */
     readonly runSource: (input: ComputeRunInput) => Effect.Effect<ComputeRunSource, ComputeFailure>;
+    /** Puts a run's log or instructions where the agent that asks can read it. */
+    readonly openRunFile: Call<ComputeRunOpenInput, ComputeRunOpened>;
     /** A run's log or instructions, on this machine. */
     readonly runFile: Call<
       ComputeRunFileInput,

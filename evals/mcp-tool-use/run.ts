@@ -73,7 +73,12 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
-import { refusal, STAYS_HERE, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import {
+  linkRefusal,
+  refusal,
+  STAYS_HERE,
+  stoppedRefusal,
+} from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import {
   computeTools,
@@ -100,7 +105,10 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import {
+  launchStartedFrom,
+  ProjectToolkit,
+} from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import { ServedSitesToolkit } from "../../apps/server/src/mcp/toolkits/servedSites/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -682,8 +690,8 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
- * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
+ * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
+ * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
  * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
@@ -711,6 +719,10 @@ const sandboxWords = (
     return {
       mock: { switched: false, problem: `${cannotStart(blocked).message} ${STAYS_HERE}` },
     };
+  if (typeof mock.$startedFrom === "string") {
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    return { mock, failed: `${why} Nothing was started.` };
+  }
   if (isRecord(mock.$computeFailure)) {
     const failure = decodeComputeFailure({
       _tag: "ComputeFailure",
@@ -1786,8 +1798,26 @@ export const t3Default = (
     };
   };
   switch (name) {
-    case "t3_thread_launch":
-      return newThread(input, input.message);
+    case "t3_thread_launch": {
+      const strategy = isRecord(input.workspaceStrategy) ? input.workspaceStrategy : {};
+      const startedFrom = decodeLaunchStrategy(
+        strategy.fromRun === undefined ? strategy : { type: "root", fromRun: strategy.fromRun },
+      ).pipe(
+        Option.map((started) =>
+          launchStartedFrom(started, input.place === "sandbox" ? "sandbox" : "machine"),
+        ),
+        Option.getOrUndefined,
+      );
+      return {
+        // Without a message of its own, a thread from a run starts with that run's.
+        ...newThread(
+          input,
+          input.message ??
+            (strategy.fromRun === undefined ? undefined : "The message of that run."),
+        ),
+        ...(startedFrom !== undefined && { startedFrom }),
+      };
+    }
     case "create_threads":
       return {
         threads: (Array.isArray(input.threads) ? input.threads : []).map((request) => {
@@ -2235,6 +2265,9 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
+const decodeLaunchStrategy = Schema.decodeUnknownOption(
+  Contracts.OrchestrationV2ThreadLaunchWorkspaceStrategy,
+);
 const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
 const isRelationshipToParent = Schema.is(
   Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
@@ -2592,13 +2625,23 @@ const computeCommand = (name: string, input: unknown): string | undefined => {
     case "compute_exec":
     case "compute_test":
     case "compute_service":
-      return valueText(input.command);
+      // The simulator sees only the command, so a saved value shows there as T3 sets it.
+      return [
+        ...(Array.isArray(input.savedValues)
+          ? input.savedValues.map((saved) => `export ${valueText(saved)}='***'`)
+          : []),
+        valueText(input.command),
+      ].join("; ");
     case "compute_git":
       return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
         .map(quoted)
         .join(" ");
-    case "compute_read":
-      return `cat ${path}`;
+    case "compute_read": {
+      const from = typeof input.offset === "number" ? input.offset : 0;
+      const length = typeof input.length === "number" ? input.length : undefined;
+      if (from === 0) return length === undefined ? `cat ${path}` : `head -c ${length} ${path}`;
+      return `tail -c +${from + 1} ${path}${length === undefined ? "" : ` | head -c ${length}`}`;
+    }
     case "compute_list":
       return `ls -Ap ${path}`;
     case "compute_search":
@@ -2661,6 +2704,7 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_merge",
   "ci_rerun",
   "bring_child_work",
+  "bring_offload_work",
 ]);
 
 const recordRepositoryChange = (
@@ -3025,10 +3069,11 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     return toolResult(call.id, computeResult(sample, name, output));
   }
   if (base.sandbox && name === "get_compute_binding") {
-    const { binding, grants, machines } = base.sandbox.context;
+    const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
     return toolResult(call.id, {
       status: { threadId: binding.threadId, revision: binding.revision, binding },
       authorized: grants.map(({ scope }) => scope),
+      savedValues,
       machines,
     });
   }

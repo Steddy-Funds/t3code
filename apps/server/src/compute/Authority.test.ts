@@ -559,6 +559,42 @@ it.effect("lets any top-level thread of this server hold a machine, and no other
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps the right to deploy to a thread that may edit, and from what it hands out", () =>
+  Effect.gen(function* () {
+    const { access, create, resolve, store } = yield* family;
+    const deploys = Effect.fnUntraced(function* (
+      name: string,
+      mode: Partial<OrchestrationV2AppThread>,
+    ) {
+      const threadId = ThreadId.make(name);
+      yield* create(threadId, null, true, mode);
+      const deploy: ComputeGrant = {
+        ...grant,
+        threadId,
+        grantId: ComputeGrantId.make(name),
+        scope: { kind: "raw", target, roots, operations: ["read"], deploy: { command: "make" } },
+      };
+      yield* store.grants.insert(deploy);
+      const authority = yield* resolve(threadId);
+      for (const operation of [...commands, { kind: "read" as const, path: "/work/a" }])
+        assert.equal(
+          (yield* authorizeOperation(authority, target, operation).pipe(Effect.flip)).reason,
+          "grant",
+        );
+      return authority.grants.length === 1;
+    });
+    assert.isTrue(yield* deploys("full", {}));
+    assert.isTrue(yield* deploys("auto", { runtimeMode: "auto" }));
+    assert.isFalse(yield* deploys("supervised", { runtimeMode: "approval-required" }));
+    assert.isFalse(yield* deploys("plan", { interactionMode: "plan" }));
+    const task = ThreadId.make("task");
+    yield* create(task, ThreadId.make("auto"), false);
+    assert.deepEqual((yield* resolve(task)).grants, []);
+    // It never needed a machine, so it keeps its other tools.
+    assert.isUndefined(yield* access(task));
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("rejects a new link incarnation, unrelated grants and grant expiry", () =>
   Effect.gen(function* () {
     const { resolve, store } = yield* family;

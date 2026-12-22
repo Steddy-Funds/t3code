@@ -584,8 +584,7 @@ it.live("deploys for the user's own thread while it has full access, and for no 
 
 it.live("deploys in Auto to the one folder and with the one command an administrator allowed", () =>
   Effect.gen(function* () {
-    const { answer, ask, cards, enterSandbox, home, live, service, store, threads, told } =
-      yield* setup;
+    const { answer, ask, cards, enterSandbox, home, live, service, threads, told } = yield* setup;
     const bindingRevision = yield* enterSandbox;
     const folder = NodePath.join(home, "apps", "notes");
     const mode = (runtimeMode: "auto" | "approval-required", time: string) =>
@@ -664,38 +663,6 @@ it.live("deploys in Auto to the one folder and with the one command an administr
     yield* mode("approval-required", "supervised");
     assert.equal(yield* refusal(deploy("supervised")), "denied grant");
     yield* mode("auto", "back");
-
-    const child = ThreadId.make("thread:child");
-    yield* threads.dispatch({
-      type: "thread.create",
-      createdBy: "agent",
-      creationSource: "mcp",
-      commandId: CommandId.make("create child"),
-      threadId: child,
-      projectId: ProjectId.make("project"),
-      title: "Child",
-      modelSelection,
-      runtimeMode: "auto",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-    });
-    yield* store.delegations.insert({
-      threadId: child,
-      parentThreadId: threadId,
-      runtimeMode: "auto",
-      interactionMode: "default",
-      inheritedGrantIds: (yield* live).map(({ grantId }) => grantId),
-      createdAtMs: 1,
-    });
-    const { grants } = yield* service.authority(
-      { kind: "t3", threadId: child },
-      { threadId: child },
-    );
-    assert.deepEqual(
-      grants.filter(({ scope }) => scope.kind === "raw"),
-      [],
-    );
 
     // Another command for the same folder takes the place of the first, and ends with its grant.
     const { grantId } = yield* allow("long", "exec sleep 600 > ../ends");

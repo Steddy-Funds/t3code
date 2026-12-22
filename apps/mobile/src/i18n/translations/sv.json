@@ -1225,6 +1225,7 @@
   "f164c9289b344ca4": ["på ", ["label"]],
   "688481c7d3782a33": "Ny worktree",
   "83a00a8b00f571db": "Aktuell utcheckning",
+  "7320cf4b863ff9f5": ["Arbetsyta: ", ["workspace"]],
   "715bb3406a22f84d": "Varje repo utgår från sin egen standardgren",
   "5f0a36b3db7db055": "Öppna filer",
   "265adff271fa10c4": "Anslut en miljö i Inställningar för att starta en tråd.",
@@ -3954,6 +3955,13 @@
   "2ac326714c36ea39": "Stoppa",
   "fab1b6c87b210073": "Stäng utan att svara",
   "c6fddc4b4b84daae": "Den här anslutningen kan inte skicka svar.",
+  "26ae99e654c28a70": "Den här datorn",
+  "034c7e16b16c6e4f": "Den här agenten",
+  "52a9e566676cab87": ["Kör på ", ["machine"]],
+  "54346cbaeca965aa": "Kopiera",
+  "09a369936c59b5bf": ["Gå tillbaka till ", ["machine"], " på webben eller datorn."],
+  "4613958e305723c0": [["more"], " till"],
+  "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
   "d842d00ea0b81447": "Gren",
   "7a101aceb8045610": [
     [
@@ -3986,7 +3994,6 @@
   "db30c2a1ad04dfa0": "Gästmeddelanden väntar",
   "8d28dd7db37deb81": "Kunde inte skapa en gästlänk.",
   "28c84c847635a0eb": "Skicka den till en person. Länken kan användas en gång och går ut om 24 timmar.",
-  "54346cbaeca965aa": "Kopiera",
   "f44720e2f763e775": "Gästen ser tråden på samma sätt som du, inklusive kommandoutdata och agentens resonemang. Varje meddelande som gästen skickar väntar på att du hanterar det.",
   "4ed77e52e0fef492": "Den här tråden har tagits bort.",
   "1074b03709914a69": "Söker efter en aktiv länk…",
@@ -8100,7 +8107,29 @@
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
-  "b8e1f75281f96cc0": "Stoppad",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad ändring blir kvar"],
+        "other": [["shown"], " ocommittade ändringar blir kvar"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " blir kvar"],
+        "other": [["shown"], " blir kvar"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["och ", ["rest"], " till"],
+  "7b3629da2f6dd16d": "Committa dem för att få med dem.",
+  "12a2866108b77a09": "Avslutad",
   "0fe5d3853d3ecbba": "Förbereder",
   "595d9869a41b4e95": "Redo",
   "929a1ae45397cfb5": "Ansluter",
@@ -8111,8 +8140,13 @@
   "d94d6e2ab602c9ae": "Avslutar",
   "e580e017cff4a0da": "Återansluter till sandlådan",
   "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
-  "3cc49072f87c5799": "Den här sandlådan har stoppats",
+  "123db36a7facd2a8": "Sandlådan har avslutats",
+  "7ed80d7a0352d87d": "Ditt nästa meddelande startar en ny. Inga av dess filer sparades.",
+  "902110bf15a5da4a": "Ditt nästa meddelande startar en ny.",
+  "ed9bacd429a3c87d": "Ditt nästa meddelande startar en ny med de senast sparade filerna.",
+  "6493fb9c132a3d44": ["Ditt nästa meddelande startar en ny med filerna från ", ["time"], "."],
   "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
+  "a60092cb75f09de6": "Dess filer är sparade.",
   "98c4f9f5e2c52a34": "Den senaste ögonblicksbilden har dess filer. Senare ändringar är förlorade.",
   "b9c7280c5641e79a": [
     "Dess filer är sparade fram till ",
@@ -8127,6 +8161,9 @@
     ["time"],
     "."
   ],
+  "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
+  "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
+  "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "dc5e6321a4f44ff9": [
     ["count"],
     " filer med inloggningsuppgifter lämnas kvar: ",
@@ -8171,6 +8208,15 @@
   "bbcb70710a36b731": "Inget pris är angivet för den här typen av sandlåda.",
   "3b8f31674c562c9d": "Utgiftsgränserna täcker inte den tiden.",
   "e20d76dd95c5c7f2": "Det är mer CPU, minne eller disk än budgeten tillåter.",
+  "e097e8fb5337e02d": [
+    "Det finns inte plats för den. Alla sandlådor tillsammans får använda ",
+    ["limit"],
+    ", och ",
+    ["inUse"],
+    " används. Den här behöver ",
+    ["asked"],
+    "."
+  ],
   "094d4e8848e3f625": "Det skulle överskrida utgiftstaket.",
   "a97d8f2a6739ce19": "Inget svar kom, så det kan ha fungerat. Ett nytt försök kontrollerar den första begäran.",
   "1e72c893c8dc7c6f": "Ögonblicksbilden stämmer inte längre med filerna. Ta en ny.",
@@ -8180,6 +8226,84 @@
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
+  "ae2f6df44eb584eb": "Ny sandlåda",
+  "bd992b8d589981a8": "Övervakat",
+  "575aecafdb7dbe30": "Auto",
+  "146383b2e0d8d552": "Endast Codex och Claude",
+  "b819cb41cf8e4dc8": "Kräver en nyare Codex",
+  "d0affc656f713e9d": ["Kräver Codex ", ["version"], " eller senare"],
+  "1b7f8fcbc6e32eaf": "Kräver en API-nyckel eller token för Claude",
+  "bb5974dfb898bb6e": ["Inte i ", ["mode"]],
+  "1c77d7322f52f372": "Inte i planläge",
+  "a1d8d8d6db9babad": "Kräver ett Git-repo",
+  "0270c948591b5cf3": "Kräver en första commit",
+  "6a610553c231bfa0": "Inte med Git-undermoduler",
+  "7d761d9c26b5742e": "Utgiftsgränserna har gått ut",
+  "31f7174f9ad464b3": ["Utgiftsgränserna gick ut ", ["day"]],
+  "133d5146c6edbcc4": "Inte tillgängligt för den här tråden",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "Sandlådeleverantören",
+  "9754a05005797367": "Skapa sandlåda",
+  "16e73dea6ac14140": "Återställ filer",
+  "1c1f6a7782fe141d": "Kopiera projektet",
+  "f39cd41fb306c90f": ["Kopiera ", ["branch"]],
+  "85084a869b90f29c": "Sandlådan är klar",
+  "fd9f22f821fc72e3": ["Ny sandlåda klar · filer från ", ["time"]],
+  "47791ef5f246e6a4": "Skapar en sandlåda",
+  "20da0db983614a70": "Sandlådan avbröts",
+  "b93d541398c19563": "Sandlådan skapades inte",
+  "d341b987aa7f64d2": "Det finns inte plats för en till sandlåda",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " tillåter ",
+    ["disk"],
+    " GB disk för alla sandlådor tillsammans."
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " tillåter ",
+    ["cpu"],
+    " CPU och ",
+    ["memory"],
+    " GB för alla sandlådor tillsammans."
+  ],
+  "1917eb2be237fefe": "Utgiftsgränsen är nådd",
+  "e49d5d5a797e3149": [
+    ["used"],
+    " av ",
+    ["limit"],
+    " är förbrukat eller reserverat till ",
+    ["day"],
+    "."
+  ],
+  "fa579b66cc044a65": ["De gick ut ", ["day"], "."],
+  "54cb42617a374258": [["provider"], " är utloggad"],
+  "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
+  "025a19ff3bac49c1": [["provider"], " körs inte"],
+  "7c9f325323cb5878": ["Starta det på ", ["machine"], "."],
+  "bddb7f75d22eff64": [["provider"], " svarade inte"],
+  "01ae4bc2f6ea0a9e": [["provider"], " behöver en inställning"],
+  "58d3be25954cfaee": ["Kör det här på ", ["machine"], ":"],
+  "0856f970c2ae4f87": "Det gick inte att återställa filerna",
+  "0d1d608237d15c25": "Det gick inte att kopiera projektet",
+  "e000e7d0c7c1b778": ["Det gick inte att kopiera ", ["branch"]],
+  "85131faaedecb059": [["agent"], " kan inte köras i en sandlåda"],
+  "b8fe07e5a1ee79fc": "Det kan bara Codex och Claude.",
+  "075529ec18d5c6d9": "Inloggningen finns i Macens nyckelring, som en sandlåda inte kan använda. Lägg till en API-nyckel eller token i inställningarna.",
+  "d802f935285037a1": ["En administratör för ", ["machine"], " kan ändra detta."],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "one": [["sandboxes"], " sandlåda använder allt."],
+        "other": [["sandboxes"], " sandlådor använder allt."]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "Arbetar",
+  "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
+  "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
   "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "faf9a54c3da0cfa0": "Enhetshubb",
@@ -13796,6 +13920,7 @@
   "432b9348e3be0d06": "Servern kunde inte förbereda triage.",
   "d709f5b9ca38b7d9": "Skickar…",
   "55122b5dbc32e6d1": "Identifieringen av leverantörer misslyckades.",
+  "478c57c99bcac1a1": "Sandlådans förberedelse",
   "346e42415ac6d374": "Tidigare utdata visas inte",
   "fcbb0fb807f28ffe": "Visa leverantörskonto",
   "ee1504893044fff8": "Maximera tråden",

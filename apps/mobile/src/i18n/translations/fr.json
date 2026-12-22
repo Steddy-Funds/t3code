@@ -1246,6 +1246,7 @@
   "f164c9289b344ca4": ["sur ", ["label"]],
   "688481c7d3782a33": "Nouveau worktree",
   "83a00a8b00f571db": "Checkout actuel",
+  "7320cf4b863ff9f5": ["Espace de travail : ", ["workspace"]],
   "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
   "5f0a36b3db7db055": "Ouvrir les fichiers",
   "265adff271fa10c4": "Connectez un environnement dans les Paramètres pour démarrer un fil.",
@@ -4013,6 +4014,13 @@
   "2ac326714c36ea39": "Arrêter",
   "fab1b6c87b210073": "Ignorer sans répondre",
   "c6fddc4b4b84daae": "Cette connexion ne peut pas envoyer de réponses.",
+  "26ae99e654c28a70": "Cette machine",
+  "034c7e16b16c6e4f": "Cet agent",
+  "52a9e566676cab87": ["Exécuter sur ", ["machine"]],
+  "54346cbaeca965aa": "Copier",
+  "09a369936c59b5bf": ["Revenez sur ", ["machine"], " depuis le Web ou l’ordinateur."],
+  "4613958e305723c0": [["more"], " de plus"],
+  "71b92dfc83a9577d": [["title"], " et ", ["others"], " de plus"],
   "d842d00ea0b81447": "Branche",
   "7a101aceb8045610": [
     [
@@ -4045,7 +4053,6 @@
   "db30c2a1ad04dfa0": "Des messages de l'invité sont en attente",
   "8d28dd7db37deb81": "Impossible de créer un lien invité.",
   "28c84c847635a0eb": "Envoyez-le à une personne. Il est à usage unique et expire dans 24 heures.",
-  "54346cbaeca965aa": "Copier",
   "f44720e2f763e775": "L'invité voit le fil comme vous, y compris les sorties des commandes et le raisonnement de l'agent. Chaque message qu'il envoie attend votre intervention.",
   "4ed77e52e0fef492": "Ce fil a été supprimé.",
   "1074b03709914a69": "Recherche d'un lien actif…",
@@ -8232,7 +8239,29 @@
     ["disk"],
     " Go de disque"
   ],
-  "b8e1f75281f96cc0": "Arrêté",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modification non commitée reste ici"],
+        "other": [["shown"], " modifications non commitées restent ici"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " reste ici"],
+        "other": [["shown"], " restent ici"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["et ", ["rest"], " de plus"],
+  "7b3629da2f6dd16d": "Commitez-les pour les emporter.",
+  "12a2866108b77a09": "Terminé",
   "0fe5d3853d3ecbba": "Préparation",
   "595d9869a41b4e95": "Prêt",
   "929a1ae45397cfb5": "Connexion",
@@ -8243,8 +8272,17 @@
   "d94d6e2ab602c9ae": "Finalisation",
   "e580e017cff4a0da": "Reconnexion au bac à sable",
   "6d5c7dd4a5067865": "Un message envoyé maintenant attend un instant la connexion.",
-  "3cc49072f87c5799": "Ce bac à sable s’est arrêté",
+  "123db36a7facd2a8": "Bac à sable terminé",
+  "7ed80d7a0352d87d": "Votre prochain message en démarre un nouveau. Aucun de ses fichiers n’a été enregistré.",
+  "902110bf15a5da4a": "Votre prochain message en démarre un nouveau.",
+  "ed9bacd429a3c87d": "Votre prochain message en démarre un nouveau avec ses derniers fichiers enregistrés.",
+  "6493fb9c132a3d44": [
+    "Votre prochain message en démarre un nouveau avec les fichiers de ",
+    ["time"],
+    "."
+  ],
   "2e323b126e2154e3": "Il n’a aucun instantané, les modifications qui y ont été faites sont donc perdues.",
+  "a60092cb75f09de6": "Ses fichiers sont enregistrés.",
   "98c4f9f5e2c52a34": "Son dernier instantané contient ses fichiers. Les modifications ultérieures sont perdues.",
   "b9c7280c5641e79a": [
     "Ses fichiers sont enregistrés jusqu’au ",
@@ -8259,6 +8297,9 @@
     ["time"],
     "."
   ],
+  "921fc5ec4c3fb92d": ["Arrêté le ", ["time"], ", car personne ne l’utilisait."],
+  "6f47c94508a62c91": ["Arrêté le ", ["time"], ", quand ses fils ont été clos."],
+  "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "dc5e6321a4f44ff9": [
     ["count"],
     " fichiers contenant des identifiants ne sont pas copiés : ",
@@ -8307,6 +8348,15 @@
   "bbcb70710a36b731": "Aucun prix n’est défini pour ce type de bac à sable.",
   "3b8f31674c562c9d": "Les limites de dépenses ne couvrent pas cette période.",
   "e20d76dd95c5c7f2": "C’est plus de CPU, de mémoire ou de disque que ce que permet le budget.",
+  "e097e8fb5337e02d": [
+    "Pas de place pour lui. Tous les bacs à sable réunis peuvent utiliser ",
+    ["limit"],
+    ", et ",
+    ["inUse"],
+    " sont utilisés. Celui-ci demande ",
+    ["asked"],
+    "."
+  ],
   "094d4e8848e3f625": "Cela dépasserait le plafond de dépenses.",
   "a97d8f2a6739ce19": "Aucune réponse n’est arrivée, l’opération a donc peut-être réussi. Réessayer vérifie la première demande.",
   "1e72c893c8dc7c6f": "L’instantané ne correspond plus aux fichiers. Prenez-en un nouveau.",
@@ -8316,6 +8366,84 @@
   "b0e6a3f41db36fc2": "Une autre modification du bac à sable est en cours. Réessayez dans un instant.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
+  "ae2f6df44eb584eb": "Nouveau bac à sable",
+  "bd992b8d589981a8": "Supervisé",
+  "575aecafdb7dbe30": "Auto",
+  "146383b2e0d8d552": "Codex et Claude uniquement",
+  "b819cb41cf8e4dc8": "Nécessite un Codex plus récent",
+  "d0affc656f713e9d": ["Nécessite Codex ", ["version"], " ou ultérieur"],
+  "1b7f8fcbc6e32eaf": "Nécessite une clé API ou un jeton pour Claude",
+  "bb5974dfb898bb6e": ["Pas en mode ", ["mode"]],
+  "1c77d7322f52f372": "Pas en mode Plan",
+  "a1d8d8d6db9babad": "Nécessite un dépôt Git",
+  "0270c948591b5cf3": "Nécessite un premier commit",
+  "6a610553c231bfa0": "Pas avec des sous-modules Git",
+  "7d761d9c26b5742e": "Limites de dépenses expirées",
+  "31f7174f9ad464b3": ["Limites de dépenses expirées le ", ["day"]],
+  "133d5146c6edbcc4": "Indisponible pour ce fil",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " Go"],
+  "82e7611c92ba3176": "Le fournisseur de bacs à sable",
+  "9754a05005797367": "Créer le bac à sable",
+  "16e73dea6ac14140": "Restaurer les fichiers",
+  "1c1f6a7782fe141d": "Copier le projet",
+  "f39cd41fb306c90f": ["Copier ", ["branch"]],
+  "85084a869b90f29c": "Bac à sable prêt",
+  "fd9f22f821fc72e3": ["Nouveau bac à sable prêt · fichiers de ", ["time"]],
+  "47791ef5f246e6a4": "Création d’un bac à sable",
+  "20da0db983614a70": "Bac à sable annulé",
+  "b93d541398c19563": "Le bac à sable n’a pas été créé",
+  "d341b987aa7f64d2": "Pas de place pour un autre bac à sable",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " autorise ",
+    ["disk"],
+    " Go de disque pour tous les bacs à sable réunis."
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " autorise ",
+    ["cpu"],
+    " CPU et ",
+    ["memory"],
+    " Go pour tous les bacs à sable réunis."
+  ],
+  "1917eb2be237fefe": "Limite de dépenses atteinte",
+  "e49d5d5a797e3149": [
+    ["used"],
+    " sur ",
+    ["limit"],
+    " sont dépensés ou réservés jusqu’au ",
+    ["day"],
+    "."
+  ],
+  "fa579b66cc044a65": ["Elles ont expiré le ", ["day"], "."],
+  "54cb42617a374258": [["provider"], " est déconnecté"],
+  "ccf58550e32a948e": ["Connectez-vous à ", ["provider"], " sur ", ["machine"], "."],
+  "025a19ff3bac49c1": [["provider"], " n’est pas en cours d’exécution"],
+  "7c9f325323cb5878": ["Démarrez-le sur ", ["machine"], "."],
+  "bddb7f75d22eff64": [["provider"], " n’a pas répondu"],
+  "01ae4bc2f6ea0a9e": [["provider"], " a besoin d’un réglage"],
+  "58d3be25954cfaee": ["Exécutez ceci sur ", ["machine"], " :"],
+  "0856f970c2ae4f87": "Impossible de restaurer les fichiers",
+  "0d1d608237d15c25": "Impossible de copier le projet",
+  "e000e7d0c7c1b778": ["Impossible de copier ", ["branch"]],
+  "85131faaedecb059": [["agent"], " ne peut pas s’exécuter dans un bac à sable"],
+  "b8fe07e5a1ee79fc": "Seuls Codex et Claude le peuvent.",
+  "075529ec18d5c6d9": "Sa connexion se trouve dans le Trousseau du Mac, qu’un bac à sable ne peut pas utiliser. Ajoutez une clé API ou un jeton dans les réglages.",
+  "d802f935285037a1": ["Un administrateur de ", ["machine"], " peut modifier cela."],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "one": [["sandboxes"], " bac à sable utilise tout."],
+        "other": [["sandboxes"], " bacs à sable utilisent tout."]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "En cours",
+  "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
+  "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
   "faf9a54c3da0cfa0": "Hub d’appareils",
@@ -13990,6 +14118,7 @@
   "432b9348e3be0d06": "Le serveur n’a pas pu préparer le tri.",
   "d709f5b9ca38b7d9": "Envoi…",
   "55122b5dbc32e6d1": "La découverte des fournisseurs a échoué.",
+  "478c57c99bcac1a1": "Préparation du bac à sable",
   "346e42415ac6d374": "Sortie antérieure non affichée",
   "fcbb0fb807f28ffe": "Afficher le compte du fournisseur",
   "ee1504893044fff8": "Agrandir le fil",

@@ -3420,7 +3420,29 @@
     ["disk"],
     " GB de disco"
   ],
-  "b8e1f75281f96cc0": "Parado",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " alteração sem commit fica para trás"],
+        "other": [["shown"], " alterações sem commit ficam para trás"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fica para trás"],
+        "other": [["shown"], " ficam para trás"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["e mais ", ["rest"]],
+  "7b3629da2f6dd16d": "Faça commit para levá-las junto.",
+  "12a2866108b77a09": "Encerrado",
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Pronto",
   "929a1ae45397cfb5": "Conectando",
@@ -3431,8 +3453,13 @@
   "d94d6e2ab602c9ae": "Finalizando",
   "e580e017cff4a0da": "Reconectando ao sandbox",
   "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
-  "3cc49072f87c5799": "Este sandbox parou",
+  "123db36a7facd2a8": "O sandbox foi encerrado",
+  "7ed80d7a0352d87d": "Sua próxima mensagem inicia um novo. Nenhum dos arquivos dele foi salvo.",
+  "902110bf15a5da4a": "Sua próxima mensagem inicia um novo.",
+  "ed9bacd429a3c87d": "Sua próxima mensagem inicia um novo com os últimos arquivos salvos.",
+  "6493fb9c132a3d44": ["Sua próxima mensagem inicia um novo com os arquivos de ", ["time"], "."],
   "2e323b126e2154e3": "Ele não tem snapshot, então as alterações feitas nele foram perdidas.",
+  "a60092cb75f09de6": "Os arquivos dele estão salvos.",
   "98c4f9f5e2c52a34": "O último snapshot tem os arquivos dele. As alterações posteriores foram perdidas.",
   "b9c7280c5641e79a": [
     "Os arquivos dele estão salvos até ",
@@ -3447,6 +3474,9 @@
     ["time"],
     "."
   ],
+  "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
+  "6f47c94508a62c91": ["Parado em ", ["time"], ", quando as threads dele foram concluídas."],
+  "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "dc5e6321a4f44ff9": [
     ["count"],
     " arquivos com credenciais não são copiados: ",
@@ -3490,6 +3520,15 @@
   "bbcb70710a36b731": "Nenhum preço foi definido para este tipo de sandbox.",
   "3b8f31674c562c9d": "Os limites de gastos não cobrem esse período.",
   "e20d76dd95c5c7f2": "Isso é mais CPU, memória ou disco do que o orçamento permite.",
+  "e097e8fb5337e02d": [
+    "Não há espaço para ele. Todos os sandboxes juntos podem usar ",
+    ["limit"],
+    ", e ",
+    ["inUse"],
+    " estão em uso. Este precisa de ",
+    ["asked"],
+    "."
+  ],
   "094d4e8848e3f625": "Isso ultrapassaria o limite de gastos.",
   "a97d8f2a6739ce19": "Nenhuma resposta chegou, então pode ter funcionado. Tentar novamente verifica a primeira solicitação.",
   "1e72c893c8dc7c6f": "O snapshot não corresponde mais aos arquivos. Crie um novo.",
@@ -3500,6 +3539,86 @@
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
   "4a2528bddfc4b083": "A solicitação falhou.",
+  "ae2f6df44eb584eb": "Novo sandbox",
+  "bd992b8d589981a8": "Supervisionado",
+  "1d90e83ff6260ec8": "Aceitar edições automaticamente",
+  "575aecafdb7dbe30": "Auto",
+  "782f53e41d8cb118": "Acesso total",
+  "146383b2e0d8d552": "Somente Codex e Claude",
+  "b819cb41cf8e4dc8": "Requer um Codex mais recente",
+  "d0affc656f713e9d": ["Requer Codex ", ["version"], " ou posterior"],
+  "1b7f8fcbc6e32eaf": "Requer uma chave de API ou um token para o Claude",
+  "bb5974dfb898bb6e": ["Não em ", ["mode"]],
+  "1c77d7322f52f372": "Não no modo Plano",
+  "a1d8d8d6db9babad": "Requer um repositório Git",
+  "0270c948591b5cf3": "Requer um primeiro commit",
+  "6a610553c231bfa0": "Não com submódulos do Git",
+  "7d761d9c26b5742e": "Os limites de gastos terminaram",
+  "31f7174f9ad464b3": ["Os limites de gastos terminaram em ", ["day"]],
+  "133d5146c6edbcc4": "Não disponível para esta thread",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "O provedor de sandboxes",
+  "9754a05005797367": "Criar sandbox",
+  "16e73dea6ac14140": "Restaurar arquivos",
+  "1c1f6a7782fe141d": "Copiar o projeto",
+  "f39cd41fb306c90f": ["Copiar ", ["branch"]],
+  "85084a869b90f29c": "Sandbox pronto",
+  "fd9f22f821fc72e3": ["Novo sandbox pronto · arquivos de ", ["time"]],
+  "47791ef5f246e6a4": "Criando um sandbox",
+  "20da0db983614a70": "Sandbox cancelado",
+  "b93d541398c19563": "O sandbox não foi criado",
+  "d341b987aa7f64d2": "Não há espaço para outro sandbox",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " permite ",
+    ["disk"],
+    " GB de disco para todos os sandboxes juntos."
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " permite ",
+    ["cpu"],
+    " CPU e ",
+    ["memory"],
+    " GB para todos os sandboxes juntos."
+  ],
+  "1917eb2be237fefe": "Limite de gastos atingido",
+  "e49d5d5a797e3149": [
+    ["used"],
+    " de ",
+    ["limit"],
+    " já foram gastos ou reservados até ",
+    ["day"],
+    "."
+  ],
+  "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
+  "54cb42617a374258": [["provider"], " está desconectado"],
+  "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
+  "025a19ff3bac49c1": [["provider"], " não está em execução"],
+  "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
+  "bddb7f75d22eff64": [["provider"], " não respondeu"],
+  "01ae4bc2f6ea0a9e": [["provider"], " precisa de uma configuração"],
+  "58d3be25954cfaee": ["Execute isto em ", ["machine"], ":"],
+  "0856f970c2ae4f87": "Não foi possível restaurar os arquivos",
+  "0d1d608237d15c25": "Não foi possível copiar o projeto",
+  "e000e7d0c7c1b778": ["Não foi possível copiar ", ["branch"]],
+  "85131faaedecb059": [["agent"], " não pode ser executado em um sandbox"],
+  "b8fe07e5a1ee79fc": "Somente o Codex e o Claude podem.",
+  "075529ec18d5c6d9": "O login está nas Chaves do Mac, que um sandbox não pode usar. Adicione uma chave de API ou um token nas Configurações.",
+  "d802f935285037a1": ["Um administrador de ", ["machine"], " pode mudar isso."],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "one": [["sandboxes"], " sandbox usa tudo."],
+        "other": [["sandboxes"], " sandboxes usam tudo."]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "Trabalhando",
+  "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
+  "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
   "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
   "2cab5cc58b8bf952": "As versões das ferramentas de dispositivo não foram verificadas.",
   "faf9a54c3da0cfa0": "Hub de dispositivos",
@@ -12222,13 +12341,9 @@
   "3891abbe6d922b98": "Desvincular da thread",
   "7e82ef7092c343b4": "(convidado)",
   "c1a07f59c7c5db2e": "Tente novamente ou remova os uploads com falha antes de salvar.",
-  "bd992b8d589981a8": "Supervisionado",
   "112aa42155af0019": "Pergunta antes de comandos e alterações de arquivos.",
-  "1d90e83ff6260ec8": "Aceitar edições automaticamente",
   "3f046b9e4db36b46": "Aprova edições automaticamente e pergunta antes de outras ações.",
-  "575aecafdb7dbe30": "Auto",
   "9fcf43f2644e7fe9": "Os provedores compatíveis aprovam ações rotineiras; os outros continuam perguntando.",
-  "782f53e41d8cb118": "Acesso total",
   "6420d1b544e25bc0": "Permite comandos e edições sem perguntar.",
   "f3e628efe079a3fc": [["organization"], " limita as threads a ", ["mode"], "."],
   "cbe29abb29b7b6e7": "Ambiente e worktree",
@@ -13149,7 +13264,6 @@
   "83415d81aad5dbb9": "Criando…",
   "537f89799a952b5b": ["Criar por ", ["price"]],
   "26aee86fba60817a": "Tipo de sandbox",
-  "352f2002f77d311f": ["O orçamento permite até ", ["resources"], "."],
   "db26d851da457c37": "Nenhum outro thread pode usá-lo até o tempo acabar ou você liberá-lo.",
   "19a8bf573bd1cafd": "Ele roda até o tempo acabar. Este thread não passa para ele sozinho.",
   "42cfc26a1749a339": "Primeiro defina um preço para um tipo de sandbox em Configurações, Conexões.",
@@ -13164,8 +13278,20 @@
   "6079e7bfac8709b7": "Começar com os arquivos que já estão no sandbox",
   "8fedcc748d6b02a4": "As alterações sem commit não são incluídas.",
   "1272acf24550e47a": "Os arquivos que este thread deixou no sandbox vão para uma pasta ao lado dos novos.",
+  "478c57c99bcac1a1": "Preparação do sandbox",
+  "52a9e566676cab87": ["Executar em ", ["machine"]],
+  "034c7e16b16c6e4f": "Este agente",
+  "8664629518d1d573": "Alterar limites",
+  "4613958e305723c0": ["mais ", ["more"]],
+  "71b92dfc83a9577d": [["title"], " e mais ", ["others"]],
+  "74e10e966c378336": "Sandbox",
+  "ceb835e7cecd2eab": "Provedor",
+  "519ec66932ac6e85": "Commit",
+  "b3adaef0181ba1e9": "Gerenciar sandboxes",
   "da9fc3b3f4c44b57": ["Roda em um sandbox: ", ["provider"], " em ", ["host"]],
-  "1ab8d563622ed34e": "Esta é a cópia da máquina principal. As alterações do thread estão no sandbox dele.",
+  "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
+  "b640ef8bf9d50222": "Escolher um sandbox…",
+  "a2f9a0558c324178": "Os arquivos desta thread estão no sandbox dela. Estes são os da máquina principal.",
   "5e21f3a8755f865d": "Gerenciar",
   "bca1d5056c6db56d": [["resources"], " livres"],
   "c64ef5b624fb8d22": "Até parar",
@@ -20238,11 +20364,32 @@
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Requer acesso de administrador",
   "b02f9542743cf457": [["provider"], " em ", ["machine"]],
+  "78393691b472db8e": ["Em uso agora: ", ["resources"], "."],
+  "e3444d767a4de36f": [
+    [
+      "room",
+      "plural",
+      {
+        "one": [
+          "Há espaço para mais ",
+          ["room"],
+          " de 2 CPU e 4 GB, o tamanho que uma nova thread recebe."
+        ],
+        "other": [
+          "Há espaço para mais ",
+          ["room"],
+          " de 2 CPU e 4 GB, o tamanho que uma nova thread recebe."
+        ]
+      }
+    ]
+  ],
   "a774aa2c6c2279af": "Preço por hora em dólares",
   "750281e013db36cf": ["Remover o preço de ", ["product"]],
   "b9de7d14f4f74836": ["Preço de ", ["sandbox"]],
   "5254691684294cc0": "Os limites de gastos expiraram. Salve primeiro uma data posterior.",
   "71934d243cc4a326": "Salve primeiro um preço.",
+  "7905ca568b9f699d": "Cada thread que você inicia recebe o seu, e você pode escolher outro workspace para ela.",
+  "2604cda6c76d03e0": "Primeiro ative um provedor acima.",
   "b25fcb75ef8734b7": [
     "Você precisa de acesso de administrador para alterar isto. Use o app para desktop em ",
     {
@@ -20260,11 +20407,12 @@
   ],
   "5f02563057861e1e": "Gastar no máximo, $",
   "0106f75485fdfd2b": "Até",
-  "2fe4486059f4ce5a": "Máximo por sandbox",
+  "89ea6e2e71785f09": "Todos os sandboxes juntos",
   "f7ee9e475078ca3b": "Preços de novos sandboxes, $ por hora",
   "44d7289e095e99dd": "Salvar limites",
   "5f97429c78186aba": "Criar sem perguntar",
   "eac9f4d410183ab7": "Threads com acesso total, e os threads que eles iniciam, podem criar sandboxes e trabalhar neles por conta própria, dentro dos limites acima.",
+  "3745af77e98ed10f": "Iniciar novas threads em um sandbox",
   "7df42b68a7c35187": ["Reconectando: ", ["error"]],
   "03c0131f9b8891fe": ["Falha na conexão: ", ["error"]],
   "217b8df0fc8e3f8c": "A API da área de transferência não está disponível ao copiar a URL do MCP.",

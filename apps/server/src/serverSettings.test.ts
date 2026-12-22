@@ -4,6 +4,7 @@ import {
   MachineBucketId,
   DEFAULT_MACHINE_THRESHOLDS,
   DEFAULT_SERVER_SETTINGS,
+  MAX_RETIRED_SAVED_VALUES,
   type ManagedPolicyDocument,
   ModelSelection,
   ProjectId,
@@ -42,6 +43,7 @@ import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
+import { retiredSecretNameOf } from "./savedValueSecrets.ts";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -1684,6 +1686,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       yield* serverSettings.forgetSavedValues(projectId, 2000);
       assert.deepEqual(yield* retired, [["second-token", 2000]]);
+
+      const values = Array.from({ length: MAX_RETIRED_SAVED_VALUES }, (_, i) => ({
+        name: i ? "NPM_TOKEN" : "OTHER",
+        value: `old-value-${i}`,
+        retiredAtMs: 2000,
+      }));
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const stored = new TextEncoder().encode(JSON.stringify(values));
+      yield* secrets.set(retiredSecretNameOf(projectId), stored);
+      yield* change({ value: "third-token" });
+      const full = yield* Effect.flip(change(null));
+      assert.equal(full.operation, "retire-saved-value");
+      const kept = yield* serverSettings.getSettings;
+      assert.isDefined(kept.projectSettingsOverrides[projectId]?.savedValues?.NPM_TOKEN);
+      assert.lengthOf(yield* retired, MAX_RETIRED_SAVED_VALUES);
+      // One that was no secret goes at once, with what its name had before.
+      yield* serverSettings.updateSettings({
+        projectSavedValues: { [projectId]: { NPM_TOKEN: null } },
+        forgetSavedValues: { [projectId]: ["NPM_TOKEN"] },
+      });
+      assert.deepEqual(yield* retired, [["old-value-0", 2000]]);
       // As when the project is deleted.
       yield* serverSettings.updateSettings({ projectSavedValues: { [projectId]: null } });
       assert.deepEqual(yield* retired, []);

@@ -12,12 +12,16 @@ export interface ComputeSavedValue {
   readonly value: string;
   /** False too for one that was replaced or removed. It is still hidden and looked for. */
   readonly enabled: boolean;
+  readonly retired?: boolean;
 }
 type Values = ReadonlyArray<Pick<ComputeSavedValue, "name" | "value">>;
 /** How often a text has each value, in the order of the values. */
 export type SavedValueCounts = ReadonlyArray<number>;
 
 const HIDDEN = "***";
+/** Cut only after hiding: what is left of a value that was cut first is not found. */
+const LONGEST_LINE = 256;
+const LONGEST_MESSAGE = 2_000;
 /** A shorter part of a value at the edge of a cut text is as likely to be an ordinary word. */
 const MIN_PART = 4;
 /** A shorter line of a value would turn up in ordinary text. */
@@ -59,16 +63,22 @@ export async function countSavedValues(
   return wanted.map(({ count }) => count);
 }
 
-/** Names a value the text has more often than each text it comes from. */
+/** A value the text has more often than each text it comes from. */
 export const addedSavedValue = (
-  values: Values,
+  values: ReadonlyArray<ComputeSavedValue>,
   counts: SavedValueCounts,
   before: ReadonlyArray<SavedValueCounts | undefined>,
 ) =>
   values.find(
     (_, index) =>
       (counts[index] ?? 0) > Math.max(0, ...before.map((earlier) => earlier?.[index] ?? 0)),
-  )?.name;
+  );
+
+/** How a file that holds a saved value is reported. */
+export const heldValue = ({ name, retired }: ComputeSavedValue) => ({
+  savedValue: name,
+  ...(retired && { savedValueRetired: true }),
+});
 
 interface Cut {
   /** The text can begin in the middle of a value. */
@@ -183,7 +193,11 @@ export function hideSavedValues(values: Values) {
       branch: hide(branch),
       commits: found.commits.map((commit) => {
         const { subject, author } = commit;
-        return { ...commit, subject: hide(subject), author: hide(author) };
+        return {
+          ...commit,
+          subject: hide(subject).slice(0, LONGEST_LINE),
+          author: hide(author).slice(0, LONGEST_LINE),
+        };
       }),
       ciFiles: found.ciFiles.map((path) => hide(path)),
       problems: found.problems.map((problem) =>
@@ -191,7 +205,7 @@ export function hideSavedValues(values: Values) {
       ),
       ...(instead && { instead: { ...instead, branch: hide(instead.branch) } }),
       ...(pushProblem && {
-        pushProblem: { ...pushProblem, message: hide(pushProblem.message) },
+        pushProblem: { ...pushProblem, message: hide(pushProblem.message).slice(0, LONGEST_MESSAGE) },
       }),
     };
   };

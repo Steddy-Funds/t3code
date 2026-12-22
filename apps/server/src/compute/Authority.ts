@@ -238,6 +238,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     grants,
     own,
     // Nobody can say any more whom a missing one worked for.
+    orphaned: missing,
     foreign: missing || chain.some(({ thread }) => isForeign(thread)),
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;

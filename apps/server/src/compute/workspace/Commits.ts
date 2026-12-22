@@ -16,6 +16,7 @@ import { failure, fingerprint } from "../Core.ts";
 import {
   addedSavedValue,
   countSavedValues,
+  heldValue,
   type ComputeSavedValue,
   type SavedValueCounts,
 } from "../SavedValues.ts";
@@ -367,11 +368,7 @@ export async function importCommits(
     ["log", "-z", "--topo-order", "--format=%H%x1f%an%x1f%at%x1f%s", ...range],
     view,
   );
-  const plain = (text = "") =>
-    text
-      .replace(/\p{Cc}/gu, " ")
-      .trim()
-      .slice(0, 256);
+  const plain = (text = "") => text.replace(/\p{Cc}/gu, " ").trim();
   const commits = (listed ?? "")
     .split("\0")
     .filter(Boolean)
@@ -391,9 +388,9 @@ export async function importCommits(
   const report = (
     rule: ComputeCommitProblem["rule"],
     { commit, path }: Introduced,
-    savedValue?: string,
+    value?: ComputeSavedValue,
   ) =>
-    problems.push({ rule, commit, ...(path ? { path } : {}), ...(savedValue && { savedValue }) });
+    problems.push({ rule, commit, ...(path ? { path } : {}), ...(value && heldValue(value)) });
   const toRead = new Map<string, Introduced[]>();
   for (const file of files) {
     const { path, mode, before, object } = file;
@@ -435,14 +432,22 @@ export async function importCommits(
       }
     }
   });
-  // What the file already held is no secret of this sandbox.
-  const earlier = holding.length
-    ? await countInBlobs(new Set(holding.flatMap(({ file }) => file.from)), view, values)
-    : null;
-  for (const { file, counts } of holding) {
-    const from = file.from.map((id) => earlier?.get(id));
-    const value = addedSavedValue(values, counts, from);
-    if (value) report("withheld_file", file, value);
+  if (holding.length) {
+    // What the file already held is no secret of this sandbox, also where a commit brings it back.
+    const atStart = await headEntries(start, project);
+    const before = holding.map(({ file, counts }) => {
+      const first = atStart.get(file.path ?? "")?.object;
+      return { file, counts, from: first ? [...file.from, first] : file.from };
+    });
+    const earlier = await countInBlobs(new Set(before.flatMap(({ from }) => from)), view, values);
+    for (const { file, counts, from } of before) {
+      const value = addedSavedValue(
+        values,
+        counts,
+        from.map((id) => earlier.get(id)),
+      );
+      if (value) report("withheld_file", file, value);
+    }
   }
   if (problems.length) return { ...outcome, problems: problems.slice(0, problemLimit) };
 
@@ -487,7 +492,7 @@ export async function importCommits(
 
 /** What is wrong and what to change, for whoever made the commits. */
 export function problemText(
-  { rule, commit, path, count: total, savedValue }: ComputeCommitProblem,
+  { rule, commit, path, count: total, savedValue, savedValueRetired }: ComputeCommitProblem,
   { branch, base, commits }: Pick<ComputeCommits, "branch" | "base" | "commits">,
 ): string {
   const id = commit.slice(0, 12);
@@ -505,6 +510,8 @@ export function problemText(
     case "checked_out":
       return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
     case "withheld_file":
+      if (savedValue && savedValueRetired)
+        return `${where} adds or changes ${file}, which holds a saved value that was removed or replaced, ${savedValue}. T3 still never takes it out of a sandbox. Take it out of the file. If it is an ordinary word in this project and no secret, tell the user instead: where T3 lists the refused file, they can say that it wasn't a secret. ${rewrite}`;
       if (savedValue)
         return `${where} adds or changes ${file}, which holds the saved value ${savedValue}. T3 never takes one out of a sandbox. Have the program read it from the environment variable. ${rewrite}`;
       return `${where} adds or changes ${file}. Files with this name can hold credentials, so T3 never takes them out of a sandbox. Leave the file out. ${rewrite}`;

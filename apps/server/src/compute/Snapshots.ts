@@ -75,9 +75,7 @@ const isAt = (at: { readonly root: number; readonly path: string }) => (file: ty
 /** The files `previous` has that `next` leaves out for a saved value. */
 const lostFiles = (previous: ComputeSnapshotManifest, { leftOut }: ComputeSnapshotManifest) => {
   const held = leftOut?.files.filter(({ savedValue }) => savedValue) ?? [];
-  return previous.entries.filter(
-    (entry) => entry.value.kind === "file" && held.some(isAt(entry)),
-  );
+  return previous.entries.filter((entry) => entry.value.kind === "file" && held.some(isAt(entry)));
 };
 
 /** Null where the thread changed its sandbox or its rights meanwhile. */

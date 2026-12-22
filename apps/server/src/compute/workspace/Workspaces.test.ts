@@ -39,6 +39,7 @@ import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
 import { failure, newReceipt } from "../Core.ts";
+import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
@@ -1115,7 +1116,7 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       Object.assign(settings, { retiredSavedValues: () => Effect.succeed(retired) });
       assert.deepEqual(yield* workspaces.savedValues(threadId), [
         { name: "NPM_TOKEN", value: token, enabled: false },
-        { name: "NPM_TOKEN", value: "npm_replaced_4567", enabled: false },
+        { name: "NPM_TOKEN", value: "npm_replaced_4567", enabled: false, retired: true },
       ]);
       const holding = {
         root: 0,
@@ -1128,8 +1129,10 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       git(root, "add", "report.txt");
       write(root, "report.txt", "clean again\n");
       write(root, "note.txt", "no short value\n");
+      write(root, "old.txt", "npm_replaced_4567");
+      const old = { ...holding, path: "old.txt", savedValueRetired: true };
       const saved = snapshotOf(yield* workspaces.capture(access, {}));
-      assert.deepEqual(saved.leftOut, { count: 1, files: [holding] });
+      assert.deepEqual(saved.leftOut, { count: 2, files: [old, holding] });
       assert.deepEqual(
         saved.entries.map(({ path }) => path),
         ["note.txt"],
@@ -1137,8 +1140,10 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       assert.deepEqual(snapshotOf(yield* workspaces.capture(access, {})).leftOut, saved.leftOut);
 
       const before = everything(project);
+      write(root, "old.txt", "nothing\n");
       write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
-      const commit = commitAll(root, "a report");
+      const subject = "a".repeat(250);
+      const commit = commitAll(root, `${subject}${token}`);
       write(root, "report.txt", "clean again\n");
       commitAll(root, "clean");
       const result = yield* bring();
@@ -1152,6 +1157,8 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       });
       assert.strictEqual(everything(project), before);
       assert.include(problemText(problem!, result), "holds the saved value NPM_TOKEN");
+      const hide = hideSavedValues(yield* workspaces.savedValues(threadId));
+      assert.equal(hide.commits(result).commits.at(-1)?.subject, `${subject}***`);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -1184,6 +1191,11 @@ it.effect("lets a file keep a saved value the project already had there, but not
       commitAll(root, "around it");
       const { applied, problems } = yield* bring();
       assert.deepEqual([applied, problems], [true, []]);
+      write(root, "bulk.bin", "nothing\n");
+      commitAll(root, "without it");
+      write(root, "bulk.bin", `${token}\n`);
+      commitAll(root, "as it was");
+      assert.deepEqual((yield* bring()).problems, []);
       write(root, "bulk.bin", `${token}\n${token}\n`);
       const commit = commitAll(root, "once more");
       const held = { rule: "withheld_file" as const, savedValue: "NPM_TOKEN" };

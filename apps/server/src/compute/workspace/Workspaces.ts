@@ -230,7 +230,7 @@ const make = Effect.gen(function* () {
     return [
       ...current,
       ...retired.flatMap(({ name, value }) =>
-        isCurrent(value) ? [] : [{ name, value, enabled: false }],
+        isCurrent(value) ? [] : [{ name, value, enabled: false, retired: true }],
       ),
     ];
   });
@@ -296,8 +296,8 @@ const make = Effect.gen(function* () {
     const paths = new Set(holding.map(({ entry }) => entry.path));
     const start = yield* countAtStart(threadId, manifest, paths, values);
     const added = holding.flatMap(({ entry, counts }) => {
-      const name = addedSavedValue(values, counts, [start.get(entry.path)]);
-      return name ? [[entry, name] as const] : [];
+      const value = addedSavedValue(values, counts, [start.get(entry.path)]);
+      return value ? [[entry, value] as const] : [];
     });
     return withoutFiles(manifest, new Map(added));
   });

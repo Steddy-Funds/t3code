@@ -10,6 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { failure, fingerprint } from "../Core.ts";
+import { type ComputeSavedValue, heldValue } from "../SavedValues.ts";
 import { sizeLimit } from "./Blobs.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 
@@ -116,7 +117,7 @@ export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined
 /** The manifest without the files that `values` names as holding a saved value. */
 export function withoutFiles(
   manifest: ManifestContent,
-  values: ReadonlyMap<ComputeSnapshotEntry, string>,
+  values: ReadonlyMap<ComputeSnapshotEntry, ComputeSavedValue>,
 ): ManifestContent {
   const { entries, leftOut } = manifest;
   // Every state of a path goes, since an older one alone would look like the file as it is now.
@@ -125,8 +126,8 @@ export function withoutFiles(
   const dropped = new Map<string, ComputeLeftOut["files"][number]>();
   for (const entry of entries) {
     const { root, path } = entry;
-    const savedValue = values.get(entry);
-    if (savedValue) dropped.set(at(entry), { root, path, reason: "name", savedValue });
+    const value = values.get(entry);
+    if (value) dropped.set(at(entry), { root, path, reason: "name", ...heldValue(value) });
   }
   if (!dropped.size) return manifest;
   const files = [...dropped.values(), ...(leftOut?.files ?? [])].slice(0, 100);

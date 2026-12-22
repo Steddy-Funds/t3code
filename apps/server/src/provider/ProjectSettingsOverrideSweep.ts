@@ -26,6 +26,10 @@ export const sweep = Effect.gen(function* () {
     projects.map((project) => [project.projectId, project]),
   );
 
+  // Nothing asks for these once their project is gone, and its deletion can fail to take them along.
+  for (const { projectId, deletedAt } of projects)
+    if (deletedAt !== null) yield* serverSettings.forgetSavedValues(projectId, Infinity);
+
   const overrides = Object.entries(settings.projectSettingsOverrides).flatMap(
     ([projectId, entry]) => {
       const project = projectsById.get(projectId);

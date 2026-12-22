@@ -129,9 +129,12 @@ const leftReasons = {
 };
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
-  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes, savedValue }) => {
+  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes, savedValue, savedValueRetired }) => {
     const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
-    const why = savedValue ? `it holds the saved value ${savedValue}` : leftReasons[reason];
+    const held = savedValueRetired
+      ? `it holds a saved value that was removed or replaced, ${savedValue}`
+      : `it holds the saved value ${savedValue}`;
+    const why = savedValue ? held : leftReasons[reason];
     return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
   });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
@@ -154,6 +157,9 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     leftOut.files.some(({ savedValue }) => savedValue)
       ? "Nobody can have a file saved that holds a saved value. Do not commit it either: T3 would refuse to push. Take the value out and have the program read the environment variable."
+      : "",
+    leftOut.files.some(({ savedValueRetired }) => savedValueRetired)
+      ? "If a removed or replaced value is an ordinary word in this project and no secret, tell the user: where T3 lists the file, they can say that it wasn't a secret."
       : "",
   ]
     .filter(Boolean)

@@ -88,6 +88,8 @@ export const ComputeFailureReason = Schema.Literals([
   "submodule",
   /** No saved value of that name may be used there. */
   "saved_value",
+  /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
+  "origin_gone",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -123,6 +125,8 @@ export const ComputeLeftOut = Schema.Struct({
       sizeBytes: Schema.optionalKey(NonNegativeInt),
       /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
       savedValue: Schema.optionalKey(TrimmedNonEmptyString),
+      /** That value was removed or replaced, so the project's settings no longer show it. */
+      savedValueRetired: Schema.optionalKey(Schema.Boolean),
     }),
   ).check(Schema.isMaxLength(100)),
 });

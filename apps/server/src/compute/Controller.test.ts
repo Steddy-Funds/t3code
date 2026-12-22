@@ -234,6 +234,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     pushed: [] as string[],
     savedValues: [] as ComputeSavedValue[],
     foreign: false,
+    orphaned: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     file: null as string | null,
@@ -433,6 +434,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             runtimeMode: "full-access" as const,
             interactionMode: "default" as const,
             foreign: state.foreign,
+            orphaned: state.orphaned,
             policyRevision: state.changing ? ++changes : 1,
             grants: state.revoked ? [] : live,
           };
@@ -2316,6 +2318,11 @@ it.effect("gives a saved value to the command that names it, and shows it to no 
     state.foreign = true;
     assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN")), refused);
     assert.deepEqual(yield* service.savedValues(owner, { threadId }), []);
+    state.orphaned = true;
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN")), {
+      ...refused,
+      reason: "origin_gone",
+    });
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

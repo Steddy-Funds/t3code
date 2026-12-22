@@ -84,6 +84,8 @@ export interface ComputeAuthority {
   readonly own?: boolean;
   /** Someone else can write in it, or in one it came from: a guest or another server. */
   readonly foreign?: boolean;
+  /** A thread it came from is gone, which makes it `foreign` too. */
+  readonly orphaned?: boolean;
 }
 
 export interface ComputePolicyPort {

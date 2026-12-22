@@ -136,8 +136,10 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
 });
 
 /** What anyone but T3 may see of a binding's record. */
-export const publicStatus = ({ untold: _, ...status }: ComputeBindingStatus): ComputeBindingStatus =>
-  status;
+export const publicStatus = ({
+  untold: _,
+  ...status
+}: ComputeBindingStatus): ComputeBindingStatus => status;
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";

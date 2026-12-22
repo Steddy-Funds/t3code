@@ -153,6 +153,7 @@ export const ComputeCommitProblem = Schema.Struct({
   count: Schema.optionalKey(NonNegativeInt),
   /** For `withheld_file`: the saved value in it, where its name is not the problem. */
   savedValue: Schema.optionalKey(TrimmedNonEmptyString),
+  savedValueRetired: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
 

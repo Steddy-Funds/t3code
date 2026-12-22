@@ -402,11 +402,11 @@ it.effect("a parent's ended access or deletion takes nothing from its children",
     yield* TestClock.setTime(500_000);
     for (const id of [owner, child, restricted, grandchild]) assert.isUndefined(yield* access(id));
     yield* TestClock.setTime(1_000);
-    assert.isFalse((yield* resolve(grandchild)).foreign);
+    assert.deepInclude(yield* resolve(grandchild), { foreign: false, orphaned: false });
     yield* remove(owner);
     for (const id of [child, restricted, grandchild]) assert.isUndefined(yield* access(id));
     const orphan = yield* resolve(grandchild);
-    assert.isTrue(orphan.foreign);
+    assert.deepInclude(orphan, { foreign: true, orphaned: true });
     assert.deepEqual(orphan.grants, []);
     assert.equal(orphan.runtimeMode, "auto-accept-edits");
     const late = ThreadId.make("late");

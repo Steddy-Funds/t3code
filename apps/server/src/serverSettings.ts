@@ -25,6 +25,7 @@ import {
   globalIdleCompaction,
   isSavedValueLength,
   isSecretReference,
+  MAX_RETIRED_SAVED_VALUES,
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
@@ -1586,22 +1587,38 @@ const make = Effect.gen(function* () {
         values === null ? [projectId] : [],
       ),
     );
+    const noSecrets = new Map(
+      Object.entries(patch.forgetSavedValues ?? {}).map(([id, names]) => [id, new Set(names)]),
+    );
     const retired = new Map<string, RetiredSavedValues>();
+    for (const [projectId, names] of noSecrets) {
+      if (cleared.has(projectId)) continue;
+      const before = yield* retiredSavedValues(projectId);
+      const kept = before.filter(({ name }) => !names.has(name));
+      if (kept.length < before.length) retired.set(projectId, kept);
+    }
     const retiredAtMs = yield* Clock.currentTimeMillis;
     for (const { projectId, name, secretName, inline, by } of replaced) {
-      if (cleared.has(projectId)) continue;
+      if (cleared.has(projectId) || noSecrets.get(projectId)?.has(name)) continue;
       const stored = yield* secretStore
         .get(secretName)
         .pipe(Effect.mapError(secretFailure("read-secret")));
       const value = inline || (Option.isSome(stored) ? textDecoder.decode(stored.value) : "");
       if (value === by || !isSavedValueLength(value)) continue;
-      const others = retired.get(projectId) ?? (yield* retiredSavedValues(projectId));
-      retired.set(projectId, [
-        ...others.filter((other) => other.value !== value),
-        { name, value, retiredAtMs },
-      ]);
+      const before = retired.get(projectId) ?? (yield* retiredSavedValues(projectId));
+      const others = before.filter((other) => other.value !== value);
+      // Dropping the oldest instead would end what its removal promised.
+      if (others.length >= MAX_RETIRED_SAVED_VALUES) {
+        yield* Effect.logWarning("Refused to remove a saved value: too many are still hidden", {
+          projectId,
+          name,
+          kept: others.length,
+        });
+        return yield* new ServerSettingsError({ settingsPath, operation: "retire-saved-value" });
+      }
+      retired.set(projectId, [...others, { name, value, retiredAtMs }]);
     }
-    const writes = yield* Effect.forEach(retired, ([projectId, values]) =>
+    const writes = yield* Effect.forEach([...retired].filter(([, values]) => values.length > 0), ([projectId, values]) =>
       encodeRetiredSavedValues(values).pipe(
         Effect.map((json) => ({
           kind: "write" as const,
@@ -1611,7 +1628,8 @@ const make = Effect.gen(function* () {
         Effect.mapError(secretFailure("write-secret")),
       ),
     );
-    const removals = [...cleared].map((projectId) => ({
+    const emptied = [...retired].flatMap(([projectId, values]) => (values.length ? [] : [projectId]));
+    const removals = [...cleared, ...emptied].map((projectId) => ({
       kind: "remove" as const,
       secretName: retiredSecretNameOf(projectId),
       operation: "remove-secret" as const,

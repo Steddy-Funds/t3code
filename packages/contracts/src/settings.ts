@@ -2307,8 +2307,12 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
+  "retire-saved-value",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
+
+/** For each project. T3 reads every one of them again for each save and each text it shows. */
+export const MAX_RETIRED_SAVED_VALUES = 200;
 
 /** Why a provider the administrator's policy leaves out cannot be used. */
 export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
@@ -2339,6 +2343,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
         this.providerLabel ?? this.providerInstanceId ?? "this",
       );
     }
+    if (this.operation === "retire-saved-value")
+      return `T3 already goes on hiding ${MAX_RETIRED_SAVED_VALUES} removed or replaced values of this project, and can't keep another one. Nothing was changed. Say that the value wasn't a secret when you remove it, or delete threads whose sandboxes and saved work you no longer need.`;
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
     const variable =
@@ -2613,6 +2619,13 @@ export const ServerSettingsPatch = Schema.Struct({
       ProjectId,
       Schema.NullOr(Schema.Record(TrimmedNonEmptyString, Schema.NullOr(SavedValuePatch))),
     ),
+  ),
+  /**
+   * Names whose removed and replaced values were no secrets, also those this patch takes away. T3
+   * keeps no copy of them and stops looking for them. A value a name has after the patch stays.
+   */
+  forgetSavedValues: Schema.optionalKey(
+    Schema.Record(ProjectId, Schema.Array(TrimmedNonEmptyString)),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });

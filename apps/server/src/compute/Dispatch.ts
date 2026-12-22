@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { reconcileHolds } from "./Accounting.ts";
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
@@ -149,16 +149,17 @@ export function dispatches(
     const readValues =
       actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
     let values = yield* readValues;
-    const environmentOf = Effect.fnUntraced(function* (foreign = false) {
+    const environmentOf = Effect.fnUntraced(function* ({ foreign, orphaned }: ComputeAuthority) {
       const environment: Record<string, string> = {};
       for (const name of new Set(savedValuesOf(operation))) {
         const saved = values.find((value) => value.name === name);
+        if (orphaned) return yield* failure("denied", "origin_gone");
         if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
         environment[name] = saved.value;
       }
       return environment;
     });
-    yield* environmentOf(authority.foreign);
+    yield* environmentOf(authority);
     const shown = (result: ComputeDispatchResult) =>
       hideSavedValues(values).result(result, operation);
     const old = yield* replay(store, receipt);
@@ -214,7 +215,7 @@ export function dispatches(
           const allocation = raw ? null : yield* allocate(input, live);
           // One can be switched off, replaced or removed while the sandbox is made ready.
           values = yield* readValues;
-          const environment = yield* environmentOf(live.authority.foreign);
+          const environment = yield* environmentOf(live.authority);
           const names = Object.keys(environment);
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;

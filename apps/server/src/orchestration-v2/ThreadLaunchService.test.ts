@@ -1520,7 +1520,12 @@ it.effect("takes back what an agent would go on with, along with its switch", ()
       },
     },
   );
-  const asked = { clientRequestId: "asked", requestedAtMs: 5, to: "sandbox", byAgent: true } as const;
+  const asked = {
+    clientRequestId: "asked",
+    requestedAtMs: 5,
+    to: "sandbox",
+    byAgent: true,
+  } as const;
   const status = { threadId, revision: 1, binding: null };
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;

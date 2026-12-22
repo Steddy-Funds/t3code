@@ -2976,7 +2976,10 @@ it.effect.each([
     breaks(true);
     if (what === "a spent cap")
       yield* store.budget.replace(
-        { ...budget.value, committedMicros: budget.value.policy.capMicros },
+        {
+          ...budget.value,
+          committedMicros: budget.value.policy.capMicros - budget.value.reservedMicros,
+        },
         budget.version,
       );
     yield* turn;
@@ -3005,6 +3008,7 @@ it.effect.each([
       yield* left(12);
     }
     yield* turn;
+    console.log("DEBUG", what, creates(), made, JSON.stringify(yield* status), JSON.stringify(state.targets.map((t) => [t.name, t.status, t.expiresAtMs])), yield* statusOf("box 2"));
     assert.equal(creates(), made + 1);
     assert.notEqual(yield* works, "box 1");
     assert.notProperty(yield* status, "move");

@@ -1,8 +1,10 @@
 import {
   ComputePeerResponse,
   ComputeWorkerFrame,
+  COMPUTE_MACHINE,
   computeRawPermission,
   type ComputeAdapterCommand,
+  type ComputeAdapterId,
   type ComputeFailure,
   type ComputePeerMessage,
   type ComputePeerRequest,
@@ -29,7 +31,7 @@ import type {
   ComputeRoute,
   ComputeWorkerChannel,
 } from "../compute/ComputePorts.ts";
-import { failure, fingerprint, operationId, sameTarget } from "../compute/Core.ts";
+import { failure, fingerprint, lentAdapterId, operationId, sameTarget } from "../compute/Core.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { PeerLinks } from "./PeerLinks.ts";
 
@@ -104,18 +106,21 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   const resolve = Effect.fn("PeerComputeRelay.resolve")(function* (
     environmentId: EnvironmentId,
     linkId?: string | null,
+    adapterId?: ComputeAdapterId,
   ) {
+    // What it lends to a link it allows on its own.
+    const lends = adapterId === lentAdapterId(environmentId);
     const peer = yield* links
       .resolve(environmentId)
       .pipe(Effect.mapError(() => failure("unavailable", "link")));
     if (
       peer.link.environmentId !== environmentId ||
-      peer.link.access !== "full-access" ||
+      (!lends && peer.link.access !== "full-access") ||
       !peer.incarnation ||
       (linkId !== undefined && peer.incarnation !== linkId)
     )
       return yield* failure("denied", "link");
-    if (!peer.capabilities.computeAdapterV1)
+    if (!(lends ? peer.capabilities.computeLendsV1 : peer.capabilities.computeAdapterV1))
       return yield* failure("unsupported_surface", "protocol");
     return { ...peer, incarnation: peer.incarnation };
   });
@@ -124,8 +129,10 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     linkId: string | null,
     outgoing?: Bytes,
   ) {
-    const { environmentId } = "scope" in message ? message.scope.target : message;
-    const peer = yield* resolve(environmentId, linkId);
+    const peer = yield* "scope" in message
+      ? resolve(message.scope.target.environmentId, linkId)
+      : resolve(message.environmentId, linkId, message.adapterId);
+    const { environmentId } = peer.link;
     const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
     );
@@ -202,7 +209,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
 
   const port: ComputePeerPort = {
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
-      const peer = yield* resolve(environmentId);
+      const peer = yield* resolve(environmentId, undefined, adapterId);
       const result = yield* call(
         {
           version: 1,
@@ -225,8 +232,12 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         return yield* failure("unavailable", "protocol");
       return { ...result.adapter, linkId: peer.incarnation };
     }),
-    inventory: Effect.fn("PeerComputeRelay.inventory")(function* (route) {
-      const result = yield* call(envelope(route, { kind: "inventory" }), route.adapter.linkId);
+    inventory: Effect.fn("PeerComputeRelay.inventory")(function* (route, saved) {
+      const lends = route.adapter.provider === COMPUTE_MACHINE;
+      const result = yield* call(
+        envelope(route, { kind: "inventory", ...(lends && saved && { saved }) }),
+        route.adapter.linkId,
+      );
       if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
       return result.targets;
     }),
@@ -251,8 +262,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");
     }),
     channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
-      const { linkId } = route.adapter;
-      yield* resolve(route.adapter.environmentId, linkId);
+      const { adapterId, environmentId, linkId } = route.adapter;
+      yield* resolve(environmentId, linkId, adapterId);
       const message = (request: ComputeWorkerRequest) =>
         envelope({ ...route, operationId: request.operationId }, { kind: "worker", request });
       const channel: ComputeWorkerChannel = {
@@ -275,6 +286,23 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
           ),
       };
       return channel;
+    }),
+    lent: Effect.fn("PeerComputeRelay.lent")(function* ({ environmentId, linkId }, moved) {
+      const result = yield* call(
+        {
+          version: 1,
+          operationId: operationId(),
+          namespace: fingerprint(["lent", linkId]),
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          environmentId,
+          adapterId: lentAdapterId(environmentId),
+          command: { kind: "lent", ...(moved && { moved }) },
+        },
+        linkId,
+      );
+      if (result.kind !== "lent") return yield* failure("unavailable", "protocol");
+      return result.lent;
     }),
     raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
       yield* resolve(target.environmentId, target.linkId);

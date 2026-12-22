@@ -1,6 +1,7 @@
 import type {
   ChatAttachment,
   ComputeAdapter,
+  ComputeAllowLinkInput,
   ComputeAskMachineInput,
   ComputeBindInput,
   ComputeBindingStatus,
@@ -71,6 +72,7 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeLender,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -129,6 +131,9 @@ export class ComputeService extends Context.Service<
     readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
+    readonly allowLink: Call<ComputeAllowLinkInput, ComputeProviders>;
+    /** What linked machines use of this one's own providers. */
+    readonly lender: ComputeLender;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,

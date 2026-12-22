@@ -13,7 +13,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import type {
-  ComputeRoute,
+  ComputeLender,
   ComputeTransport,
   ComputeWorkerChannel,
 } from "../compute/ComputePorts.ts";
@@ -22,6 +22,7 @@ import type { ComputeStoreError } from "../compute/ComputeStore.ts";
 import {
   failure,
   fingerprint,
+  lentAdapterId,
   operationId,
   publicResult,
   refused,
@@ -37,6 +38,7 @@ export interface Receiver {
   readonly environmentId: EnvironmentId;
   readonly store: Store;
   readonly drivers: ComputeTransport;
+  readonly lender: ComputeLender;
   readonly raw: (
     session: string,
     message: ComputeRawPeerRequest,
@@ -44,12 +46,19 @@ export interface Receiver {
 }
 
 const capabilityFor = (
-  kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment">,
+  kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment" | "lent">,
 ): ComputeAdapter["capabilities"][number] =>
   kind === "worker" ? "channel" : kind === "recover" ? "create" : kind;
 
+/** Whether it is for the providers this machine lends, which need no full access here. */
+export const isLent = (
+  { environmentId }: Pick<Receiver, "environmentId">,
+  message: ComputePeerMessage,
+) => !("scope" in message) && message.adapterId === lentAdapterId(environmentId);
+
 const local = Effect.fn("ComputeReceiver.local")(function* (
   receiver: Receiver,
+  session: string,
   message: ComputePeerRequest,
 ) {
   const {
@@ -62,8 +71,13 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     command,
   } = message;
   if (receiver.environmentId !== environmentId) return yield* failure("denied", "link");
-  const adapter = yield* receiver.drivers.enrolled(environmentId, adapterId);
-  if (command.kind !== "enrollment" && !adapter.capabilities.includes(capabilityFor(command.kind)))
+  const drivers = isLent(receiver, message) ? receiver.lender.transport(session) : receiver.drivers;
+  const adapter = yield* drivers.enrolled(environmentId, adapterId);
+  if (
+    command.kind !== "enrollment" &&
+    command.kind !== "lent" &&
+    !adapter.capabilities.includes(capabilityFor(command.kind))
+  )
     return yield* failure("unsupported_surface", "provider");
   if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
     if (runtimeMode !== "full-access" || interactionMode !== "default")
@@ -74,7 +88,8 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     )
       return yield* failure("budget_exceeded", "expired");
   }
-  return { adapter, operationId, namespace, runtimeMode, interactionMode } satisfies ComputeRoute;
+  const route = { adapter, operationId, namespace, runtimeMode, interactionMode };
+  return { drivers, route };
 });
 
 const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequest) => {
@@ -120,8 +135,8 @@ export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
   const { command } = message;
   if (command.kind !== "worker" || !restrictCommand(message, command.request))
     return yield* failure("denied", "permission");
-  const route = yield* local(receiver, message);
-  const channel = yield* receiver.drivers.channel(route, command.request.target);
+  const { drivers, route } = yield* local(receiver, session, message);
+  const channel = yield* drivers.channel(route, command.request.target);
   return { request: command.request, channel };
 });
 
@@ -134,19 +149,22 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
     const { channel, request } = yield* receiveWorker(receiver, session, message);
     return { kind: "worker", result: yield* channel.request(request) };
   }
-  const route = yield* local(receiver, message);
+  const { drivers, route } = yield* local(receiver, session, message);
   const { command } = message;
   switch (command.kind) {
     case "enrollment":
       return { kind: "enrollment", adapter: route.adapter };
     case "inventory":
-      return { kind: "inventory", targets: yield* receiver.drivers.inventory(route) };
+      return { kind: "inventory", targets: yield* drivers.inventory(route, command.saved) };
+    case "lent":
+      if (!isLent(receiver, message)) return yield* failure("unsupported_surface", "provider");
+      return { kind: "lent", lent: yield* receiver.lender.lent(session, command.moved) };
     case "create":
-      return { kind: "created", target: yield* receiver.drivers.create(route, command.request) };
+      return { kind: "created", target: yield* drivers.create(route, command.request) };
     case "recover":
-      return { kind: "created", target: yield* receiver.drivers.recover(route, command.request) };
+      return { kind: "created", target: yield* drivers.recover(route, command.request) };
     case "stop": {
-      yield* receiver.drivers.stop(route, command.target);
+      yield* drivers.stop(route, command.target);
       return { kind: "stopping" };
     }
   }
@@ -197,7 +215,7 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     const worker =
       "scope" in message || message.command.kind === "worker"
         ? yield* receiveWorker(receiver, session, message)
-        : yield* Effect.as(local(receiver, message), null);
+        : yield* Effect.as(local(receiver, session, message), null);
     if (previous.createdTarget) return { kind: "created", target: previous.createdTarget };
     if (previous.verb === "stop") return { kind: "stopping" };
     if (previous.changedPaths)

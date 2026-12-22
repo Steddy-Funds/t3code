@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeFailure,
   computeReuseIsIncluded,
   type ComputeAdapter,
@@ -200,6 +201,21 @@ export const isOverOwnCap = (
   return own?.capMicros !== undefined && own.usedMicros + costMicros > own.capMicros;
 };
 
+/** Costs this server nothing: it is paid for already, or by the machine that lends it. */
+export const includedQuote = (
+  { resources, ttlSeconds }: Pick<ComputeCreateInput, "resources" | "ttlSeconds">,
+  now: number,
+  policyRevision = 1,
+): ComputeQuote => ({
+  source: "included",
+  policyRevision,
+  resources,
+  ttlSeconds,
+  hourlyMicros: 0,
+  reservedMicros: 0,
+  validUntilMs: now + ttlSeconds * 1000,
+});
+
 export function budgetQuote(
   budget: ComputeBudget | null,
   request: Pick<
@@ -311,7 +327,7 @@ function candidate(
     cost,
   };
   const { item, owners } = occupancy(observation, target);
-  if ((adapter.draining || adapter.off) && !owners.has(authority.threadId))
+  if ((adapter.draining || adapter.off || target.leaving) && !owners.has(authority.threadId))
     return failure("no_capacity", "provider");
   if (
     item.holds.some(
@@ -352,7 +368,8 @@ function candidate(
       },
     };
   const available = availableResources(eligible, item.holds);
-  const quota = cost.kind === "included" ? cost.quota : budget?.policy.quota;
+  const lent = target.provider === COMPUTE_MACHINE;
+  const quota = cost.kind === "included" ? cost.quota : lent ? undefined : budget?.policy.quota;
   const used = cost.kind === "included" ? item.reserved : sumHolds(observation.holds);
   const headroom = quota
     ? mapResources((k) => Math.min(available[k], Math.max(0, quota[k] - used[k])))
@@ -365,18 +382,11 @@ function candidate(
   if (target.expiresAtMs !== null && validUntilMs > target.expiresAtMs)
     return failure("no_capacity", "ttl");
   let quote: ComputeQuote;
-  if (cost.kind === "included") {
+  if (cost.kind === "metered" && lent) quote = includedQuote({ resources, ttlSeconds }, now);
+  else if (cost.kind === "included") {
     if (!computeReuseIsIncluded(target, resources, ttlSeconds, now))
       return failure("no_capacity", "ttl");
-    quote = {
-      source: "included",
-      policyRevision: cost.policyRevision,
-      resources,
-      ttlSeconds,
-      hourlyMicros: 0,
-      reservedMicros: 0,
-      validUntilMs,
-    };
+    quote = includedQuote({ resources, ttlSeconds }, now, cost.policyRevision);
   } else {
     const priced = budgetQuote(
       budget,

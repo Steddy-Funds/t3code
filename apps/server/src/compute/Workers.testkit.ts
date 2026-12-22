@@ -235,9 +235,11 @@ export const makeWorkers = Effect.gen(function* () {
     store,
     drivers: transport,
     providers: testProviders(environmentId).providers,
-    peers: { ...transport, raw: denied },
+    peers: { ...transport, raw: denied, lent: denied },
     machine: denied,
     isIdle: () => Effect.succeed(false),
+    lent: () => Effect.succeed(null),
+    linkName: () => Effect.succeed(null),
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>

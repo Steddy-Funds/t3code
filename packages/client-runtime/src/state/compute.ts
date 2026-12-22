@@ -293,6 +293,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     saveProvider: command(WS_METHODS.computeSaveProvider, showProviders),
     removeProvider: command(WS_METHODS.computeRemoveProvider, showProviders),
     orderProviders: command(WS_METHODS.computeOrderProviders, showProviders),
+    allowLink: command(WS_METHODS.computeAllowLink, showProviders),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
   };
 }

@@ -16,7 +16,9 @@ import type {
   ComputeGrantScope,
   ComputeInlineOperation,
   ComputeJobEvent,
+  ComputeLentProviders,
   ComputeMachine,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputeProvision,
   ComputeRawTarget,
@@ -117,7 +119,11 @@ export interface ComputeTransport {
     environmentId: EnvironmentId,
     adapterId: ComputeAdapterId,
   ) => Result<ComputeAdapter>;
-  readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
+  /** `saved` tells a linked machine that lends its providers which of them hold no unsaved work. */
+  readonly inventory: (
+    route: ComputeRoute,
+    saved?: ReadonlyArray<ComputeTargetRef>,
+  ) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   /**
    * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
@@ -133,6 +139,17 @@ export interface ComputePeerPort extends ComputeTransport {
     authority: ComputeAuthority,
     target: ComputeRawTarget,
   ) => Result<ComputeWorkerChannel>;
+  /** What the machine lends, once it has counted what is `moved` to its budget. */
+  readonly lent: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "linkId">,
+    moved?: ComputeMovedSpending,
+  ) => Result<ComputeLentProviders>;
+}
+
+/** Lends this machine's own providers to one linked machine, named by its link. */
+export interface ComputeLender {
+  readonly transport: (link: string) => ComputeTransport;
+  readonly lent: (link: string, moved?: ComputeMovedSpending) => Result<ComputeLentProviders>;
 }
 
 type ReadWorkspace = {

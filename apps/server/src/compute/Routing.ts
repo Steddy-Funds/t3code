@@ -2,6 +2,7 @@ import {
   type ComputeAdapter,
   type ComputeAdapterId,
   type ComputeFailure,
+  type ComputeLentProviders,
   type ComputeOperationId,
   type ComputeRawTarget,
   type ComputeSandboxTarget,
@@ -42,6 +43,12 @@ export interface ControllerPorts {
   readonly machine: ComputePeerPort["raw"];
   /** Whether this machine or a linked one has little to do. One that doesn't answer is not idle. */
   readonly isIdle: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
+  /** What a linked machine lends, as it was a moment ago. Null where it doesn't answer. */
+  readonly lent: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "linkId">,
+  ) => Effect.Effect<ComputeLentProviders | null>;
+  /** What a linked machine is called, or null once its link has ended. */
+  readonly linkName: (link: string) => Effect.Effect<string | null, ComputeFailure>;
   readonly drivers: ComputeTransport;
   readonly providers: ComputeLocalProviders;
   readonly workspaces: ComputeWorkspacePort;
@@ -174,11 +181,15 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   ports: ControllerPorts,
   adapter: ComputeAdapter,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+  saved?: ReadonlyArray<ComputeTargetRef>,
 ) {
   const { store } = ports;
   const known = yield* store.targets.forAdapter(adapter.adapterId);
   const incoming = yield* transport(ports, adapter.environmentId)
-    .inventory(route(adapter, authority, operationId()))
+    .inventory(
+      route(adapter, authority, operationId()),
+      saved?.filter((ref) => known.some(({ value }) => sameTarget(value, ref))),
+    )
     .pipe(
       Effect.timeout("15 seconds"),
       Effect.orElseSucceed(() => null),
@@ -221,6 +232,7 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
   ports: ControllerPorts,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
   target?: ComputeTargetRef,
+  saved?: ReadonlyArray<ComputeTargetRef>,
 ) {
   const { store } = ports;
   const only = target && (yield* store.targets.get(target.targetId))?.value.adapterId;
@@ -230,7 +242,7 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
       value.capabilities.includes("inventory") &&
       (!only || value.adapterId === only),
   );
-  yield* Effect.forEach(adapters, ({ value }) => refreshAdapter(ports, value, authority), {
+  yield* Effect.forEach(adapters, ({ value }) => refreshAdapter(ports, value, authority, saved), {
     concurrency: 4,
     discard: true,
   });

@@ -19,7 +19,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { observe, reconcileHolds } from "./Accounting.ts";
-import { hasChanged, lastSave } from "./Bindings.ts";
+import { isSaved, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -36,9 +36,10 @@ import {
   sharedGrantId,
   written,
 } from "./Core.ts";
+import type { hub } from "./Hub.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView } from "./Placement.ts";
-import { idleSince, ownJobs } from "./Reclaim.ts";
+import { idleSince } from "./Reclaim.ts";
 import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
 
@@ -79,6 +80,7 @@ export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
+  mayLose: ReturnType<typeof hub>["mayLose"],
 ) {
   const { store, policy } = ports;
   const authenticate = (actor: ComputeActor) => administrator(ports, actor);
@@ -204,8 +206,11 @@ export function administration(
         const committedMicros = rollover ? 0 : (row?.value.committedMicros ?? 0);
         if (next.capMicros < reservedMicros + committedMicros)
           return yield* failure("budget_exceeded", "cap");
-        const { strategy, providers } = row?.value ?? {};
+        const { strategy, providers, moved, ...rest } = row?.value ?? {};
         const budget: ComputeBudget = {
+          ...rest,
+          // What they had spent counts in its own period only.
+          ...(moved && !rollover && { moved }),
           policy: next,
           reservedMicros,
           committedMicros,
@@ -321,6 +326,12 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
+      if (!input.withoutSaving && (yield* mayLose(target)))
+        return yield* new ComputeFailure({
+          code: "approval_required",
+          reason: "unsaved",
+          unsaved: [],
+        });
       const from = yield* Clock.currentTimeMillis;
       const given = ({ threadId }: Pick<ComputeBinding, "threadId">) =>
         withoutSaving.includes(threadId);
@@ -331,9 +342,9 @@ export function administration(
       const unsaved = [];
       for (const binding of left) {
         const { threadId } = binding;
-        const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
-        const busy = (yield* ownJobs(store, binding)).length > 0;
-        if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
+        const { status } = yield* readBinding(store, threadId);
+        const last = yield* lastSave(store, status);
+        if (yield* isSaved(store, status)) continue;
         unsaved.push({
           threadId,
           ...(last && { savedAtMs: last.atMs }),

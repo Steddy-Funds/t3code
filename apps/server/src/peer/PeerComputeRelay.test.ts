@@ -23,8 +23,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ComputeStore from "../compute/ComputeStore.ts";
-import { failure, fingerprint, operationId } from "../compute/Core.ts";
-import type { ComputeAuthority, ComputeTransport } from "../compute/ComputePorts.ts";
+import { failure, fingerprint, lentAdapterId, operationId } from "../compute/Core.ts";
+import type { ComputeAuthority, ComputeLender, ComputeTransport } from "../compute/ComputePorts.ts";
 import { rawTarget } from "../compute/Policy.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Relay from "./PeerComputeRelay.ts";
@@ -32,7 +32,10 @@ import { routes } from "./computeHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const box = descriptorOf("adapter-box", "Box", { computeAdapterV1: true });
+const box = descriptorOf("adapter-box", "Box", {
+  computeAdapterV1: true,
+  computeLendsV1: true,
+});
 const { environmentId } = box;
 const adapter: ComputeAdapter = {
   adapterId: ComputeAdapterId.make(`boat:${environmentId}`),
@@ -64,6 +67,13 @@ const pair = Effect.gen(function* () {
       }).pipe(Effect.andThen(Deferred.await(finished))),
     channel: () => Effect.die("unexpected worker access"),
   };
+  const lender: ComputeLender = {
+    transport: () => ({
+      ...drivers,
+      enrolled: () => Effect.succeed({ ...adapter, adapterId: lentAdapterId(environmentId) }),
+    }),
+    lent: (link) => Effect.succeed({ link, allowed: false, providers: [] }),
+  };
   const peer = yield* servePeer(
     box,
     Layer.empty,
@@ -73,6 +83,7 @@ const pair = Effect.gen(function* () {
           environmentId,
           store: yield* ComputeStore.ComputeStore,
           drivers,
+          lender,
           raw: () =>
             Effect.succeed({
               request: ({ command }) => {
@@ -220,7 +231,7 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("rejects an ordinary link before adapter discovery", () =>
+it.effect("lets an ordinary link use what the machine lends, and discover no other adapter", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { peer, calls, links, relay } = yield* pair;
@@ -229,7 +240,33 @@ it.effect("rejects an ordinary link before adapter discovery", () =>
         (yield* relay.enrolled(environmentId, adapter.adapterId).pipe(Effect.flip)).reason,
         "link",
       );
-      assert.deepEqual(calls, []);
+      const lent = yield* relay.enrolled(environmentId, lentAdapterId(environmentId));
+      assert.isFalse((yield* relay.lent(lent)).allowed);
+      const route = {
+        adapter: lent,
+        operationId: operationId(),
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      assert.deepEqual(yield* relay.inventory(route), []);
+      assert.deepEqual(calls, ["list"]);
+      const { url, token } = yield* links.resolve(environmentId);
+      const { adapter: _, ...rest } = route;
+      const refused = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+        HttpClientRequest.bodyJsonUnsafe({
+          ...rest,
+          version: 1,
+          environmentId,
+          adapterId: adapter.adapterId,
+          command: { kind: "inventory" },
+        }),
+        HttpClient.execute,
+        Effect.provide(FetchHttpClient.layer),
+      );
+      assert.equal(refused.status, 403);
+      assert.deepEqual(calls, ["list"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

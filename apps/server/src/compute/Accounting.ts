@@ -42,7 +42,11 @@ export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
   let sandboxes = 0;
   for (const { value } of yield* store.operations.provisions(now)) {
     const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
-    if (!value.quote || (made && ["stopping", "stopped", "deleted"].includes(made.status)))
+    // What a linked machine lends takes its room there.
+    if (
+      value.quote?.source !== "budget" ||
+      (made && ["stopping", "stopped", "deleted"].includes(made.status))
+    )
       continue;
     sandboxes++;
     for (const key of dimensions) inUse[key] += value.quote.resources[key];

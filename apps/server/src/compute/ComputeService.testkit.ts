@@ -62,6 +62,13 @@ const untouched: ComputeService["Service"] = {
   saveProvider: unexpected,
   removeProvider: unexpected,
   orderProviders: unexpected,
+  allowLink: unexpected,
+  lender: {
+    transport: () => {
+      throw new Error("unexpected compute call");
+    },
+    lent: unexpected,
+  },
   inventory: unexpected,
   subscribeInventory: unexpectedStream,
   create: unexpected,

@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeAdapterId,
   type ComputeBindingStatus,
@@ -21,7 +22,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { allowance, capProblem, readChoices } from "./Allowance.ts";
+import { allowance, capProblem, readChoices, wantedBy } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -71,6 +72,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   needs_setting: "The sandbox provider needs a setting.",
+  not_allowed: "That machine doesn't let this one use its sandbox providers.",
   copy: "The project couldn't be copied to the sandbox.",
   other: "The sandbox wasn't created.",
 };
@@ -169,6 +171,12 @@ const createProblem = (
 ): ComputeStartProblem => {
   const { code, reason, quota } = error;
   if (quota) return { reason: "no_room", quota };
+  if (provider === COMPUTE_MACHINE) {
+    if (code === "budget_exceeded")
+      return { reason: reason === "cap" ? "spending_cap" : "limits_ended" };
+    if (code === "denied" && reason === "grant") return { reason: "not_allowed" };
+    if (code === "no_capacity" && reason === "provider") return { reason: "emptying" };
+  }
   // The provider also answers `cap`, for a start that it would charge for itself.
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
@@ -210,8 +218,9 @@ export function starts(
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
+    const lent = found.choices.some(({ adapter }) => adapter.provider === COMPUTE_MACHINE);
     const problem: ComputeStartProblem | null =
-      now >= endsAtMs
+      now >= endsAtMs && !lent
         ? { reason: "limits_ended", limitsEndAtMs: endsAtMs }
         : found.choices.length
           ? null
@@ -304,8 +313,11 @@ export function starts(
     );
     if (!found?.choices.length)
       return yield* cannotStart({ reason: found ? "emptying" : "other" }, start);
+    const wanted = yield* wantedBy(store, threadId).pipe(
+      Effect.mapError(() => cannotStart({ reason: "other" }, start)),
+    );
     let firstRefusal: ComputeStartFailure | null = null;
-    let full: ComputeQuotaUse | undefined;
+    let full: { readonly quota: ComputeQuotaUse; readonly adapter: ComputeAdapter } | undefined;
     const tryAll = Effect.gen(function* () {
       for (const { adapter, rate } of found.choices) {
         if (stopped()) return null;
@@ -318,11 +330,12 @@ export function starts(
           firstRefusal ??= no({ reason: "no_answer" });
           continue;
         }
-        const allowed = yield* allowance(store, threadId, found.budget, adapter, rate).pipe(
+        const allowed = yield* allowance(store, wanted, found.budget, adapter, rate).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {
-          full ??= allowed.problem.quota;
+          const { quota } = allowed.problem;
+          if (quota) full ??= { quota, adapter };
           firstRefusal ??= no(allowed.problem);
           continue;
         }
@@ -351,14 +364,15 @@ export function starts(
             Effect.result,
           );
         if (Result.isSuccess(made)) return { target: made.success, start: here };
-        full ??= made.failure.quota;
+        const { quota } = made.failure;
+        if (quota) full ??= { quota, adapter };
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
       return null;
     });
     const made = yield* tryAll;
     if (made) return made;
-    if (full && !stopped() && (yield* makeRoom(threadId, full))) {
+    if (full && !stopped() && (yield* makeRoom(threadId, full.quota, full.adapter))) {
       firstRefusal = null;
       const again = yield* tryAll;
       if (again) return again;

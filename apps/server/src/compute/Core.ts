@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeAdapterId,
   ComputeFailure,
   ComputeGrantId,
@@ -10,7 +11,7 @@ import {
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHold,
-  type ComputeProviderInstanceId,
+  ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
   type EnvironmentId,
@@ -76,6 +77,10 @@ export const fingerprint = (value: unknown) =>
 /** Names a new adapter. Everywhere else its id is opaque. */
 export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
   ComputeAdapterId.make(`${instanceId}:${environmentId}`);
+
+/** The one adapter that a linked machine knows of all that this one lends. */
+export const lentAdapterId = (environmentId: EnvironmentId) =>
+  newAdapterId(ComputeProviderInstanceId.make(COMPUTE_MACHINE), environmentId);
 
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 

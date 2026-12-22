@@ -253,7 +253,7 @@ export function jobs(ports: ControllerPorts) {
 
   // Uses the grant that admitted the job, live or not. A job must stay stoppable, and its exit
   // provable, after that grant is revoked or expires.
-  const ask = Effect.fn("ComputeController.askJob")(function* (jobId: ComputeJobId) {
+  const ask = Effect.fn("ComputeController.askJob")(function* (jobId: ComputeJobId, end = false) {
     const { value: job } = yield* required(yield* store.jobs.get(jobId), "job");
     if (complete(job)) return { job, running: false };
     const { value: receipt } = yield* required(
@@ -276,7 +276,7 @@ export function jobs(ports: ControllerPorts) {
       },
       job,
       grant.scope,
-      { kind: job.state === "cancel_requested" ? "cancel" : "inspect", jobId },
+      { kind: end || job.state === "cancel_requested" ? "cancel" : "inspect", jobId },
     );
     const result = yield* connection
       .request(request)
@@ -299,6 +299,28 @@ export function jobs(ports: ControllerPorts) {
     };
   }, publicResult);
   const settle = (jobId: ComputeJobId) => ask(jobId).pipe(Effect.map(({ job }) => job));
+
+  /** Ends jobs that nobody cancelled, so that their agent is told, as after a restart. */
+  const endJobs = Effect.fn("ComputeController.endJobs")(function* (
+    rows: readonly Stored<ComputeJob>[],
+  ) {
+    yield* Effect.forEach(
+      rows,
+      ({ value: { jobId } }) =>
+        ask(jobId, true).pipe(
+          Effect.timeoutOrElse({
+            duration: "30 seconds",
+            orElse: () => Effect.fail(failure("unavailable", "channel")),
+          }),
+          Effect.filterOrFail(
+            ({ job }) => complete(job),
+            () => failure("busy", "job"),
+          ),
+          Effect.retry({ schedule: Schedule.spaced("1 second"), times: 3 }),
+        ),
+      { concurrency: 4, discard: true },
+    );
+  }, publicResult);
 
   /** The jobs that no longer stand in the way, because their worker does not say that they run. */
   const notRunning = Effect.fn("ComputeController.notRunning")(function* (
@@ -477,6 +499,7 @@ export function jobs(ports: ControllerPorts) {
     service,
     settle,
     notRunning,
+    endJobs,
     deliverCancel,
     terminal,
     jobEvents,

@@ -30,6 +30,7 @@ import {
   ComputeHoldId,
   ComputeInventory,
   ComputeMachineRequest,
+  ComputeMoveTo,
   ComputeProvider,
   ComputeProviderInstanceId,
   ComputeRawScope,
@@ -174,6 +175,8 @@ export const ComputeConfigureAdapterInput = Schema.Struct({
   provider: ComputeProvider,
   instanceId: ComputeProviderInstanceId,
   enabled: Schema.Boolean,
+  /** Only for one that is enabled. Asking again without it ends the draining. */
+  draining: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
 
@@ -230,6 +233,17 @@ export const ComputeReplaceInput = Schema.Struct({
 });
 export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
 
+/**
+ * Moves the thread with everything it has once its turn is over, then stops the old sandbox. Its
+ * running commands end. Answers at once; `move` in the binding tells how far it is.
+ */
+export const ComputeMoveInput = Schema.Struct({
+  ...BoundRequest,
+  /** Null takes a move back, until its files are being copied. */
+  to: Schema.NullOr(ComputeMoveTo),
+});
+export type ComputeMoveInput = typeof ComputeMoveInput.Type;
+
 export const ComputeCommitsInput = Schema.Struct({
   threadId: ThreadId,
   bindingRevision: PositiveInt,
@@ -281,6 +295,7 @@ export const COMPUTE_WS_METHODS = {
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
   computeReplace: "compute.replace",
+  computeMove: "compute.move",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -360,4 +375,5 @@ export const WsComputeRpcs = [
     success: ComputeBindingStatus,
     error,
   }),
+  Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
 ] as const;

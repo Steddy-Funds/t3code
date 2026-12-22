@@ -1011,6 +1011,7 @@ function makeLocalCommandHarness(input: {
   const detach = vi.fn<ProviderSessionManager.ProviderSessionManagerV2["Service"]["detach"]>(
     () => Effect.void,
   );
+  let settled = false;
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(input.computeStore ?? layerEmptyStore),
     Layer.provide(WorktreeSetupTracker.layer),
@@ -1018,8 +1019,15 @@ function makeLocalCommandHarness(input: {
       layerStub({
         ...(input.attach && { attach: input.attach }),
         returned: () => Effect.succeed({ machine: "Workshop", branch: "t3/parser" }),
+        settled: () =>
+          Effect.sync(() => {
+            settled = true;
+          }),
+        // Before that a move can still be under way.
         binding: (_, { threadId }) =>
-          Effect.succeed({ threadId, revision: 0, binding: null, ...input.sandboxStatus }),
+          settled
+            ? Effect.succeed({ threadId, revision: 0, binding: null, ...input.sandboxStatus })
+            : Effect.fail(failure("busy", "workspace")),
       }),
     ),
     Layer.provide(

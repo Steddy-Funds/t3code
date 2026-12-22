@@ -76,6 +76,7 @@ const computeRpcScopes = {
   ],
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
+  [WS_METHODS.computeMove]: computeOperationScopes.replace,
 } as const satisfies { readonly [M in `compute.${string}`]: ComputeScopes };
 
 /** Incremental client enforcement; the server still authorizes every request. */

@@ -45,6 +45,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (
     [WS_METHODS.computeBringCommits]: (input) => compute.bringCommits(computeActor, input),
     [WS_METHODS.computeSnapshot]: (input) => compute.snapshot(computeActor, input),
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
+    [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
   });
 });

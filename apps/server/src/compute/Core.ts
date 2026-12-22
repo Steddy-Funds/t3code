@@ -159,6 +159,10 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
   return seen;
 });
 
+/** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */
+export const madeByThread = ({ namespace, threadId }: ComputeReceipt) =>
+  threadId !== null && namespace === fingerprint(["thread", threadId]);
+
 export const openThread = Effect.fn("ComputeController.openThread")(function* (
   store: Store,
   threadId: ThreadId,

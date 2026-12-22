@@ -995,6 +995,7 @@ export const layer: Layer.Layer<
       admissionValid: Effect.Effect<boolean> | undefined,
     ) {
       const { runId, threadId } = input;
+      yield* compute.settled(threadId);
       const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const run = projection.runs.find((candidate) => candidate.id === runId);

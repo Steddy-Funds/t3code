@@ -94,6 +94,8 @@ export class ComputeStore extends Context.Service<
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Commands and changes the thread sent since then, and those still on their way. */
+      readonly sentSince: (threadId: ThreadId, sinceMs: number) => Rows<ComputeReceipt>;
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
@@ -299,6 +301,12 @@ export const make = Effect.gen(function* () {
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
         AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+      sentSince: (id, sinceMs) =>
+        operations.select(sql`
+        thread_id = ${id} AND verb IN ('dispatch', 'offload')
+        AND json_extract(record_json, '$.peerSession') IS NULL
+        AND (json_extract(record_json, '$.createdAtMs') >= ${sinceMs}
+          OR (state = 'dispatched' AND json_extract(record_json, '$.jobId') IS NULL))`),
       ofTarget: (id) =>
         operations.select(sql`
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}

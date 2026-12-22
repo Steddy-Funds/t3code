@@ -1481,7 +1481,8 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
  * they write in. An account ID and token also save every record to its own Artifacts repo.
  */
 export const ThreadRecordSettings = Schema.Struct({
-  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Off until someone turns it on: each update is a model run on that machine's plan. */
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   accountId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   apiToken: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });

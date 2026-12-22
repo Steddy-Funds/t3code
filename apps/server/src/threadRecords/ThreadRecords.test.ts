@@ -261,7 +261,7 @@ const testLayer = () =>
       Layer.mergeAll(
         ProcessRunner.layer,
         makePersistenceLayers().layerAll,
-        ServerSettings.layerTest(),
+        ServerSettings.layerTest({ threadRecords: { enabled: true } }),
         ServerSecretStore.layer,
       ),
     ),

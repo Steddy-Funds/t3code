@@ -30,6 +30,9 @@ const MAX_ANCESTORS = 20;
 const OTHER_THREADS =
   "Only a full-access agent outside a sandbox may read other threads' records. You can read this thread's and its parents'.";
 
+const RECORDS_OFF =
+  "Thread records are off on this machine. The user can turn them on in Settings → Threads.";
+
 const noRecord = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
@@ -96,6 +99,8 @@ const make = Effect.gen(function* () {
       );
     }
     if (found === null) {
+      const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      if (!threadRecords.enabled) return yield* noRecord(RECORDS_OFF);
       return yield* noRecord(
         "This thread has no record yet. T3 starts one about a minute after the user's second message, or their first when it is long.",
       );
@@ -220,7 +225,7 @@ const make = Effect.gen(function* () {
         }
         const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
         if (!threadRecords.enabled) {
-          return yield* noRecord("Thread records are off in Settings → Threads.");
+          return yield* noRecord(RECORDS_OFF);
         }
         const { threadId } = thread;
         yield* artifacts

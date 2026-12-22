@@ -1,9 +1,14 @@
 # Thread records
 
-T3 Code keeps a record of each thread you write in: the goal, everything you asked for with its
+T3 Code can keep a record of each thread you write in: the goal, everything you asked for with its
 status, what you decided, your comments, ideas and concerns, and the questions still waiting for you.
 That includes comments you leave on images, code and pages, and on passages you quote. Agents read it
 to check themselves, so an ask from early in a long thread is not forgotten.
+
+## Turn records on
+
+Turn on **Keep a record of each thread** in **Settings → Threads → Thread records**. Records are off
+until you do, and each environment has its own setting.
 
 ## See a record
 

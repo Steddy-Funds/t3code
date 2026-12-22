@@ -6443,6 +6443,8 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
       create: (route, asked) => over((there) => there.create(route, asked), route.adapter),
       recover: (route, asked) => over((there) => there.recover(route, asked), route.adapter),
       stop: (route, target) => over((there) => there.stop(route, target), route.adapter),
+      extend: (route, target, untilMs) =>
+        over((there) => there.extend(route, target, untilMs), route.adapter),
       channel: (route, target) => over((there) => there.channel(route, target), route.adapter),
       lent: (_, moved) => over((_there, linkId) => lender.lent(linkId, moved)),
       raw: () => Effect.die("nothing runs on the machine itself"),

@@ -478,7 +478,7 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
 ) {
   const picked = yield* pickedProvider(ports.store, threadId);
   const linked = yield* linkRights(ports, threadId).pipe(Effect.orElseSucceed(() => undefined));
-  const next = yield* nextSandbox(ports, threadId, { rights: linked, picked });
+  const next = yield* nextSandbox(ports, threadId, { ...(linked && { rights: linked }), picked });
   if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
   const { authority, rights } = yield* rightsOf(ports, threadId);
   if (!authority) return null;

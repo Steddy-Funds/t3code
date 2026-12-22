@@ -67,6 +67,13 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Commits of this one are left out too, if it is known there. */
     tip: Schema.NullOr(ComputeCommit),
   }),
+  // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
+  Schema.Struct({
+    kind: Schema.Literal("receive"),
+    branch: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    head: ComputeCommit,
+    pack: ComputeDigest,
+  }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
   Schema.Struct({
@@ -166,6 +173,11 @@ export const ComputeWorkerResult = Schema.Union([
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("received"),
+    /** Null when `HEAD` had them all. */
+    branch: Schema.NullOr(TrimmedNonEmptyString),
   }),
   Schema.Struct({
     kind: Schema.Literal("blob"),

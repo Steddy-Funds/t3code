@@ -7,7 +7,9 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
@@ -406,6 +408,17 @@ describe("GuestWorkspace", () => {
       const options = { cwd: "/", timeoutMs: 200 };
       const run = () => runTo("sh", ["-c", "kill -STOP $$"], options, output);
       assert.strictEqual((yield* Effect.flip(attempt(run))).code, "unavailable");
+
+      // So is one that nobody waits for any more.
+      const left = new NodeStream.PassThrough();
+      const long = ["-c", "echo started; exec sleep 60"];
+      const reading = yield* attempt((signal) =>
+        runTo("sh", long, { cwd: "/", signal }, left),
+      ).pipe(Effect.forkChild);
+      yield* Effect.promise(() => NodeEvents.once(left, "readable"));
+      const closed = NodeEvents.once(left.resume(), "close");
+      yield* Fiber.interrupt(reading);
+      yield* Effect.promise(() => closed);
     }),
   );
 

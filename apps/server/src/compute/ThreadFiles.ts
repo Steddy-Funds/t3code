@@ -1,10 +1,17 @@
-import type { ComputeChangesInput, ComputeFailure, ComputeFilesInput } from "@t3tools/contracts";
+import type {
+  ComputeChanges,
+  ComputeChangesInput,
+  ComputeChangesRequest,
+  ComputeFailure,
+  ComputeFilesInput,
+} from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
 
 import type { ComputeActor, ComputeWorkspacePort } from "./ComputePorts.ts";
-import { failure, publicResult, readBinding, required } from "./Core.ts";
+import { failure, fingerprint, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { sharedReads } from "./SharedReads.ts";
 import { validPath } from "./workspace/Policy.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
@@ -28,6 +35,7 @@ const isShut = ({ code, reason }: ComputeFailure) => {
 /** Reads of a thread's own files. None of them waits for a save or takes part in one. */
 export function threadFiles(ports: ControllerPorts) {
   const { store, policy, workspaces } = ports;
+  const shared = sharedReads<ComputeChanges>();
 
   const view = Effect.fn("ComputeController.view")(function* <A>(
     actor: ComputeActor,
@@ -85,8 +93,19 @@ export function threadFiles(ports: ControllerPorts) {
       publicResult,
     ),
     changes: Effect.fn("ComputeService.changes")(
-      (actor: ComputeActor, input: ComputeChangesInput) =>
-        view(actor, input, (from) => workspaces.changes(from)),
+      function* (actor: ComputeActor, { known, ...input }: ComputeChangesRequest) {
+        const { savedAtMs, ...found } = yield* view(
+          actor,
+          input,
+          (from): Effect.Effect<ComputeChanges, ComputeFailure> => {
+            const read = workspaces.changes(from);
+            return "request" in from ? shared(from.workspaceId, read) : read;
+          },
+        );
+        const digest = fingerprint(found);
+        const same = known === digest && { files: [], patch: "", unchanged: true as const };
+        return { ...found, ...same, digest, ...(savedAtMs !== undefined && { savedAtMs }) };
+      },
       publicResult,
     ),
   };

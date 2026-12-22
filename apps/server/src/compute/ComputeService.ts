@@ -8,7 +8,7 @@ import type {
   ComputeCaptureInput,
   ComputeCaptureResult,
   ComputeChanges,
-  ComputeChangesInput,
+  ComputeChangesRequest,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
@@ -183,7 +183,7 @@ export class ComputeService extends Context.Service<
     /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
     readonly files: Call<ComputeFilesInput, ComputeFiles>;
     readonly file: Call<ComputeFilesInput, ComputeFile>;
-    readonly changes: Call<ComputeChangesInput, ComputeChanges>;
+    readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;

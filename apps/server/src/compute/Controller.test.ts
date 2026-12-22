@@ -255,6 +255,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
+    whileComparing: Effect.void as Effect.Effect<void>,
+    patch: "",
   };
   let changes = 1;
   const readFile = { kind: "dispatch", operation: { kind: "read", path: "file" } } as const;
@@ -488,7 +490,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
           digest: "a".repeat(64),
           truncated: false,
         }),
-      changes: () => Effect.succeed({ files: [], patch: "", truncated: false, withheld: 0 }),
+      changes: () =>
+        Effect.map(
+          Effect.suspend(() => state.whileComparing),
+          () => ({ files: [], patch: state.patch, truncated: false, withheld: 0 }),
+        ),
       projectFolder: () => Effect.succeed("/src"),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
@@ -2400,6 +2406,55 @@ it.effect("keeps the first name a thread's commits came out under, whoever gave 
     yield* service.unbind(admin, { ...bound, clientRequestId: "leave" });
     assert.deepInclude(yield* work, { branch: "topic/mine", newCommits: 0 });
     assert.deepEqual(yield* service.returned(threadId), { machine });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("compares a thread's files once at a time and sends the same answer only once", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const changes = service.changes(admin, { threadId, bindingRevision });
+    const begun: Array<Deferred.Deferred<void>> = [];
+    let stopped = 0;
+    state.whileComparing = Effect.suspend(() => {
+      const gate = Deferred.makeUnsafe<void>();
+      begun.push(gate);
+      return Deferred.await(gate);
+    }).pipe(Effect.onInterrupt(() => Effect.sync(() => stopped++)));
+    const ask = Effect.forkChild(changes, { startImmediately: true });
+    const settle = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+
+    const first = yield* ask;
+    yield* settle;
+    const others = [yield* ask, yield* ask, yield* ask];
+    yield* settle;
+    assert.lengthOf(begun, 1);
+    yield* Fiber.interrupt(others[2]!);
+    state.patch = "changed since";
+    yield* Deferred.succeed(begun[0]!, undefined);
+    yield* Fiber.join(first);
+    yield* settle;
+    assert.lengthOf(begun, 2);
+    yield* Deferred.succeed(begun[1]!, undefined);
+    const [second, third] = [yield* Fiber.join(others[0]!), yield* Fiber.join(others[1]!)];
+    assert.equal(second.patch, "changed since");
+    assert.deepEqual(third, second);
+    assert.equal(stopped, 0);
+
+    // Nobody waits for it any more.
+    const last = yield* ask;
+    yield* settle;
+    yield* Fiber.interrupt(last);
+    assert.equal(stopped, 1);
+
+    state.whileComparing = Effect.void;
+    const known = second.digest!;
+    const again = yield* service.changes(admin, { threadId, bindingRevision, known });
+    assert.deepInclude(again, { unchanged: true, patch: "", digest: known });
+    state.patch = "changed again";
+    const other = yield* service.changes(admin, { threadId, bindingRevision, known });
+    assert.equal(other.patch, "changed again");
+    assert.notProperty(other, "unchanged");
   }).pipe(Effect.provide(layer)),
 );
 

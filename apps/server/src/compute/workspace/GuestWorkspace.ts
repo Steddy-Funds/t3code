@@ -331,10 +331,10 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return done();
   };
 
-  const run = async ({
-    context,
-    command,
-  }: ComputeGuestWorkspaceRequest): Promise<ComputeWorkerResult> => {
+  const run = async (
+    { context, command }: ComputeGuestWorkspaceRequest,
+    signal: AbortSignal,
+  ): Promise<ComputeWorkerResult> => {
     checkRoots(context.roots);
     switch (command.kind) {
       case "capture":
@@ -361,7 +361,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         await rootDirectory([root], root);
         await loadState(context);
         // Not exclusive: a save can take minutes, and this only reads.
-        const changes = await workspaceChanges({ cwd: root, user }, command.start);
+        const changes = await workspaceChanges({ cwd: root, user, signal }, command.start);
         return { kind: "changes", changes };
       }
       case "restore":
@@ -397,7 +397,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     }
   };
 
-  const workspace: ComputeGuestWorkspace = (request) => attempt(() => run(request));
+  const workspace: ComputeGuestWorkspace = (request) => attempt((signal) => run(request, signal));
 
   /** Serves `skill` operations from the bundle installed for this workspace. */
   const skill = Effect.fn("GuestWorkspace.skill")(function* (

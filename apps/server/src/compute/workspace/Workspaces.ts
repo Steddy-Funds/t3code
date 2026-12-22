@@ -1,6 +1,7 @@
 import type {
   ChatAttachment,
   ComputeBinding,
+  ComputeChanges,
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
@@ -24,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
@@ -290,7 +292,9 @@ const make = Effect.gen(function* () {
     read: (save: Effect.Success<ReturnType<typeof opened>>) => Promise<A>,
   ) {
     return yield* Effect.scoped(
-      Effect.flatMap(opened(snapshot), (save) => attempt(() => read(save))),
+      Effect.flatMap(opened(snapshot), (save) =>
+        attempt((signal) => read({ ...save, repository: { ...save.repository, signal } })),
+      ),
     );
   });
 
@@ -324,12 +328,34 @@ const make = Effect.gen(function* () {
     return { content, digest, truncated };
   });
 
+  const compared = new Map<string, ComputeChanges>();
+  const comparing = yield* Semaphore.make(1);
+  /** Writes all changed files of a save once more, and never has another result. */
+  const savedChangesOf = (from: ComputeSnapshotManifest, start: string | undefined) => {
+    const key = fingerprint([from.digest, start]);
+    const unlessKnown = (otherwise: typeof compare) =>
+      Effect.suspend(() => {
+        const found = compared.get(key);
+        return found ? Effect.succeed(found) : otherwise;
+      });
+    const compare = fromSave(from, (save) => savedChanges(save, start)).pipe(
+      Effect.tap((found) =>
+        Effect.sync(() => {
+          compared.set(key, found);
+          for (const oldest of compared.keys())
+            if (compared.size > 8) compared.delete(oldest);
+        }),
+      ),
+    );
+    return unlessKnown(comparing.withPermit(unlessKnown(compare)));
+  };
+
   const changes = Effect.fn("ComputeWorkspaces.changes")(function* (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) {
     const start = (yield* storage(store.workspaces.get(from.workspaceId)))?.value.startCommit;
     if (!("request" in from)) {
-      const found = yield* fromSave(from, (save) => savedChanges(save, start));
+      const found = yield* savedChangesOf(from, start);
       return {
         ...found,
         ...(from.leftOut && { leftOut: from.leftOut.count }),

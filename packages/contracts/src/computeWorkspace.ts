@@ -242,6 +242,10 @@ export const ComputeChanges = Schema.Struct({
   leftOut: Schema.optionalKey(NonNegativeInt),
   /** The last save has none of the files whose names can hold credentials, and `withheld` is 0. */
   withheldUnknown: Schema.optionalKey(Schema.Literal(true)),
+  /** Of everything but `savedAtMs`. */
+  digest: Schema.optionalKey(ComputeDigest),
+  /** The caller has these already: `files` and `patch` are left empty. */
+  unchanged: Schema.optionalKey(Schema.Literal(true)),
   ...Seen,
 });
 export type ComputeChanges = typeof ComputeChanges.Type;

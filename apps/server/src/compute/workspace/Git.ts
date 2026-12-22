@@ -25,6 +25,8 @@ export interface GitOptions {
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
   readonly timeoutMs?: number;
+  /** Ends the process. */
+  readonly signal?: AbortSignal;
 }
 
 const outputLimit = 1024 ** 3;
@@ -42,12 +44,12 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs">;
+type RunOptions = Omit<GitOptions, "gitDir">;
 
 export async function runTo(
   command: string,
   args: readonly string[],
-  { cwd, user, input, env = environment, allow = [], timeoutMs = 10 * 60_000 }: RunOptions,
+  { cwd, user, input, env = environment, allow = [], timeoutMs = 10 * 60_000, signal }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
   const child = NodeChildProcess.spawn(command, args, {
@@ -57,6 +59,7 @@ export async function runTo(
     timeout: timeoutMs,
     // A job can stop a child of its own user, and a stopped process never sees SIGTERM.
     killSignal: "SIGKILL",
+    ...(signal && { signal }),
     ...(user ? { uid: user.uid, gid: user.gid } : {}),
   });
   const exit = new Promise<number>((resolve, reject) => {

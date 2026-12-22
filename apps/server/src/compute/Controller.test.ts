@@ -1,3 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- One test needs a real folder and real processes.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
@@ -6,6 +11,10 @@ import {
   ComputeGrantId,
   ComputeTargetId,
   EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunAttemptId,
+  RunId,
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
@@ -16,6 +25,7 @@ import {
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
@@ -23,14 +33,18 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController, reconcile } from "./Controller.ts";
 import { failure, fingerprint, ref } from "./Core.ts";
 import { recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
+import { rawHost } from "./RawHost.ts";
+import { admitRun } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
+import { makeSupervisor } from "./worker/Supervisor.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
 const now = 1_000_000;
@@ -107,7 +121,51 @@ const terminated = {
   signal: "SIGTERM",
 };
 
-const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxTarget[]) {
+interface RealWorker {
+  readonly root: string;
+  readonly processes: (principal: string) => ComputeWorkerChannel;
+}
+
+/** The worker that runs in a sandbox, here on this machine and on the fixture's date. */
+const realWorker = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.promise(async () =>
+      NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "compute-revoke-"))),
+    ),
+    (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+  );
+  const real = yield* TestClock.withLive(Clock.clockWith(Effect.succeed));
+  const offset = real.currentTimeMillisUnsafe() - now;
+  const clock: Clock.Clock = {
+    currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() - offset,
+    currentTimeMillis: real.currentTimeMillis.pipe(Effect.map((ms) => ms - offset)),
+    currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
+    currentTimeNanos: real.currentTimeNanos,
+    monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+    monotonicTimeNanos: real.monotonicTimeNanos,
+    sleep: (duration) => real.sleep(duration),
+  };
+  const supervisor = yield* makeSupervisor({ target: null, environment: process.env }).pipe(
+    Effect.provideService(Clock.Clock, clock),
+  );
+  return {
+    root,
+    processes: (principal) => {
+      const channel = supervisor.channel(principal);
+      return {
+        ...channel,
+        request: (message) =>
+          channel.request(message).pipe(Effect.provideService(Clock.Clock, clock)),
+      };
+    },
+  } satisfies RealWorker;
+}).pipe(Effect.provide(NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer))));
+
+const fixture = Effect.fn("compute.fixture")(function* (
+  targets: ComputeSandboxTarget[],
+  machine?: RealWorker,
+) {
+  const roots = [machine?.root ?? "/src"];
   yield* TestClock.setTime(now);
   const store = yield* ComputeStore.ComputeStore;
   for (const provider of ["sbx", "boat"] as const) yield* store.adapters.insert(adapter(provider));
@@ -179,7 +237,7 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
       Effect.gen(function* () {
         calls.push("channel");
         if (state.fail) return yield* failure("unavailable", "channel");
-        return worker;
+        return machine?.processes("sandbox") ?? worker;
       }),
   };
   const grant = (id: string, scope: ComputeGrantScope): ComputeGrant => ({
@@ -221,10 +279,25 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
     drivers: transport,
     peers: {
       ...transport,
-      raw: ({ namespace }) =>
+      raw: ({ namespace, grants }) =>
         Effect.sync(() => {
           namespaces.add(namespace);
-          return worker;
+          const granted = grants.find(({ scope }) => scope.kind === "raw");
+          if (!machine || granted?.scope.kind !== "raw") return worker;
+          const { scope, grantId, revision, expiresAtMs } = granted;
+          const open = rawHost(true, machine.processes);
+          return {
+            ...worker,
+            request: (request) =>
+              open("session", {
+                namespace,
+                grantId,
+                grantRevision: revision,
+                expiresAtMs,
+                scope,
+                request,
+              }).pipe(Effect.flatMap((channel) => channel.request(request))),
+          };
         }),
     },
     verifyClient: () => Effect.void,
@@ -831,5 +904,81 @@ it.effect("stops a job whose grant is revoked while the worker is still starting
       requests.map((r) => r.command.kind),
       ["dispatch", "cancel", "cancel"],
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["sandbox", "raw"] as const)(
+  "revoking a %s grant ends the process it started on a real worker",
+  (kind) =>
+    Effect.gen(function* () {
+      const machine = yield* realWorker;
+      const { store, service, grant } = yield* fixture([docker], machine);
+      const host = rawTarget(environmentId, "link", "Machine");
+      yield* store.grants.insert(
+        grant("machine", {
+          kind: "raw",
+          target: host,
+          roots: [machine.root],
+          operations: ["read", "exec"],
+        }),
+      );
+      const { revision } = yield* service.bind(owner, bind);
+      const result = yield* service.dispatch(owner, {
+        threadId,
+        bindingRevision: revision,
+        clientRequestId: "sleep",
+        ...(kind === "raw" ? { target: ref(host) } : {}),
+        operation: { kind: "exec", command: "sleep 300", cwd: machine.root, detached: true },
+      });
+      if (result.kind !== "job") return assert.fail("a command needs a tracked job");
+      const { job } = result;
+      const pid = job.handle?.replace("pid:", "");
+      const running = Effect.promise(() =>
+        NodeFSP.access(`/proc/${pid}`).then(
+          () => true,
+          () => false,
+        ),
+      );
+      assert.equal(job.state, "running");
+      assert.isTrue(yield* running);
+      yield* service.revoke(admin, {
+        threadId,
+        grantId: ComputeGrantId.make(kind === "raw" ? "machine" : docker.targetId),
+        expectedRevision: 1,
+        clientRequestId: "revoke",
+      });
+      assert.equal((yield* store.jobs.get(job.jobId))?.value.state, "cancelled");
+      assert.isFalse(yield* running);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("shows a run record only to a session that may use its thread", () =>
+  Effect.gen(function* () {
+    const { store, service } = yield* fixture([docker]);
+    yield* service.bind(owner, bind);
+    const context = yield* service.session(owner, { threadId });
+    if (!context) return assert.fail("a bound thread needs a session");
+    const attemptId = RunAttemptId.make("attempt");
+    yield* admitRun(store, {
+      attempt: { id: attemptId, runId: RunId.make("run") },
+      binding: context.binding,
+      context,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      runtime: {
+        adapterVersion: "1",
+        driver: ProviderDriverKind.make("codex"),
+        instanceId: ProviderInstanceId.make("codex"),
+        harnessVersion: "2",
+      },
+      startedAtMs: now,
+    });
+    const { outcome } = yield* service.runRecord(owner, { threadId, attemptId });
+    assert.equal(outcome, "admitted");
+    const denied = [
+      service.runRecord(other, { threadId, attemptId }),
+      service.runRecord(other, { threadId: otherId, attemptId }),
+    ];
+    for (const read of denied) assert.equal((yield* read.pipe(Effect.flip)).code, "denied");
   }).pipe(Effect.provide(layer)),
 );

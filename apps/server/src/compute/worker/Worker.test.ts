@@ -561,7 +561,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         next.flatMap((frame) => (frame.kind === "request" ? [frame.command.kind] : [frame.kind])),
         ["dispatch"],
       );
-      assert.isAtMost(ahead.map(({ base64 }) => base64.length).reduce((sum, n) => sum + n), 70_000);
+      assert.isAtMost(
+        ahead.map(({ base64 }) => base64.length).reduce((sum, n) => sum + n),
+        70_000,
+      );
       // One that arrived makes room for one more, though nothing has read it.
       const { version, operationId, sequence } = first;
       yield* reply({ kind: "received", version, target, operationId, sequence });

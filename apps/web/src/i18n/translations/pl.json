@@ -27282,16 +27282,6 @@
     " na ",
     ["machine"]
   ],
-  "fd88791bd9e31af7": [
-    "localhost:",
-    ["localPort"],
-    " prowadzi do ",
-    ["host"],
-    ":",
-    ["port"],
-    " przez ",
-    ["machine"]
-  ],
   "787c23712d8c0f00": "Programy, które ufają temu komputerowi bez logowania, ufają też temu wątkowi.",
   "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
   "94eb25cf803e7007": "Nie z piaskownicy",

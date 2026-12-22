@@ -25672,16 +25672,6 @@
     " de ",
     ["machine"]
   ],
-  "fd88791bd9e31af7": [
-    "localhost:",
-    ["localPort"],
-    " mène à ",
-    ["host"],
-    ":",
-    ["port"],
-    " via ",
-    ["machine"]
-  ],
   "787c23712d8c0f00": "Les programmes qui font confiance à cette machine sans connexion font aussi confiance à ce fil.",
   "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "94eb25cf803e7007": "Pas depuis un bac à sable",

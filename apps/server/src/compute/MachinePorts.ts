@@ -85,11 +85,7 @@ export function machinePorts(ports: ControllerPorts) {
     const sandbox = (yield* store.targets.get(binding.target.targetId))?.value;
     for (const { value } of yield* store.bindings.forTarget(binding.target.targetId)) {
       const { threadId, binding: other } = value;
-      if (
-        !other ||
-        threadId === binding.threadId ||
-        !sameTarget(other.target, binding.target)
-      )
+      if (!other || threadId === binding.threadId || !sameTarget(other.target, binding.target))
         continue;
       // Any of them can be root there, or left a container that is.
       if (sandbox?.docker || sandbox?.unshared) return yield* failure("busy", "workspace");

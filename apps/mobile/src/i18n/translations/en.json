@@ -15142,16 +15142,6 @@
     " on ",
     ["machine"]
   ],
-  "fd88791bd9e31af7": [
-    "localhost:",
-    ["localPort"],
-    " leads to ",
-    ["host"],
-    ":",
-    ["port"],
-    " through ",
-    ["machine"]
-  ],
   "787c23712d8c0f00": "Programs that trust that machine without a login trust this thread too.",
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",

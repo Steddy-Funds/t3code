@@ -15386,16 +15386,6 @@
     " em ",
     ["machine"]
   ],
-  "fd88791bd9e31af7": [
-    "localhost:",
-    ["localPort"],
-    " leva a ",
-    ["host"],
-    ":",
-    ["port"],
-    " por meio de ",
-    ["machine"]
-  ],
   "787c23712d8c0f00": "Programas que confiam nessa máquina sem login também confiam neste thread.",
   "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "94eb25cf803e7007": "Não a partir de um sandbox",

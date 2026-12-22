@@ -1,4 +1,4 @@
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatAge,
@@ -168,7 +168,7 @@ function frozenView(snapshot: MachineCardSnapshot): MachineIndicatorView {
 
 /** Quiet when fine: nothing while the machine is ok. */
 function VerdictText(props: { readonly view: MachineIndicatorView }) {
-  const text = machineVerdictText(props.view);
+  const text = machineVerdictText(props.view, useMessages());
   if (text === null) return null;
   const stressed = !props.view.unreachable && props.view.verdict === "stressed";
   return (

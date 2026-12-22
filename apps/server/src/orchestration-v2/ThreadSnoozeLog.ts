@@ -83,10 +83,16 @@ const SNOOZE_EVENT_TYPES: ReadonlySet<string> = new Set([
   "thread.pinned",
   "thread.marked-unread",
   "thread.metadata-updated",
+  "thread.tags-updated",
 ]);
 
 const isSnoozeLogEvent = (event: OrchestrationV2DomainEvent): event is ThreadPayloadEvent =>
-  SNOOZE_EVENT_TYPES.has(event.type);
+  SNOOZE_EVENT_TYPES.has(event.type) &&
+  // Joining a sleeping group snoozes the thread with this event; a tag edit only carries the
+  // snooze along, and must not log one that began before the log existed.
+  (event.type !== "thread.tags-updated" ||
+    (event.payload.snoozedAt != null &&
+      DateTime.Equivalence(event.payload.snoozedAt, event.occurredAt)));
 
 const iso = (value: DateTime.DateTime) => DateTime.formatIso(DateTime.toUtc(value));
 

@@ -1,6 +1,6 @@
 import { RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { resolveBackgroundThreadRequest } from "@t3tools/client-runtime/state/thread-notifications";
 import { resolveBackgroundThreadRunStatus } from "./backgroundThreadAnnouncement";
 import { RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";

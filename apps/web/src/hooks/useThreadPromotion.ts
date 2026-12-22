@@ -6,14 +6,14 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { m } from "../i18n/messages";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 
 export function useThreadPromotion() {
+  const m = useMessages();
   const setPromoted = useOrchestrationCommand(threadEnvironment.setPromoted, {
     reportFailure: false,
   });

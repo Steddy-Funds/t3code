@@ -12,6 +12,7 @@ import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-st
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
+  ThreadSyncError,
 } from "@t3tools/client-runtime/state/threads";
 import {
   EnvironmentId,
@@ -29,7 +30,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveBackgroundThreadRequest } from "../components/backgroundThreadAnnouncement";
+import { resolveBackgroundThreadRequest } from "@t3tools/client-runtime/state/thread-notifications";
 import { desktopLocalConnectionId } from "../connection/desktopLocal";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import {
@@ -341,7 +342,10 @@ describe("createRunningThreadKeepAliveAtom", () => {
     h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
     h.registry.set(
       h.stateAtom(LOCAL, "c"),
-      detail("c", "running", { status: "cached", error: Option.some("Could not sync.") }),
+      detail("c", "running", {
+        status: "cached",
+        error: Option.some(new ThreadSyncError({ detail: "Could not sync." })),
+      }),
     );
 
     h.registry.set(h.threads(LOCAL), [shell("a", "idle"), shell("b", "idle"), shell("c", "idle")]);

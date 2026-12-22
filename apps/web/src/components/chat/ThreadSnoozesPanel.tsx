@@ -5,15 +5,17 @@ import {
   snoozeLogEntryAsOf,
   type ThreadId,
   SNOOZE_END_LABELS,
+  type ThreadSnoozeLogEntry,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { AsyncResult } from "effect/reactivity";
 import { AlarmClockIcon, HistoryIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
-import { useThreadShell } from "../../state/entities";
-import { useEnvironmentQuery } from "../../state/query";
+import { useQuietThreadShell } from "../../state/entities";
+import { useEnvironmentQueryRefresh, useEnvironmentQuerySelector } from "../../state/query";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { RelativeTime } from "../RelativeTime";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -24,6 +26,18 @@ import {
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "./threadDetailsPanelStyles";
 
+const NO_ENTRIES: ReadonlyArray<ThreadSnoozeLogEntry> = [];
+// Most threads were never snoozed: their empty answer reads like no answer yet, and renders nothing.
+const selectEntries = (
+  result: AsyncResult.AsyncResult<
+    { readonly entries: ReadonlyArray<ThreadSnoozeLogEntry> },
+    unknown
+  >,
+) => {
+  const entries = AsyncResult.getOrElse(result, () => null)?.entries ?? NO_ENTRIES;
+  return entries.length === 0 ? NO_ENTRIES : entries;
+};
+
 /** When, how long, and why this thread was snoozed. Hidden until it has been. */
 export function ThreadSnoozesPanel(props: {
   readonly environmentId: EnvironmentId;
@@ -33,14 +47,14 @@ export function ThreadSnoozesPanel(props: {
   const navigate = useNavigate();
   const nowMs = Date.parse(`${useNowMinute()}Z`);
   // A server without the snooze log fails this read; the section then stays hidden.
-  const { data, refresh } = useEnvironmentQuery(
-    orchestrationEnvironment.snoozeLog({
-      environmentId: props.environmentId,
-      input: { threadId: props.threadId },
-    }),
-  );
+  const log = orchestrationEnvironment.snoozeLog({
+    environmentId: props.environmentId,
+    input: { threadId: props.threadId },
+  });
+  const logged = useEnvironmentQuerySelector(log, selectEntries);
+  const { refresh } = useEnvironmentQueryRefresh(log);
   const snoozedUntil =
-    useThreadShell({ environmentId: props.environmentId, threadId: props.threadId })
+    useQuietThreadShell({ environmentId: props.environmentId, threadId: props.threadId })
       ?.snoozedUntil ?? null;
   const readUnder = useRef(snoozedUntil);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the log lives on the server; reread it when this thread's snooze starts or ends, from any client.
@@ -49,7 +63,7 @@ export function ThreadSnoozesPanel(props: {
     readUnder.current = snoozedUntil;
     refresh();
   }, [refresh, snoozedUntil]);
-  const entries = (data?.entries ?? []).map((entry) => snoozeLogEntryAsOf(entry, nowMs));
+  const entries = logged.map((entry) => snoozeLogEntryAsOf(entry, nowMs));
   if (entries.length === 0) return null;
 
   return (

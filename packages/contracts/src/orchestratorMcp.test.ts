@@ -126,6 +126,8 @@ describe("load schedules over MCP", () => {
       scheduledTaskId: "scheduled-task:newer",
       schedule: { type: "on_commit" },
     };
-    expect(decodeListScheduledTasks({ tasks: [newer, listed] })).toEqual({ tasks: [listed] });
+    expect(decodeListScheduledTasks({ tasks: [newer, listed] })).toEqual({
+      tasks: [{ ...listed, sendMode: "queue" }],
+    });
   });
 });

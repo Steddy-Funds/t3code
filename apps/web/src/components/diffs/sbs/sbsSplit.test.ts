@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { parseDiffFromFile } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import { describe, expect, it } from "vite-plus/test";
@@ -47,6 +48,7 @@ describe("sbsSplitOf", () => {
       ]),
       "a.ts",
       (path) => path,
+      mSource,
     );
     const document = buildSbsDocument(parser);
     const layer = sbsMoveLayerOf(document, moves);

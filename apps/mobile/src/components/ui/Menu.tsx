@@ -2,8 +2,10 @@ import { MenuView } from "@react-native-menu/menu";
 import {
   cloneElement,
   isValidElement,
+  useEffect,
   useMemo,
   useRef,
+  useState,
   type ComponentProps,
   type ReactElement,
 } from "react";
@@ -13,6 +15,7 @@ import { useAppearancePreferences } from "../../features/settings/appearance/App
 import { withMenuActionIconColors } from "../../lib/menu-action-colors";
 import { perfProbe } from "../../features/development/perf-probe-hooks";
 import type { MenuProps } from "./Menu.types";
+import type { MenuPreviewSource } from "./menuPreview";
 
 const ThemedMenuView = withUniwind(
   function NativeMenuView({
@@ -42,13 +45,42 @@ const ThemedMenuView = withUniwind(
   },
 );
 
+/** Drives the native preview: known parts when a press starts, the rest once the menu opens. */
+function useMenuPreview(preview: MenuProps["preview"]) {
+  const [json, setJson] = useState<string>();
+  const source = useRef<MenuPreviewSource | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a row can unmount under its open menu, which then reports no close
+  useEffect(() => () => stop.current?.(), []);
+  return {
+    json,
+    prepare: () => {
+      if (!preview) return;
+      source.current = preview();
+      setJson(JSON.stringify(source.current.initial()));
+    },
+    open: () => {
+      stop.current?.();
+      stop.current = source.current?.watch((content) => setJson(JSON.stringify(content))) ?? null;
+    },
+    close: () => {
+      stop.current?.();
+      stop.current = null;
+      source.current = null;
+      setJson(undefined);
+    },
+  };
+}
+
 export function Menu(props: MenuProps) {
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
   const menuPress = useRef({ isPreparing: false, isOpen: false, suppressPress: false });
   const pendingPress = useRef<(() => void) | null>(null);
 
-  const { className: _className, ...menuProps } = props;
+  const preview = useMenuPreview(props.preview);
+
+  const { className: _className, preview: _preview, ...menuProps } = props;
   let children = menuProps.children;
   if (props.shouldOpenOnLongPress && isValidElement(children)) {
     const child = children as ReactElement<Pick<PressableProps, "onTouchStart" | "onPress">>;
@@ -79,6 +111,7 @@ export function Menu(props: MenuProps) {
     /* oxlint-enable react/refs */
     menuProps.onMenuInteractionStart = () => {
       menuPress.current.isPreparing = true;
+      preview.prepare();
       props.onMenuInteractionStart?.();
     };
     menuProps.onOpenMenu = () => {
@@ -86,6 +119,7 @@ export function Menu(props: MenuProps) {
       menuPress.current.isOpen = true;
       menuPress.current.suppressPress = true;
       pendingPress.current = null;
+      preview.open();
       props.onOpenMenu?.();
     };
     menuProps.onCloseMenu = () => {
@@ -94,6 +128,7 @@ export function Menu(props: MenuProps) {
       // Keep cancellation through finger-up even if the menu dismisses first.
       const press = pendingPress.current;
       pendingPress.current = null;
+      preview.close();
       props.onCloseMenu?.();
       if (!menuPress.current.suppressPress) {
         press?.();
@@ -110,6 +145,8 @@ export function Menu(props: MenuProps) {
   return (
     <ThemedMenuView
       {...menuProps}
+      previewEnabled={props.shouldOpenOnLongPress && props.preview !== undefined}
+      previewJson={preview.json}
       iconColorClassName="accent-icon"
       destructiveIconColorClassName="accent-danger-foreground"
       themeVariant={isDarkMode ? "dark" : "light"}

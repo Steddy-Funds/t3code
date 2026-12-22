@@ -4,6 +4,7 @@ import type {
   AssetResource,
   EnvironmentId,
   PreviewService,
+  MessageId,
   ProjectId,
   PullRequestActor,
   PullRequestListEntry,
@@ -11,6 +12,7 @@ import type {
   PullRequestSummary,
   SourceControlProviderKind,
   ThreadId,
+  ThreadGroup,
   TurnItemId,
 } from "@t3tools/contracts";
 
@@ -72,6 +74,7 @@ export type DetailRoutes = AddProjectRoutes & {
   PullRequest: {
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;
+    readonly fromLinkedList?: true;
     readonly host?: string;
     readonly repository: string;
     readonly number: number;
@@ -209,12 +212,15 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
     readonly attachment: {
-      readonly id: string;
       readonly name: string;
       readonly mimeType: string;
       readonly sizeBytes: number;
-    };
+    } & (
+      | { readonly id: string }
+      | { readonly messageId: MessageId; readonly recordingIndex: number }
+    );
   };
+  VideoPreview: { readonly url: string; readonly name: string; readonly mimeType: string };
   /** One image or a multi-image swipe gallery full screen, like apps/mobile's image preview. */
   ImagePreview: {
     readonly environmentId: EnvironmentId;
@@ -261,6 +267,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly mode: "directory" | "project-directory";
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadGroupEdit: ThreadGroup;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */
@@ -279,6 +286,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly scope: string;
     readonly issueKey: string;
     readonly title: string;
+    /** The issue on its host, for Open and Share when the detail fails to load. */
+    readonly url?: string;
   };
   IssueEdit: Omit<DetailRoutes["Issue"], "title"> & { readonly field: "title" | "body" };
   IssueLabels: Omit<DetailRoutes["Issue"], "title">;
@@ -346,6 +355,7 @@ export type SettingsRoutes = {
     readonly accountId?: string;
   };
   ScheduledTasks: undefined;
+  HomeWidgets: undefined;
   ScheduledTask: { readonly environmentId: EnvironmentId; readonly taskId: string | null };
   ScheduledTaskBranch: undefined;
   ScheduledTaskThread: undefined;

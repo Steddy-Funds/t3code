@@ -32,7 +32,7 @@ describe("ProcessViewToggle", () => {
       <StatefulToggle initial="raw" onValueChange={onValueChange} />,
       { router: false }, // no links
     );
-    const raw = screen.getByRole("button", { name: "Raw" });
+    const raw = screen.getByRole("button", { name: "Flat" });
     const tree = screen.getByRole("button", { name: "Tree" });
     const grouped = screen.getByRole("button", { name: "Grouped" });
     await expect.element(raw).toHaveAttribute("aria-pressed", "true");

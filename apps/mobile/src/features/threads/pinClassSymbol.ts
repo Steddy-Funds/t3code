@@ -1,7 +1,9 @@
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 
+type PinClassSymbol = Extract<AppSymbolName, string>;
+
 // Pin classes name Lucide icons; native draws the nearest symbol both platforms have.
-const SYMBOL_BY_LUCIDE_NAME: Readonly<Record<string, AppSymbolName>> = {
+const SYMBOL_BY_LUCIDE_NAME: Readonly<Record<string, PinClassSymbol>> = {
   pin: "pin",
   "pin-off": "pin.slash",
   siren: "exclamationmark.triangle",
@@ -43,6 +45,11 @@ const SYMBOL_BY_LUCIDE_NAME: Readonly<Record<string, AppSymbolName>> = {
   moon: "moon",
 };
 
-export function pinClassSymbol(lucideName: string): AppSymbolName {
-  return SYMBOL_BY_LUCIDE_NAME[lucideName] ?? "pin";
+/** Null for the icons drawn from Lucide itself, where the surface can. */
+export function mappedPinClassSymbol(lucideName: string): PinClassSymbol | null {
+  return SYMBOL_BY_LUCIDE_NAME[lucideName] ?? null;
+}
+
+export function pinClassSymbol(lucideName: string): PinClassSymbol {
+  return mappedPinClassSymbol(lucideName) ?? "pin";
 }

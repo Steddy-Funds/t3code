@@ -1,6 +1,6 @@
-import { msg } from "gt-react-native";
+import { msg, mSource } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFormatters = new Map<boolean, Intl.DateTimeFormat>();
@@ -21,7 +21,7 @@ export function formatCreatedTime(isoDate: string): string {
 export function formatDayHeading(
   isoDate: string,
   nowMs: number = Date.now(),
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const ms = Date.parse(isoDate);
   if (Number.isNaN(ms)) return "";

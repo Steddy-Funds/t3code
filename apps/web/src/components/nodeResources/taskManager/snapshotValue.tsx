@@ -26,5 +26,5 @@ export function SnapshotText({
   readonly source: Atom.Atom<SnapshotResult>;
   readonly select: (snapshot: MachineStatusSnapshot | null) => string;
 }) {
-  return useSnapshotValue(source, select);
+  return <bdi dir="ltr">{useSnapshotValue(source, select)}</bdi>;
 }

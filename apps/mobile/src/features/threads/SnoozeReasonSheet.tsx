@@ -1,4 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import {
   promptSnoozeReasons,
   snoozeReasonAnswer,
@@ -14,12 +15,13 @@ import {
   type ThreadSnoozePicker,
   type ThreadSnoozeReason,
 } from "@t3tools/contracts";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { type M, msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -33,6 +35,7 @@ export type SnoozeReasonRouteParams = {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly snoozeId: CommandId;
+  readonly snoozedUntil: string;
   readonly picker?: ThreadSnoozePicker;
   readonly presetLabel?: string;
 };
@@ -40,12 +43,30 @@ export type SnoozeReasonRouteParams = {
 const TITLE = msg("Why snooze?");
 const OTHER_TITLE = msg("What's going on?");
 
+function snoozedUntilText(snoozedUntil: string, now: Date, locale: string, m: M) {
+  if (isIndefiniteSnooze(snoozedUntil)) return m(msg("Snoozed until you wake it"));
+  const wake = new Date(snoozedUntil);
+  const day = (offset: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  const time = wake.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  if (wake < day(1)) return m(msg`Snoozed until ${{ time }}`);
+  if (wake < day(2)) return m(msg`Snoozed until tomorrow ${{ time }}`);
+  const date = wake.toLocaleDateString(
+    locale,
+    wake < day(7) ? { weekday: "long" } : { month: "short", day: "numeric" },
+  );
+  return m(msg`Snoozed until ${{ time: `${date} ${time}` }}`);
+}
+
 export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRouteParams>) {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { environmentId, threadId, snoozeId, picker, presetLabel } = route.params;
+  const { environmentId, threadId, snoozeId, snoozedUntil, picker, presetLabel } = route.params;
+  const locale = useLocale();
+  const [openedAt] = useState(() => new Date());
+  const subtitle = snoozedUntilText(snoozedUntil, openedAt, locale, m);
   const recordSnooze = useAtomCommand(orchestrationEnvironment.recordSnooze, {
     reportFailure: false,
   });
@@ -126,6 +147,9 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
         <View className="gap-3">
           <TextInput
             autoFocus
+            multiline
+            submitBehavior="blurAndSubmit"
+            textAlignVertical="top"
             value={note}
             onChangeText={(nextNote) => updateDraft(other, nextNote)}
             maxLength={MAX_SNOOZE_REASON_NOTE_LENGTH}
@@ -134,7 +158,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
             returnKeyType="done"
             onSubmitEditing={submitOther}
             accessibilityLabel={gt`Snooze reason note`}
-            className="rounded-xl border border-input-border bg-input px-3.5 py-3 text-base text-foreground"
+            className="min-h-[84px] rounded-xl border border-input-border bg-input px-3.5 py-3 text-base text-foreground"
           />
           <View className="flex-row gap-3">
             <View className="flex-1">
@@ -162,10 +186,19 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
               key={reason.id}
               accessibilityRole="button"
               onPress={() => selectReason(reason)}
-              className="min-h-[44px] justify-center rounded-xl border border-border bg-card px-4 py-3"
+              className="min-h-12 flex-row items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3"
               style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
             >
-              <Text className="text-base font-t3-medium text-foreground">{reason.label}</Text>
+              <Text className="shrink text-base font-t3-medium text-foreground">
+                {reason.label}
+              </Text>
+              {reason.id === SNOOZE_REASON_OTHER_ID ? (
+                <SymbolView
+                  name="chevron.right"
+                  size={14}
+                  tintColorClassName="accent-foreground-muted"
+                />
+              ) : null}
             </Pressable>
           ))}
         </View>
@@ -176,7 +209,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
   if (Platform.OS === "ios") {
     return (
       <View collapsable={false} className="flex-1 bg-sheet">
-        <SheetHeader presentation="native" title={title} onClose={close} />
+        <SheetHeader presentation="native" title={title} subtitle={subtitle} onClose={close} />
         {content}
       </View>
     );
@@ -185,7 +218,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
   return (
     <View collapsable={false} className="flex-1 bg-header">
       <NativeStackScreenOptions options={{ sheetCornerRadius: 28 }} />
-      <AppBar sheet title={title} hideBottomBorder onBack={close} />
+      <AppBar sheet title={title} subtitle={subtitle} hideBottomBorder onBack={close} />
       <ScreenContent>{content}</ScreenContent>
     </View>
   );

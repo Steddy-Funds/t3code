@@ -1,7 +1,7 @@
 import { isServedSiteTearingDown, type ServedSite } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function isEndedServedSite(site: ServedSite): boolean {
   return site.status === "removed" || site.status === "failed";
@@ -18,7 +18,7 @@ export function servedSiteHostLabel(url: string | null): string | null {
 
 export function servedSiteStatusLabel(
   site: ServedSite,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (isServedSiteTearingDown(site)) {
     return resolve(msg({ context: "served site status" })`Taking down`);

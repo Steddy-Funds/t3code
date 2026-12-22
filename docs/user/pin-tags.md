@@ -88,3 +88,15 @@ change settings on a machine to edit its tags.
 
 The tag a thread carries stays the same when you rename the tag; its short name
 (the slug) is fixed once the tag is created.
+
+## On your phone
+
+The mobile app calls tags **pin classes**. Edit them in **Settings** → **Pin
+classes**: it is the same list, so a change on the phone shows on your other
+devices too. You can also duplicate a class there.
+
+Sounds are off on the phone until you turn on **Pin sounds on this device**, in
+**Settings** → **Pin classes** or **Notifications**. The app then plays each
+class's sound and repeat alerts while it is open. Silent mode keeps them quiet,
+and so does audio you are playing or recording in the app. While the app is
+closed, [push notifications](./mobile-notifications.md) tell you instead.

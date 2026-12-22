@@ -13,7 +13,7 @@ const EDIT_PREDICTION_RECENT_FILES_MAX = 3;
 const EDIT_PREDICTION_FIRST_LINE_MAX_LENGTH = 400;
 const EDIT_PREDICTION_EDIT_TEXT_MAX_LENGTH = 2_000;
 const EDIT_PREDICTION_INCLUDE_MAX = 32;
-export const TAB_COMPLETION_DEFAULT_INCLUDE: ReadonlyArray<string> = ["**/*.tsp", "**/*.tspx"];
+const TAB_COMPLETION_DEFAULT_INCLUDE: ReadonlyArray<string> = ["**/*.tsp", "**/*.tspx"];
 
 export const EditPredictionHistoryEntry = Schema.Struct({
   /** One edit as a unified diff, as the editor records it. */

@@ -11,7 +11,7 @@ import type { harnessProfile, HarnessRefused } from "../../compute/HarnessProfil
 import { signsInElsewhere } from "../../compute/HarnessProfile.ts";
 import { computeInstructions, newsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
-import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapterV2.ts";
+import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapter.ts";
 import type * as Effect from "effect/Effect";
 
 type Profile = Effect.Success<ReturnType<typeof harnessProfile>>;

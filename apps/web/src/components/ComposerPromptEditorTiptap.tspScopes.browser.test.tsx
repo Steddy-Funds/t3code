@@ -176,7 +176,7 @@ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   }) as never,
 }));
 
-import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { loadComposerTspTyping } from "~/composer-tsp-typing";
 import { ComposerContextActionsContext } from "./composerContextActions";
 import {

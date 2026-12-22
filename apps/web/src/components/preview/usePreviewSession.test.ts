@@ -7,6 +7,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { getMessages } from "gt-react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { toastManager } from "~/components/ui/toast";
@@ -189,10 +190,11 @@ describe("createPreviewSessionSyncAtom", () => {
           revision,
         }),
       );
-    return Promise.resolve().then(() => {
+    return Promise.resolve().then(async () => {
       close(2);
       close(3);
       expect(readThreadPreviewState(THREAD_A).sessions).toEqual({});
+      await getMessages();
       expect(add).toHaveBeenCalledOnce();
       add.mockRestore();
       unmount();

@@ -1,9 +1,11 @@
+import { resolveBackgroundThreadRequest } from "@t3tools/client-runtime/state/thread-notifications";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isBackgroundedThread, isListedAppThread } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
 
+import type { MessageResolver } from "../i18n/messages";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createLiveRegion } from "../hooks/useLiveRegion";
 import { getClientSettings } from "../hooks/useSettings";
@@ -14,7 +16,6 @@ import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
   nextBackgroundThreadAnnouncement,
-  resolveBackgroundThreadRequest,
   resolveBackgroundThreadRunStatus,
 } from "./backgroundThreadAnnouncement";
 
@@ -35,6 +36,7 @@ function readOpenThreadKey(router: AnyRouter): string | null {
 export function startBackgroundThreadAnnouncements(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
+  m: MessageResolver,
 ): () => void {
   let memory: BackgroundThreadMemory = new Map();
   let openThreadKey = readOpenThreadKey(router);
@@ -60,7 +62,7 @@ export function startBackgroundThreadAnnouncements(
         snoozed: effectiveSnoozed(thread, { now }),
       });
     }
-    const next = nextBackgroundThreadAnnouncement(memory, snapshots, openThreadKey);
+    const next = nextBackgroundThreadAnnouncement(memory, snapshots, openThreadKey, m);
     memory = next.memory;
     if (next.announcement !== null) backgroundThreadLiveRegion.announce(next.announcement);
   };

@@ -113,6 +113,8 @@ export interface TspMarkView {
   readonly start: CodePosition;
   readonly end: CodePosition;
   readonly severity: "error" | "warning" | "info" | "hint";
+  readonly message: string;
+  readonly source?: string;
 }
 
 /** What the block's top row shows: a count and the server's chip, only while something is wrong. */
@@ -127,14 +129,23 @@ export interface TspHeaderView {
 export interface TspIntelView {
   readonly pos: number;
   readonly chips: ReadonlyArray<TspChipView>;
+  /** Placed against the text only when `answer` is new; until then the drawn ones move with it. */
   readonly marks: ReadonlyArray<TspMarkView>;
+  /** Counts the server's answers: the next one can name the same lines for other text. */
+  readonly answer: number;
   readonly header: TspHeaderView | null;
 }
 
 export const TSP_SCOPE_CHIP_ATTRIBUTE = "data-tsp-scope-chip";
 export const TSP_HEADER_SPEC = "tspHeader";
 
-const composerTspIntelKey = new PluginKey<DecorationSet>("composerTspIntel");
+interface DrawnTspIntel {
+  readonly decorations: DecorationSet;
+  readonly answer: number | null;
+}
+
+const NOTHING_DRAWN: DrawnTspIntel = { decorations: DecorationSet.empty, answer: null };
+const composerTspIntelKey = new PluginKey<DrawnTspIntel>("composerTspIntel");
 
 const CHIP_TONES: Record<TspChipTone, string> = {
   caret: "border-foreground bg-foreground text-background",
@@ -178,12 +189,25 @@ function chipElement(chip: TspChipView): HTMLElement {
   return element;
 }
 
-function buildDecorations(doc: ProseMirrorNode, view: TspIntelView): DecorationSet {
+const isMark = (spec: object) => "message" in spec;
+
+/** The problems drawn at a document position, wherever the text has moved them since. */
+export function tspMarksAt(state: EditorState, pos: number) {
+  const drawn = composerTspIntelKey.getState(state)?.decorations.find(pos, pos, isMark) ?? [];
+  return drawn.map(({ spec }) => spec as Pick<TspMarkView, "message" | "source">);
+}
+
+function drawTspIntel(
+  doc: ProseMirrorNode,
+  view: TspIntelView,
+  { decorations: drawn, answer }: DrawnTspIntel,
+): DrawnTspIntel {
   const node = view.pos <= doc.content.size ? doc.nodeAt(view.pos) : null;
-  if (node === null || tspLanguageOf(node) === undefined) return DecorationSet.empty;
+  if (node === null || tspLanguageOf(node) === undefined) return NOTHING_DRAWN;
   const start = view.pos + 1;
   const lines = blockLines(node.textContent);
-  const decorations: Array<Decoration> = [];
+  const placed = answer === view.answer;
+  const decorations = placed ? drawn.find(undefined, undefined, isMark) : [];
   for (const chip of view.chips) {
     decorations.push(
       Decoration.widget(start + lines.offsetAt(chip), () => chipElement(chip), {
@@ -194,7 +218,7 @@ function buildDecorations(doc: ProseMirrorNode, view: TspIntelView): DecorationS
     );
   }
   const textLength = node.textContent.length;
-  for (const mark of view.marks) {
+  for (const mark of placed ? [] : view.marks) {
     let from = lines.offsetAt(mark.start);
     let to = lines.offsetAt(mark.end);
     // A problem at one point is underlined on the character after it, or before it at the end.
@@ -204,7 +228,12 @@ function buildDecorations(doc: ProseMirrorNode, view: TspIntelView): DecorationS
       else continue;
     }
     decorations.push(
-      Decoration.inline(start + from, start + to, { class: MARK_CLASSES[mark.severity] }),
+      Decoration.inline(
+        start + from,
+        start + to,
+        { class: MARK_CLASSES[mark.severity] },
+        { message: mark.message, source: mark.source },
+      ),
     );
   }
   if (view.header !== null) {
@@ -212,24 +241,26 @@ function buildDecorations(doc: ProseMirrorNode, view: TspIntelView): DecorationS
       Decoration.node(view.pos, view.pos + node.nodeSize, {}, { [TSP_HEADER_SPEC]: view.header }),
     );
   }
-  return DecorationSet.create(doc, decorations);
+  return { decorations: DecorationSet.create(doc, decorations), answer: view.answer };
 }
 
 /** Draws what the composer's TSP intelligence hands it; it moves with the text until the next. */
-export function composerTspIntelPlugin() {
-  return new Plugin<DecorationSet>({
+function composerTspIntelPlugin() {
+  return new Plugin<DrawnTspIntel>({
     key: composerTspIntelKey,
     state: {
-      init: () => DecorationSet.empty,
-      apply(tr, decorations) {
+      init: () => NOTHING_DRAWN,
+      apply(tr, previous) {
         const view = tr.getMeta(composerTspIntelKey) as TspIntelView | null | undefined;
-        if (view === null) return DecorationSet.empty;
-        if (view !== undefined) return buildDecorations(tr.doc, view);
-        return tr.docChanged ? decorations.map(tr.mapping, tr.doc) : decorations;
+        if (view === null) return NOTHING_DRAWN;
+        const drawn = tr.docChanged
+          ? { ...previous, decorations: previous.decorations.map(tr.mapping, tr.doc) }
+          : previous;
+        return view === undefined ? drawn : drawTspIntel(tr.doc, view, drawn);
       },
     },
     props: {
-      decorations: (state) => composerTspIntelKey.getState(state),
+      decorations: (state) => composerTspIntelKey.getState(state)?.decorations,
     },
   });
 }

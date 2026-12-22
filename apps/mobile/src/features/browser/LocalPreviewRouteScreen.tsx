@@ -1,7 +1,7 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, type PreviewService, ThreadId } from "@t3tools/contracts";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
-import { msg, useGT } from "gt-react-native";
+import { useMessages, msg, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,7 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { m } from "../../i18n/messages";
+
 import { useThreadSandboxed } from "../../state/compute";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
@@ -51,6 +51,7 @@ export function LocalPreviewScreen(props: {
   readonly onClose: () => void;
   readonly onMaximize?: (url: string) => void;
 }) {
+  const m = useMessages();
   const { environmentId, threadId, onMaximize, service } = props;
   // The environment's localhost is another machine than the one the thread now works on.
   const moved = useThreadSandboxed({ environmentId, threadId }) && service === undefined;

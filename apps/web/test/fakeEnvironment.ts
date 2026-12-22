@@ -69,7 +69,9 @@ const descriptor = {
     repositoryIdentity: true,
     sideChats: true,
     freshContext: true,
+    worktreeLaunchWithoutBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
+    threadStop: true,
   },
 };
 const auth = {
@@ -401,7 +403,6 @@ let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
 let threads: ReadonlyArray<FakeThread> = [];
 let dispatched: OrchestrationV2Command[] = [];
 let acceptCommands = false;
-let threadFind = false;
 let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
@@ -442,9 +443,6 @@ const subscribeConfig = () =>
     };
   });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
-
-const currentConfig = (): ServerConfig =>
-  threadFind ? { ...serverConfig(), threadFind } : serverConfig();
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
   Stream.unwrap(
@@ -555,9 +553,8 @@ const client = new Proxy(handlers, {
 
 const session: EnvironmentConnectionLease["session"] = {
   client: client as unknown as WsRpcProtocolClient,
-  initialConfig: Effect.sync(currentConfig),
-  subscribeServerConfig: () =>
-    subscribe([{ version: 1 as const, type: "snapshot" as const, config: currentConfig() }]),
+  initialConfig: Effect.sync(serverConfig),
+  subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
@@ -628,10 +625,10 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.threadFind ? { threadFind: true } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
-  threadFind = options?.threadFind === true;
   projects = [
     project,
     ...(options?.extraProjects ?? []).map((extra) => ({
@@ -667,7 +664,6 @@ export function installFakeEnvironment(
       baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
       dispatched = [];
       acceptCommands = false;
-      threadFind = false;
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];

@@ -1,4 +1,5 @@
-import { useGT } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   formatAge,
   formatGiB,
@@ -26,7 +27,6 @@ import type { ReactNode } from "react";
 import { Skeleton } from "~/components/ui/skeleton";
 import { cn } from "~/lib/utils";
 
-import { BurnRateValue } from "../sidebar/SidebarBurnRate";
 import { MachineVerdictLine } from "./MachineVerdictLine";
 import { ownersSummary } from "./ownership/processOwners";
 import type { OwnerNames } from "./primitives/OwnerLabel";
@@ -52,7 +52,7 @@ export interface MachineLimits {
 const TOP_ROWS = 3;
 
 /**
- * The hover card's content under its header: verdict, CPU and load, memory, top processes.
+ * The hover card's content under its header: verdict, CPU and load, memory, GPUs, top processes.
  * `snapshot` null means the first snapshot hasn't arrived. Unreachable shows the last one dimmed.
  */
 export function MachineCardBody({
@@ -60,8 +60,6 @@ export function MachineCardBody({
   snapshot,
   processes,
   limits,
-  runningThreadCount,
-  tokensPerMinute,
   ownerNames,
 }: {
   readonly view: MachineIndicatorView;
@@ -70,18 +68,19 @@ export function MachineCardBody({
   readonly processes?: MachineProcessList;
   /** The machine's thresholds, when the caller knows them. */
   readonly limits?: MachineLimits;
-  readonly runningThreadCount?: number;
-  /** Shown beside the running threads while above zero. */
-  readonly tokensPerMinute?: number;
   /** Resolves owner names; rows from a server with ownership then show who owns each top entry. */
   readonly ownerNames?: OwnerNames;
 }) {
   const totals = snapshot?.totals ?? null;
   const staleAge = view.unreachable && view.lastSeen ? formatAge(view.lastSeen.ageMs) : null;
   const rule = view.unreachable ? null : view.reason?.rule;
+  const stressed = !view.unreachable && view.verdict === "stressed";
   return (
     <div className="divide-y divide-border text-xs">
-      <MachineVerdictLine view={view} className="block px-3 py-2.5" />
+      <MachineVerdictLine
+        view={view}
+        className={cn("block px-3 py-2.5", stressed && "bg-(--machine-stress)/10")}
+      />
       {snapshot === null && !view.unreachable ? (
         <TotalsSkeleton />
       ) : totals ? (
@@ -93,6 +92,7 @@ export function MachineCardBody({
             staleAge={staleAge}
             loadTripped={rule === "load"}
             cpuTripped={rule === "cpu"}
+            stressed={stressed}
           />
           <MemorySection
             totals={totals}
@@ -110,16 +110,6 @@ export function MachineCardBody({
       ) : null}
       {view.unreachable || processes === undefined ? null : (
         <ProcessesSection processes={processes} ownerNames={ownerNames} />
-      )}
-      {runningThreadCount === undefined ? null : (
-        <div className="flex items-center gap-2 px-3 py-2.5 text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">
-            {runningThreadCount} T3 {runningThreadCount === 1 ? "thread" : "threads"} running
-          </span>
-          {tokensPerMinute !== undefined && tokensPerMinute > 0 ? (
-            <BurnRateValue tokensPerMinute={tokensPerMinute} />
-          ) : null}
-        </div>
       )}
     </div>
   );
@@ -147,7 +137,9 @@ function SectionTitle({
     >
       {title}
       {value === undefined ? null : (
-        <span className="ms-auto text-foreground tabular-nums">{value}</span>
+        <bdi dir="ltr" className="ms-auto text-foreground tabular-nums">
+          {value}
+        </bdi>
       )}
     </div>
   );
@@ -164,6 +156,7 @@ function CpuSection({
   staleAge,
   loadTripped,
   cpuTripped,
+  stressed,
 }: {
   readonly totals: MachineTotalsSummary;
   readonly perCore: ReadonlyArray<number> | undefined;
@@ -171,16 +164,18 @@ function CpuSection({
   readonly staleAge: string | null;
   readonly loadTripped: boolean;
   readonly cpuTripped: boolean;
+  readonly stressed: boolean;
 }) {
   const gt = useGT();
 
   const cpu = totals.cpuUtilization === null ? null : formatPercent(totals.cpuUtilization * 100);
   const tripped = (on: boolean) => (on ? "text-error-foreground" : undefined);
   const load = totals.load;
+  const { cpuCount } = totals;
   const details = [
-    "per core",
-    `${totals.cpuCount} cores`,
-    limits ? `limit ${limits.loadPerCore}` : null,
+    gt`per core`,
+    gt`${plural({ cpuCount }, { one: part`${{ cpuCount }} core`, other: part`${{ cpuCount }} cores` })}`,
+    limits ? gt`limit ${{ limit: limits.loadPerCore }}` : null,
   ].filter((part) => part !== null);
   return (
     <Section>
@@ -203,21 +198,33 @@ function CpuSection({
           <span className="truncate text-muted-foreground">{details.join(" · ")}</span>
         </div>
       ) : null}
-      {perCore && perCore.length > 0 ? <PerCoreStrip values={perCore} /> : null}
+      {perCore && perCore.length > 0 ? <PerCoreStrip values={perCore} stressed={stressed} /> : null}
     </Section>
   );
 }
 
-function PerCoreStrip({ values }: { readonly values: ReadonlyArray<number> }) {
+function PerCoreStrip({
+  values,
+  stressed,
+}: {
+  readonly values: ReadonlyArray<number>;
+  readonly stressed: boolean;
+}) {
   return (
-    <div className="mt-1.5 grid h-3.5 auto-cols-fr grid-flow-col gap-px">
+    <div
+      className={cn(
+        "mt-2 grid h-3 auto-cols-fr grid-flow-col",
+        values.length > 48 ? "gap-px" : "gap-0.5",
+        stressed ? "text-(--machine-stress)" : "text-primary",
+      )}
+    >
       {values.map((percent, index) => (
         <i
           // oxlint-disable-next-line react/no-array-index-key -- the index is the core number
           key={index}
           className="block rounded-xs"
           style={{
-            backgroundColor: `color-mix(in oklab, var(--primary) ${Math.max(5, Math.round(percent))}%, var(--accent))`,
+            backgroundColor: `color-mix(in oklab, currentColor ${Math.max(5, Math.round(percent))}%, var(--accent))`,
           }}
         />
       ))}
@@ -242,9 +249,10 @@ function MemorySection({
   const used = `${formatGiB(memoryUsedBytes(totals))} / ${formatGiB(totals.memoryTotalBytes)} GiB`;
   // macOS counts cache as used, so pressure replaces the percent and the RAM limit.
   const usesPressure = totals.memoryPressure !== null;
+  const gib = formatGiB(totals.memoryAvailableBytes);
   const available = [
-    `${formatGiB(totals.memoryAvailableBytes)} GiB available`,
-    !usesPressure && limits ? `limit ${limits.memoryUsedPercent}%` : null,
+    gt`${{ gib }} GiB available`,
+    !usesPressure && limits ? gt`limit ${{ limit: `${limits.memoryUsedPercent}%` }}` : null,
   ].filter((part) => part !== null);
   const pressure =
     totals.memoryPressure === "warn" || totals.memoryPressure === "critical"
@@ -254,7 +262,11 @@ function MemorySection({
     <Section>
       <SectionTitle
         title={gt`Memory`}
-        value={withAge(usesPressure ? used : `${used} · ${formatPercent(usedPercent)}`, staleAge)}
+        value={
+          <span className={cn(tripped && "text-error-foreground")}>
+            {withAge(usesPressure ? used : `${used} · ${formatPercent(usedPercent)}`, staleAge)}
+          </span>
+        }
       />
       <div className="flex h-1.5 overflow-hidden rounded-full bg-accent">
         <span
@@ -263,7 +275,7 @@ function MemorySection({
         />
       </div>
       <div className="mt-1 flex gap-2 text-2xs text-muted-foreground">
-        <span>{available.join(" · ")}</span>
+        <bdi>{available.join(" · ")}</bdi>
         {pressure ? (
           <span className={cn(tripped && "text-error-foreground")}>{pressure}</span>
         ) : null}
@@ -298,9 +310,14 @@ function GpuSection({
               <span className="min-w-0 flex-1 truncate">{gpu.name}</span>
               {values.note ? <span className="text-muted-foreground">{values.note}</span> : null}
               {values.vram ? (
-                <span className={cn(tripped === "gpuVram" && "text-error-foreground")}>
+                <bdi
+                  dir="ltr"
+                  className={
+                    tripped === "gpuVram" ? "text-error-foreground" : "text-muted-foreground"
+                  }
+                >
                   {values.vram}
-                </span>
+                </bdi>
               ) : null}
               {values.util ? (
                 <span
@@ -325,6 +342,7 @@ function ProcessesSection({
   readonly ownerNames: OwnerNames | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
 
   switch (processes.status) {
     case "needs-monitor":
@@ -344,7 +362,7 @@ function ProcessesSection({
       );
     case "ready": {
       const scope = processes.source === "t3" ? " · T3" : "";
-      const ownerOf = topOwnerSummary(processes.rows, ownerNames);
+      const ownerOf = topOwnerSummary(processes.rows, ownerNames, m);
       return (
         <Section>
           <div className="grid grid-cols-2 gap-3">
@@ -376,6 +394,7 @@ type CardProcessRows = Extract<MachineProcessList, { status: "ready" }>["rows"];
 function topOwnerSummary(
   rows: CardProcessRows,
   names: OwnerNames | undefined,
+  m: MessageResolver,
 ): (name: string) => string | null {
   if (names === undefined || !rows.some((row) => row.owner !== undefined)) return () => null;
   const ownersByName = new Map<string, Array<ProcessOwner | undefined>>();
@@ -384,7 +403,7 @@ function topOwnerSummary(
     if (owners) owners.push(row.owner);
     else ownersByName.set(row.name, [row.owner]);
   }
-  return (name) => ownersSummary(ownersByName.get(name) ?? [], names);
+  return (name) => ownersSummary(ownersByName.get(name) ?? [], names, m);
 }
 
 function ProcessNotice({ children }: { readonly children: ReactNode }) {
@@ -420,9 +439,11 @@ function TopColumn({
               <span className="min-w-0 flex-1 truncate">
                 {top.count > 1 ? `${top.name} ×${top.count}` : top.name}
               </span>
-              <span className="tabular-nums">{value}</span>
+              <bdi dir="ltr" className="tabular-nums">
+                {value}
+              </bdi>
             </div>
-            {owner ? <div className="truncate text-muted-foreground">{owner}</div> : null}
+            {owner ? <div className="truncate text-2xs text-muted-foreground">{owner}</div> : null}
           </div>
         ))
       )}

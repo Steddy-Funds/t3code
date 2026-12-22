@@ -15,7 +15,7 @@ export interface ModelProfile {
   readonly maxOutputTokens: number;
 }
 
-export const MODEL_PROFILES: ReadonlyArray<ModelProfile> = [
+const MODEL_PROFILES: ReadonlyArray<ModelProfile> = [
   // Both reason by default; a tab completion has no time for it. The proxy ignores a
   // `service_tier` today (every tier answers "default"): add one here the day it honours it.
   {

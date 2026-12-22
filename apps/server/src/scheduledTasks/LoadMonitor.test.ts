@@ -358,6 +358,7 @@ const loadTask = (
   schedule,
   projectId: ProjectId.make("project:load"),
   threadId: null,
+  sendMode: "queue",
   workspaceStrategy: { type: "root" },
   modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
   runtimeMode: "approval-required",

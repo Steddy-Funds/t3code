@@ -178,9 +178,9 @@ describe("tailClaudeTaskOutput on a host with many project folders", () => {
           calls.checked.push(target);
           return exists(target, calls.exists);
         },
-        readDirectory: () => {
+        readDirectoryEntries: () => {
           calls.readDirectory += 1;
-          return Effect.succeed([...folders]);
+          return Effect.succeed(folders.map((name) => ({ name, type: "Directory" as const })));
         },
       }),
     );

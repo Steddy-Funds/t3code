@@ -20,6 +20,7 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
+  calls: [] as unknown[][],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
   show: vi.fn<
@@ -35,7 +36,11 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-vi.mock("../components/CustomSnoozeDialog", () => ({
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
+vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
 vi.mock("../components/ThreadGroupDialog", () => ({
@@ -72,7 +77,7 @@ vi.mock("../state/entities", () => ({
     runtime: null,
     latestRun: state.latestRun,
   }),
-  useProjects: () => [{ id: "project", environmentId: "secondary" }],
+  readProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
 vi.mock("../state/threadWorkspace", () => ({
   openThreadWorkspaceDialog: () => recordEffect("move-workspace"),
@@ -90,10 +95,18 @@ vi.mock("../state/compute", () => ({
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 // Pin as is covered in threadActionMenu.logic.test.ts; this menu runs on a node without pin classes.
 vi.mock("../state/pinTagCatalogs", () => ({ readPinTagMenuState: () => undefined }));
-vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+vi.mock("../state/threads", () => ({
+  threadEnvironment: {
+    updateMetadata: "metadata",
+    setPromoted: "setPromoted",
+    setPriority: "setPriority",
+    resumeLoadPause: "resumeLoadPause",
+  },
+}));
 vi.mock("../state/use-atom-command", () => ({
-  useAtomCommand: () => async () => {
-    recordEffect("metadata");
+  useAtomCommand: (command: string) => async (value: unknown) => {
+    state.calls.push([command, value]);
+    recordEffect(command);
     return AsyncResult.success(undefined);
   },
 }));
@@ -162,9 +175,11 @@ vi.mock("./useThreadActions", () => ({
         "confirmAndUnpinThread",
         "archiveThread",
         "confirmAndDeleteThread",
+        "setThreadBackgrounded",
       ].map((action) => [
         action,
-        async () => {
+        async (...args: unknown[]) => {
+          state.calls.push([action, ...args]);
           recordEffect(action === "markThreadUnread" ? "mark-unread" : action);
           return AsyncResult.success(undefined);
         },
@@ -192,6 +207,7 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
+  state.calls = [];
   state.latestRun = null;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
@@ -263,5 +279,29 @@ describe("thread menu snooze", () => {
     createMenu().openMenu(position);
     await state.completed.promise;
     expect(state.effects).toEqual(["snoozeThread"]);
+  });
+});
+
+describe("thread menu entries of our own", () => {
+  const { environmentId, threadId } = target;
+  it.each([
+    ["pin-as:incident", ["pinThread", target, { tag: "incident" }]],
+    ["unpin", ["confirmAndUnpinThread", target]],
+    ["background", ["setThreadBackgrounded", target, true]],
+    ["unbackground", ["setThreadBackgrounded", target, false]],
+    ["resume-load-pause", ["resumeLoadPause", { environmentId, input: { threadId } }]],
+    ["priority:low", ["setPriority", { environmentId, input: { threadId, priority: "low" } }]],
+    [
+      "priority:default",
+      ["setPriority", { environmentId, input: { threadId, priority: "default" } }],
+    ],
+    ["promote", ["setPromoted", { environmentId, input: { threadId, promoted: true } }]],
+    ["demote", ["setPromoted", { environmentId, input: { threadId, promoted: false } }]],
+  ] as const)("%s runs its handler", async (action, call) => {
+    state.granted.add("secondary");
+    state.show.mockResolvedValue(action);
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.calls).toEqual([call]);
   });
 });

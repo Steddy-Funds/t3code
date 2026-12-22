@@ -4,7 +4,7 @@ import type { DecorationSet, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { ComposerCodeBlockExtension } from "~/composer-rich-text-doc";
+import { ComposerCodeBlockExtension } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import type { DiffThemeName } from "~/lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 

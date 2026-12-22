@@ -181,7 +181,7 @@ describe("createShortcutKeybindingsAtom", () => {
 
     const unbindCmdN: KeybindingRule[] = [
       { key: "mod+n", command: "chat.new", when: "false" },
-      { key: "mod+shift+o", command: "chat.new" },
+      { key: "mod+shift+y", command: "chat.new" },
     ];
     const resolvedFull = compileResolvedKeybindingsConfig([
       ...DEFAULT_KEYBINDINGS.filter((rule) => rule.command !== "chat.new"),
@@ -199,7 +199,7 @@ describe("createShortcutKeybindingsAtom", () => {
     expect(withUnbind.cmdN()).toBeNull();
     expect(
       resolveShortcutCommand(
-        { key: "o", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false },
+        { key: "y", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false },
         withUnbind.keybindings(),
         { platform: "MacIntel" },
       ),

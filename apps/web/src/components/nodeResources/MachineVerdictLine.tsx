@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import {
   type MachineIndicatorView,
   machineVerdictText,
@@ -13,7 +14,7 @@ export function MachineVerdictLine({
   readonly view: MachineIndicatorView;
   readonly className?: string;
 }) {
-  const text = machineVerdictText(view);
+  const text = machineVerdictText(view, useMessages());
   if (text === null) return null;
   const stressed = !view.unreachable && view.verdict === "stressed";
   return (

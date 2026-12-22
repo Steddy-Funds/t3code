@@ -38,6 +38,8 @@ export type AppBarMenuItem =
       readonly id: string;
       readonly title?: string;
       readonly icon?: string;
+      /** iOS header menus can't draw a submenu's subtitle. */
+      readonly subtitle?: string;
       readonly inline?: boolean;
       readonly items: ReadonlyArray<AppBarMenuItem>;
     };
@@ -79,6 +81,10 @@ export interface AppBarSearch {
 
 export interface AppBarProps {
   readonly title: string;
+  readonly titleMenu?: {
+    readonly items: ReadonlyArray<AppBarMenuItem>;
+    readonly paneWidth: number;
+  };
   /** Android: replaces the title text, such as the brand title. iOS ignores it. */
   readonly titleContent?: ReactNode;
   readonly subtitle?: string | null;
@@ -92,6 +98,7 @@ export interface AppBarProps {
   readonly refresh?: Pick<AppBarAction, "accessibilityLabel" | "disabled" | "onPress">;
   readonly menus?: ReadonlyArray<AppBarMenu>;
   readonly search?: AppBarSearch;
+  readonly hideBarWithBottomSearch?: boolean;
   readonly onBack?: () => void;
   /** Back runs `onBack` and swipe-back is off, so a `usePreventRemove` guard sees it first. */
   readonly guardBack?: boolean;

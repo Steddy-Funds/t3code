@@ -17,6 +17,22 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  canAddPinTag,
+  canDeletePinTag,
+  canRemind,
+  countPinTagMembers,
+  isDefaultPinTagCatalog,
+  movePinTag,
+  newPinTagDefinition,
+  type PinTagCatalogDifference,
+  pinTagScopeState,
+  pinTagSlugProblem,
+  removedPinTagsInUse,
+  replacePinTag,
+  slugFromLabel,
+} from "@t3tools/client-runtime/pin-tag-editor";
+import { resolveThreadAlertSound } from "@t3tools/client-runtime/state/thread-notifications";
+import {
   PIN_TAG_DESCRIPTION_MAX_LENGTH,
   PIN_TAG_LABEL_MAX_LENGTH,
   PIN_TAG_SLUG_MAX_LENGTH,
@@ -47,14 +63,13 @@ import { useId, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { projectIconColorClassName } from "../../projectIconOptions";
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentsWithScope } from "../../state/session";
 import {
   hasNotificationSound,
   playNotificationSound,
   unlockNotificationAudio,
 } from "../../threadNotifications";
-import { resolveThreadAlertSound } from "../ThreadNotificationCoordinator.logic";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -73,21 +88,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { IconColorSwatches, LucideIcon, LucideIconSearchGrid } from "./IconColorPicker";
-import {
-  canAddPinTag,
-  canDeletePinTag,
-  canRemind,
-  countPinTagMembers,
-  isDefaultPinTagCatalog,
-  movePinTag,
-  newPinTagDefinition,
-  type PinTagCatalogDifference,
-  pinTagScopeState,
-  pinTagSlugProblem,
-  removedPinTagsInUse,
-  replacePinTag,
-  slugFromLabel,
-} from "./PinTagsSettings.logic";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { SettingResetButton, SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -898,7 +898,7 @@ export function PinTagsSettingsPanel() {
     pinTagEnvironments.length > 0 &&
     pinTagEnvironments.every((environment) => writable.has(environment.environmentId));
   const notificationMode = useScopedSettings((settings) => settings.notificationMode);
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const [openSlug, setOpenSlug] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
@@ -947,7 +947,15 @@ export function PinTagsSettingsPanel() {
   );
   // A list that drops classes threads still carry asks first: those threads read as plain Pin.
   const saveRemoving = (next: ReadonlyArray<PinTagDefinition>, kind: PendingRemoval["kind"]) => {
-    const removed = removedPinTagsInUse(catalog, next, memberCounts);
+    const removed = removedPinTagsInUse(
+      // Every selected machine's list is replaced, so a tag only one of them has counts too.
+      [
+        catalog,
+        ...environments.filter((entry) => entry.supportsPinTags).map((entry) => entry.catalog),
+      ],
+      next,
+      memberCounts,
+    );
     if (removed.length === 0) save(next);
     else setPendingRemoval({ kind, next, removed });
   };

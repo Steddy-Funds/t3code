@@ -11,7 +11,7 @@ import {
   type ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -24,7 +24,6 @@ import {
 import { SANDBOX_BROWSER_HINT } from "~/browser/previewRuntime";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
-import { m } from "~/i18n/messages";
 import { previewEnvironment } from "~/state/preview";
 
 class PreviewSessionThreadKeyParseError extends Schema.TaggedError<PreviewSessionThreadKeyParseError>()(
@@ -95,12 +94,14 @@ export function createPreviewSessionSyncAtom<EList = unknown, EEvents = unknown>
           event.reason === "sandboxed" &&
           readThreadPreviewState(threadRef).sessions[event.tabId]
         ) {
-          toastManager.add({
-            id: `preview-sandboxed:${threadKey}`,
-            type: "info",
-            title: m(msg("The browser tab on the server was closed")),
-            description: m(SANDBOX_BROWSER_HINT),
-          });
+          void getMessages().then((m) =>
+            toastManager.add({
+              id: `preview-sandboxed:${threadKey}`,
+              type: "info",
+              title: m(msg("The browser tab on the server was closed")),
+              description: m(SANDBOX_BROWSER_HINT),
+            }),
+          );
         }
         applyPreviewServerEvent(threadRef, event);
       };

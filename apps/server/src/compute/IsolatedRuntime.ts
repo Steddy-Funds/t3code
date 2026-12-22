@@ -4,7 +4,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { sameTarget } from "./Core.ts";
 
-type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+type Runtime = ProviderAdapter.ProviderAdapterSessionRuntime;
 
 const nativeId = (thread: OrchestrationV2ProviderThread) =>
   thread.nativeThreadRef?.nativeId ?? undefined;
@@ -14,7 +14,7 @@ export function isolatedRuntime(
   runtime: Runtime,
   context: ComputeSessionContext,
   opened: {
-    readonly modelSelection: ProviderAdapter.ProviderAdapterV2OpenSessionInput["modelSelection"];
+    readonly modelSelection: ProviderAdapter.ProviderAdapterOpenSessionInput["modelSelection"];
     /** When the copied login gets too close to its end. */
     readonly signedInUntilMs: number;
   },
@@ -33,7 +33,7 @@ export function isolatedRuntime(
   /** The conversation this session started and can go on with. */
   let held: string | undefined;
   const valid = (
-    input: Partial<Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "threadId" | "runtimePolicy">>,
+    input: Partial<Pick<ProviderAdapter.ProviderAdapterTurnInput, "threadId" | "runtimePolicy">>,
   ) => {
     const current = input.runtimePolicy?.compute?.binding;
     return (

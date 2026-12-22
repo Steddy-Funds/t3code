@@ -69,7 +69,7 @@ export async function runTo(
   return code;
 }
 
-export function gitTo(
+function gitTo(
   args: readonly string[],
   options: GitOptions,
   output: NodeStream.Writable,

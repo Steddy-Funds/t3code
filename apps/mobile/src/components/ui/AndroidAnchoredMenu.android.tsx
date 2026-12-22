@@ -17,6 +17,7 @@ import {
   deriveMenuVerticalPlacement,
 } from "../../lib/menu-placement";
 import { WindowHingeContext } from "../../native/window-hinge-context";
+import type { MenuPreviewSource } from "./menuPreview";
 import { OverlayPortal } from "./OverlayPortal";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { MenuPopup } from "./MenuPopup";
@@ -43,6 +44,7 @@ type OverlayFrame = {
 export type AndroidAnchoredMenuProps = {
   readonly actions: readonly MenuAction[];
   readonly title?: string;
+  readonly preview?: () => MenuPreviewSource;
   readonly onPressAction?: MenuComponentProps["onPressAction"];
   readonly accessibilityLabel?: AccessibilityProps["accessibilityLabel"];
   readonly accessibilityHint?: AccessibilityProps["accessibilityHint"];
@@ -265,6 +267,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
         menuWidth={menuWidth}
         actions={levelActions}
         title={props.title}
+        preview={props.preview}
         parent={parent}
         onPress={onPressItem}
         onBack={() => setPath((current) => current.slice(0, -1))}
@@ -351,6 +354,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
                     menuWidth={menuWidth}
                     actions={levelActions}
                     title={props.title}
+                    preview={props.preview}
                     parent={parent}
                     onPress={onPressItem}
                     onBack={() => setPath((current) => current.slice(0, -1))}

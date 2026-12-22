@@ -1,10 +1,9 @@
 import { useNavigation } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { PreviewService, ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { confirmThreadSandboxed } from "../../state/compute";
 import { openSandboxService } from "../../state/preview";
 import { useOpenThreadInspector } from "../threads/thread-inspector-navigation";
@@ -14,6 +13,7 @@ import { useOpenThreadInspector } from "../threads/thread-inspector-navigation";
  * device: in the inspector pane where there is one.
  */
 export function useOpenLocalPreview() {
+  const m = useMessages();
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
   return (source: ScopedThreadRef, url: string) => {

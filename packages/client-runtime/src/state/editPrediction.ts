@@ -545,7 +545,7 @@ export class PredictionSession {
 }
 
 /** The word being typed at the caret, completed by the guess, then every other word it writes. */
-export function predictedIdentifiers(
+function predictedIdentifiers(
   ask: Pick<PredictionAsk, "caret" | "lineText">,
   prediction: PredictionShown,
 ): ReadonlyArray<string> {

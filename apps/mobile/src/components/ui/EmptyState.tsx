@@ -1,20 +1,29 @@
 import { View } from "react-native";
 import type { ReactNode } from "react";
 
+import { SymbolView, type AppSymbolName } from "./AppSymbol";
 import { AppText as Text } from "./AppText";
 import { Button } from "./Button";
 
 export function EmptyState(props: {
   readonly title: string;
   readonly detail: string;
-  readonly actionLabel?: string;
-  readonly onAction?: () => void;
+  /** Shown above the title in the plain variant. */
+  readonly icon?: AppSymbolName | undefined;
+  readonly actionLabel?: string | undefined;
+  readonly actionIcon?: AppSymbolName | undefined;
+  readonly onAction?: (() => void) | undefined;
   readonly action?: ReactNode;
   readonly variant?: "card" | "plain";
 }) {
   if (props.variant === "plain") {
     return (
       <View className="items-center px-8 py-8">
+        {props.icon ? (
+          <View className="mb-4 size-13 items-center justify-center rounded-2xl border border-border bg-card">
+            <SymbolView name={props.icon} size={24} tintColorClassName="accent-icon-muted" />
+          </View>
+        ) : null}
         <Text textRole="title" className="text-center font-t3-bold text-foreground">
           {props.title}
         </Text>
@@ -28,7 +37,12 @@ export function EmptyState(props: {
           <View className="mt-5">{props.action}</View>
         ) : props.actionLabel && props.onAction ? (
           <View className="mt-5">
-            <Button tone="primary" label={props.actionLabel} onPress={props.onAction} />
+            <Button
+              tone="primary"
+              label={props.actionLabel}
+              {...(props.actionIcon ? { icon: props.actionIcon } : {})}
+              onPress={props.onAction}
+            />
           </View>
         ) : null}
       </View>

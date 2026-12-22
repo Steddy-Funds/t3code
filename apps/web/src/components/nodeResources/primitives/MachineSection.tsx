@@ -11,6 +11,8 @@ export function MachineSection({
   detail,
   actions,
   tripped = false,
+  flat = false,
+  detailAtEnd = false,
   className,
   children,
 }: {
@@ -19,6 +21,10 @@ export function MachineSection({
   readonly actions?: ReactNode;
   /** Marks the section whose rule tripped the verdict. */
   readonly tripped?: boolean;
+  /** Inside another card, which draws the border. */
+  readonly flat?: boolean;
+  /** Puts the detail opposite the title, as over a graph. */
+  readonly detailAtEnd?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
@@ -26,14 +32,22 @@ export function MachineSection({
     <section
       data-tripped={tripped || undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 data-tripped:border-(--machine-stress)/50",
+        "flex min-w-0 flex-col gap-2 p-3",
+        !flat && "rounded-xl border bg-card data-tripped:border-(--machine-stress)/50",
         className,
       )}
     >
       <header className="flex min-w-0 items-center gap-2 text-xs">
         <h3 className="shrink-0 font-semibold">{title}</h3>
         {detail === undefined ? null : (
-          <span className="min-w-0 truncate text-muted-foreground tabular-nums">{detail}</span>
+          <span
+            className={cn(
+              "min-w-0 truncate text-muted-foreground tabular-nums",
+              detailAtEnd && "ms-auto",
+            )}
+          >
+            {detail}
+          </span>
         )}
         {actions === undefined ? null : (
           <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>

@@ -24,6 +24,7 @@ vi.mock("../../state/session", async (importOriginal) => ({
   useEnvironmentScope: (_environmentId: unknown, scope: string) => state.scopes.has(scope),
 }));
 vi.mock("../../state/entities", () => ({
+  useAgentTreeSummary: () => ({ live: 2, size: 3, descendantsLive: 1 }),
   useQuietThreadShell: () => ({ providerInstanceId: "instance-1", runtime: null }),
   useServerConfigs: () => ({
     get: () => ({ environment: { capabilities: { machineOwnership: true } } }),
@@ -40,6 +41,7 @@ vi.mock("../../state/server", async (importOriginal) => {
     },
   };
 });
+vi.mock("../../state/tokenBurnRates", () => ({ useTreeBurnRate: () => 96_000 }));
 vi.mock("../../state/machineResources", () => ({
   machineResources: {
     threadResources: () => state.resources,

@@ -18,13 +18,12 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession, usePreparedConnection } from "./session";
@@ -169,7 +168,7 @@ export async function openSandboxService(
   );
   if (opened._tag === "Failure") throw squashAtomCommandFailure(opened);
   if (opened.value.service === undefined)
-    throw new Error(m(msg("The sandbox serves no page there.")));
+    throw new Error((await getMessages())(msg("The sandbox serves no page there.")));
   return opened.value.service;
 }
 

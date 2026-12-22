@@ -1,4 +1,4 @@
-import { m as resolveMessage } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { msg } from "gt-react";
 import { formatAge, formatMachineReason } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndicator";
@@ -27,7 +27,10 @@ function machineStressDescription(indicator: MachineIndicator): string {
  * verdict seen for a machine only sets the baseline, and unknown never moves it. Clicking the
  * toast's action or the OS notification opens that machine's task manager.
  */
-export function startMachineStressNotifications(router: AnyRouter): () => void {
+export function startMachineStressNotifications(
+  router: AnyRouter,
+  resolveMessage: MessageResolver,
+): () => void {
   const watched = new Map<EnvironmentId, () => void>();
 
   const present = (environmentId: EnvironmentId, indicator: MachineIndicator) => {

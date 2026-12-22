@@ -153,21 +153,16 @@ describe("threadShelves", () => {
 
   it("resolves and stores sparse sidebar detail visibility", () => {
     expect(resolveSidebarDetailsVisibility({ sidebarDetailsItems: {} })).toEqual({
-      branch: true,
-      model: true,
-      machine: true,
       agentLineage: false,
     });
-    const hiddenBranch = setSidebarDetailsItem({ sidebarDetailsItems: {} }, "branch", false);
-    expect(hiddenBranch).toEqual({ branch: false });
-    expect(setSidebarDetailsItem({ sidebarDetailsItems: hiddenBranch }, "branch", true)).toEqual(
-      {},
-    );
     const fullLineage = setSidebarDetailsItem({ sidebarDetailsItems: {} }, "agentLineage", true);
     expect(fullLineage).toEqual({ agentLineage: true });
     expect(resolveSidebarDetailsVisibility({ sidebarDetailsItems: fullLineage }).agentLineage).toBe(
       true,
     );
+    expect(
+      setSidebarDetailsItem({ sidebarDetailsItems: fullLineage }, "agentLineage", false),
+    ).toEqual({});
   });
 
   it("applies showsAgentBadge thresholds for active vs full lineage", () => {

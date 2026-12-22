@@ -18,7 +18,7 @@ import {
   DraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { reviewCommentContextReference } from "../../lib/composerContextRecords";
 import { buildFileReviewComment } from "../../reviewCommentContext";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -397,6 +397,31 @@ describe("review sends", () => {
     expect(draft()?.reviewComments).toEqual([]);
     expect(draft()?.prompt).toBe(TYPED);
     expect(draft()?.images).toHaveLength(1);
+  });
+
+  it("sends an image batch, not the command, while /fork is typed", async () => {
+    const { input, hook } = setup();
+    const onForkLatest = vi.fn(async () => {});
+    // The command runs only from a draft that holds nothing else.
+    useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
+    useComposerDraftStore.getState().setPrompt(THREAD, "/fork");
+    await using _screen = await render(
+      <Harness
+        input={{ ...input, promptRef: { current: "/fork" }, onForkLatest }}
+        hookRef={hook}
+      />,
+    );
+
+    await expect(
+      hook.current!.sendReviewComments([comment("one"), comment("two")], {
+        threadRef: THREAD,
+        keepOutOfDraft: true,
+      }),
+    ).resolves.toMatchObject({ status: "dispatched" });
+
+    expect(sentRecordIds()).toEqual([recordIdOf("one"), recordIdOf("two")]);
+    expect(onForkLatest).not.toHaveBeenCalled();
+    expect(draft()?.prompt).toBe("/fork");
   });
 
   it("keeps the comments and says why when the dispatch fails", async () => {

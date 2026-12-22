@@ -32,6 +32,7 @@ const EMPTY_COLOR = "--muted";
 export function CellGrid({
   columns,
   aspect,
+  cellHeight,
   label,
   className,
   ...cells
@@ -39,20 +40,23 @@ export function CellGrid({
   readonly columns: number;
   /** Cell width over height; sparklines default to 1.55, pool cells are square. */
   readonly aspect?: number;
+  /** Fixes the height instead; fewer cells than `columns` then stretch over the whole row. */
+  readonly cellHeight?: number;
   /** The aria-label, carrying the current value; read at each draw. */
   readonly label: () => string;
   readonly className?: string;
 }) {
   const source = cells.pool ?? cells.ring;
-  const gap = cells.pool ? POOL_GAP : GAP;
   const ratio = aspect ?? (cells.pool ? 1 : 1.55);
   const count = () => (cells.pool ? cells.pool.total : cells.ring.columns);
 
   const layout = (width: number) => {
-    const perRow = Math.max(1, columns);
+    const perRow = Math.max(1, cellHeight === undefined ? columns : Math.min(columns, count()));
+    // Many cells in a narrow column would otherwise be mostly gap.
+    const gap = Math.min(cells.pool ? POOL_GAP : GAP, width / perRow / 4);
     const cellWidth = Math.max(0, (width - gap * (perRow - 1)) / perRow);
     const rows = Math.ceil(count() / perRow);
-    return { perRow, cellWidth, cellHeight: cellWidth / ratio, rows };
+    return { perRow, gap, cellWidth, cellHeight: cellHeight ?? cellWidth / ratio, rows };
   };
 
   const canvasRef = useChartCanvas(
@@ -61,8 +65,8 @@ export function CellGrid({
       const grid = layout(frame.width);
       for (let index = 0; index < count(); index++) {
         const cell = {
-          x: (index % grid.perRow) * (grid.cellWidth + gap),
-          y: Math.floor(index / grid.perRow) * (grid.cellHeight + gap),
+          x: (index % grid.perRow) * (grid.cellWidth + grid.gap),
+          y: Math.floor(index / grid.perRow) * (grid.cellHeight + grid.gap),
           width: grid.cellWidth,
           height: grid.cellHeight,
         };
@@ -73,7 +77,9 @@ export function CellGrid({
     },
     (width) => {
       const grid = layout(width);
-      return grid.rows === 0 ? 0 : Math.round(grid.rows * grid.cellHeight + gap * (grid.rows - 1));
+      return grid.rows === 0
+        ? 0
+        : Math.round(grid.rows * grid.cellHeight + grid.gap * (grid.rows - 1));
     },
   );
   return <canvas ref={canvasRef} role="img" className={cn("block w-full", className)} />;

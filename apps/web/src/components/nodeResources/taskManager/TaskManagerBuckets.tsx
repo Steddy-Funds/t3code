@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatAge,
@@ -16,6 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom } from "effect/reactivity";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Table,
@@ -70,8 +71,8 @@ export function TaskManagerBuckets({
     colorOf: (bucketId) => palette.colorOf(`bucket:${bucketId}`),
   };
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <MachineBucketList environmentId={environmentId} live={live} />
+    <div className="flex min-w-0 flex-col divide-y">
+      <MachineBucketList environmentId={environmentId} live={live} flat />
       {canReadDiagnostics ? (
         table?.claims === undefined ? null : (
           <ClaimList
@@ -84,7 +85,7 @@ export function TaskManagerBuckets({
           />
         )
       ) : (
-        <MachineSection title={gt`Claims`}>
+        <MachineSection flat title={gt`Claims`}>
           <MachineSectionMessage>{gt`Claims need diagnostics access`}</MachineSectionMessage>
         </MachineSection>
       )}
@@ -108,7 +109,7 @@ function ClaimList({
   readonly colorOf: (threadId: Claim["threadId"]) => string | undefined;
 }) {
   const gt = useGT();
-
+  const m = useMessages();
   const names = useAtomValue(ownerNamesAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const writes = ownershipWrites({
@@ -120,7 +121,7 @@ function ClaimList({
   // The tick is a UTC "YYYY-MM-DDTHH:mm"; without a zone Date.parse would read it as local time.
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   return (
-    <MachineSection title={gt`Claims`} detail={claims.length > 0 ? claims.length : undefined}>
+    <MachineSection flat title={gt`Claims`} detail={claims.length > 0 ? claims.length : undefined}>
       {claims.length === 0 ? null : (
         <>
           <Table>
@@ -154,10 +155,14 @@ function ClaimList({
                         {targetText(claim.target)}
                       </span>
                     </TableCell>
-                    <TableCell>{claim.target.type}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" size="sm">
+                        {claim.target.type}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <OwnerChip
-                        label={ownerLabel({ type: "thread", threadId: claim.threadId }, names)}
+                        label={ownerLabel({ type: "thread", threadId: claim.threadId }, names, m)}
                         color={color === undefined ? undefined : `var(${color})`}
                       />
                     </TableCell>

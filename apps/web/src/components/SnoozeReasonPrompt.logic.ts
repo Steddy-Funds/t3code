@@ -11,10 +11,9 @@ import {
   type SnoozeReasonSetting,
   type ThreadSnoozeReason,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { type M, msg } from "gt-react";
 import { create } from "zustand";
 
-import { m } from "../i18n/messages";
 import { endGlintChain, isGlintAvailable, presentGlint, takeGlintChain } from "../lib/glint";
 
 export { promptSnoozeReasons, snoozeChoiceOrigin, snoozeReasonAnswer, type SnoozeChoice };
@@ -30,6 +29,8 @@ export interface SnoozeReasonRequest {
   readonly reasons: ReadonlyArray<SnoozeReasonSetting>;
   /** Where the snoozed thread's row was; null puts the prompt by the sidebar footer. */
   readonly anchor: SnoozeReasonAnchor | null;
+  /** Titles Glint's native dialog, which opens before any await. */
+  readonly m: M;
 }
 
 interface OpenPrompt extends SnoozeReasonRequest {
@@ -56,7 +57,7 @@ const SNOOZE_REASON_SYMBOLS: Readonly<Record<string, string>> = {
 const CUSTOM_SNOOZE_REASON_SYMBOL = "tag";
 
 /** Glint's `choice` dialog for these reasons, or null when it takes only 2–4 and this is not. */
-export function glintSnoozeReasonParams(reasons: ReadonlyArray<SnoozeReasonSetting>) {
+export function glintSnoozeReasonParams(reasons: ReadonlyArray<SnoozeReasonSetting>, m: M) {
   if (reasons.length < MIN_SHOWN_SNOOZE_REASONS || reasons.length > MAX_SHOWN_SNOOZE_REASONS) {
     return null;
   }
@@ -88,7 +89,9 @@ export function requestSnoozeReason(
     resolve = settle;
   });
   const glint =
-    request.anchor && isGlintAvailable() ? glintSnoozeReasonParams(request.reasons) : null;
+    request.anchor && isGlintAvailable()
+      ? glintSnoozeReasonParams(request.reasons, request.m)
+      : null;
   useSnoozeReasonPrompt.setState({
     open: { ...request, openedAtMs: nowMs, answer, resolve, native: glint !== null },
   });

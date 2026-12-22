@@ -1,41 +1,49 @@
-import { WS_METHODS, type ComputeAnswerMachineInput } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
-import type { ComputeActor } from "../compute/ComputePorts.ts";
-import type { ComputeService } from "../compute/ComputeService.ts";
+import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import { answerMachine } from "../compute/MachineAccess.ts";
-import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { handlerGroup } from "./handlerGroup.ts";
 
-export function computeHandlers(
-  compute: ComputeService["Service"],
-  threads: ThreadManagementService["Service"],
-  actor: ComputeActor,
+/** Sandboxes: where a thread starts, bindings, grants, commits and snapshots, called as the connected client. */
+export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (
+  session: Pick<EnvironmentAuth.AuthenticatedSession, "sessionId" | "scopes">,
 ) {
-  const handle =
-    <I, R>(call: (actor: ComputeActor, input: I) => R) =>
-    (input: I) =>
-      call(actor, input);
-  return {
-    [WS_METHODS.computeBinding]: handle(compute.binding),
-    [WS_METHODS.computeList]: handle(compute.list),
-    [WS_METHODS.computeBind]: handle(compute.bind),
-    [WS_METHODS.computeUnbind]: handle(compute.unbind),
-    [WS_METHODS.computeGrant]: handle(compute.grant),
-    [WS_METHODS.computeGrants]: handle(compute.grants),
-    [WS_METHODS.computeRevoke]: handle(compute.revoke),
-    [WS_METHODS.computeAnswerMachine]: (input: ComputeAnswerMachineInput) =>
-      answerMachine(threads, compute, actor, input),
-    [WS_METHODS.computeSetBudget]: handle(compute.setBudget),
-    [WS_METHODS.computeConfigureAdapter]: handle(compute.configureAdapter),
-    [WS_METHODS.computeSubscribeInventory]: () => compute.subscribeInventory(actor),
-    [WS_METHODS.computeCreate]: handle(compute.create),
-    [WS_METHODS.computeLease]: handle(compute.lease),
-    [WS_METHODS.computeRelease]: handle(compute.release),
-    [WS_METHODS.computeStop]: handle(compute.stop),
-    [WS_METHODS.computeDispatch]: handle(compute.dispatch),
-    [WS_METHODS.computeCapture]: handle(compute.capture),
-    [WS_METHODS.computeCommits]: handle(compute.commits),
-    [WS_METHODS.computeBringCommits]: handle(compute.bringCommits),
-    [WS_METHODS.computeSnapshot]: handle(compute.snapshot),
-    [WS_METHODS.computeReplace]: handle(compute.replace),
-  };
-}
+  const compute = yield* ComputeService;
+  const threads = yield* ThreadManagementService;
+  const threadLaunch = yield* ThreadLaunchService;
+  const computeActor = {
+    kind: "client",
+    sessionId: session.sessionId,
+    scopes: session.scopes,
+  } as const;
+
+  return handlerGroup<`compute.${string}`>()({
+    [WS_METHODS.computeBinding]: (input) => compute.binding(computeActor, input),
+    [WS_METHODS.computeList]: (input) => compute.list(computeActor, input),
+    [WS_METHODS.computeBind]: (input) => compute.bind(computeActor, input),
+    [WS_METHODS.computeUnbind]: (input) => compute.unbind(computeActor, input),
+    [WS_METHODS.computeGrant]: (input) => compute.grant(computeActor, input),
+    [WS_METHODS.computeGrants]: (input) => compute.grants(computeActor, input),
+    [WS_METHODS.computeRevoke]: (input) => compute.revoke(computeActor, input),
+    [WS_METHODS.computeAnswerMachine]: (input) =>
+      answerMachine(threads, compute, computeActor, input),
+    [WS_METHODS.computeSetBudget]: (input) => compute.setBudget(computeActor, input),
+    [WS_METHODS.computeConfigureAdapter]: (input) => compute.configureAdapter(computeActor, input),
+    [WS_METHODS.computeSubscribeInventory]: () => compute.subscribeInventory(computeActor),
+    [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
+    [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
+    [WS_METHODS.computeRelease]: (input) => compute.release(computeActor, input),
+    [WS_METHODS.computeStop]: (input) => compute.stop(computeActor, input),
+    [WS_METHODS.computeDispatch]: (input) => compute.dispatch(computeActor, input),
+    [WS_METHODS.computeCapture]: (input) => compute.capture(computeActor, input),
+    [WS_METHODS.computeCommits]: (input) => compute.commits(computeActor, input),
+    [WS_METHODS.computeBringCommits]: (input) => compute.bringCommits(computeActor, input),
+    [WS_METHODS.computeSnapshot]: (input) => compute.snapshot(computeActor, input),
+    [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
+    [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
+  });
+});

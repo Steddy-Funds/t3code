@@ -1,4 +1,4 @@
-import { msg, mFallback } from "gt-i18n";
+import { type M, mSource, msg } from "gt-i18n";
 import type {
   GpuDeviceSample,
   MachineTotalsSummary,
@@ -115,18 +115,21 @@ export function formatMachineReason(reason: MachineVerdictReason): string {
 }
 
 /** The one-line verdict text; null when the machine is ok (quiet when fine). */
-export function machineVerdictText(view: MachineIndicatorView): string | null {
+export function machineVerdictText(
+  view: MachineIndicatorView,
+  resolve: M = mSource,
+): string | null {
   if (view.unreachable) {
-    if (!view.lastSeen) return mFallback(msg("Unreachable"));
+    if (!view.lastSeen) return resolve(msg("Unreachable"));
     const seen = view.lastSeen.verdict === "stressed" ? "last seen stressed" : "last seen";
-    return mFallback(
+    return resolve(
       msg`Unreachable, ${{ seen }} ${{ formatAge: formatAge(view.lastSeen.ageMs) }} ago`,
     );
   }
-  if (view.verdict === "unknown") return mFallback(msg("No sample yet"));
+  if (view.verdict === "unknown") return resolve(msg("No sample yet"));
   if (view.verdict === "ok") return null;
-  if (!view.reason) return mFallback(msg("Stressed"));
-  return mFallback(
+  if (!view.reason) return resolve(msg("Stressed"));
+  return resolve(
     msg`Stressed: ${{ formatMachineReason: formatMachineReason(view.reason) }}, ${{ formatAge: formatAge(view.reason.heldForMs) }}`,
   );
 }

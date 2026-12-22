@@ -181,6 +181,17 @@ describe("MachineHoverTarget", () => {
     await vi.waitFor(() => expect(liveKeys()).toEqual([]));
   });
 
+  it("the open card links to the task manager and closes on the way", async () => {
+    setup();
+    await using screen = await renderTarget({ navigateOnClick: false });
+
+    await userEvent.hover(screen.getByRole("button", { name: "Open" }));
+    await userEvent.click(page.getByRole("link", { name: "Task manager" }));
+
+    await expectPath(screen, TASK_MANAGER_PATH);
+    await expect.element(card()).not.toBeInTheDocument();
+  });
+
   it("a click opens the machine's task manager instead of the card", async () => {
     setup();
     await using screen = await renderTarget();
@@ -301,7 +312,7 @@ describe("MachineHoverTarget", () => {
     await userEvent.hover(chip);
 
     // The card, not the chip's own label.
-    await expect.element(page.getByText("0 T3 threads running", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("0 agents", { exact: true })).toBeVisible();
     expect(screen.router?.state.location.pathname).toBe("/");
   });
 
@@ -348,12 +359,12 @@ describe("MachineHoverTarget", () => {
   });
 
   it.each([
-    { statuses: ["running"], line: "1 T3 thread running" },
+    { statuses: ["running"], line: "1 agent" },
     {
       statuses: ["running", "queued", "idle", "completed", "failed"],
-      line: "2 T3 threads running",
+      line: "2 agents",
     },
-    { statuses: ["idle"], line: "0 T3 threads running" },
+    { statuses: ["idle"], line: "0 agents" },
   ])("counts $line from this machine's thread shells", async ({ statuses, line }) => {
     setup({ shells: { "machine-a": statuses, "machine-b": ["running", "running", "running"] } });
     await using screen = await renderTarget();
@@ -374,6 +385,6 @@ describe("MachineHoverTarget", () => {
 
     await expect.element(card()).toBeVisible();
     expect(state.requested.size).toBe(0);
-    expect(document.body.textContent).not.toMatch(/T3 threads? running/);
+    expect(document.body.textContent).not.toMatch(/\d agents?/);
   });
 });

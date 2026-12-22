@@ -9,6 +9,21 @@ type AudioSessionToken = {
 
 let owner: AudioSessionToken | null = null;
 let pending = Promise.resolve();
+const ownedListeners = new Set<() => void>();
+
+/** Whether a player or recorder owns the session, so `playAmbientSound` would refuse. */
+export function isAudioSessionOwned(): boolean {
+  return owner !== null && !owner.released;
+}
+
+export function subscribeAudioSessionOwned(listener: () => void): () => void {
+  ownedListeners.add(listener);
+  return () => ownedListeners.delete(listener);
+}
+
+function notifyOwned(): void {
+  for (const listener of ownedListeners) listener();
+}
 
 // Native session calls are async. Finish an old activation before releasing it
 // or configuring its successor, so it cannot reactivate a released session.
@@ -24,7 +39,7 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
 export function pauseAudioPlayer(player: { pause(deactivateSession?: boolean): void }): void {
   // Expo Audio otherwise deactivates iOS's shared session 100 ms after pause,
   // even when a video or recorder has already taken ownership.
-  if (owner && !owner.released) player.pause(false);
+  if (isAudioSessionOwned()) player.pause(false);
   else player.pause();
 }
 
@@ -52,6 +67,7 @@ export function acquireAudioSession(
   // Publish before cancelling the old player, including callbacks already queued by Expo.
   AudioModule.setAudioSessionOwner?.(true);
   owner = token;
+  notifyOwned();
   if (previous && !previous.released) previous.onCancel?.();
   return token;
 }
@@ -66,6 +82,7 @@ export function activateAudioSession(
     readonly nativePlayback?: boolean;
     readonly allowBluetoothRecording?: boolean;
     readonly backgroundPlayback?: boolean;
+    readonly mixWithOthers?: boolean;
   } = {},
 ): Promise<boolean> {
   return enqueue(async () => {
@@ -77,7 +94,7 @@ export function activateAudioSession(
       ...(token.kind === "recording" && options.allowBluetoothRecording === false
         ? { allowBluetoothRecording: false }
         : {}),
-      interruptionMode: "doNotMix",
+      interruptionMode: options.mixWithOthers ? "mixWithOthers" : "doNotMix",
       playsInSilentMode: true,
       shouldPlayInBackground: options.backgroundPlayback ?? false,
     });
@@ -89,6 +106,7 @@ export function activateAudioSession(
 
 export function releaseAudioSession(token: AudioSessionToken): Promise<void> {
   token.released = true;
+  if (owner === token) notifyOwned();
   return enqueue(async () => {
     if (owner !== token) return;
     try {
@@ -105,6 +123,28 @@ export function releaseAudioSession(token: AudioSessionToken): Promise<void> {
         }
       }
     }
+  });
+}
+
+/**
+ * Starts a short sound that mixes with other apps' audio and follows the silent switch. False, and
+ * nothing plays, while a player or recorder owns the session: iOS stops a recorder when the mode changes.
+ */
+export function playAmbientSound(player: { play(): void }): Promise<boolean> {
+  return enqueue(async () => {
+    if (isAudioSessionOwned()) return false;
+    await setAudioModeAsync({
+      allowsRecording: false,
+      interruptionMode: "mixWithOthers",
+      playsInSilentMode: false,
+      shouldPlayInBackground: false,
+    });
+    if (isAudioSessionOwned()) return false;
+    // Releasing a recorder turned playback off for the whole app.
+    await setIsAudioActiveAsync(true);
+    if (isAudioSessionOwned()) return false;
+    player.play();
+    return true;
   });
 }
 

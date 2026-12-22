@@ -1,5 +1,5 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { formatPercent, formatProcessMemory } from "@t3tools/client-runtime/state/machineFormat";
 import {
@@ -84,12 +84,12 @@ const editDraft = (bucket: MachineBucket): Draft => ({
   rules: bucket.rules,
 });
 
-function draftError(draft: Draft): string | null {
+function draftError(draft: Draft, m: MessageResolver): string | null {
   const name = draft.name.trim();
-  if (name.length === 0) return resolveMessage(msg("Enter a name"));
+  if (name.length === 0) return m(msg("Enter a name"));
   if (name.length > MACHINE_BUCKET_NAME_MAX)
-    return resolveMessage(msg`At most ${{ MACHINE_BUCKET_NAME_MAX }} characters`);
-  return bucketRulesError(draft.rules);
+    return m(msg`At most ${{ MACHINE_BUCKET_NAME_MAX }} characters`);
+  return bucketRulesError(draft.rules, m);
 }
 
 /**
@@ -100,9 +100,12 @@ function draftError(draft: Draft): string | null {
 export function MachineBucketList({
   environmentId,
   live,
+  flat = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly live?: BucketLiveTotals;
+  /** Inside the task manager's list card, which draws the border. */
+  readonly flat?: boolean;
 }) {
   const gt = useGT();
 
@@ -143,6 +146,7 @@ export function MachineBucketList({
 
   return (
     <MachineSection
+      flat={flat}
       title={gt`Buckets`}
       detail={buckets.length > 0 ? buckets.length : undefined}
       actions={
@@ -195,7 +199,9 @@ export function MachineBucketList({
                   />
                 </TableCell>
                 <TableCell>
-                  <span className="block max-w-64 truncate">{rulesText(bucket, names)}</span>
+                  <span className="block max-w-64 truncate font-mono text-muted-foreground">
+                    {rulesText(bucket, names)}
+                  </span>
                 </TableCell>
                 <TableCell>
                   <span className="font-mono text-muted-foreground">{pinsText(bucket)}</span>
@@ -214,7 +220,7 @@ export function MachineBucketList({
                       variant="ghost-destructive"
                       onClick={() => setDeleting(bucket)}
                     >
-                      Delete
+                      {gt`Delete`}
                     </Button>
                   </TableCell>
                 ) : null}
@@ -251,7 +257,7 @@ export function MachineBucketList({
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>{gt`Cancel`}</AlertDialogClose>
             <Button variant="destructive" onClick={() => deleting && remove(deleting)}>
-              Delete
+              {gt`Delete`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -280,10 +286,11 @@ function ActorLabel({
   readonly names: MachineOwnerNames;
 }) {
   const gt = useGT();
+  const m = useMessages();
 
   if (actor.type === "user") return <span>{gt`You`}</span>;
   const chip = (
-    <OwnerChip label={ownerLabel({ type: "thread", threadId: actor.threadId }, names)} />
+    <OwnerChip label={ownerLabel({ type: "thread", threadId: actor.threadId }, names, m)} />
   );
   if (actor.type === "agent") return chip;
   return (
@@ -342,10 +349,11 @@ function BucketEditor({
 }) {
   const gt = useGT();
 
+  const m = useMessages();
   const threads = useAtomValue(ruleThreadsAtom(environmentId));
   const [draft, setDraft] = useState(initial);
   const [showError, setShowError] = useState(false);
-  const error = draftError(draft);
+  const error = draftError(draft, m);
   return (
     <form
       aria-label={initial.isNew ? gt`New bucket` : gt`Edit ${{ name: initial.name }}`}

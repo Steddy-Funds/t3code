@@ -330,6 +330,11 @@ export function bindings(
     return yield* usableValues(yield* authority(actor, input));
   }, publicResult);
 
+  const hideFound: ComputeService["Service"]["hideSavedValues"] = (threadId, found) =>
+    Effect.map(hidesFrom(ports, { kind: "thread", threadId }, threadId), ({ texts }) =>
+      texts(found),
+    );
+
   const session = Effect.fn("ComputeService.session")(function* (
     actor: ComputeActor,
     { threadId, userInstructions }: Parameters<ComputeService["Service"]["session"]>[1],
@@ -798,6 +803,7 @@ export function bindings(
     authority,
     authorized,
     savedValues,
+    hideSavedValues: hideFound,
     session,
     returned,
     attach,

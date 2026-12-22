@@ -230,5 +230,17 @@ export function hideSavedValues(values: Values) {
     found.leftOut
       ? { ...found, leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) } }
       : found;
-  return { text: (text: string) => hide(text), output, inPath, result, commits, leftOut };
+  /** All texts in plain data. What T3 cut before it came here can end in the middle of a value. */
+  const texts = <A>(found: A): A => {
+    const within = (part: unknown): unknown =>
+      typeof part === "string"
+        ? hide(part, { end: true })
+        : Array.isArray(part)
+          ? part.map(within)
+          : part !== null && typeof part === "object"
+            ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, within(value)]))
+            : part;
+    return secrets.length ? (within(found) as A) : found;
+  };
+  return { text: (text: string) => hide(text), texts, output, inPath, result, commits, leftOut };
 }

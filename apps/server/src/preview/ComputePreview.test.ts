@@ -355,7 +355,7 @@ const setup = Effect.gen(function* () {
 /** The browser tools of an agent that works in the sandbox. */
 const agentSetup = Effect.gen(function* () {
   const all = yield* setup;
-  const { services, threadId } = all;
+  const { services, threadId, compute } = all;
   const browser = yield* Layer.build(serverBrowser).pipe(Effect.provide(services));
   const standard = yield* PreviewStandardToolkit.pipe(
     Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerStandard)),
@@ -382,7 +382,13 @@ const agentSetup = Effect.gen(function* () {
         capabilities: new Set(["preview"] as const),
         issuedAt: 1,
       }),
-      Effect.provide(Layer.merge(liveThreadsLayer, Layer.succeedContext(browser))),
+      Effect.provide(
+        Layer.mergeAll(
+          liveThreadsLayer,
+          Layer.succeed(ComputeService, compute),
+          Layer.succeedContext(browser),
+        ),
+      ),
       Effect.timeout("20 seconds"),
     );
   const open = (page: Parameters<typeof standard.handle<"preview_open">>[1]) =>
@@ -634,7 +640,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
 
   it.effect("lets an agent look at the page its own sandbox serves, and at no other", () =>
     Effect.gen(function* () {
-      const { manager, main, port, bind, startService, open, look } = yield* agentSetup;
+      const { manager, main, port, bind, startService, open, look, state } = yield* agentSetup;
       const other = yield* bind(ThreadId.make("other"));
       const foreign = yield* startService(other.threadId, other.revision);
       const foreignTab = yield* manager.open({
@@ -653,6 +659,11 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       const seen = yield* look({ includeImage: true });
       assert.deepInclude(seen, { title });
       assert.match(seen.screenshot.data, /^iVBOR/);
+      state.savedValues = [{ name: "KEY", value: "no cookie", enabled: true }];
+      const hidden = yield* look({ includeImage: true });
+      assert.deepInclude(hidden, { title: `worker ${port},***` });
+      assert.notInclude(JSON.stringify({ ...hidden, screenshot: null }), "no cookie");
+      assert.match(hidden.screenshot.data, /^iVBOR/);
 
       for (const [attempt, reason] of [
         [open({ url: "https://example.com/" }), "only what the sandbox serves"],

@@ -43,6 +43,7 @@ const untouched: ComputeService["Service"] = {
   authority: unexpected,
   authorized: unexpected,
   savedValues: unexpected,
+  hideSavedValues: unexpected,
   machines: unexpected,
   machineRequest: unexpected,
   session: unexpected,

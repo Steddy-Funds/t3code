@@ -122,6 +122,8 @@ export class ComputeService extends Context.Service<
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
     /** Names of the saved values that the thread's commands may get. */
     readonly savedValues: Call<ComputeThreadInput, ReadonlyArray<string>>;
+    /** Without the project's saved values, for what an agent in the thread's sandbox reads. */
+    readonly hideSavedValues: <A>(threadId: ThreadId, found: A) => Effect.Effect<A, ComputeFailure>;
     /** Those the thread may use now, and those it may ask the user for. */
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */

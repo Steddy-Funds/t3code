@@ -38,6 +38,7 @@ import type { ComputeLocalProviders } from "./Drivers.ts";
 import type { ComputeAccountInput } from "./Instances.ts";
 import { failure, fingerprint, newAdapterId, ref, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import type { ComputeSavedValue } from "./SavedValues.ts";
 import { encodeFrame } from "./worker/Frames.ts";
 import { serveWorker } from "./worker/Guest.ts";
 import { connectWorker } from "./worker/Host.ts";
@@ -166,6 +167,7 @@ export const makeWorkers = Effect.gen(function* () {
   const state = {
     revoked: false,
     down: new Set<string>(),
+    savedValues: [] as ComputeSavedValue[],
     /** Runs while a worker prepares the workspace of a thread that enters it. */
     preparing: Effect.void as Effect.Effect<void, ComputeFailure>,
     /** Runs while the second worker restores a moved workspace. */
@@ -298,7 +300,7 @@ export const makeWorkers = Effect.gen(function* () {
       branch: () => Effect.succeed({ branchState: "none" as const, remote: null }),
       push: () => Effect.succeed({ pushed: false }),
       skillDisabled: () => Effect.succeed(false),
-      savedValues: () => Effect.succeed([]),
+      savedValues: () => Effect.sync(() => state.savedValues),
       withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
       prepare: ({ workspaceId, target }) =>
         Effect.suspend(() => state.preparing).pipe(

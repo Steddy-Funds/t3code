@@ -32,6 +32,7 @@ import {
   toSafeThreadAttachmentSegment,
 } from "../../../attachmentStore.ts";
 import { resolveAttachmentRelativePath } from "../../../attachmentPaths.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as PreviewManager from "../../../preview/Manager.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -205,6 +206,15 @@ const servedHere = (url: string) =>
     (page) => PreviewManager.loopbackUrl(page) !== null,
   );
 
+/** What a sandbox's agent reads of a page. A picture of one can still show a saved value. */
+const withoutSavedValues = Effect.fn("PreviewToolkit.withoutSavedValues")(function* <A>(shown: A) {
+  const { thread } = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+  const compute = yield* ComputeService;
+  return yield* compute
+    .hideSavedValues(thread.threadId, shown)
+    .pipe(Effect.catch(() => refused("T3 couldn't read the page's text. Try again.")));
+});
+
 /** `preview_open` in a sandbox: its own pages only, and nothing of the machine the browser is on. */
 const openSandboxPage = Effect.fn("PreviewToolkit.openSandboxPage")(function* (
   input: PreviewAutomationOpenInput,
@@ -218,7 +228,7 @@ const openSandboxPage = Effect.fn("PreviewToolkit.openSandboxPage")(function* (
     normalizePreviewOpenInput(input),
   );
   const { downloads: _paths, profiles: _names, defaultProfileId: _default, ...shown } = status;
-  return shown;
+  return yield* withoutSavedValues(shown);
 });
 
 const handlers = {
@@ -265,14 +275,16 @@ const handlers = {
           "A sandbox can't read a saved screenshot. Pass includeImage=true without save to see the page. The user sees it in the thread's browser panel.",
         );
       // The saved file is for people, so it keeps the resolution the agent's image is capped below.
-      return yield* invokeTargeted<PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata>(
-        "snapshot",
-        {
-          ...operationInput,
-          ...(save === true ? { fullScreenshot: true } : {}),
-          ...(includeImage === true || save === true ? {} : { pixelsRequired: false }),
-        },
-      );
+      const seen = yield* invokeTargeted<
+        PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata
+      >("snapshot", {
+        ...operationInput,
+        ...(save === true ? { fullScreenshot: true } : {}),
+        ...(includeImage === true || save === true ? {} : { pixelsRequired: false }),
+      });
+      if (!(yield* isSandboxed)) return seen;
+      const { screenshot, ...texts } = seen;
+      return { ...(yield* withoutSavedValues(texts)), screenshot };
     }),
   ),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>

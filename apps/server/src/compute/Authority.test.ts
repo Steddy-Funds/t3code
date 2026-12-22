@@ -756,7 +756,14 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     refusalText("compute_exec", { code: "denied", reason: "grant" }),
     /tell the user\.$/,
   );
+  // The thread's own sandbox still runs what no second one takes.
+  for (const failure of [
+    { ...refused, quota },
+    { ...refused, reason: "cap" },
+  ] as const)
+    assert.match(refusalText("offload_compute", failure), /run it there with compute_exec\./);
   const barred = { code: "denied", reason: "grant" } as const;
+  assert.notInclude(refusalText("offload_compute", barred), "compute_exec");
   const plan = { runtimeMode: "full-access", interactionMode: "plan", own: true } as const;
   // It can go on with what the mode allows, but not on this machine.
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);

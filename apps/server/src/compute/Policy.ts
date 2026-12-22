@@ -92,6 +92,7 @@ const currentRaw = Effect.fn("ComputePolicy.currentRaw")(function* (
   return rawTarget(environmentId, current.incarnation, current.link.label);
 });
 
+/** The grant that allows an operation. `raw` is the target when that is a machine itself. */
 export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function* (
   authority: ComputeAuthority,
   target: ComputeTargetRef,
@@ -100,7 +101,8 @@ export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function*
   const now = yield* Clock.currentTimeMillis;
   const sandboxPermission = computeSandboxPermission(operation);
   const rawPermission = computeRawPermission(operation);
-  for (const { scope, expiresAtMs, revokedAtMs } of authority.grants) {
+  for (const grant of authority.grants) {
+    const { scope, expiresAtMs, revokedAtMs } = grant;
     if (
       revokedAtMs !== null ||
       expiresAtMs <= now ||
@@ -109,7 +111,7 @@ export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function*
     )
       continue;
     if (scope.kind === "sandbox" && scope.operations.includes(sandboxPermission))
-      return { roots: scope.roots, raw: null };
+      return { grant, roots: scope.roots, raw: null };
     if (
       scope.kind === "raw" &&
       authority.runtimeMode === "full-access" &&
@@ -117,7 +119,7 @@ export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function*
       rawPermission &&
       scope.operations.includes(rawPermission)
     )
-      return { roots: scope.roots, raw: scope.target };
+      return { grant, roots: scope.roots, raw: scope.target };
   }
   return yield* failure("denied", "grant");
 });
@@ -262,8 +264,7 @@ const make = Effect.gen(function* () {
       return yield* failure("denied", "roots");
     if (scope.kind === "sandbox") {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
-      if (!target.managed || target.status === "deleted")
-        return yield* failure("denied", "generation");
+      if (target.status === "deleted") return yield* failure("denied", "generation");
       return scope;
     }
     if (!(yield* mayHoldRaw(thread))) return yield* failure("denied", "permission");
@@ -278,7 +279,6 @@ const make = Effect.gen(function* () {
     grantScope,
     inTurn,
     machines,
-    authorize: authorizeOperation,
   });
 });
 

@@ -20,8 +20,8 @@ import {
   gitLine,
   gitRecords,
   gitText,
-  gitTo,
   objectSizes,
+  packObjects,
   type GitOptions,
 } from "./Git.ts";
 import { readAuthor } from "./Import.ts";
@@ -138,22 +138,10 @@ export async function exportCommits(
   // Asking for a file that was kept back fails here, so ask what there is.
   const present = await objectSizes(["--batch-all-objects"], options);
   const ids = (trees ?? "").split("\n").map((line) => line.split(" ", 1)[0] ?? "");
-  const { digest } = await writePack(
-    [...ids.filter(Boolean), ...[...wanted].filter((id) => present.has(id))],
-    options,
-    blobs,
-  );
+  const packed = [...ids.filter(Boolean), ...[...wanted].filter((id) => present.has(id))];
+  const { digest } = await blobs.create((temporary) => packObjects(packed, options, temporary));
   return { ...result, pack: digest };
 }
-
-const writePack = (ids: readonly string[], options: GitOptions, blobs: Blobs) =>
-  blobs.create((temporary) =>
-    gitTo(
-      ["pack-objects", "--stdout", "--threads=1", "--delta-base-offset", "-q"],
-      { ...options, input: `${ids.join("\n")}\n` },
-      NodeFS.createWriteStream(temporary, { mode: 0o600 }),
-    ).then(() => undefined),
-  );
 
 export interface CommitImport {
   readonly cwd: string;
@@ -415,10 +403,10 @@ export async function importCommits(
   const needed = await gitText(["rev-list", "--objects", ...range], view);
   const ids = (needed ?? "").split("\n").map((line) => line.split(" ", 1)[0] ?? "");
   const clean = NodePath.join(scratch, "clean.pack");
-  await gitTo(
-    ["pack-objects", "--stdout", "--threads=1", "--delta-base-offset", "-q"],
-    { ...view, input: `${ids.filter((id) => sizes.has(id)).join("\n")}\n` },
-    NodeFS.createWriteStream(clean, { mode: 0o600 }),
+  await packObjects(
+    ids.filter((id) => sizes.has(id)),
+    view,
+    clean,
   );
   const index = (options: GitOptions) =>
     git(["index-pack", "--strict", "--stdin"], {

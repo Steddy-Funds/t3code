@@ -3014,6 +3014,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       );
       let problem: ComputeStartProblem | undefined;
       let startReadable = true;
+      let checked = 0;
       let scheduled: ScheduledTask | undefined;
       const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
@@ -3034,12 +3035,15 @@ describe("OrchestratorMcpService provider resolution", () => {
             isNonGitProject: () => Effect.succeed(false),
             threadStart: () =>
               startReadable
-                ? Effect.sync(() => ({ default: "sandbox", ...(problem && { problem }) }))
+                ? Effect.sync(() => {
+                    checked += 1;
+                    return { default: "sandbox", ...(problem && { problem }) };
+                  })
                 : Effect.fail(new ComputeFailure({ code: "unavailable" })),
             placeOf: ({ place, initialMessage }) =>
               Effect.sync(() => {
+                if (!initialMessage) return { place: "machine", rule: "message" };
                 if (place) return { place };
-                if (!initialMessage) return { place: "machine" };
                 return problem ? { place: "machine", problem } : { place: "sandbox" };
               }),
             prepareRun: ({ threadId }) => Effect.sync(() => void prepared.push(threadId)),
@@ -3130,6 +3134,8 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.notEqual((yield* lastRun(chosen.threadId))?.status, "preparing");
         const silent = yield* create(scope, {});
         assert.include(silent.placeReason, "without a first message");
+        // Where the default was read already, the sign-in and the project aren't checked again.
+        assert.equal(checked, 1);
 
         const shared = yield* delegate(scope, {});
         assert.isUndefined(shared.place);

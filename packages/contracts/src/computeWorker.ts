@@ -232,15 +232,11 @@ export const ComputeAdapterCommand = Schema.Union([
 ]);
 export type ComputeAdapterCommand = typeof ComputeAdapterCommand.Type;
 
-const PeerEnvelope = {
+export const ComputePeerRequest = Schema.Struct({
   version: Version,
   operationId: ComputeOperationId,
   environmentId: EnvironmentId,
   adapterId: ComputeAdapterId,
-};
-
-export const ComputePeerRequest = Schema.Struct({
-  ...PeerEnvelope,
   namespace: ComputeDigest,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -277,8 +273,8 @@ export const ComputeAdapterResult = Schema.Union([
 export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;
 
 export const ComputePeerResponse = Schema.Union([
-  Schema.Struct({ ...PeerEnvelope, kind: Schema.Literal("result"), result: ComputeAdapterResult }),
-  Schema.Struct({ ...PeerEnvelope, kind: Schema.Literal("failure"), failure: ComputeFailure }),
+  Schema.Struct({ kind: Schema.Literal("result"), result: ComputeAdapterResult }),
+  Schema.Struct({ kind: Schema.Literal("failure"), failure: ComputeFailure }),
 ]);
 export type ComputePeerResponse = typeof ComputePeerResponse.Type;
 
@@ -323,3 +319,6 @@ export const ComputeRawPeerRequest = Schema.Struct({
   ),
 );
 export type ComputeRawPeerRequest = typeof ComputeRawPeerRequest.Type;
+
+export const ComputePeerMessage = Schema.Union([ComputePeerRequest, ComputeRawPeerRequest]);
+export type ComputePeerMessage = typeof ComputePeerMessage.Type;

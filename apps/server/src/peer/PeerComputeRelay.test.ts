@@ -2,21 +2,30 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
+  ComputeGrantId,
+  ComputeJobId,
   ComputeProviderInstanceId,
   ComputeTargetId,
+  ComputeWorkspaceId,
+  ThreadId,
   type ComputeAdapter,
+  type ComputeWorkerRequest,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ComputeStore from "../compute/ComputeStore.ts";
 import { failure, fingerprint, operationId } from "../compute/Core.ts";
-import type { ComputeTransport } from "../compute/ComputePorts.ts";
+import type { ComputeAuthority, ComputeTransport } from "../compute/ComputePorts.ts";
+import { rawTarget } from "../compute/Policy.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Relay from "./PeerComputeRelay.ts";
 import { routes } from "./computeHttp.ts";
@@ -64,7 +73,21 @@ const pair = Effect.gen(function* () {
           environmentId,
           store: yield* ComputeStore.ComputeStore,
           drivers,
-          raw: () => Effect.fail(failure("unsupported_surface")),
+          raw: () =>
+            Effect.succeed({
+              request: ({ command }) => {
+                calls.push(command.kind);
+                return command.kind === "inspect"
+                  ? Effect.succeed({
+                      kind: "job",
+                      jobId: command.jobId,
+                      status: { state: "unknown" },
+                    })
+                  : Effect.fail(failure("unsupported_surface"));
+              },
+              events: () => Stream.fail(failure("unsupported_surface")),
+              tunnel: () => Stream.fail(failure("unsupported_surface")),
+            }),
         };
       }),
     ).pipe(Layer.provide(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)))),
@@ -134,6 +157,67 @@ it.effect(
         assert.deepEqual(calls, ["list", "stop"]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("runs a command on the peer itself until its grant ends, and never opens a tunnel", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { peer, calls, links, relay } = yield* pair;
+      yield* linkTo(links, peer, "full-access");
+      const { url, token, incarnation } = yield* links.resolve(environmentId);
+      const target = rawTarget(environmentId, incarnation ?? "", "Box");
+      const threadId = ThreadId.make("thread");
+      const authority: ComputeAuthority = {
+        threadId,
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        policyRevision: 1,
+        grants: [
+          {
+            grantId: ComputeGrantId.make("grant"),
+            threadId,
+            issuer: "person",
+            revision: 1,
+            scope: { kind: "raw", target, roots: ["/work"], operations: ["exec"] },
+            expiresAtMs: 1,
+            revokedAtMs: null,
+          },
+        ],
+      };
+      const jobId = ComputeJobId.make("job");
+      const request: ComputeWorkerRequest = {
+        version: 1,
+        operationId: operationId(),
+        target: { targetId: target.targetId, generation: target.generation },
+        context: {
+          threadId,
+          bindingRevision: 0,
+          policyRevision: 1,
+          workspaceId: ComputeWorkspaceId.make("workspace"),
+          roots: ["/work"],
+        },
+        command: { kind: "inspect", jobId },
+      };
+      const channel = yield* relay.raw(authority, target);
+      assert.deepEqual(yield* channel.request(request), {
+        kind: "job",
+        jobId,
+        status: { state: "unknown" },
+      });
+      const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
+      const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+        HttpClientRequest.setHeader(Relay.TUNNEL_HEADER, Base64Url.encode(message)),
+        HttpClient.execute,
+        Effect.provide(FetchHttpClient.layer),
+      );
+      assert.equal(tunnel.status, 400);
+      yield* TestClock.adjust(1);
+      assert.equal((yield* channel.request(request).pipe(Effect.flip)).reason, "grant");
+      assert.deepEqual(calls, ["inspect"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("rejects an ordinary link before adapter discovery", () =>

@@ -263,13 +263,7 @@ export function reclaim(
     for (const { value: receipt } of yield* store.operations.provisions(now)) {
       const { target: created, threadId } = receipt;
       const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (
-        target &&
-        sameTarget(target, created) &&
-        target.managed &&
-        target.status === "running" &&
-        threadId
-      )
+      if (target && sameTarget(target, created) && target.status === "running" && threadId)
         found.push({ target, receipt: { ...receipt, threadId } });
     }
     return found;

@@ -205,6 +205,7 @@ import {
   harnessProfile,
 } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { threadInSandbox } from "../../compute/Launch.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
 import { readUserInstructions } from "../../compute/workspace/Instructions.ts";
 import * as ComputeClaude from "./ComputeClaude.ts";
@@ -6846,10 +6847,6 @@ const makeHostClaudeAdapterV2 = Effect.fn("makeHostClaudeAdapterV2")(function* (
   },
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-  const inSandbox = (threadId: ThreadId) =>
-    mcpSessions
-      .read(threadId)
-      .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -10469,7 +10466,7 @@ const makeHostClaudeAdapterV2 = Effect.fn("makeHostClaudeAdapterV2")(function* (
         ) {
           if (!liveQuery.checkMcpSignIns) return;
           // This turn moved the thread away from the servers Claude would ask about.
-          if (yield* inSandbox(context.input.threadId)) return;
+          if (yield* threadInSandbox(mcpSessions, context.input.threadId)) return;
           const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
             Effect.timeoutOrElse({
               duration: "2 seconds",

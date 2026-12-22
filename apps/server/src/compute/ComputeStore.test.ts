@@ -187,7 +187,6 @@ layer("ComputeStore", (it) => {
         workspaceId: ComputeWorkspaceId.make("capture"),
         revision: 2,
         policyRevision: 1,
-        checkpointId: null,
         bases: [{ root: "/work", commit: null, treeDigest: "a".repeat(64) }],
         entries: [
           {
@@ -204,10 +203,7 @@ layer("ComputeStore", (it) => {
       };
       assert.isTrue(yield* store.snapshots.insert(snapshot));
       assert.isFalse(yield* store.snapshots.insert({ ...snapshot, digest: "2".repeat(64) }));
-      assert.deepStrictEqual(
-        (yield* store.snapshots.latest(snapshot.workspaceId))?.value,
-        snapshot,
-      );
+      assert.deepStrictEqual((yield* store.snapshots.get(snapshot.digest))?.value, snapshot);
     }),
   );
 

@@ -3,6 +3,7 @@ import {
   type ComputeAdapter,
   type ComputeAdapterResult,
   type ComputeFailure,
+  type ComputePeerMessage,
   type ComputePeerRequest,
   type ComputeRawPeerRequest,
   type ComputeWorkerRequest,
@@ -42,8 +43,6 @@ export interface Receiver {
   ) => Effect.Effect<ComputeWorkerChannel, ComputeFailure>;
 }
 
-export type Message = ComputePeerRequest | ComputeRawPeerRequest;
-
 const capabilityFor = (
   kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment">,
 ): ComputeAdapter["capabilities"][number] =>
@@ -64,13 +63,6 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
   } = message;
   if (receiver.environmentId !== environmentId) return yield* failure("denied", "link");
   const adapter = yield* receiver.drivers.enrolled(environmentId, adapterId);
-  if (
-    adapter.environmentId !== environmentId ||
-    adapter.linkId !== null ||
-    adapter.adapterId !== adapterId ||
-    !adapter.enabled
-  )
-    return yield* failure("unsupported_surface", "provider");
   if (command.kind !== "enrollment" && !adapter.capabilities.includes(capabilityFor(command.kind)))
     return yield* failure("unsupported_surface", "provider");
   if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
@@ -111,7 +103,7 @@ const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequ
 export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
   receiver: Receiver,
   session: string,
-  message: Message,
+  message: ComputePeerMessage,
 ) {
   if ("scope" in message) {
     const { scope, request, expiresAtMs } = message;
@@ -136,7 +128,7 @@ export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
 const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
   receiver: Receiver,
   session: string,
-  message: Message,
+  message: ComputePeerMessage,
 ): Effect.fn.Return<ComputeAdapterResult, ComputeFailure> {
   if ("scope" in message || message.command.kind === "worker") {
     const { channel, request } = yield* receiveWorker(receiver, session, message);
@@ -163,7 +155,7 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
 export const receive = Effect.fn("ComputeReceiver.receive")(function* (
   receiver: Receiver,
   session: string,
-  message: Message,
+  message: ComputePeerMessage,
 ): Effect.fn.Return<ComputeAdapterResult, ComputeFailure | ComputeStoreError> {
   const { store } = receiver;
   const command =
@@ -202,17 +194,16 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     }),
   );
   if (previous) {
-    if ("scope" in message || message.command.kind === "worker") {
-      yield* receiveWorker(receiver, session, message);
-    } else {
-      yield* local(receiver, message);
-    }
+    const worker =
+      "scope" in message || message.command.kind === "worker"
+        ? yield* receiveWorker(receiver, session, message)
+        : yield* Effect.as(local(receiver, message), null);
     if (previous.createdTarget) return { kind: "created", target: previous.createdTarget };
     if (previous.verb === "stop") return { kind: "stopping" };
     if (previous.changedPaths)
       return { kind: "worker", result: { kind: "changed", paths: previous.changedPaths } };
-    if (previous.jobId) {
-      const { channel, request } = yield* receiveWorker(receiver, session, message);
+    if (previous.jobId && worker) {
+      const { channel, request } = worker;
       return {
         kind: "worker",
         result: yield* channel.request({

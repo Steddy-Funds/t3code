@@ -4,6 +4,7 @@ import {
   computeRawPermission,
   type ComputeAdapterCommand,
   type ComputeFailure,
+  type ComputePeerMessage,
   type ComputePeerRequest,
   type ComputeRawPeerRequest,
   type ComputeRawTarget,
@@ -33,21 +34,18 @@ import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { PeerLinks } from "./PeerLinks.ts";
 
 export const PEER_COMPUTE_PATH = "/api/peer/compute";
-export const RAW_COMPUTE_PATH = "/api/peer/compute-raw";
 export const TUNNEL_HEADER = "t3-compute-tunnel";
 export const CORRELATION_HEADER = "t3-compute-request";
 export class PeerComputeRelay extends Context.Service<PeerComputeRelay, ComputePeerPort>()(
   "t3/peer/PeerComputeRelay",
 ) {}
 
-type Envelope = ComputePeerRequest | ComputeRawPeerRequest;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
 
 const decodeResponse = Schema.decodeUnknownEffect(ComputePeerResponse);
-const decodeFrame = Schema.decodeUnknownEffect(ComputeWorkerFrame);
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(ComputeWorkerFrame));
 
-const tunnelHeader = (message: Envelope) => Base64Url.encode(JSON.stringify(message));
+const tunnelHeader = (message: ComputePeerMessage) => Base64Url.encode(JSON.stringify(message));
 
 function envelope(route: ComputeRoute, command: ComputeAdapterCommand): ComputePeerRequest {
   const { adapter, operationId, namespace, interactionMode, runtimeMode } = route;
@@ -122,16 +120,15 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     return { ...peer, incarnation: peer.incarnation };
   });
   const open = Effect.fn("PeerComputeRelay.open")(function* (
-    message: Envelope,
+    message: ComputePeerMessage,
     linkId: string | null,
     outgoing?: Bytes,
   ) {
-    const raw = "scope" in message;
-    const environmentId = raw ? message.scope.target.environmentId : message.environmentId;
+    const { environmentId } = "scope" in message ? message.scope.target : message;
     const peer = yield* resolve(environmentId, linkId);
-    const post = HttpClientRequest.post(
-      peer.url + (raw ? RAW_COMPUTE_PATH : PEER_COMPUTE_PATH),
-    ).pipe(HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`));
+    const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
+      HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
+    );
     const request = outgoing
       ? post.pipe(
           HttpClientRequest.setHeader(TUNNEL_HEADER, tunnelHeader(message)),
@@ -157,7 +154,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   });
 
   const call = Effect.fn("PeerComputeRelay.call")(function* (
-    message: ComputePeerRequest,
+    message: ComputePeerMessage,
     linkId: string | null,
   ) {
     const response = yield* open(message, linkId);
@@ -166,19 +163,21 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       Effect.timeout("15 minutes"),
       Effect.mapError(() => failure("unavailable", "protocol")),
     );
-    if (
-      reply.environmentId !== message.environmentId ||
-      reply.operationId !== message.operationId ||
-      reply.adapterId !== message.adapterId
-    )
-      return yield* failure("unavailable", "protocol");
     if (reply.kind === "failure") return yield* reply.failure;
     return reply.result;
   }, Effect.scoped);
+  const callWorker = Effect.fn("PeerComputeRelay.worker")(function* (
+    message: ComputePeerMessage,
+    linkId: string | null,
+  ) {
+    const result = yield* call(message, linkId);
+    if (result.kind !== "worker") return yield* failure("unavailable", "protocol");
+    return result.result;
+  });
 
   const events = (
     request: ComputeWorkerRequest,
-    makeMessage: Effect.Effect<Envelope, ComputeFailure>,
+    makeMessage: Effect.Effect<ComputePeerMessage, ComputeFailure>,
     linkId: string | null,
   ) =>
     Stream.unwrap(
@@ -257,12 +256,10 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       const message = (request: ComputeWorkerRequest) =>
         envelope({ ...route, operationId: request.operationId }, { kind: "worker", request });
       const channel: ComputeWorkerChannel = {
-        request: Effect.fn("PeerComputeRelay.worker")(function* (request) {
-          if (!sameTarget(request.target, target)) return yield* failure("denied", "generation");
-          const result = yield* call(message(request), linkId);
-          if (result.kind !== "worker") return yield* failure("unavailable", "protocol");
-          return result.result;
-        }),
+        request: (request) =>
+          sameTarget(request.target, target)
+            ? callWorker(message(request), linkId)
+            : Effect.fail(failure("denied", "generation")),
         events: (request) =>
           sameTarget(request.target, target)
             ? events(request, Effect.succeed(message(request)), linkId)
@@ -282,21 +279,10 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
       yield* resolve(target.environmentId, target.linkId);
       const channel: ComputeWorkerChannel = {
-        request: Effect.fn("PeerComputeRelay.rawWorker")(function* (request) {
-          const response = yield* open(
-            yield* rawEnvelope(authority, target, request),
-            target.linkId,
-          );
-          const frame = yield* response.json.pipe(
-            Effect.flatMap(decodeFrame),
-            Effect.timeout("15 minutes"),
-            Effect.mapError(() => failure("unavailable", "protocol")),
-          );
-          if (!matches(frame, request)) return yield* failure("unavailable", "protocol");
-          if (frame.kind === "failure") return yield* frame.failure;
-          if (frame.kind !== "result") return yield* failure("unavailable", "protocol");
-          return frame.result;
-        }, Effect.scoped),
+        request: (request) =>
+          rawEnvelope(authority, target, request).pipe(
+            Effect.flatMap((message) => callWorker(message, target.linkId)),
+          ),
         events: (request) =>
           events(request, rawEnvelope(authority, target, request), target.linkId),
         tunnel: () => Stream.fail(failure("denied", "permission")),

@@ -12,6 +12,7 @@ import {
   computeTimeLeft,
   computeWithheldLabel,
   NO_SANDBOX_SKILLS,
+  savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import type {
   ComputeBinding,
@@ -25,7 +26,7 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, savedAtLabel, useThreadCompute } from "../../state/compute.ts";
+import { computeEnvironment, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";

@@ -14,7 +14,6 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
-  AuthTerminalReadScope,
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
@@ -25,12 +24,7 @@ import {
 } from "./editPrediction.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ComputeDispatchInput, computeSandboxPermission } from "./computeOperation.ts";
-import {
-  ComputeAnswerMachineInput,
-  ComputeGrantInput,
-  ComputeCaptureInput,
-  ComputeOffloadInput,
-} from "./computeRpc.ts";
+import { ComputeAnswerMachineInput, ComputeGrantInput, ComputeCaptureInput } from "./computeRpc.ts";
 import type { ComputeSandboxPermission } from "./compute.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -58,7 +52,6 @@ const computeRpcScopes = {
   [WS_METHODS.computeBinding]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeThreadStart]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeList]: [AuthOrchestrationReadScope],
-  [WS_METHODS.computePlace]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeBind]: computeOperationScopes.bind,
   [WS_METHODS.computeUnbind]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeGrant]: [AuthComputeAdminScope, AuthAccessWriteScope],
@@ -67,17 +60,12 @@ const computeRpcScopes = {
   [WS_METHODS.computeAnswerMachine]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeSetBudget]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeConfigureAdapter]: [AuthComputeAdminScope, AuthSettingsWriteScope],
-  [WS_METHODS.computeInventory]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeSubscribeInventory]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeCreate]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeLease]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeRelease]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeStop]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeDispatch]: [AuthOrchestrationReadScope],
-  [WS_METHODS.computeJob]: [AuthOrchestrationReadScope],
-  [WS_METHODS.computeCancel]: [AuthOrchestrationReadScope, AuthTerminalOperateScope],
-  [WS_METHODS.computeTerminal]: [AuthOrchestrationReadScope, AuthTerminalOperateScope],
-  [WS_METHODS.computeJobEvents]: [AuthOrchestrationReadScope, AuthTerminalReadScope],
   [WS_METHODS.computeCapture]: computeOperationScopes.capture,
   [WS_METHODS.computeCommits]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeBringCommits]: [
@@ -86,10 +74,8 @@ const computeRpcScopes = {
     AuthFilesystemReadScope,
   ],
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
-  [WS_METHODS.computeOffload]: computeOperationScopes.offload,
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
   [WS_METHODS.computeMove]: computeOperationScopes.replace,
-  [WS_METHODS.computeRunRecord]: [AuthOrchestrationReadScope],
 } as const satisfies { readonly [M in `compute.${string}`]: ComputeScopes };
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -219,7 +205,6 @@ const decodeComputeDispatch = Schema.decodeUnknownSync(Schema.toType(ComputeDisp
 const decodeAnswerMachine = Schema.decodeUnknownSync(Schema.toType(ComputeAnswerMachineInput));
 const decodeComputeGrant = Schema.decodeUnknownSync(Schema.toType(ComputeGrantInput));
 const decodeComputeCapture = Schema.decodeUnknownSync(Schema.toType(ComputeCaptureInput));
-const decodeComputeOffload = Schema.decodeUnknownSync(Schema.toType(ComputeOffloadInput));
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -248,10 +233,6 @@ export function clientRpcRequiredScopes(
     case WS_METHODS.computeCapture:
       if (decodeComputeCapture(input).exceptions !== undefined)
         return [...computeOperationScopes.capture, AuthFilesystemWriteScope];
-      break;
-    case WS_METHODS.computeOffload:
-      if (decodeComputeOffload(input).operation.kind === "git")
-        return [...computeOperationScopes.offload, AuthSourceControlWriteScope];
       break;
   }
   if (Object.hasOwn(computeRpcScopes, method))

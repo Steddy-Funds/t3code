@@ -619,7 +619,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           const { action } = command;
           const { pty } = job;
           if (action.kind === "close") yield* stop(job);
-          else if (action.kind !== "attach")
+          else
             yield* Effect.try({
               try: () =>
                 action.kind === "input"

@@ -16,6 +16,7 @@ import {
   ProviderTurnId,
   RuntimeRequestId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  type OrchestrationV2Run,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
@@ -3231,21 +3232,38 @@ it.effect("steers a deferred agent message on a pick made while it waited", () =
             },
           ],
         });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("agent-steer"),
+        for (const key of ["sandbox-steer", "agent-steer"])
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(key),
+            threadId,
+            messageId: MessageId.make(`message:${key}`),
+            text: key,
+            attachments: [],
+            dispatchMode: { type: "steer_active", targetRunId: started[0]!.runId },
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+        const [sandboxed, deferred] = (yield* orchestrator.getThreadProjection(
           threadId,
-          messageId: MessageId.make("message:agent-steer"),
-          text: "agent steer",
-          attachments: [],
-          dispatchMode: { type: "steer_active", targetRunId: started[0]!.runId },
-          createdBy: "agent",
-          creationSource: "mcp",
-        });
-        const deferred = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-          (run) => run.status === "queued",
-        )!;
+        )).runs.filter((run) => run.status === "queued") as [
+          OrchestrationV2Run,
+          OrchestrationV2Run,
+        ];
         assert.equal(deferred.steerWhenReadyRunId, started[0]!.runId);
+        // Before it, one that was written for a sandbox the thread is no longer in.
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make("left-sandbox"),
+              type: "run.updated",
+              threadId,
+              runId: sandboxed.id,
+              occurredAt: yield* DateTime.now,
+              payload: { ...sandboxed, forSandbox: true },
+            },
+          ],
+        });
         yield* orchestrator.dispatch({
           type: "thread.model-selection.set",
           commandId: CommandId.make("select-composer"),
@@ -3269,10 +3287,9 @@ it.effect("steers a deferred agent message on a pick made while it waited", () =
 
         assert.lengthOf(steered, 1);
         assert.deepEqual(steeredSelections, [composerSelection]);
-        assert.deepEqual(
-          (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection,
-          composerSelection,
-        );
+        const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(thread.modelSelection, composerSelection);
+        assert.equal(runs.find((run) => run.id === sandboxed.id)?.status, "queued");
       }).pipe(Effect.provide(layer));
     }),
   ),

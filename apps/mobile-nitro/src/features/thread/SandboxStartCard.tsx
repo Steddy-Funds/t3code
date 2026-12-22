@@ -10,8 +10,7 @@ import {
   sandboxStageLabel,
   sandboxStartCopy,
 } from "@t3tools/client-runtime/state/compute-start";
-import { computeShortName } from "@t3tools/client-runtime/state/compute";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { computeShortName, savedAtLabel } from "@t3tools/client-runtime/state/compute";
 import type {
   ComputeInventoryItem,
   ComputeSandboxStart,
@@ -26,10 +25,9 @@ import { type ColorValue, Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { copyText } from "../../platform/native.ts";
-import { computeEnvironment, savedAtLabel } from "../../state/compute.ts";
+import { computeAdminAtom, computeEnvironment, useThreadAgentName } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
-import { serverEnvironment } from "../../state/server.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -61,15 +59,13 @@ export function SandboxStartCard({
   const shell = useAtomValue(
     environmentThreadShells.threadShellAtom({ environmentId, threadId: snapshot.threadId }),
   );
-  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
-    ({ instanceId }) => instanceId === shell?.modelSelection.instanceId,
-  );
-  const admin = useAtomValue(computeEnvironment.adminAtom(environmentId));
+  const agent = useThreadAgentName({ environmentId, threadId: snapshot.threadId });
+  const admin = useAtomValue(computeAdminAtom(environmentId));
   const { title, line, command, fix, canRetry } = sandboxStartCopy(
     { ...snapshot, sandbox },
     {
       machine,
-      agent: provider ? resolveProviderInstanceDisplayName(provider) : m(msg("This agent")),
+      agent,
       runtimeMode: shell?.runtimeMode ?? "full-access",
     },
     m,

@@ -149,7 +149,7 @@ function occupancy(observation: Observation, target: ComputeSandboxTarget) {
 export function inventoryView(observation: Observation): ComputeInventory {
   return {
     observedAtMs: observation.now,
-    items: observation.targets.filter((t) => t.managed).map((t) => occupancy(observation, t).item),
+    items: observation.targets.map((t) => occupancy(observation, t).item),
     adapters: observation.adapters,
     budget: observation.budget,
     inUse: observation.quotaUse,
@@ -265,20 +265,13 @@ function candidate(
       a.environmentId === target.environmentId &&
       a.capabilities.includes("channel"),
   );
-  if (
-    target.status !== "running" ||
-    !target.managed ||
-    !target.channelReady ||
-    !isFresh(target, now) ||
-    !adapter
-  )
+  if (target.status !== "running" || !target.channelReady || !isFresh(target, now) || !adapter)
     return failure("no_capacity", "stale_sample");
   const { cost } = target;
   if (cost.kind === "unknown") return failure("no_capacity", "unknown_cost");
   const eligible: ComputeEligibleTarget = {
     ...target,
     status: "running",
-    managed: true,
     channelReady: true,
     cost,
   };

@@ -80,8 +80,9 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 type Adapter = ProviderInstance["orchestrationAdapter"];
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
-    driverKind: "codex",
+    driverKind: "custom",
     orchestrationAdapter: {
+      ...(instanceId !== grokInstanceId && { computeV1: true }),
       computeInstructions: Effect.succeed("Spend nothing."),
     } as Partial<Adapter> as Adapter,
     snapshot: {
@@ -268,9 +269,11 @@ it.layer(Layer.empty)("RuntimePolicyV2 in a sandbox", (it) => {
     Effect.gen(function* () {
       let error = failure("unavailable", "generation");
       let snapshotDigest: string | null = "d".repeat(64);
+      let asked = 0;
       const layerCompute = layerStub({
         bound: () => Effect.succeed(true),
         session: (_, { userInstructions }) => {
+          asked += 1;
           assert.equal(userInstructions, "Spend nothing.");
           return Effect.fail(error);
         },
@@ -287,6 +290,11 @@ it.layer(Layer.empty)("RuntimePolicyV2 in a sandbox", (it) => {
 
       const accepted = yield* resolve({ thread, modelSelection });
       assert.deepEqual([accepted.cwd, accepted.compute], [null, undefined]);
+      // Refused before the sandbox is asked for a session.
+      const other = { ...modelSelection, instanceId: grokInstanceId };
+      const refused = resolve({ thread, modelSelection: other, openSandbox: true });
+      assert.include((yield* refused.pipe(Effect.flip)).message, "Choose Codex or Claude");
+      assert.equal(asked, 0);
 
       const start = resolve({ thread, modelSelection, openSandbox: true }).pipe(
         Effect.flip,

@@ -124,8 +124,11 @@ it.layer(live, { excludeTestServices: true })("sandbox terminals", (it) => {
       yield* manager.write({ ...terminal, data: "test -e late || echo clean-$((1 + 1))\n" });
       yield* until("clean-2");
       yield* manager.close(terminal);
-      assert.isTrue(commands.includes("worker-a cancel"));
-      assert.isTrue(commands.includes("worker-b cancel"));
+      // Closing answers before the shell is stopped.
+      const stopped = ["worker-a cancel", "worker-b cancel"];
+      yield* Effect.yieldNow.pipe(
+        Effect.repeat({ until: () => stopped.every((command) => commands.includes(command)) }),
+      );
       assert.deepEqual(hostSpawns, []);
     }),
   );

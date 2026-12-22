@@ -1353,7 +1353,14 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
         providerThreads: projection.providerThreads.map((thread) => ({
           ...thread,
           providerSessionId: from,
+          nativeThreadRef: {
+            driver: thread.driver,
+            nativeId: "native",
+            strength: "strong" as const,
+          },
+          nativeMetadata: { itemIdentityVersion: 2 as const },
         })),
+        providerSessions: [{ id: into } as (typeof projection.providerSessions)[number]],
       });
       if (to === "a sandbox") {
         const binding = sandboxBinding(threadId);
@@ -1371,14 +1378,21 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
 
       expect(harness.detach.mock.calls.map(([call]) => call.providerSessionId)).toEqual([from]);
       expect(harness.open.mock.calls).toMatchObject([[{ providerSessionId: into }]]);
+      // A sandbox session starts with an empty profile, so it has nothing to resume.
+      const [asked] = harness.open.mock.lastCall as unknown as [object];
+      expect(Object.keys(asked).filter((key) => /^(resume|initial)/.test(key))).toEqual(
+        to === "a sandbox"
+          ? []
+          : ["resumeFromSession", "initialNativeThreadId", "initialProviderItemIdentityVersion"],
+      );
       const [stored] = harness.projection().providerThreads;
       expect(stored?.providerSessionId).toBe(into);
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 
-effectIt.effect.each([{ held: true }, { held: false }])(
-  "starts on this machine after a return meanwhile, unless it was held: $held",
-  ({ held }) =>
+effectIt.effect.each([{ forSandbox: true }, { forSandbox: false }])(
+  "starts on this machine after a return meanwhile, unless it was for the sandbox: $forSandbox",
+  ({ forSandbox }) =>
     Effect.gen(function* () {
       const harness = yield* sandboxHarness({});
       const store = yield* ComputeStore;
@@ -1388,10 +1402,10 @@ effectIt.effect.each([{ held: true }, { held: false }])(
         Effect.gen(function* () {
           const row = yield* store.bindings.get(threadId);
           yield* store.bindings.replace({ threadId, revision: 2, binding: null }, row!.version);
-          if (held)
+          if (forSandbox)
             harness.setProjection({
               ...sandboxed,
-              runs: sandboxed.runs.map((run) => ({ ...run, heldForPerson: true as const })),
+              runs: sandboxed.runs.map((run) => ({ ...run, forSandbox })),
             });
           return { cwd: "/tmp", runtimeMode: "full-access" } as never;
         }).pipe(Effect.orDie),
@@ -1404,10 +1418,12 @@ effectIt.effect.each([{ held: true }, { held: false }])(
 
       const { turnItems } = harness.projection();
       expect(harness.open.mock.calls).toMatchObject(
-        held ? [] : [[{ runtimePolicy: { cwd: "/tmp" } }]],
+        forSandbox ? [] : [[{ runtimePolicy: { cwd: "/tmp" } }]],
       );
       const failure = turnItems.find((item) => item.type === "error");
-      expect(failure?.type === "error" && failure.failure.class).toBe(held && "validation_error");
+      expect(failure?.type === "error" && failure.failure.class).toBe(
+        forSandbox && "validation_error",
+      );
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 

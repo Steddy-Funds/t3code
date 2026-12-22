@@ -115,7 +115,6 @@ export class ComputeStore extends Context.Service<
     readonly settlements: Mutable<ThreadId, ComputeSettlement>;
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
     readonly snapshots: Immutable<ComputeDigest, ComputeSnapshotManifest> & {
-      readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
       /** Those whose content is kept: any since `sinceMs`, and what a binding or unfinished run names. */
       readonly inUse: (sinceMs: number) => Rows<ComputeSnapshotManifest>;
       /** Those from before `beforeMs` that no binding or run names. */
@@ -355,7 +354,6 @@ export const make = Effect.gen(function* () {
     workspaces: workspaces.mutable,
     snapshots: {
       ...snapshots.immutable,
-      latest: (id) => snapshots.one(sql`workspace_id = ${id} ORDER BY revision DESC LIMIT 1`),
       inUse: (sinceMs) =>
         snapshots.select(sql`json_extract(record_json, '$.verifiedAtMs') >= ${sinceMs}
           OR digest IN (${boundSnapshots} UNION ${runSnapshots}

@@ -6,7 +6,6 @@ import {
   ComputeAdapterId,
   ComputeGrantId,
   ComputeTargetId,
-  computeInheritedGrantIds,
   computeReuseIsIncluded,
   type ComputeGrant,
   type ComputeSandboxTarget,
@@ -38,7 +37,6 @@ const worker: ComputeSandboxTarget = {
   name: "test",
   status: "running",
   channelReady: true,
-  managed: true,
   lastPingAtMs: 1000,
   expiresAtMs: 22000,
   sample: { sampledAtMs: 1000, receivedAtMs: 1000, total: resources, available: resources },
@@ -67,29 +65,6 @@ const grant: ComputeGrant = {
 };
 
 describe("compute authority", () => {
-  it("inherits current raw grants through full/full edges without requiring a new primary", () => {
-    const edge = {
-      parentMode: "full-access",
-      childMode: "full-access",
-      parentInteraction: "default",
-      childInteraction: "default",
-      effectiveGrants: [grant],
-      nowMs: 1000,
-    } as const;
-    expect(computeInheritedGrantIds(edge)).toEqual([grant.grantId]);
-    expect(computeInheritedGrantIds({ ...edge, childMode: "auto" })).toEqual([]);
-    expect(computeInheritedGrantIds({ ...edge, parentMode: "approval-required" })).toEqual([]);
-    expect(computeInheritedGrantIds({ ...edge, childInteraction: "plan" })).toEqual([]);
-    expect(computeInheritedGrantIds({ ...edge, effectiveGrants: [] })).toEqual([]);
-    expect(computeInheritedGrantIds({ ...edge, nowMs: 5000 })).toEqual([]);
-    expect(
-      computeInheritedGrantIds({
-        ...edge,
-        effectiveGrants: [{ ...grant, revokedAtMs: 999 }],
-      }),
-    ).toEqual([]);
-  });
-
   it("requires host-user execution rights for every path that starts a program", () => {
     const cwd = "/project";
     const commands: ComputeProcessOperation[] = [

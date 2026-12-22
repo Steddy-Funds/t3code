@@ -470,8 +470,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     capability: "inventory" | "create",
   ) {
     const { driver } = yield* instanceOf(adapter);
-    const { inventory, create } = yield* driver.supports;
-    if (!(capability === "inventory" ? inventory : create && options.worker))
+    if ((capability === "create" && !options.worker) || !(yield* driver.available))
       return yield* failure("unsupported_surface", "provider");
     return driver;
   });
@@ -501,7 +500,6 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       status: row.status,
       channelReady: false,
       connection: "connecting",
-      managed: true,
       lastPingAtMs: null,
       expiresAtMs,
       sample: null,
@@ -543,9 +541,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   return ComputeDrivers.of({
     enrolled: Effect.fn("ComputeDrivers.enrolled")(function* (environmentId, adapterId) {
       const { provider, instanceId, driver } = yield* instanceOf({ adapterId });
-      const { label, supports } = driver;
-      const { inventory, create } = yield* supports;
-      if (!inventory) return yield* failure("unsupported_surface", "provider");
+      if (!(yield* driver.available)) return yield* failure("unsupported_surface", "provider");
       return {
         adapterId,
         environmentId,
@@ -553,55 +549,47 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         provider,
         instanceId,
         revision: 1,
-        name: label,
+        name: driver.label,
         enabled: true,
         capabilities: [
           "inventory",
-          ...(create && options.worker ? (["channel", "create", "stop"] as const) : []),
+          ...(options.worker ? (["channel", "create", "stop"] as const) : []),
         ],
       } satisfies ComputeAdapter;
     }),
 
     inventory: Effect.fn("ComputeDrivers.inventory")(function* (route) {
-      const { adapterId, environmentId, provider } = route.adapter;
+      // Without the file nothing tells which are T3's, and one left out counts as deleted.
+      yield* stored;
       const rows = yield* (yield* supported(route, "inventory")).list;
       if (new Set(rows.map((row) => row.resourceId)).size !== rows.length)
         return yield* failure("unavailable", "protocol");
-      return yield* Effect.forEach(
+      const found = yield* Effect.forEach(
         rows,
         Effect.fnUntraced(function* (row) {
-          const { resourceId, name, status } = row;
-          const targetId = ComputeTargetId.make(fingerprint([adapterId, resourceId]));
+          const targetId = ComputeTargetId.make(
+            fingerprint([route.adapter.adapterId, row.resourceId]),
+          );
           const known = managed.get(targetId);
-          const mine = known && known.createdAt === row.createdAt ? known : null;
-          const session = ENDED.has(status) ? null : sessions.get(targetId);
+          if (!known || known.createdAt !== row.createdAt) return [];
+          const session = ENDED.has(row.status) ? null : sessions.get(targetId);
           const channel = session?.channel;
-          const sample =
-            mine && channel
-              ? yield* sampleOf(mine, channel).pipe(Effect.orElseSucceed(() => null))
-              : null;
-          return {
-            kind: "sandbox",
-            targetId,
-            generation: mine ? mine.generation : (known?.generation ?? 0) + 1,
-            adapterId,
-            environmentId,
-            provider,
-            resourceId,
-            product: mine?.product ?? row.product,
-            name: name.trim().slice(0, 256) || resourceId,
-            status,
-            channelReady: sample !== null,
-            ...(mine && { connection: sample ? "ready" : yield* waiting(session) }),
-            managed: mine !== null,
-            lastPingAtMs: sample?.sampledAtMs ?? null,
-            expiresAtMs: mine?.expiresAtMs ?? null,
-            sample,
-            cost: mine?.cost ?? { kind: "unknown" },
-          } satisfies ComputeSandboxTarget;
+          const sample = channel
+            ? yield* sampleOf(known, channel).pipe(Effect.orElseSucceed(() => null))
+            : null;
+          return [
+            {
+              ...targetOf(route, known, row),
+              channelReady: sample !== null,
+              connection: sample ? "ready" : yield* waiting(session),
+              lastPingAtMs: sample?.sampledAtMs ?? null,
+              sample,
+            } satisfies ComputeSandboxTarget,
+          ];
         }),
         { concurrency: 4 },
       );
+      return found.flat();
     }),
 
     create: Effect.fn("ComputeDrivers.create")(function* (route, input) {

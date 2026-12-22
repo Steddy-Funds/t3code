@@ -318,7 +318,7 @@ export const computeUsedUpLabel = (sandboxes: number, resolve: M) =>
 /** The sandboxes that take up the room, longest idle first and the working ones last. */
 export const computeRoomTakers = ({ items }: ComputeInventory): readonly ComputeInventoryItem[] =>
   items
-    .filter(({ target }) => target.managed && !["stopped", "deleted"].includes(target.status))
+    .filter(({ target }) => !["stopped", "deleted"].includes(target.status))
     .sort(
       (a, b) =>
         (a.idleSinceMs ?? Number.POSITIVE_INFINITY) - (b.idleSinceMs ?? Number.POSITIVE_INFINITY),

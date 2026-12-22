@@ -3,7 +3,6 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeBindInput,
-  ComputeContinueInput,
   ComputeDigest,
   ComputeFailure,
   ComputeOperationId,
@@ -485,25 +484,6 @@ export function bindings(
     );
   }, publicResult);
 
-  const continueIn = Effect.fn("ComputeService.continueIn")(function* (
-    actor: ComputeActor,
-    input: ComputeContinueInput,
-  ) {
-    const { status: before } = yield* readBinding(store, input.threadId);
-    const { binding } = before;
-    if (!binding) return yield* failure("stale_binding", "workspace");
-    // A repeated request finds the thread already in its new sandbox.
-    if (!sameTarget(binding.target, input.target) && !(yield* isGone(store, binding)))
-      return yield* failure("busy", "workspace");
-    const { snapshotDigest } = binding;
-    if (!snapshotDigest) return yield* failure("not_found", "digest");
-    const { value } = yield* required(yield* store.snapshots.get(snapshotDigest), "digest");
-    const savedAtMs = before.savedAtMs ?? value.verifiedAtMs;
-    const status = yield* bindOrReplace(actor, { ...input, snapshotDigest });
-    const { withheld, withheldCount } = value;
-    return { status, savedAtMs, withheld, withheldCount };
-  }, publicResult);
-
   const leave = Effect.fn("ComputeController.leave")(function* (
     actor: ComputeActor,
     input: ComputeUnbindInput,
@@ -566,7 +546,6 @@ export function bindings(
     startFromParent: bindOrReplace,
     replace: bindOrReplace,
     moveTo: bindOrReplace,
-    continueIn,
     leave,
     unbind,
   };

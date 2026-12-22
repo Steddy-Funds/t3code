@@ -56,7 +56,6 @@ export const ComputeFailureReason = Schema.Literals([
   "policy",
   "roots",
   "expired",
-  "unsupported_harness",
   "native_tools",
   "startup_reads",
   "protocol",
@@ -293,7 +292,6 @@ export const ComputeSandboxTarget = Schema.Struct({
   channelReady: Schema.Boolean,
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
-  managed: Schema.Boolean,
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
@@ -311,7 +309,6 @@ export function computeReuseIsIncluded(
   const { cost } = target;
   const until = nowMs + ttlSeconds * 1000;
   return (
-    target.managed &&
     target.status === "running" &&
     target.channelReady &&
     cost.kind === "included" &&
@@ -468,29 +465,6 @@ export const ComputeGrant = Schema.Struct({
 });
 export type ComputeGrant = typeof ComputeGrant.Type;
 
-export function computeInheritedGrantIds(input: {
-  readonly effectiveGrants: readonly ComputeGrant[];
-  readonly parentMode: RuntimeMode;
-  readonly childMode: RuntimeMode;
-  readonly parentInteraction: ProviderInteractionMode;
-  readonly childInteraction: ProviderInteractionMode;
-  readonly nowMs: number;
-}): readonly ComputeGrantId[] {
-  const allowRaw =
-    input.parentMode === "full-access" &&
-    input.childMode === "full-access" &&
-    input.parentInteraction === "default" &&
-    input.childInteraction === "default";
-  return input.effectiveGrants
-    .filter(
-      (grant) =>
-        grant.revokedAtMs === null &&
-        grant.expiresAtMs > input.nowMs &&
-        (grant.scope.kind !== "raw" || allowRaw),
-    )
-    .map((grant) => grant.grantId);
-}
-
 // A child inherits references to the parent's effective grants, never primary status.
 export const ComputeDelegation = Schema.Struct({
   threadId: ThreadId,
@@ -507,7 +481,7 @@ export type ComputeDelegation = typeof ComputeDelegation.Type;
 export const ComputeBinding = Schema.Struct({
   threadId: ThreadId,
   revision: PositiveInt,
-  state: Schema.Literals(["preparing", "bound", "blocked", "replacing", "draining"]),
+  state: Schema.Literals(["preparing", "bound", "blocked", "replacing"]),
   target: ComputeTargetRef,
   provider: ComputeProvider,
   environmentId: EnvironmentId,
@@ -742,7 +716,6 @@ export type ComputeInventory = typeof ComputeInventory.Type;
 export const ComputeEligibleTarget = Schema.Struct({
   ...ComputeSandboxTarget.fields,
   status: Schema.Literal("running"),
-  managed: Schema.Literal(true),
   channelReady: Schema.Literal(true),
   sample: ComputeSample,
   lastPingAtMs: NonNegativeInt,

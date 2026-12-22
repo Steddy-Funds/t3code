@@ -10,7 +10,6 @@ import {
   ComputeProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
-  ProjectId,
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
@@ -143,7 +142,6 @@ export const makeWorkers = Effect.gen(function* () {
       name: target.targetId,
       product: "small",
       status: "running",
-      managed: true,
       channelReady: !state.down.has(target.targetId),
       lastPingAtMs: now,
       expiresAtMs: null,
@@ -210,17 +208,12 @@ export const makeWorkers = Effect.gen(function* () {
       inTurn: () => Effect.succeed(false),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
-      authorize: (authority) =>
-        authority.grants.length
-          ? Effect.succeed({ raw: null, roots: [root] })
-          : Effect.fail(failure("denied", "grant")),
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),
       receive: () => Effect.succeed(null),
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
-      project: () => Effect.succeed({ id: ProjectId.make("project"), title: "Project" }),
       branchName: () => Effect.succeed("t3/thread"),
       branch: () => Effect.succeed({ branchState: "none" as const, remote: null }),
       push: () => Effect.succeed({ pushed: false }),
@@ -235,7 +228,6 @@ export const makeWorkers = Effect.gen(function* () {
           workspaceId,
           revision: 2,
           policyRevision,
-          checkpointId: null,
           bases: [{ root, commit: null, treeDigest: "e".repeat(64) }],
           entries: [],
           withheld: [],

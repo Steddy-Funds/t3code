@@ -410,6 +410,40 @@ const restartRun = (a: Laptop) =>
     });
   });
 
+/** Why a new card of each kind is refused when it was asked from the run's first root. */
+const newCardRefusals = (a: Laptop) =>
+  Effect.forEach(
+    [
+      { type: "link_request.record", reason: "", linkStatus: "pending" },
+      {
+        type: "machine_request.record",
+        machineStatus: "pending",
+        request: {
+          environmentId: box.environmentId,
+          machineName: "Box",
+          reason: "",
+          access: "read",
+          folders: ["/work"],
+          durationMs: 60_000,
+        },
+      },
+    ] as const,
+    (card) =>
+      a.orchestrator
+        .dispatch({
+          ...card,
+          commandId: CommandId.make(`command:new:${card.type}`),
+          threadId,
+          runId,
+          nodeId: rootNode,
+          turnItemId: TurnItemId.make(`turn-item:new:${card.type}`),
+        })
+        .pipe(
+          Effect.flip,
+          Effect.map((error) => ("cause" in error ? error.cause : error)),
+        ),
+  );
+
 /**
  * Every row of every table in the laptop's database, as text, to scan for
  * anything leaked: events, projections, receipts and outbox alike.
@@ -756,6 +790,8 @@ it.live("stopping the thread closes its open card, which then takes no answer", 
       expect(yield* cardOf(a)).toMatchObject({ status: "cancelled", linkStatus: "cancelled" });
       // The user stopped the thread: nothing wakes the agent.
       expect((yield* outcomeMessages(a)).messages).toHaveLength(0);
+      const ended = `Run ${runId} is not active.`;
+      expect(yield* newCardRefusals(a)).toEqual([ended, ended]);
     }),
   ),
 );
@@ -767,6 +803,8 @@ it.live("a steer that restarts the turn leaves its open card answerable", () =>
       yield* a.call({ url: b.url });
       const card = yield* pendingCard(a);
       yield* restartRun(a);
+      const replaced = `Node ${rootNode} is not the root of run ${runId}.`;
+      expect(yield* newCardRefusals(a)).toEqual([replaced, replaced]);
       const pairing = yield* b.auth.issuePairingCredential();
       yield* a.requests.answer({
         threadId,
@@ -777,6 +815,8 @@ it.live("a steer that restarts the turn leaves its open card answerable", () =>
       expect(yield* cardOf(a)).toMatchObject({
         linkStatus: "linked",
         nodeId: rootNode,
+        ordinal: card.ordinal,
+        startedAt: card.startedAt,
         linkedEnvironmentId: box.environmentId,
       });
       expect((yield* outcomeMessages(a)).messages).toHaveLength(1);

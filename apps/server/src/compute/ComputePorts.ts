@@ -18,7 +18,6 @@ import type {
   ComputeInlineOperation,
   ComputeJobEvent,
   ComputeMachine,
-  ComputeOperation,
   ComputeOperationId,
   ComputeProvision,
   ComputeRawTarget,
@@ -35,7 +34,6 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
-  ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
@@ -90,14 +88,6 @@ export interface ComputePolicyPort {
   readonly machines: (
     authority: ComputeAuthority,
   ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
-  readonly authorize: (
-    authority: ComputeAuthority,
-    target: ComputeTargetRef,
-    operation: ComputeOperation,
-  ) => Result<{
-    readonly roots: ComputeRoots;
-    readonly raw: ComputeRawTarget | null;
-  }>;
 }
 
 export interface ComputeRoute {
@@ -229,9 +219,6 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
-  readonly project: (
-    threadId: ThreadId,
-  ) => Result<{ readonly id: ProjectId; readonly title: string }>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
   readonly receive: (
     access: ComputeWorkspaceAccess,

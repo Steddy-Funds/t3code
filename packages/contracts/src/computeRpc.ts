@@ -29,7 +29,6 @@ import {
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
-  ComputeJob,
   ComputeMachineRequest,
   ComputeMoveTo,
   ComputeProvider,
@@ -45,13 +44,10 @@ import {
 import {
   ComputeDispatchInput,
   ComputeDispatchResult,
-  ComputeJobEvent,
   ComputeJobInput,
   ComputeProcessOperation,
-  ComputeTerminalInput,
 } from "./computeOperation.ts";
 import {
-  ComputeRunRecord,
   ComputeCaptureExceptions,
   ComputeCaptureResult,
   ComputeCommits,
@@ -260,18 +256,6 @@ export const ComputeBringCommitsInput = Schema.Struct({
 });
 export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
 
-/** Moves a thread whose sandbox is gone. Only the server asks for it. */
-export const ComputeContinueInput = Schema.Struct({ ...BoundRequest, target: ComputeTargetRef });
-export type ComputeContinueInput = typeof ComputeContinueInput.Type;
-export interface ComputeContinued {
-  readonly status: ComputeBindingStatus;
-  /** When the files were saved. */
-  readonly savedAtMs: number;
-  /** Files that were never saved because of their names. Ignored files are not listed. */
-  readonly withheld: ReadonlyArray<typeof ComputeWithheldFile.Type>;
-  readonly withheldCount: number;
-}
-
 export const ComputeRunInput = Schema.Struct({ threadId: ThreadId, attemptId: RunAttemptId });
 export type ComputeRunInput = typeof ComputeRunInput.Type;
 export const ComputeJobEventsInput = Schema.Struct({
@@ -284,7 +268,6 @@ export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
   computeThreadStart: "compute.threadStart",
   computeList: "compute.list",
-  computePlace: "compute.place",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
   computeGrant: "compute.grant",
@@ -293,25 +276,18 @@ export const COMPUTE_WS_METHODS = {
   computeAnswerMachine: "compute.answerMachine",
   computeSetBudget: "compute.setBudget",
   computeConfigureAdapter: "compute.configureAdapter",
-  computeInventory: "compute.inventory",
   computeSubscribeInventory: "compute.subscribeInventory",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
   computeRelease: "compute.release",
   computeStop: "compute.stop",
   computeDispatch: "compute.dispatch",
-  computeJob: "compute.job",
-  computeCancel: "compute.cancel",
-  computeTerminal: "compute.terminal",
-  computeJobEvents: "compute.jobEvents",
   computeCapture: "compute.capture",
   computeCommits: "compute.commits",
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
-  computeOffload: "compute.offload",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
-  computeRunRecord: "compute.runRecord",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -330,7 +306,6 @@ export const WsComputeRpcs = [
     success: Schema.Array(ComputeEligibility),
     error,
   }),
-  Rpc.make(M.computePlace, { payload: ComputePlaceInput, success: ComputeHold, error }),
   Rpc.make(M.computeBind, { payload: ComputeBindInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeUnbind, { payload: ComputeUnbindInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeGrant, { payload: ComputeGrantInput, success: ComputeGrant, error }),
@@ -351,7 +326,6 @@ export const WsComputeRpcs = [
     success: ComputeAdapter,
     error,
   }),
-  Rpc.make(M.computeInventory, { payload: Empty, success: ComputeInventory, error }),
   Rpc.make(M.computeSubscribeInventory, {
     payload: Empty,
     success: ComputeInventory,
@@ -366,15 +340,6 @@ export const WsComputeRpcs = [
     payload: ComputeDispatchInput,
     success: ComputeDispatchResult,
     error,
-  }),
-  Rpc.make(M.computeJob, { payload: ComputeJobInput, success: ComputeJob, error }),
-  Rpc.make(M.computeCancel, { payload: ComputeJobInput, success: ComputeJob, error }),
-  Rpc.make(M.computeTerminal, { payload: ComputeTerminalInput, success: Schema.Void, error }),
-  Rpc.make(M.computeJobEvents, {
-    payload: ComputeJobEventsInput,
-    success: ComputeJobEvent,
-    error,
-    stream: true,
   }),
   Rpc.make(M.computeCapture, {
     payload: ComputeCaptureInput,
@@ -392,16 +357,10 @@ export const WsComputeRpcs = [
     success: ComputeSnapshotPage,
     error,
   }),
-  Rpc.make(M.computeOffload, {
-    payload: ComputeOffloadInput,
-    success: ComputeDispatchResult,
-    error,
-  }),
   Rpc.make(M.computeReplace, {
     payload: ComputeReplaceInput,
     success: ComputeBindingStatus,
     error,
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
-  Rpc.make(M.computeRunRecord, { payload: ComputeRunInput, success: ComputeRunRecord, error }),
 ] as const;

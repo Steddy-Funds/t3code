@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one Git runner.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
@@ -223,5 +224,14 @@ export async function gitBlobs(
         await byte();
       }
     },
+  );
+}
+
+/** Writes the objects with these ids to `file` as one pack. */
+export async function packObjects(ids: readonly string[], options: GitOptions, file: string) {
+  await gitTo(
+    ["pack-objects", "--stdout", "--threads=1", "--delta-base-offset", "-q"],
+    { ...options, input: `${ids.join("\n")}\n` },
+    NodeFS.createWriteStream(file, { mode: 0o600 }),
   );
 }

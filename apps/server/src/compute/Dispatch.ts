@@ -3,8 +3,6 @@ import {
   ComputeJobId,
   ComputeProcessOperation,
   ComputeWorkspaceId,
-  computeRawPermission,
-  computeSandboxPermission,
   type ComputeDispatchInput,
   type ComputeDispatchResult,
   type ComputeFileResult,
@@ -40,6 +38,7 @@ import {
 } from "./Core.ts";
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
 import { fits, unreserved } from "./Placement.ts";
+import { authorizeOperation } from "./Policy.ts";
 import { addRunJob } from "./records/RunRecords.ts";
 import { awaitConnection, channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 import { restoreOffload } from "./Snapshots.ts";
@@ -74,24 +73,9 @@ export function dispatches(
     const target = input.target ?? binding?.target;
     if (!target) return yield* failure("denied", "grant");
     if (binding) yield* checkBound(ports, authority, bindingRevision);
-    const { raw, roots } = yield* policy.authorize(authority, target, operation);
+    const { grant, raw, roots } = yield* authorizeOperation(authority, target, operation);
     if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : !binding)
       return yield* failure("denied", "grant");
-    const rawPermission = computeRawPermission(operation);
-    const permission = computeSandboxPermission(operation);
-    const grant = authority.grants.find(
-      ({ scope }) =>
-        scope.kind !== "create" &&
-        sameTarget(scope.target, target) &&
-        roots.every((root) => scope.roots.includes(root)) &&
-        (scope.kind === "raw"
-          ? raw !== null &&
-            raw.linkId === scope.target.linkId &&
-            rawPermission !== null &&
-            scope.operations.includes(rawPermission)
-          : !raw && scope.operations.includes(permission)),
-    );
-    if (!grant) return yield* failure("denied", "grant");
     const selected =
       binding && sameTarget(binding.target, target)
         ? binding.workspaceId
@@ -149,22 +133,6 @@ export function dispatches(
     const offload = "snapshotDigest" in input;
     const receipt = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
     const { operationId } = receipt;
-    if (operation.kind === "preview") {
-      const { port, serviceJobId } = operation;
-      const { job } = yield* jobAccess(actor, { threadId, jobId: serviceJobId }, port);
-      if (
-        !sameTarget(job.target, target) ||
-        job.bindingRevision !== bindingRevision ||
-        job.state !== "running"
-      )
-        return yield* failure("denied", "job");
-      return {
-        kind: "preview",
-        serviceJobId,
-        port,
-        previewId: fingerprint([authority.namespace, serviceJobId, port]),
-      };
-    }
     // Threads in one sandbox share the installed skills, also those one of them has turned off.
     if (
       operation.kind === "skill" &&

@@ -2,6 +2,7 @@ import "~/index.css";
 
 import { parseDiffFromFile, type FileDiffMetadata } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
+import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -215,6 +216,29 @@ function textPointAt(code: HTMLElement, column: number) {
   }
   throw new Error(`No column ${column} in ${code.textContent}`);
 }
+
+/** Keeps the panes plain until `arrive`, which draws the colours before the browser's next event. */
+function holdColours() {
+  const gate = Promise.withResolvers<void>();
+  const primed: Array<Promise<void>> = [];
+  const prime = WorkerPoolManager.prototype.primeFileHighlightCache;
+  const spy = vi
+    .spyOn(WorkerPoolManager.prototype, "primeFileHighlightCache")
+    .mockImplementation(function (this: WorkerPoolManager, file) {
+      primed.push(prime.call(this, file));
+      return gate.promise;
+    });
+  return {
+    async ready() {
+      await vi.waitFor(() => expect(primed.length).toBeGreaterThanOrEqual(2));
+      await Promise.all(primed);
+    },
+    arrive: () => act(() => gate.resolve()),
+    [Symbol.dispose]: () => spy.mockRestore(),
+  };
+}
+
+const colouredPiecesOf = (row: HTMLElement) => all(row, ".sbs-code span[style]").length;
 
 const SCROLL_TOLERANCE = 1.5;
 
@@ -1099,8 +1123,17 @@ describe("Go to Declaration at the caret", () => {
   const GO_TO_DECLARATION = `{${MOD}>}b{/${MOD}}`;
   const NOBODY = { meta: false, ctrl: false, alt: false, shift: false };
 
-  /** Puts the document's caret at a column of a row and waits for the view to have heard it. */
-  async function placeCaret(screen: Screen, side: Side, line: number, column: number) {
+  /**
+   * Puts the document's caret at a column of a row and waits for the view to have heard it.
+   * `meanwhile` runs before the browser announces the caret.
+   */
+  async function placeCaret(
+    screen: Screen,
+    side: Side,
+    line: number,
+    column: number,
+    meanwhile?: () => Promise<void>,
+  ) {
     const code = one(rowByNumber(screen, side, line)!, ".sbs-code")!;
     focusPane(screen, side);
     const heard = new Promise<void>((resolve) =>
@@ -1111,6 +1144,7 @@ describe("Go to Declaration at the caret", () => {
       ? textPointAt(code, column)
       : { node: code, offset: 0 };
     document.getSelection()!.collapse(node, offset);
+    await meanwhile?.();
     await heard;
   }
 
@@ -1201,6 +1235,7 @@ describe("Go to Declaration at the caret", () => {
   it("emits nothing on whitespace or an empty line, whatever the caret was on before", async () => {
     const onTokenActivate = vi.fn();
     const before = ["const a = 1;", "", "const  b = 2;", ...base(40).slice(3)];
+    using colours = holdColours();
     await using screen = await mount({
       fileDiff: diffOf(before, before.with(30, "const changed031 = 31;")),
       onTokenActivate,
@@ -1208,8 +1243,13 @@ describe("Go to Declaration at the caret", () => {
     using sidebar = sidebarToggle();
     await vi.waitFor(() => expect(rowByNumber(screen, "additions", 3)).toBeDefined());
 
-    // Between the two spaces of `const  b`, then in the empty second line.
-    await placeCaret(screen, "additions", 3, 6);
+    await colours.ready();
+    expect(colouredPiecesOf(rowByNumber(screen, "additions", 3)!)).toBe(0);
+
+    // Between the two spaces of `const  b`, where it stays when the line is redrawn in colour,
+    // then in the empty second line.
+    await placeCaret(screen, "additions", 3, 6, colours.arrive);
+    expect(colouredPiecesOf(rowByNumber(screen, "additions", 3)!)).toBeGreaterThan(0);
     await userEvent.keyboard(GO_TO_DECLARATION);
     await placeCaret(screen, "additions", 1, 8);
     await placeCaret(screen, "additions", 2, 0);
@@ -2231,7 +2271,8 @@ describe("copy", () => {
     return clipboardData.getData("text/plain");
   };
 
-  it("copies a selection whose first line has left the rendered rows", async () => {
+  it("copies a selection whose first line was redrawn in colour and has left the rendered rows", async () => {
+    using colours = holdColours();
     await using screen = await mount({ fileDiff: threeChanges() });
     await vi.waitFor(() => expect(rowByNumber(screen, "additions", 5)).toBeDefined());
     const at = (line: number, column: number) =>
@@ -2244,6 +2285,10 @@ describe("copy", () => {
     window.getSelection()!.setBaseAndExtent(start.node, start.offset, start.node, start.offset + 3);
     await selected;
     one(screen.container, ".sbs-diff")!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    await colours.ready();
+    await colours.arrive();
+    expect(colouredPiecesOf(rowByNumber(screen, "additions", 5)!)).toBeGreaterThan(0);
+    expect(window.getSelection()!.toString()).toBe(value(5).slice(2, 5));
 
     const right = scrollerOf(screen, "additions");
     right.scrollTop = 150 * lineHeightOf(screen);

@@ -3729,8 +3729,9 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.isNotNull(yield* store.snapshots.get(left));
     assert.deepEqual(yield* work, { branch: "t3-offload/thread" });
     // The thread can lose that branch with its sandbox, so the files are still kept and sent again.
+    const { value: brought } = (yield* store.workspaces.get(first.job.workspaceId))!;
     yield* store.snapshots.removeUnused(Infinity);
-    assert.isNotNull(yield* store.snapshots.get(left));
+    assert.isNotNull(yield* store.snapshots.get(brought.snapshotDigest!));
     const twice = yield* work;
     assert.equal(twice.branch, "t3-offload/thread");
     assert.include(twice.note, "already");
@@ -3764,7 +3765,7 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
       if (started) yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
       else {
         const { value, version } = (yield* store.jobs.get(jobId))!;
-        yield* store.jobs.replace({ ...value, state: "not_started" }, version);
+        yield* store.jobs.replace({ ...value, state: "not_started", handle: null }, version);
       }
       return jobId;
     });

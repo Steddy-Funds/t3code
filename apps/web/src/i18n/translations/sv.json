@@ -16413,7 +16413,11 @@
   "c4e68ca143d1cb28": "Byt konto",
   "d356add77d113720": "Koppla från",
   "ad6392ce4488c5dc": "Använd befintligt CLI",
-  "9936611cdb77086c": ["En administratör för ", ["machine"], " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”. Det visas när en leverantör har lagts till där."],
+  "9936611cdb77086c": [
+    "En administratör för ",
+    ["machine"],
+    " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”. Det visas när en leverantör har lagts till där."
+  ],
   "a7c971fa72a5be93": "T3 Connect-enheter",
   "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
   "495adccdce09ec07": "Kunde inte återkalla enheten",
@@ -25922,7 +25926,10 @@
     " att stoppa. Tills dess kan det kosta mer än din gräns."
   ],
   "18bc56ba6c6d0cf3": "Är det fortfarande samma maskin?",
-  "5290b71cecfa1b99": [["machine"], " länkades igen efter att den tidigare länken hade upphört. När du bekräftar skapas nya sandlådor där igen, med en kopia av projektet."],
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " länkades igen efter att den tidigare länken hade upphört. När du bekräftar skapas nya sandlådor där igen, med en kopia av projektet."
+  ],
   "cd5c741d08cd08f6": "Använd den nya länken",
   "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
   "10de80333e2a5a33": [

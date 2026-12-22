@@ -16568,7 +16568,11 @@
   "c4e68ca143d1cb28": "Konto wechseln",
   "d356add77d113720": "Trennen",
   "ad6392ce4488c5dc": "Vorhandene CLI verwenden",
-  "9936611cdb77086c": ["Ein Administrator von ", ["machine"], " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“. Das erscheint, sobald dort ein Anbieter hinzugefügt ist."],
+  "9936611cdb77086c": [
+    "Ein Administrator von ",
+    ["machine"],
+    " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“. Das erscheint, sobald dort ein Anbieter hinzugefügt ist."
+  ],
   "a7c971fa72a5be93": "T3-Connect-Geräte",
   "9cadf972da80c2d7": [["name"], " widerrufen?"],
   "495adccdce09ec07": "Das Gerät konnte nicht widerrufen werden",
@@ -26175,7 +26179,10 @@
     " weiter um den Stopp. Bis dahin kann das mehr kosten als dein Limit."
   ],
   "18bc56ba6c6d0cf3": "Ist das noch derselbe Rechner?",
-  "5290b71cecfa1b99": [["machine"], " wurde erneut verknüpft, nachdem die frühere Verknüpfung geendet hatte. Sobald du bestätigst, werden dort wieder neue Sandboxes erstellt, mit einer Kopie des Projekts."],
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " wurde erneut verknüpft, nachdem die frühere Verknüpfung geendet hatte. Sobald du bestätigst, werden dort wieder neue Sandboxes erstellt, mit einer Kopie des Projekts."
+  ],
   "cd5c741d08cd08f6": "Neue Verknüpfung verwenden",
   "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
   "10de80333e2a5a33": [

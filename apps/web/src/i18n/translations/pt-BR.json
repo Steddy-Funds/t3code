@@ -16532,7 +16532,11 @@
   "c4e68ca143d1cb28": "Trocar de conta",
   "d356add77d113720": "Desconectar",
   "ad6392ce4488c5dc": "Usar o CLI existente",
-  "9936611cdb77086c": ["Um administrador de ", ["machine"], " precisa permitir esta máquina: lá, em Configurações → Computação, em “Usado por”. Isso aparece quando um provedor é adicionado lá."],
+  "9936611cdb77086c": [
+    "Um administrador de ",
+    ["machine"],
+    " precisa permitir esta máquina: lá, em Configurações → Computação, em “Usado por”. Isso aparece quando um provedor é adicionado lá."
+  ],
   "a7c971fa72a5be93": "Dispositivos do T3 Connect",
   "9cadf972da80c2d7": ["Revogar ", ["name"], "?"],
   "495adccdce09ec07": "Não foi possível revogar o dispositivo",
@@ -26115,7 +26119,10 @@
     " que pare. Até lá, isso pode custar mais que o seu limite."
   ],
   "18bc56ba6c6d0cf3": "Ainda é a mesma máquina?",
-  "5290b71cecfa1b99": [["machine"], " foi vinculada de novo depois que o vínculo anterior terminou. Quando você confirmar, novos sandboxes voltarão a ser criados lá, com uma cópia do projeto."],
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " foi vinculada de novo depois que o vínculo anterior terminou. Quando você confirmar, novos sandboxes voltarão a ser criados lá, com uma cópia do projeto."
+  ],
   "cd5c741d08cd08f6": "Usar o novo vínculo",
   "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
   "10de80333e2a5a33": [

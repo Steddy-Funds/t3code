@@ -16577,7 +16577,11 @@
   "c4e68ca143d1cb28": "Changer de compte",
   "d356add77d113720": "Déconnecter",
   "ad6392ce4488c5dc": "Utiliser la CLI existante",
-  "9936611cdb77086c": ["Un administrateur de ", ["machine"], " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par ». Cela apparaît dès qu’un fournisseur y est ajouté."],
+  "9936611cdb77086c": [
+    "Un administrateur de ",
+    ["machine"],
+    " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par ». Cela apparaît dès qu’un fournisseur y est ajouté."
+  ],
   "a7c971fa72a5be93": "Appareils T3 Connect",
   "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
   "495adccdce09ec07": "Impossible de révoquer l’appareil",
@@ -26227,7 +26231,10 @@
     ". D’ici là, cela peut coûter plus que votre limite."
   ],
   "18bc56ba6c6d0cf3": "Est-ce toujours la même machine ?",
-  "5290b71cecfa1b99": [["machine"], " a été associée de nouveau après la fin de l’association précédente. Dès que vous confirmez, de nouveaux bacs à sable y sont de nouveau créés, avec une copie du projet."],
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " a été associée de nouveau après la fin de l’association précédente. Dès que vous confirmez, de nouveaux bacs à sable y sont de nouveau créés, avec une copie du projet."
+  ],
   "cd5c741d08cd08f6": "Utiliser la nouvelle association",
   "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
   "10de80333e2a5a33": [

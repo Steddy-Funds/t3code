@@ -36,7 +36,7 @@ import * as Struct from "effect/Struct";
 import type { McpComputeAccess } from "../mcp/McpInvocationContext.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { failure } from "./Core.ts";
+import { failure, operationId } from "./Core.ts";
 import { childrenProblem, noWayBackProblem, noWayBackText, oneWayProblem } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
@@ -194,6 +194,40 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
     continues: yield* say(switchRequestId(switching)),
     next: "It happens when this turn ends. End it now, without further work.",
   };
+});
+
+/**
+ * Goes on from a sandbox that still runs, where T3 would move the thread out of it. It does that when
+ * the message starts its turn.
+ */
+export const beforeEnd = Effect.fn("ComputeTools.beforeEnd")(function* (
+  service: Service,
+  actor: Caller,
+  continuationPrompt: string,
+  { next }: Pick<Thread, "next">,
+) {
+  const { threadId } = actor;
+  const { own = false } = yield* service.authority(actor, { threadId });
+  const moves = own ? yield* service.movesOn(threadId) : "no";
+  const stays = (problem: string) => ({ switched: false, problem });
+  if (moves === "no")
+    return stays("This sandbox still runs, and T3 does not move this thread now. Go on here.");
+  if (moves === "held") {
+    const children = yield* service.childrenAtWork(threadId);
+    return stays(
+      children.length
+        ? childrenProblem(children, "switch_to_sandbox")
+        : "A command still runs in this sandbox and would be cut off. Wait for it, or end it with compute_cancel. Then call switch_to_sandbox again if work is left.",
+    );
+  }
+  return (yield* next(operationId(), continuationPrompt, "Go on in another sandbox"))
+    ? {
+        continues: true,
+        next: "It happens when this turn ends. End it now, without further work.",
+      }
+    : stays(
+        "T3 could not keep your next message. Tell the user what is left: this thread goes on in another sandbox once they write again.",
+      );
 });
 
 export const computeTools = [
@@ -413,13 +447,15 @@ export const computeTools = [
   ),
   tool(
     "switch_to_sandbox",
-    "Take this thread back from the user's machine to a sandbox. Do it only when much work is left that needs nothing on this machine: each return starts another sandbox, so finish the task here otherwise, its pull request included. It is refused while a thread you started works in the same files here. The new sandbox has the files your last one had, uncommitted ones included, and the commits you made on the machine as a branch to merge. So commit what you did here first: uncommitted changes stay in the folder you work in now. Call it last and end your turn. `continuationPrompt` is your next message there.",
+    "Take this thread back from the user's machine to a sandbox. Do it only when much work is left that needs nothing on this machine: each return starts another sandbox, so finish the task here otherwise, its pull request included. It is refused while a thread you started works in the same files here. The new sandbox has the files your last one had, uncommitted ones included, and the commits you made on the machine as a branch to merge. So commit what you did here first: uncommitted changes stay in the folder you work in now. Inside a sandbox, call it only when a tool's answer says that yours ends soon and to call this: you go on in another one with all your files. Otherwise it does nothing there. Call it last and end your turn. `continuationPrompt` is your next message there.",
     Schema.Struct({
       clientRequestId: ComputeSwitchInput.fields.clientRequestId,
       continuationPrompt: TrimmedNonEmptyString,
     }),
     Effect.fnUntraced(function* (s, a, input, { next }) {
       const { threadId, clientRequestId, continuationPrompt } = input;
+      if ((yield* s.binding(a, { threadId })).binding)
+        return yield* beforeEnd(s, a, continuationPrompt, { next });
       const children = yield* s.childrenAtWork(threadId);
       if (children.length)
         return { switched: false, problem: childrenProblem(children, "switch_to_sandbox") };
@@ -459,7 +495,7 @@ const switched = new Set(["switch_to_sandbox", "list_compute_runs", "read_comput
 /** Of the compute tools a thread may call, those that are of use to it where it is. */
 export function isListedTool(access: McpComputeAccess, name: string) {
   if (access === "switched") return switched.has(name);
-  if (name === "switch_to_sandbox") return false;
+  if (name === "switch_to_sandbox") return access === "bound_root";
   if (name === "switch_to_machine") return access === "bound_root";
   if (name === "request_machine_access") return access !== "bound_root";
   return access !== "offered" || entry.has(name);

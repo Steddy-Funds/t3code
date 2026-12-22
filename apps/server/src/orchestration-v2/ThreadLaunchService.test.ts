@@ -1347,6 +1347,7 @@ it.effect.each([
     bound: () => Effect.sync(() => made > 0),
     settled: () => Effect.void,
     applySwitch: () => Effect.succeed(null),
+    relocate: () => Effect.void,
     returning: () => Effect.succeed(false),
     returned: () => Effect.succeed({ machine: "Laptop" }),
     parentFiles: () => Effect.succeed(null),
@@ -1488,6 +1489,7 @@ const makeSwitchedFixture = (
     bound: () => Effect.sync(() => state.made > 0),
     settled: () => Effect.void,
     applySwitch: () => Effect.succeed(null),
+    relocate: () => Effect.void,
     returning: () => Effect.sync(() => state.goesBack && state.made === 0),
     returned: () =>
       Effect.succeed({ machine: "Laptop", switched: { name: "Laptop", sinceMs: 0 }, start }),

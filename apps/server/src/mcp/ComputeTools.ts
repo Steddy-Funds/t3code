@@ -11,7 +11,7 @@ import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts
 import { isFull } from "../compute/Authority.ts";
 import { failure, mayRunInSandbox, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
-import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
+import { endNoticeText, outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
 import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
@@ -225,6 +225,18 @@ export const registrations = Effect.fnUntraced(function* ({
                 .pipe(Effect.orElseSucceed(() => undefined));
               return refusal(name, error, mode && { ...mode, elsewhere });
             });
+            /** The only moment to tell an agent at work that its sandbox ends soon. */
+            const withNotice = Effect.fnUntraced(function* (result: McpSchema.CallToolResult) {
+              const notice = yield* service
+                .endNotice(threadId)
+                .pipe(Effect.orElseSucceed(() => null));
+              if (!notice) return result;
+              const text = endNoticeText(notice, current.compute === "bound_root");
+              return new McpSchema.CallToolResult({
+                ...result,
+                content: [...result.content, { type: "text" as const, text }],
+              });
+            });
             return invoke(service, actor, payload, {
               next: queue(threadId),
               ask: (input) => askForMachine(threads, service, actor, input),
@@ -247,6 +259,7 @@ export const registrations = Effect.fnUntraced(function* ({
                     new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
                   ),
               }),
+              Effect.flatMap(inSandbox && name !== "switch_to_sandbox" ? withNotice : Effect.succeed),
             );
           }),
       })),

@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeEndNotice } from "./ComputeService.ts";
 import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
@@ -286,6 +287,37 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   settled: "was stopped because its threads were settled",
   stopped: "was stopped by a person or an agent",
   gone: "has ended, and T3 can't tell why",
+};
+
+const named = (names: ReadonlyArray<string>) => names.map((name) => `\`${name}\``).join(", ");
+
+/** With the result of a tool, before the thread's sandbox ends. `own` is one of the user's own threads. */
+export const endNoticeText = (
+  { endsAtMs, minutes, movesOn, docker, unsaved, withheld }: ComputeEndNotice,
+  own: boolean,
+) => {
+  const files = withheld?.length
+    ? `No save takes ${named(withheld)}, because of the names, so T3 leaves this thread where they are. Delete or let Git ignore what can be made again, and tell the user about the rest.`
+    : unsaved === "refs"
+      ? "Its other branches and stashes don't all fit in a save, so T3 leaves this thread where they are. Merge or delete those nobody needs, and tell the user about the rest."
+      : unsaved === "approval"
+        ? "Files here are in no save, so T3 leaves this thread where they are. Commit those that belong to the project, let Git ignore what can be made again, and tell the user about the rest."
+        : "";
+  const next = !movesOn
+    ? "Commit what is done. If work is left by then, tell the user what it is."
+    : own
+      ? "If work is left then, call switch_to_sandbox last, with what to do next: you go on in another sandbox with your files."
+      : "If work is left then, stop and tell the thread or user that gave you this task what it is. The next message to you goes on in another sandbox with your files.";
+  return [
+    `This sandbox ends in ${minutes === 1 ? "1 minute" : `${minutes} minutes`}, at ${DateTime.formatIso(DateTime.makeUnsafe(endsAtMs))}, and gets no more time. Finish the step you are on, and start nothing that takes longer.`,
+    docker
+      ? "Its Docker containers, images and volumes end with it: write what you need of their data to a file in the project."
+      : "",
+    files,
+    next,
+  ]
+    .filter(Boolean)
+    .join(" ");
 };
 
 /** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */

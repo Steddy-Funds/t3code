@@ -47,12 +47,12 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { childrenAtWork, delegation, effectiveAuthority, isPersons } from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
-import { layerStub } from "./ComputeService.testkit.ts";
+import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
-import { refusal } from "./Refusals.ts";
+import { endNoticeText, refusal } from "./Refusals.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
 import { computeTools } from "./Tools.ts";
@@ -1276,7 +1276,7 @@ it.effect(
           permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
-      assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
+      assert.deepEqual(listed("switch_to_sandbox"), ["bound_root", "switched"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
       assert.sameMembers(
@@ -1335,6 +1335,69 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
       ),
   ),
 );
+
+it.effect("goes on before its sandbox ends only where T3 moves the thread", () => {
+  const goOn = Effect.fnUntraced(function* (
+    moves: "yes" | "held" | "no",
+    own = true,
+    children: string[] = [],
+  ) {
+    const queued: string[] = [];
+    const answer = yield* computeTools
+      .find(({ name }) => name === "switch_to_sandbox")!
+      .invoke(
+        yield* ComputeService.pipe(
+          Effect.provide(
+            layerStub({
+              binding: (_, { threadId }) =>
+                Effect.succeed({ threadId, revision: 1, binding: sandboxBinding(threadId) }),
+              authority: (_, { threadId }) =>
+                Effect.succeed({
+                  threadId,
+                  namespace: "thread",
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  policyRevision: 1,
+                  grants: [],
+                  own,
+                }),
+              movesOn: () => Effect.succeed(moves),
+              childrenAtWork: () => Effect.succeed(children),
+            }),
+          ),
+        ),
+        { kind: "thread", threadId: owner },
+        { clientRequestId: "go on", continuationPrompt: "finish the tests" },
+        {
+          next: (_, text) => Effect.sync(() => queued.push(text) > 0),
+          ask: () => Effect.void,
+          move: () => Effect.succeed(null),
+        },
+      );
+    return { ...(answer as object), queued };
+  });
+  return Effect.gen(function* () {
+    assert.deepInclude(yield* goOn("yes"), { continues: true, queued: ["finish the tests"] });
+    for (const answer of [
+      yield* goOn("no"),
+      yield* goOn("yes", false),
+      yield* goOn("held"),
+      yield* goOn("held", true, ["Tests"]),
+    ])
+      assert.deepInclude(answer, { switched: false, queued: [] });
+    assert.match(JSON.stringify(yield* goOn("held")), /compute_cancel/);
+    assert.match(JSON.stringify(yield* goOn("held", true, ["Tests"])), /task_cancel/);
+  });
+});
+
+it("tells only an agent whose thread moves to go on in another sandbox", () => {
+  const notice = { endsAtMs: 0, minutes: 29, movesOn: true };
+  assert.include(endNoticeText(notice, true), "call switch_to_sandbox last");
+  assert.notInclude(endNoticeText(notice, false), "switch_to_sandbox");
+  const stays = { endsAtMs: 0, minutes: 29, movesOn: false };
+  assert.notInclude(endNoticeText(stays, true), "switch_to_sandbox");
+  assert.include(endNoticeText({ ...notice, withheld: [".env"] }, true), "No save takes `.env`");
+});
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

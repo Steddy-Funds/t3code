@@ -110,6 +110,14 @@ A folder with anything that is neither in the snapshot nor ignored by Git stays 
 
 In the last 15 minutes, the cube in the thread's header shows the time left. When a sandbox in use can't get more time, for example because the spending cap is reached, the cube shows it in the last hour, and why. Raise the cap or the time limit before it ends, and the sandbox runs on. A command that already runs keeps the end it started with, and later ones can run longer.
 
+T3 Code moves a thread before that happens. When a turn starts in a sandbox that ends within an hour and gets no more time, the thread joins another running sandbox of its project that has room. In the last 30 minutes, T3 Code makes a new one if none has room. It also moves threads out of a provider you are [emptying](#start-new-threads-in-a-sandbox). Your message waits until the thread is there. The files, commits, local branches, and stashes come along, uncommitted changes included. What Git ignores stays behind, and dev servers and terminals end: the line above the message box names what stayed, and the agent installs and starts again what it needs.
+
+A thread stays where it is while a subagent or a command works in its files, when a save would leave something behind, such as a new `.env` that Git doesn't ignore, and when no sandbox can be had. The turn then runs in the old sandbox, and the line above the message box says what was in the way if the sandbox ends soon. T3 Code never moves a thread out of a sandbox you or an agent made, or one that is reserved.
+
+To keep a thread in its sandbox, choose **Stay here** while it moves, or turn off **T3 Code may move this thread** under the cube at any time. On a phone, that is **Keep in this sandbox**. To turn this off for all threads, turn off **Move threads to another sandbox when needed** in **Settings → Compute**.
+
+During a turn, the agent hears that its sandbox ends 30 and 10 minutes before. The agent in one of your own threads with full access can then go on in another sandbox by itself, with its next turn. A subagent tells the thread that gave it the task.
+
 If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or what's in the way of a new one. If it costs money, the line also says where the new one is made and the most it can cost. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 
 ## Move a thread into a sandbox

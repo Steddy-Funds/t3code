@@ -225,6 +225,18 @@ const refsText = (refsLeft = 0) =>
     ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
     : "";
 
+const movedBecause = {
+  ends: "The last one was about to end.",
+  emptying: "The provider of the last one takes its sandboxes down.",
+};
+
+const ignoredText = (ignored: NonNullable<ComputeSessionContext["continued"]>["ignored"]) => {
+  if (!ignored) return "";
+  const { count, names } = ignored;
+  const more = count - names.length;
+  return `At the top of the project, Git ignored ${names.map((name) => `\`${name}\``).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+};
+
 function continuedText({ continued, binding, sandboxName, hostName }: ComputeSessionContext) {
   if (!continued) return "";
   const { savedAtMs, withheldCount, refsLeft, leftOut } = continued;
@@ -239,8 +251,9 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     : "";
   if (continued.planned)
     return [
-      `T3 moved this thread to another sandbox: ${sandboxName ?? "a new one"} (${binding.provider}${hostName ? `, on ${hostName}` : ""}). Its files, commits, local branches and stashes came along, uncommitted changes included. They are now in ${binding.roots.join(", ")}, wherever they were before.`,
+      `T3 moved this thread to another sandbox: ${sandboxName ?? "a new one"} (${binding.provider}${hostName ? `, on ${hostName}` : ""}). ${continued.why ? `${movedBecause[continued.why]} ` : ""}Its files, commits, local branches and stashes came along, uncommitted changes included. They are now in ${binding.roots.join(", ")}, wherever they were before.`,
       "Every command and service of the old one has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+      ignoredText(continued.ignored),
       containers,
       withheld,
       left,

@@ -4001,6 +4001,8 @@ export const layer: Layer.Layer<
             runs[0]?.status === "starting" ? yield* compute.applySwitch(input.threadId) : null;
           // What an agent asked for is in the timeline as the message it goes on with.
           if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
+          // Nothing of the turn has run, so this is where its thread can still change sandboxes.
+          if (runs[0]?.status === "starting") yield* compute.relocate(input.threadId);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
           let admission;
           if (input.launchSlot && isDelegatedAppThread(thread)) {

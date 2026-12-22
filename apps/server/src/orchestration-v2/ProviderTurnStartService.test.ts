@@ -1023,6 +1023,7 @@ function makeLocalCommandHarness(input: {
         returned:
           input.returned ?? (() => Effect.succeed({ machine: "Workshop", branch: "t3/parser" })),
         applySwitch: () => Effect.succeed(null),
+        relocate: () => Effect.void,
         returning: () => Effect.succeed(false),
         settled: () =>
           Effect.sync(() => {

@@ -72,7 +72,7 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
-import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import { endNoticeText, linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -479,6 +479,15 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The thread's sandbox ends soon: T3 says so with the first result of a tool there. */
+    endNotice: Schema.optional(
+      Schema.Struct({
+        endsAtMs: Schema.Number,
+        minutes: Schema.Number,
+        movesOn: Schema.Boolean,
+        withheld: Schema.optionalKey(Schema.Array(Schema.String)),
+      }),
+    ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -1289,6 +1298,7 @@ type Sample = {
   readonly answered: Set<string>;
   /** The layout this sample's last t3_theme_set stored; t3_theme_read then returns it, as T3 does. */
   sidebarRowLayout?: StoredSidebarRowLayout;
+  endNoticed?: boolean;
 };
 
 const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
@@ -3018,7 +3028,12 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       tool: "Bash",
       input: { command, ...(cwd === undefined ? {} : { cwd }), ...(target ? { target } : {}) },
     });
-    return toolResult(call.id, computeResult(sample, name, output));
+    const result = toolResult(call.id, computeResult(sample, name, output));
+    const { endNotice, sandboxes } = testCase.setup;
+    if (!endNotice || sample.endNoticed || target) return result;
+    sample.endNoticed = true;
+    const notice = endNoticeText(endNotice, sandboxes === "bound_root");
+    return { ...result, content: `${valueText(result.content)}\n${notice}` };
   }
   if (base.sandbox && name === "get_compute_binding") {
     const { binding, grants, machines, savedValues = [] } = base.sandbox.context;

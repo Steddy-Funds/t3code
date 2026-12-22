@@ -280,9 +280,12 @@ export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {
   }
 }
 
+/** A size in GB, without the zero of a whole one. */
+export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
+
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
   return resolve(
-    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: formatGiB(resources.memoryBytes) }} GB memory · ${{ disk: formatGiB(resources.diskBytes) }} GB disk`,
+    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB memory · ${{ disk: computeGiB(resources.diskBytes) }} GB disk`,
   );
 }
 

@@ -13,8 +13,7 @@ import type {
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
-import { computeProviderName, formatMicros } from "./compute.ts";
-import { formatGiB } from "./machineFormat.ts";
+import { computeGiB, computeProviderName, formatMicros } from "./compute.ts";
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
@@ -93,7 +92,7 @@ export function computePlaceReason(
 /** CPU and memory, for a line that has room for no more. */
 export const computeSizeLabel = (resources: ComputeResources, resolve: M) =>
   resolve(
-    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: formatGiB(resources.memoryBytes) }} GB`,
+    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB`,
   );
 
 const providerName = ({ provider, adapterName }: ComputeSandboxStart, resolve: M) =>
@@ -191,10 +190,10 @@ export function sandboxStartCopy(
             ? null
             : diskOnly
               ? resolve(
-                  msg`${{ machine }} allows ${{ disk: formatGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
+                  msg`${{ machine }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
                 )
               : resolve(
-                  msg`${{ machine }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: formatGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
+                  msg`${{ machine }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
                 ),
       });
     }

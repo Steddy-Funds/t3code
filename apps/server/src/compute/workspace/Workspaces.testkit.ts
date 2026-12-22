@@ -59,7 +59,6 @@ export function worker(
     stateDir,
     skillsDir: NodePath.join(stateDir, "skills"),
     attachmentsDir: NodePath.join(stateDir, "attachments"),
-    ...(user ? { user } : {}),
   });
   const request = {
     version: 1 as const,
@@ -74,7 +73,7 @@ export function worker(
     },
   };
   return {
-    send: (command: ComputeWorkspaceCommand) => guest.workspace({ ...request, command }),
+    send: (command: ComputeWorkspaceCommand) => guest.workspace({ ...request, command }, user),
     readSkill: (operation: Parameters<typeof guest.skill>[1]) =>
       guest.skill(request.context, operation),
   };

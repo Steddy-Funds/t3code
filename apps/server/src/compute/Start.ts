@@ -151,6 +151,9 @@ export interface ComputeStartInput {
   ) => Effect.Effect<void>;
 }
 
+/** The threads that work there can hold a new one up. After this it gets a sandbox of its own. */
+const JOINS_WITHIN = "5 minutes";
+
 /** The person sees one of the reasons above. Only the log tells what was refused. */
 const logged =
   (threadId: ThreadId, step: string) =>
@@ -543,7 +546,9 @@ export function starts(
       const chosen = yield* choose(input.threadId).pipe(logged(input.threadId, "choose"));
       if (!chosen) return null;
       const { value: target } = yield* required(yield* store.targets.get(chosen.targetId));
-      return yield* enter(input, target, { ...start, provider: target.provider });
+      return yield* enter(input, target, { ...start, provider: target.provider }).pipe(
+        Effect.timeout(JOINS_WITHIN),
+      );
     },
     (effect, { threadId }) => Effect.catch(effect, () => Effect.as(arrived(threadId), null)),
   );

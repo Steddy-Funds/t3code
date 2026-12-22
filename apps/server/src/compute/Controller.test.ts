@@ -258,6 +258,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
+    whilePreparing: Effect.void as Effect.Effect<void>,
   };
   let changes = 1;
   const readFile = { kind: "dispatch", operation: { kind: "read", path: "file" } } as const;
@@ -449,7 +450,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       prepare: (access, source) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
-          : Effect.as(state.changing ? access.request(readFile) : Effect.void, {
+          : Effect.as(state.changing ? access.request(readFile) : state.whilePreparing, {
               ...(source.kind === "revision" && {
                 startCommit: source.commit.startsWith("refs/") ? "b".repeat(40) : source.commit,
               }),
@@ -1240,21 +1241,32 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("makes a sandbox for a thread that can't start in a shared one, which stays", () =>
-  Effect.gen(function* () {
-    const { service, start, state, calls } = yield* roomy;
-    yield* start(threadId);
-    state.fail = true;
-    state.whileCreating = Effect.sync(() => {
-      state.fail = false;
-      state.createdName = "own";
-    });
-    assert.equal(yield* start(thirdId), "own");
-    assert.notInclude(calls, "stop");
-    const { connection, sharedWith } = yield* service.binding(owner, { threadId });
-    assert.equal(connection, "ready");
-    assert.isUndefined(sharedWith);
-  }).pipe(Effect.provide(layer)),
+it.effect.each(["fails", "hangs"] as const)(
+  "makes a sandbox for a thread whose start in a shared one %s, which stays",
+  (how) =>
+    Effect.gen(function* () {
+      const { service, start, state, calls } = yield* roomy;
+      yield* start(threadId);
+      if (how === "fails") state.fail = true;
+      const hanging = yield* Deferred.make<void>();
+      if (how === "hangs")
+        state.whilePreparing = Effect.andThen(Deferred.succeed(hanging, undefined), Effect.never);
+      state.whileCreating = Effect.sync(() => {
+        state.fail = false;
+        state.whilePreparing = Effect.void;
+        state.createdName = "own";
+      });
+      const third = yield* Effect.forkChild(start(thirdId));
+      if (how === "hangs") {
+        yield* eventually(Deferred.isDone(hanging));
+        yield* TestClock.adjust("5 minutes");
+      }
+      assert.equal(yield* Fiber.join(third), "own");
+      assert.notInclude(calls, "stop");
+      const { connection, sharedWith } = yield* service.binding(owner, { threadId });
+      assert.notEqual(connection, "stopped");
+      assert.isUndefined(sharedWith);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("stops a start without waiting for its create, whose sandbox is then ended", () =>

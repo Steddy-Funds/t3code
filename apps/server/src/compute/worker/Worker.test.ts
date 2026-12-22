@@ -846,6 +846,20 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal((yield* readAttached(other)).kind, "content");
       assert.equal((yield* Effect.flip(readAttached(one))).code, "not_found");
 
+      const freeze = `import os, signal
+while True:
+  for pid in filter(str.isdigit, os.listdir("/proc")):
+    try:
+      if open(f"/proc/{pid}/comm").read() == "git\\n":
+        os.kill(int(pid), signal.SIGSTOP)
+        open("frozen", "w")
+    except OSError: pass`;
+      yield* one.exec(`exec python3 -c '${freeze}'`, { detached: true });
+      const save = { kind: "capture", revision: 2, leaveOut: "unapproved" } as const;
+      yield* channel.request(one.message(save)).pipe(Effect.ignore, Effect.forkScoped);
+      yield* one.exec("while [ ! -e frozen ]; do sleep 0.1; done");
+      assert.equal((yield* channel.request(other.message(save, at))).kind, "manifest");
+
       yield* output(other, `echo own > a.txt; ln -s ${one.root} ../link`);
       const swap = `import ctypes
 libc = ctypes.CDLL(None)

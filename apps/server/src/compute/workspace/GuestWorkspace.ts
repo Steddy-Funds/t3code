@@ -12,6 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../ComputePorts.ts";
@@ -89,6 +90,36 @@ function checkRoots(roots: readonly string[]) {
 
 const isBusy = (error: unknown) => isFailure(error) && error.code === "busy";
 
+/**
+ * How long a workspace waits for its turn at the processors. A thread can stop its own save, which
+ * then keeps its place for many minutes, so after that the others go ahead beside it.
+ */
+const longestWait = 60_000;
+
+function makePlaces(count: number) {
+  let taken = 0;
+  const waiting = new Set<() => void>();
+  const take = () =>
+    new Promise<void>((resolve) => {
+      const late = AbortSignal.timeout(longestWait);
+      const go = () => {
+        late.removeEventListener("abort", go);
+        waiting.delete(go);
+        taken++;
+        resolve();
+      };
+      if (taken < count) return go();
+      waiting.add(go);
+      late.addEventListener("abort", go);
+    });
+  const free = () => {
+    taken--;
+    const [next] = waiting;
+    if (taken < count) next?.();
+  };
+  return { take, free };
+}
+
 export interface GuestWorkspaceOptions {
   /** Private to the supervisor. */
   readonly stateDir: string;
@@ -100,12 +131,26 @@ export interface GuestWorkspaceOptions {
 
 export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
   const { stateDir, skillsDir, attachmentsDir } = options;
-  let last: Promise<unknown> = Promise.resolve();
-  const exclusive = <A>(run: () => Promise<A>): Promise<A> => {
-    const next = last.then(run, run);
-    last = next.catch(() => undefined);
+  const queues = new Map<string, Promise<unknown>>();
+  const exclusive = <A>(queue: string, run: () => Promise<A>): Promise<A> => {
+    const next = (queues.get(queue) ?? Promise.resolve()).then(run);
+    queues.set(
+      queue,
+      next.catch(() => undefined),
+    );
     return next;
   };
+  const places = makePlaces(NodeOS.availableParallelism());
+  /** One at a time in each account, and in all accounts together as many as there are processors. */
+  const inAccount = <A>(user: JobUser | undefined, run: () => Promise<A>) =>
+    exclusive(`account ${user?.uid ?? ""}`, async () => {
+      await places.take();
+      try {
+        return await run();
+      } finally {
+        places.free();
+      }
+    });
   const folder = (context: ComputeWorkerContext) =>
     NodePath.join(stateDir, workspaceFolder(context.workspaceId));
   const statePath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "state.json");
@@ -299,7 +344,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         return base;
       }),
     );
-    const scratch = NodePath.join(stateDir, "restore");
+    const scratch = NodePath.join(stateDir, "restore", String(user?.uid ?? "all"));
     await NodeFSP.rm(scratch, { recursive: true, force: true });
     await NodeFSP.mkdir(scratch, { recursive: true, mode: 0o700 });
     for (const { root } of pending) await clearStaging(root, user);
@@ -332,13 +377,13 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     checkRoots(context.roots);
     switch (command.kind) {
       case "capture":
-        return exclusive(async () => {
+        return inAccount(user, async () => {
           for (const root of context.roots) await rootDirectory([root], root);
           return capture(context, command, user);
         });
       case "commits":
       case "receive":
-        return exclusive(async () => {
+        return inAccount(user, async () => {
           const [root, ...others] = context.roots;
           if (!root || others.length) throw failure("unsupported_surface", "roots");
           await rootDirectory([root], root);
@@ -349,12 +394,13 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
       case "restore":
-        return exclusive(() => restore(context, command, user));
+        return inAccount(user, () => restore(context, command, user));
       case "installSkills":
-        return exclusive(async () => {
+        return inAccount(user, async () => {
           const state = await loadState(context);
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
-          await installSkills(skillsDir, command.manifest, blobs);
+          // Threads share the installed bundles.
+          await exclusive("skills", () => installSkills(skillsDir, command.manifest, blobs));
           await writeRecord(statePath(context), { ...state, skills: command.manifest });
           return { kind: "ack" };
         });

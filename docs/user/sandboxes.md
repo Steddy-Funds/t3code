@@ -58,7 +58,7 @@ If the thread got or created its sandbox by itself, your next message starts a n
 ## Move a thread into a sandbox
 
 1. Open **Sandbox…** from the thread's menu or the command palette.
-2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price.
+2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price. One that T3 Code made for another thread needs no reservation, and this thread gets a folder of its own there.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
 A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.

@@ -13485,6 +13485,7 @@
   "1193d16f4eb0caf2": "Umziehen",
   "c93d97f6fb31d9f1": "Für diesen Thread ist keine andere Sandbox bereit.",
   "86a08e8d5a67fad3": "Für diesen Thread ist keine andere laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
+  "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
   "4382ef22379bd6f1": "Der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere lokale Branches und Stashes kommen auch mit.",
   "98b33cb86baa13d8": "Änderungen seit diesem Snapshot verlieren",
   "d8c3e5c650d93e02": "Zuerst pushen",

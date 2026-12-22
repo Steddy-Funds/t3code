@@ -277,7 +277,8 @@ function useSandboxChoice(
     hold,
     starting,
     // Using a metered sandbox spends money, so it starts with a reservation whose price was shown.
-    reserveFirst: chosen?.target.cost.kind === "metered" && hold === undefined,
+    // One made for another thread is paid for already.
+    reserveFirst: chosen?.target.cost.kind === "metered" && !chosen.shared && hold === undefined,
   };
 }
 
@@ -300,7 +301,12 @@ function ChooseSandbox({
     inventory,
     options.map(({ target }) => target),
   );
-  const { source, field } = useSandboxStart(threadRef, chosen?.roots ?? [], status.revision === 0);
+  const { source, field } = useSandboxStart(
+    threadRef,
+    chosen?.roots ?? [],
+    status.revision === 0,
+    chosen?.shared,
+  );
 
   const use = () => {
     if (chosen === undefined || source === null) return;
@@ -368,6 +374,7 @@ function ChooseSandbox({
             hostName={hostName}
           />
           {chosen ? <Folders roots={chosen.roots} /> : null}
+          {chosen?.shared ? <SharedSandbox /> : null}
           {chosen &&
           !reserveFirst &&
           chosen.operations.some((op) => op === "lease" || op === "stop") ? (
@@ -429,6 +436,17 @@ function ChooseSandbox({
         onClose={onClose}
       />
     </SandboxView>
+  );
+}
+
+function SharedSandbox() {
+  return (
+    <p>
+      <T>
+        This sandbox runs for another thread. Each thread has its own folder, but threads in one
+        sandbox can read and change each other’s files.
+      </T>
+    </p>
   );
 }
 
@@ -973,7 +991,15 @@ function MoveSandbox({
       {targets.data === null && targets.error === null ? (
         <Spinner size="sm" />
       ) : options.length > 0 ? (
-        <SandboxTargets options={options} value={chosen} onChange={setPicked} hostName={hostName} />
+        <>
+          <SandboxTargets
+            options={options}
+            value={chosen}
+            onChange={setPicked}
+            hostName={hostName}
+          />
+          {chosen?.shared ? <SharedSandbox /> : null}
+        </>
       ) : targets.error === null && starting.length === 0 ? (
         <p>
           {admin ? (

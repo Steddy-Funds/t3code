@@ -13300,6 +13300,7 @@
   "1193d16f4eb0caf2": "Flytta",
   "c93d97f6fb31d9f1": "Ingen annan sandlåda är redo för den här tråden.",
   "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
+  "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
   "4382ef22379bd6f1": "Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
   "98b33cb86baa13d8": "Förlora ändringarna som gjorts sedan den ögonblicksbilden",
   "d8c3e5c650d93e02": "Pusha dem först",

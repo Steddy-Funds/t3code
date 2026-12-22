@@ -30,8 +30,9 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const arrivals: Arrivals = new Map();
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
   const saved = snapshots(ports);
+  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, emptyLater);
   const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
   const started = starts(
     ports,
@@ -41,7 +42,6 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     sharing(ports, arrivals),
   );
   const { startPlace, startSandbox, dropSandbox } = started;
-  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
   const { move, settled, resume } = moves(
     ports,
     started,

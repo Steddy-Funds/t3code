@@ -217,7 +217,7 @@ export function moves(
           () => Effect.succeed(false),
         ),
       );
-      if (moved) return { left: binding };
+      if (moved) return { left: { ...binding, ...last } };
       yield* Effect.sleep("1 second");
     }
   });

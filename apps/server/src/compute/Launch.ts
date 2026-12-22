@@ -43,7 +43,7 @@ export const sandboxOver = Effect.gen(function* () {
   return Effect.fn("Compute.sandboxOver")(
     function* (threadId: ThreadId, revision: number) {
       const binding = (yield* bindings.get(threadId))?.value.binding;
-      if (binding?.revision !== revision || binding.emptiedAtMs !== undefined) return true;
+      if (binding?.revision !== revision) return true;
       const target = (yield* targets.get(binding.target.targetId))?.value;
       return !target || hasEnded(target, binding.target, yield* Clock.currentTimeMillis);
     },
@@ -188,6 +188,11 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     ]
       .filter(Boolean)
       .join(" ");
+  if (continued.cleared)
+    return [
+      `While this thread had nothing to do, T3 saved everything in its folder and then deleted that folder, to make room for other threads. It goes on from that save: its files, commits, local branches and stashes are in ${binding.roots.join(", ")}, uncommitted changes included. No work is lost.`,
+      "Files that Git ignores, such as node_modules, are not there, and what you left outside that folder may be gone. Install and start again what you still need.",
+    ].join(" ");
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."

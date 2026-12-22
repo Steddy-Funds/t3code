@@ -10,6 +10,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 import { ownedHold } from "./Accounting.ts";
@@ -97,14 +98,18 @@ export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
 /** Whether the thread's files in its sandbox are gone for good. Then nothing newer is left behind. */
 export const isGone = Effect.fn("ComputeController.isGone")(function* (
   store: ControllerPorts["store"],
-  { target, emptiedAtMs }: ComputeBinding,
+  { target }: ComputeBinding,
 ) {
-  if (emptiedAtMs !== undefined) return true;
   const row = yield* store.targets.get(target.targetId);
   return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
 });
 
 export const workspaceId = () => ComputeWorkspaceId.make(operationId());
+
+/** Runs after each answer of a worker, so that a slow copy isn't taken for a stuck one. */
+export const CopyMoved = Context.Reference<Effect.Effect<void>>("t3/compute/CopyMoved", {
+  defaultValue: () => Effect.void,
+});
 
 type WorkspaceCommand = Parameters<ComputeWorkspaceAccess["request"]>[0];
 
@@ -127,7 +132,9 @@ export function workspaceAccess(
     // Settling a thread ends its work, not the saving of it.
     if (permission !== "capture") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
-    if (!status.binding) return yield* failure("stale_binding", "workspace");
+    // What a failed start left is deleted for a thread that works nowhere yet.
+    if (!status.binding && command.kind !== "empty")
+      return yield* failure("stale_binding", "workspace");
     if (
       command.kind === "installSkills" &&
       (!source ||
@@ -157,7 +164,7 @@ export function workspaceAccess(
       const copies = command.kind === "stageBlob" || command.kind === "fetchBlob";
       if (!copies || !admitted || (yield* Clock.currentTimeMillis) - admitted.atMs >= 1000)
         admitted = yield* admit(command, id);
-      return yield* admitted.connection.request({
+      const answer = yield* admitted.connection.request({
         version: 1,
         operationId: id,
         target,
@@ -170,6 +177,8 @@ export function workspaceAccess(
           policyRevision: authority.policyRevision,
         },
       });
+      yield* yield* CopyMoved;
+      return answer;
     }, publicResult),
   };
 }

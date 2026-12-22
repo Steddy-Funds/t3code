@@ -541,7 +541,10 @@ export const ComputeBinding = Schema.Struct({
   snapshotDigest: Schema.NullOr(ComputeDigest),
   skillDigest: Schema.NullOr(ComputeDigest),
   failure: Schema.optionalKey(ComputeFailure),
-  /** Its files there were deleted once all of them were saved. As if its sandbox had ended. */
+  /**
+   * Its folder there was deleted once all of it was saved. `target` then names no sandbox, so that a
+   * server that doesn't know this field also goes on from the save.
+   */
   emptiedAtMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBinding = typeof ComputeBinding.Type;
@@ -581,6 +584,8 @@ const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
   /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
   planned: Schema.optionalKey(Schema.Literal(true)),
+  /** T3 had deleted the thread's folder, with all of it saved. Its sandbox can still run. */
+  cleared: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it has were saved. Absent where nothing was. */
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Files left out of the snapshot for their credential names. */

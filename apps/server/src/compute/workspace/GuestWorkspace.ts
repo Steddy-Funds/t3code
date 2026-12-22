@@ -328,8 +328,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
         const { digest: id, offset } = command;
-        const { bytes, final } = await blobs.chunk(id, offset);
-        return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), final };
+        const { bytes, ...rest } = await blobs.chunk(id, offset);
+        return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), ...rest };
       }
       case "stageBlob": {
         await loadState(context);

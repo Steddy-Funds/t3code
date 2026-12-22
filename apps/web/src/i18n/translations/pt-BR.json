@@ -25848,7 +25848,6 @@
   "ed2a49ba479f0c69": "Cada modelo começa no próprio sandbox, ou no próprio worktree se o agente dele não puder rodar em um.",
   "6da7fbd1a94d55d5": "Threads neste sandbox",
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
-  "0a4b085e95686882": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, se possível, o que pode levar dois minutos.",
   "16d131ad0de999e7": "Parar sandbox",
   "ecbe1d22c00cc6cf": "Não com vários repositórios",
   "655716f840c37b98": "Não há espaço no momento. O T3 Code tenta liberar espaço quando você envia uma mensagem.",
@@ -25884,5 +25883,28 @@
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",
   "4f8dcb3b829c667c": [["provider"], ": esvaziamento em andamento"],
   "40850512b9d574cf": "Ele não aceita novos sandboxes.",
-  "bb4d0c3327ec1af6": "Novas threads começam na máquina enquanto você esvazia o provedor acima."
+  "bb4d0c3327ec1af6": "Novas threads começam na máquina enquanto você esvazia o provedor acima.",
+  "b2ad7ce8c6cf5aab": "Não foi parado: parte do trabalho desse sandbox não pôde ser salva.",
+  "31510330c09c50fd": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, o que pode levar 10 minutos em um projeto grande. Se algo não puder ser salvo, o sandbox não é parado e você decide.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Não foi parado: o trabalho de ",
+          ["count"],
+          " thread não pôde ser salvo. Parar sem salvar perde:"
+        ],
+        "other": [
+          "Não foi parado: o trabalho de ",
+          ["count"],
+          " threads não pôde ser salvo. Parar sem salvar perde:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "tudo o que ele fez lá",
+  "ab2a77238dcb6be9": ["tudo desde: ", ["time"]],
+  "65fc0d85916969fc": "Parar sem salvar"
 }

@@ -15379,7 +15379,6 @@
   "9ce5b65e946b7361": ["till ", ["until"]],
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
-  "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
   "16d131ad0de999e7": "Stoppa sandlådan",
   "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"],
   "ecbe1d22c00cc6cf": "Inte med flera repon",
@@ -15400,5 +15399,29 @@
   "41b8518bb202867b": "Töms",
   "1d943aa083cb9b14": "Leverantören töms",
   "4f8dcb3b829c667c": [["provider"], " töms"],
-  "40850512b9d574cf": "Den tar inte emot nya sandlådor."
+  "40850512b9d574cf": "Den tar inte emot nya sandlådor.",
+  "b2ad7ce8c6cf5aab": "Inte stoppad: en del av arbetet i den sandlådan kunde inte sparas.",
+  "31510330c09c50fd": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först, vilket kan ta 10 minuter för ett stort projekt. Om något inte kan sparas stoppas inte sandlådan och du bestämmer.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Inte stoppad: arbetet i ",
+          ["count"],
+          " tråd kunde inte sparas. Att stoppa utan att spara förlorar:"
+        ],
+        "other": [
+          "Inte stoppad: arbetet i ",
+          ["count"],
+          " trådar kunde inte sparas. Att stoppa utan att spara förlorar:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "allt den gjorde där",
+  "ab2a77238dcb6be9": ["allt sedan ", ["time"]],
+  "2a783beac5eec439": "Stoppa utan att spara",
+  "001723b7dff358ad": "Stoppa utan att spara?"
 }

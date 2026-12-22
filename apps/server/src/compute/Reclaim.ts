@@ -7,7 +7,6 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
@@ -30,7 +29,7 @@ import {
 } from "./Core.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
-import { captureQuietly } from "./workspace/AutoCapture.ts";
+import { saveAll } from "./workspace/AutoCapture.ts";
 
 const idleAfter = 60 * 60_000;
 /** A task is over once its run is, and a sandbox has no work once its threads have left. */
@@ -200,21 +199,6 @@ export function reclaim(
   const retryAt = new Map<string, number>();
   const stopping = new Set<string>();
 
-  const save = Effect.fn("ComputeReclaim.save")(function* (target: ComputeTargetRef, now: number) {
-    const unsaved = new Set<string>();
-    const saved = new Set<string>();
-    let whole = true;
-    for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
-      const { binding } = value;
-      if (binding?.state !== "bound" || !sameTarget(binding.target, target)) continue;
-      const result = yield* captureQuietly(capture, binding, `reclaim:${now}`);
-      if (result === "partly") whole = false;
-      (result === "saved" ? saved : unsaved).add(binding.workspaceId);
-    }
-    // A subagent that may not save shares its parent's workspace.
-    return whole && [...unsaved].every((workspaceId) => saved.has(workspaceId));
-  });
-
   const stop = Effect.fn("ComputeReclaim.stop")(function* (
     target: ComputeTargetRef,
     creator: ThreadId,
@@ -251,17 +235,9 @@ export function reclaim(
   });
 
   const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
-    function* (
-      target: ComputeSandboxTarget,
-      creator: ThreadId,
-      reason: Reason,
-      now: number,
-      within: Duration.Input,
-    ) {
-      const saved = yield* save(target, now).pipe(
-        Effect.timeoutOrElse({ duration: within, orElse: () => Effect.succeed(false) }),
-      );
-      return saved && (yield* stop(target, creator, reason, now));
+    function* (target: ComputeSandboxTarget, creator: ThreadId, reason: Reason, now: number) {
+      const unsaved = yield* saveAll(store, capture, target, `reclaim:${now}`);
+      return unsaved.length === 0 && (yield* stop(target, creator, reason, now));
     },
     (effect, target, _creator, _reason, now) => {
       const key = fingerprint(ref(target));
@@ -366,7 +342,7 @@ export function reclaim(
           : null;
     if (!reason || now < (retryAt.get(key) ?? 0) || stopping.has(key)) return;
     // Not awaited: one that hangs must not keep the others running.
-    yield* saveAndStop(target, creator, reason, now, "10 minutes").pipe(Effect.forkChild);
+    yield* saveAndStop(target, creator, reason, now).pipe(Effect.forkChild);
   });
 
   /**
@@ -415,7 +391,7 @@ export function reclaim(
       if (!fits()) return false;
       const stopped = yield* Effect.forEach(
         chosen,
-        ({ target, receipt }) => saveAndStop(target, receipt.threadId, "idle", now, "2 minutes"),
+        ({ target, receipt }) => saveAndStop(target, receipt.threadId, "idle", now),
         { concurrency: 4 },
       );
       return !stopped.includes(false);

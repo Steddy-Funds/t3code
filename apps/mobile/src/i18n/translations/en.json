@@ -15265,7 +15265,6 @@
   "9ce5b65e946b7361": ["until ", ["until"]],
   "10c3638d0c60eb2d": "No sandbox",
   "b2f0b69f3005fa52": "It cannot be started again from here.",
-  "0a4b085e95686882": "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
   "16d131ad0de999e7": "Stop sandbox",
   "2de369b3318ad385": ["Stop ", ["sandbox"], "?"],
   "ecbe1d22c00cc6cf": "Not with several repositories",
@@ -15286,5 +15285,29 @@
   "41b8518bb202867b": "Emptying",
   "1d943aa083cb9b14": "The provider is being emptied",
   "4f8dcb3b829c667c": [["provider"], " is being emptied"],
-  "40850512b9d574cf": "It takes no new sandboxes."
+  "40850512b9d574cf": "It takes no new sandboxes.",
+  "b2ad7ce8c6cf5aab": "Not stopped: some of the work in that sandbox couldn’t be saved.",
+  "31510330c09c50fd": "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Not stopped: the work of ",
+          ["count"],
+          " thread couldn’t be saved. Stopping without saving loses:"
+        ],
+        "other": [
+          "Not stopped: the work of ",
+          ["count"],
+          " threads couldn’t be saved. Stopping without saving loses:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "everything it did there",
+  "ab2a77238dcb6be9": ["everything since ", ["time"]],
+  "2a783beac5eec439": "Stop without saving",
+  "001723b7dff358ad": "Stop without saving?"
 }

@@ -27582,7 +27582,6 @@
   "ed2a49ba479f0c69": "Każdy model uruchamia się we własnej piaskownicy albo we własnym worktree, jeśli jego agent nie może w niej działać.",
   "6da7fbd1a94d55d5": "Wątki w tej piaskownicy",
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
-  "0a4b085e95686882": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, jeśli to możliwe, co może potrwać dwie minuty.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
   "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
   "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
@@ -27618,5 +27617,38 @@
   "1d943aa083cb9b14": "Dostawca jest opróżniany",
   "4f8dcb3b829c667c": [["provider"], ": trwa opróżnianie"],
   "40850512b9d574cf": "Nie przyjmuje nowych piaskownic.",
-  "bb4d0c3327ec1af6": "Nowe wątki uruchamiają się na komputerze, gdy opróżniasz dostawcę powyżej."
+  "bb4d0c3327ec1af6": "Nowe wątki uruchamiają się na komputerze, gdy opróżniasz dostawcę powyżej.",
+  "b2ad7ce8c6cf5aab": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać.",
+  "31510330c09c50fd": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, co przy dużym projekcie może potrwać 10 minut. Jeśli czegoś nie da się zapisać, piaskownica nie zostanie zatrzymana i decyzja należy do ciebie.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątku nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "few": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątków nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "many": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątków nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "other": [
+          "Nie zatrzymano: pracy ",
+          ["count"],
+          " wątku nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "wszystko, co tam zrobił",
+  "ab2a77238dcb6be9": ["wszystko od: ", ["time"]],
+  "65fc0d85916969fc": "Zatrzymaj bez zapisywania"
 }

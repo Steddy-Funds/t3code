@@ -20,6 +20,7 @@ import {
   type ComputeWorkerRequest,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -496,8 +497,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
-  it.effect("drops the pipe when the guest answers for another target or sends garbage", () =>
+  it.effect("drops the pipe on a wrong target or garbage, and fails calls when it closes", () =>
     Effect.gen(function* () {
+      const outside = yield* Effect.scope;
       const bad = (lines: ReadonlyArray<Uint8Array>) =>
         connectWorker({
           incoming: Stream.fromIterable(lines),
@@ -512,6 +514,23 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(yield* bad([wrong]), { code: "unavailable", reason: "protocol" });
       const garbage = new TextEncoder().encode("Welcome to the sandbox\n");
       assert.deepInclude(yield* bad([garbage]), { code: "unavailable", reason: "protocol" });
+
+      const ready = yield* encodeFrame({ kind: "ready", version: 1, target });
+      const waiting = yield* Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const { channel } = yield* connectWorker({
+          incoming: Stream.concat(Stream.make(ready), Stream.never),
+          send: () => Deferred.succeed(sent, undefined),
+          target,
+        });
+        const { message } = client(channel, "/");
+        const call = yield* channel
+          .request(message({ kind: "dispatch", operation: { kind: "list", path: "/" } }))
+          .pipe(Effect.flip, Effect.forkIn(outside));
+        yield* Deferred.await(sent);
+        return call;
+      }).pipe(Effect.scoped);
+      assert.deepInclude(yield* Fiber.join(waiting), { code: "unavailable", reason: "channel" });
     }),
   );
 

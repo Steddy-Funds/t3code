@@ -73,7 +73,14 @@ function sandbox(
   const { root = NodePath.join(dir, "guest"), skills = null, joined } = options;
   const { threadId: user, stateDir } = joined ?? { threadId, stateDir: NodePath.join(dir, name) };
   const guest = worker(stateDir, [root], user, name);
-  const state = { sent: new Array<Command>(), fail: (_command: Command): boolean => false };
+  const state = {
+    sent: new Array<Command>(),
+    fail: (_command: Command): boolean => false,
+    /** From before a piece told the size of the whole. */
+    old: false,
+    fetching: 0,
+    mostFetching: 0,
+  };
   const access: ComputeWorkspaceAccess = {
     threadId: user,
     workspaceId: ComputeWorkspaceId.make(name),
@@ -84,6 +91,17 @@ function sandbox(
     request: (command) => {
       state.sent.push(command);
       if (state.fail(command)) return Effect.fail(failure("unavailable", "channel"));
+      if (command.kind === "fetchBlob") {
+        state.mostFetching = Math.max(state.mostFetching, ++state.fetching);
+        return guest.send(command).pipe(
+          Effect.map((result) => {
+            if (result.kind !== "blob" || !state.old) return result;
+            const { total: _, ...piece } = result;
+            return piece;
+          }),
+          Effect.ensuring(Effect.sync(() => state.fetching--)),
+        );
+      }
       if (command.kind !== "dispatch") return guest.send(command);
       const { operation } = command;
       return operation.kind === "skill" ? guest.readSkill(operation) : files([root], operation);
@@ -227,7 +245,7 @@ describe("ComputeWorkspaces", () => {
       const dir = yield* scratch;
       const first = sandbox(dir, "work-a");
       repository(first.root);
-      write(first.root, "large.bin", Buffer.alloc(500_000, 5));
+      write(first.root, "large.bin", Buffer.alloc(2_000_000, 5));
       write(first.root, ".env.example", "TOKEN=\n");
       NodeFS.rmSync(NodePath.join(first.root, "gone.txt"));
       yield* Effect.gen(function* () {
@@ -249,6 +267,7 @@ describe("ComputeWorkspaces", () => {
           snapshot.withheld.map(({ path }) => path),
           [".env"],
         );
+        assert.isAtLeast(first.state.mostFetching, 8);
         const before = status(first.root);
 
         // Who commits is not part of what was captured.
@@ -261,7 +280,8 @@ describe("ComputeWorkspaces", () => {
         const blobs = yield* Effect.promise(() =>
           openBlobs(NodePath.join(stateDir, "compute", "blobs")),
         );
-        write(first.root, "later.md", "superseded\n");
+        write(first.root, "later.md", "superseded\n".repeat(50_000));
+        first.state.old = true;
         const newer = yield* workspaces.capture(first.access, { ...input, exceptions: asked });
         const later = { ...snapshotOf(newer), revision: snapshot.revision + 1 };
         NodeFS.rmSync(NodePath.join(first.root, "later.md"));
@@ -334,7 +354,7 @@ describe("ComputeWorkspaces", () => {
         if (!kept) throw new Error("Expected the stored file");
         const stored = NodePath.join(stateDir, "compute", "blobs", kept);
         NodeFS.chmodSync(stored, 0o600);
-        NodeFS.writeFileSync(stored, Buffer.alloc(500_000, 6));
+        NodeFS.writeFileSync(stored, Buffer.alloc(2_000_000, 6));
         const third = sandbox(dir, "work-c", { root: NodePath.join(dir, "third") });
         yield* Effect.flip(workspaces.restore(third.access, snapshot));
         assert.isFalse(NodeFS.existsSync(third.root));

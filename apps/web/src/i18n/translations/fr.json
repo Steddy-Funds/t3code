@@ -25957,7 +25957,6 @@
   "ed2a49ba479f0c69": "Chaque modèle démarre dans son propre bac à sable, ou dans son propre worktree si son agent ne peut pas y tourner.",
   "6da7fbd1a94d55d5": "Fils dans ce bac à sable",
   "b2f0b69f3005fa52": "Il ne peut pas être relancé d’ici.",
-  "0a4b085e95686882": "L’arrêt met fin à ce que ces fils y exécutent. Leurs fichiers sont d’abord enregistrés si possible, ce qui peut prendre deux minutes.",
   "16d131ad0de999e7": "Arrêter le bac à sable",
   "ecbe1d22c00cc6cf": "Pas avec plusieurs dépôts",
   "655716f840c37b98": "Il n’y a pas de place pour l’instant. T3 Code essaie d’en libérer quand vous envoyez un message.",
@@ -25993,5 +25992,28 @@
   "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
   "4f8dcb3b829c667c": [["provider"], " : vidage en cours"],
   "40850512b9d574cf": "Il n’accepte pas de nouveaux bacs à sable.",
-  "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus."
+  "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus.",
+  "b2ad7ce8c6cf5aab": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée.",
+  "31510330c09c50fd": "L’arrêt met fin à ce que ces fils y exécutent. Leurs fichiers sont d’abord enregistrés, ce qui peut prendre 10 minutes pour un grand projet. Si quelque chose ne peut pas être enregistré, le bac à sable n’est pas arrêté et vous décidez.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Pas arrêté : le travail de ",
+          ["count"],
+          " fil n’a pas pu être enregistré. Un arrêt sans enregistrer fait perdre :"
+        ],
+        "other": [
+          "Pas arrêté : le travail de ",
+          ["count"],
+          " fils n’a pas pu être enregistré. Un arrêt sans enregistrer fait perdre :"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "tout ce qu’il y a fait",
+  "ab2a77238dcb6be9": ["tout depuis : ", ["time"]],
+  "65fc0d85916969fc": "Arrêter sans enregistrer"
 }

@@ -1188,9 +1188,7 @@ describe("composerDraftStore project draft thread mapping", () => {
       envMode: "worktree",
       startFromOrigin: true,
     });
-    expect(
-      useComposerDraftStore.getState().getDraftThread(draftId)?.machineAccess,
-    ).toBeUndefined();
+    expect(useComposerDraftStore.getState().getDraftThread(draftId)?.machineAccess).toBeUndefined();
   });
 
   it.each(["setProjectDraftThreadId"] as const)(

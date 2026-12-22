@@ -41,6 +41,8 @@ Your spending cap and other limits still apply. The settings show what is in use
 
 These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
 
+Threads in a [project with several repositories](./multi-repo-projects.md) stay on the machine too, because a sandbox gets only one repository. To use a sandbox there, list the repositories inside the project folder under `ignoreRepositories` in its `t3.json`, and remove repositories you added in **Settings → Projects → Repositories**. T3 Code then leaves them out of the project everywhere, not only in sandboxes.
+
 An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
 An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.

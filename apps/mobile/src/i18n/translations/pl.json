@@ -16675,5 +16675,6 @@
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "0a4b085e95686882": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, jeśli to możliwe, co może potrwać dwie minuty.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
-  "2de369b3318ad385": ["Zatrzymać ", ["sandbox"], "?"]
+  "2de369b3318ad385": ["Zatrzymać ", ["sandbox"], "?"],
+  "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami"
 }

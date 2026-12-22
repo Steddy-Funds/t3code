@@ -2303,9 +2303,13 @@ it.effect.each([
       yield* store.budget.replace(budget.value, version);
     }
     yield* left(17);
-    yield* turn;
-    assert.equal(creates(), made);
-    yield* left(12);
+    // Only one that cost a start or a copy is not tried again so soon.
+    const files = told !== undefined && !("why" in told);
+    if (!files) {
+      yield* turn;
+      assert.equal(creates(), made);
+      yield* left(12);
+    }
     yield* turn;
     assert.equal(creates(), made + 1);
     assert.notEqual(yield* works, "box 1");
@@ -2368,6 +2372,31 @@ it.effect("keeps a thread where a person wants it, and moves none that has other
     assert.isAtMost(creates(), before + 1);
     // Done with its task, it goes on from its own save if somebody writes to it.
     assert.equal((yield* store.bindings.get(child))?.value.binding?.target.targetId, "box 1");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("tells an agent twice that its sandbox ends, unless that gets more time", () =>
+  Effect.gen(function* () {
+    const { service, state, store, ports, left, turn } = yield* leaving;
+    const notice = service.endNotice(threadId);
+    yield* left(31);
+    assert.isNull(yield* notice);
+    yield* left(29);
+    const endsAtMs = now + 4 * 3_600_000;
+    assert.deepEqual(yield* notice, { endsAtMs, movesOn: true });
+    yield* left(20);
+    assert.isNull(yield* notice);
+    state.ownWithheld = [".env"];
+    yield* turn;
+    yield* left(9);
+    assert.deepEqual(yield* notice, { endsAtMs, movesOn: true, withheld: [".env"] });
+    assert.isNull(yield* notice);
+
+    const { value, version } = (yield* store.budget.get(1))!;
+    const policy = { ...value.policy, maxTtlSeconds: 8 * 3600 };
+    yield* store.budget.replace({ ...value, policy }, version);
+    // One that has told nobody yet.
+    assert.isNull(yield* makeController(ports).endNotice(threadId));
   }).pipe(Effect.provide(layer)),
 );
 

@@ -66,11 +66,13 @@ const withheldIn = ({ behind, withheldCount }: ComputeSnapshotSummary): Failed |
   return { problem: { reason: "copy" }, withheld: behind?.withheld.names ?? [] };
 };
 
+/** Whether files keep the thread there. That is known before anything is made or copied. */
+const isHeldByFiles = ({ unsaved, withheld }: Pick<Failed, "unsaved" | "withheld">) =>
+  unsaved !== undefined || withheld !== undefined;
+
 /** Whether a person can do something about a move of T3's own that failed. Another one is no news. */
-const isNews = ({ problem, unsaved, withheld }: Failed) =>
-  unsaved !== undefined ||
-  withheld !== undefined ||
-  !["copy", "no_answer", "other"].includes(problem.reason);
+const isNews = (failed: Failed) =>
+  isHeldByFiles(failed) || !["copy", "no_answer", "other"].includes(failed.problem.reason);
 
 const problemOf = (error: ComputeStartFailure | ComputeFailure | ComputeStoreError): Failed => {
   if (error._tag === "ComputeStartFailure")
@@ -107,7 +109,7 @@ export function moves(
 ) {
   const { store, policy } = ports;
   const running = new Map<ThreadId, Fiber.Fiber<void>>();
-  /** When T3 last could not move a thread by itself, and out of which sandbox. */
+  /** When a move of T3's own last failed, unless for the thread's files, and out of which sandbox. */
   const failures = new Map<ThreadId, { readonly from: string; readonly atMs: number }>();
   /** How many notices of its sandbox's end a thread's agent has had. */
   const noticed = new Map<ThreadId, { readonly of: string; readonly count: number }>();
@@ -309,7 +311,8 @@ export function moves(
         if (!found?.move.why) return yield* update(threadId, id, failed);
         const { binding, move } = found;
         const atMs = yield* Clock.currentTimeMillis;
-        failures.set(threadId, { from: refusalKey(binding.target), atMs });
+        if (!isHeldByFiles(failed))
+          failures.set(threadId, { from: refusalKey(binding.target), atMs });
         return yield* update(threadId, id, move.why === "ends" && isNews(failed) ? failed : null);
       }
       used = true;
@@ -524,7 +527,14 @@ export function moves(
     const start = yield* startOf(store, binding.target);
     if (start && (yield* getsMoreTime(store, refusals, target, start))) return null;
     noticed.set(threadId, { of, count: due });
-    return { endsAtMs: target.expiresAtMs, movesOn: (yield* movesOn(threadId)) !== "no" };
+    const { move } = status;
+    const inTheWay = move?.why && move.problem && isHeldByFiles(move) ? move : null;
+    return {
+      endsAtMs: target.expiresAtMs,
+      movesOn: (yield* movesOn(threadId)) !== "no",
+      ...(inTheWay?.withheld && { withheld: inTheWay.withheld }),
+      ...(inTheWay?.unsaved && { unsaved: inTheWay.unsaved }),
+    };
   }, publicResult);
 
   return { move, settled, resume, relocate, movesOn, endNotice };

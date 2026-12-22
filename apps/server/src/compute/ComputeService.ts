@@ -33,6 +33,7 @@ import type {
   ComputeOffloadInput,
   ComputePlaceInput,
   ComputeReleaseInput,
+  ComputeMove,
   ComputeMoveInput,
   ComputeReplaceInput,
   ComputeRevokeInput,
@@ -70,6 +71,12 @@ import type {
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
+
+export interface ComputeEndNotice extends Pick<ComputeMove, "unsaved" | "withheld"> {
+  readonly endsAtMs: number;
+  /** Whether T3 takes the thread to another one, once the files it names are no longer in the way. */
+  readonly movesOn: boolean;
+}
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -190,10 +197,7 @@ export class ComputeService extends Context.Service<
     /** That the thread's sandbox ends soon, where its agent has not been told yet. */
     readonly endNotice: (
       threadId: ThreadId,
-    ) => Effect.Effect<
-      { readonly endsAtMs: number; readonly movesOn: boolean } | null,
-      ComputeFailure
-    >;
+    ) => Effect.Effect<ComputeEndNotice | null, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */
     readonly turnStopped: (
       threadId: ThreadId,

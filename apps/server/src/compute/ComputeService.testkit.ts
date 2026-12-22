@@ -77,7 +77,6 @@ const untouched: ComputeService["Service"] = {
   snapshot: unexpected,
   offload: unexpected,
   replace: unexpected,
-  continueIn: unexpected,
   parentFiles: unexpected,
   startPlace: unexpected,
   startSandbox: unexpected,

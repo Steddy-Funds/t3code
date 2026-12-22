@@ -185,9 +185,9 @@ export function starts(
   {
     bind,
     startFromParent,
-    continueIn,
+    replace,
     leave,
-  }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "continueIn" | "leave">,
+  }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -395,22 +395,22 @@ export function starts(
     const request = { threadId, target: ref(target), clientRequestId: operationId() };
     const expectedRevision = status.revision;
     if (status.binding) {
-      const continued = yield* continueIn(actor, {
-        ...request,
-        bindingRevision: status.revision,
-      }).pipe(
-        // Its message can come while the earlier sandbox is still being stopped.
-        Effect.retry({
-          while: ({ code, reason }) => code === "busy" && reason === "workspace",
-          schedule: Schedule.spaced("1 second"),
-          times: 60,
-        }),
-        Effect.catchIf(
-          ({ code, reason }) => code === "not_found" && reason === "digest",
-          () => Effect.succeed(null),
-        ),
-      );
-      if (continued) return { restoredAtMs: continued.savedAtMs };
+      const { snapshotDigest } = status.binding;
+      if (snapshotDigest) {
+        const { savedAtMs } = yield* replace(actor, {
+          ...request,
+          bindingRevision: status.revision,
+          snapshotDigest,
+        }).pipe(
+          // Its message can come while the earlier sandbox is still being stopped.
+          Effect.retry({
+            while: ({ reason }) => reason === "recovery_gap",
+            schedule: Schedule.spaced("1 second"),
+            times: 60,
+          }),
+        );
+        return { ...(savedAtMs !== undefined && { restoredAtMs: savedAtMs }) };
+      }
       const lost = yield* unsaved(status);
       if (lost) {
         const { startedFrom, ...from } = lost;

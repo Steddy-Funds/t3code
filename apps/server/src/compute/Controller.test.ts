@@ -913,16 +913,15 @@ it.effect.each(["free", "hourly"] as const)(
       state.targets = [];
       state.createdName = "next";
       const next = yield* service.create(guest, { ...create, threadId: guestId });
-      const { status } = yield* service.continueIn(guest, {
+      if (saved.kind !== "captured") return assert.fail("its files must be saved");
+      const status = yield* service.replace(guest, {
         ...last,
         clientRequestId: "go on",
         target: ref(next),
+        snapshotDigest: saved.snapshot.digest,
       });
       assert.deepInclude(status.binding, { state: "bound", roots: binding.roots });
-      assert.equal(
-        saved.kind === "captured" && saved.snapshot.digest,
-        status.binding?.snapshotDigest,
-      );
+      assert.equal(status.binding?.snapshotDigest, saved.snapshot.digest);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1866,10 +1865,20 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     const { revision } = yield* service.bind(other, { ...bind, threadId: otherId });
     state.refsLeft = 2;
     state.refsLost = 1;
-    yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "last" });
-    const next = { threadId, bindingRevision, target: ref(boat) };
-    const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
-    assert.equal((yield* go("early").pipe(Effect.flip)).code, "busy");
+    const saved = yield* service.capture(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "last",
+    });
+    if (saved.kind !== "captured") return assert.fail("its files must be saved");
+    const next = {
+      threadId,
+      bindingRevision,
+      target: ref(boat),
+      snapshotDigest: saved.snapshot.digest,
+    };
+    const go = (clientRequestId: string) => service.replace(owner, { ...next, clientRequestId });
+    assert.equal((yield* go("early").pipe(Effect.flip)).reason, "recovery_gap");
     const work = { threadId, bindingRevision, push: false };
     assert.isTrue((yield* service.bringCommits(owner, work)).applied);
     // An agent has its own branches. Only a person can choose one of the project's.
@@ -1897,18 +1906,13 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.deepInclude(kept.binding, { state: "bound", target: ref(docker) });
     assert.isTrue(kept.changedSinceSave);
     state.fail = false;
-    const { status, savedAtMs, withheldCount } = yield* go("now");
+    const status = yield* go("now");
     assert.deepInclude(status.binding, { state: "bound", target: ref(boat) });
     assert.equal(status.binding?.snapshotDigest, kept.binding?.snapshotDigest);
-    assert.deepEqual([savedAtMs, withheldCount], [now, 5000]);
-    assert.equal(status.continued?.refsLeft, 3);
+    assert.equal(status.savedAtMs, now);
+    assert.deepInclude(status.continued, { withheldCount: 5000, refsLeft: 3 });
 
     // Nothing was saved, so it starts from a commit again.
-    const unsaved = { ...next, threadId: otherId, bindingRevision: revision };
-    assert.deepInclude(
-      yield* service.continueIn(other, { ...unsaved, clientRequestId: "a" }).pipe(Effect.flip),
-      { code: "not_found", reason: "digest" },
-    );
     const again = yield* service.bind(other, {
       ...bind,
       threadId: otherId,

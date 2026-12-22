@@ -102,9 +102,11 @@ export function computeInstructions(context: ComputeSessionContext) {
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
-    machines?.length
+    machines?.some(({ access }) => !access)
       ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user, and comes back with return_to_sandbox. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
-      : "",
+      : machines?.length
+        ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
+        : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
     instructions,

@@ -185,6 +185,7 @@ const family = Effect.gen(function* () {
     Effect.provide(
       layerStub({
         authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
+        machines: () => Effect.succeed([{ environmentId, name: "Workshop", access: null }]),
       }),
     ),
   );
@@ -302,16 +303,12 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       shared.map((thread) => thread.fork),
       [undefined, undefined, true],
     );
-    // The user's own thread may start others, on the machines it was given. Its helpers may not.
+    // The user's own thread may start others, on the machines it may switch to. Its helpers may not.
     assert.deepEqual(yield* boundaryOf(owner, 3), {
       compute: "bound_root",
       machines: [environmentId],
     });
     assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
-    // One that may only read a machine's files may start nothing there.
-    const readOnly = { ...grant.scope, operations: ["read" as const] };
-    yield* store.grants.replace({ ...grant, scope: readOnly, revision: 2 }, 1);
-    assert.deepEqual(yield* boundaryOf(owner, 3), { compute: "bound_root", machines: [] });
     const elsewhere = yield* start("elsewhere", { lineage, worktreePath: "/other" });
     assert.equal(elsewhere.status?.binding?.state, "blocked");
     // The sandbox was the source's to share.

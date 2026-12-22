@@ -260,7 +260,9 @@ export function switches(
     return null;
   });
 
-  /** Called where a turn starts. One that can't be done leaves the thread where it is and says why. */
+  /**
+   * Called where a turn starts. One that can't be done leaves the thread where it is and says why.
+   */
   const applySwitch = Effect.fn("ComputeService.applySwitch")(function* (
     threadId: ThreadId,
     onward = false,
@@ -268,7 +270,7 @@ export function switches(
     yield* settled(threadId);
     const { status } = yield* readBinding(store, threadId);
     const wanted = status.switching;
-    if (wanted?.to !== "machine" || wanted.problem) return;
+    if (wanted?.to !== "machine" || wanted.problem) return null;
     if (wanted.onwardTo && !onward) {
       yield* switchTo(
         { kind: "t3", threadId },
@@ -279,7 +281,7 @@ export function switches(
           to: null,
         },
       );
-      return;
+      return null;
     }
     const reason = yield* toMachine(threadId, wanted).pipe(
       Effect.catch((error) =>
@@ -288,7 +290,7 @@ export function switches(
         ),
       ),
     );
-    if (!reason) return;
+    if (!reason) return { machine: yield* policy.thisMachine, asked: wanted.reason !== undefined };
     const atMs = yield* Clock.currentTimeMillis;
     yield* store.transaction(
       Effect.gen(function* () {
@@ -299,6 +301,7 @@ export function switches(
         yield* written(yield* store.bindings.replace(failed, row.version));
       }),
     );
+    return null;
   }, publicResult);
 
   /** Whether the thread's next turn waits for a sandbox to come back to. */

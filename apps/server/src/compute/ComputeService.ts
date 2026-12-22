@@ -198,11 +198,12 @@ export class ComputeService extends Context.Service<
     /**
      * Before a turn starts, or as a move to a linked machine begins: takes the thread to this
      * machine if it has to go there now. A turn that starts instead of the move calls that off.
+     * `asked`: the thread's agent did, not a person.
      */
     readonly applySwitch: (
       threadId: ThreadId,
       onward?: boolean,
-    ) => Effect.Effect<void, ComputeFailure>;
+    ) => Effect.Effect<{ readonly machine: string; readonly asked: boolean } | null, ComputeFailure>;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */

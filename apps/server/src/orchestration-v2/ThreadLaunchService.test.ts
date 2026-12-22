@@ -1197,7 +1197,7 @@ it.effect.each([
       })),
     bound: () => Effect.sync(() => made > 0),
     settled: () => Effect.void,
-    applySwitch: () => Effect.void,
+    applySwitch: () => Effect.succeed(null),
     returning: () => Effect.succeed(false),
     parentFiles: () => Effect.succeed(null),
     startSandbox: () =>

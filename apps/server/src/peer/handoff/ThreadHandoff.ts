@@ -695,7 +695,10 @@ const make = Effect.gen(function* () {
 
   /** Out of the sandbox, with its commits on a branch here. Only those can move on. */
   const leaveSandbox = Effect.fn("ThreadHandoff.leaveSandbox")(function* (threadId: ThreadId) {
-    if (!(yield* compute.bound(threadId).pipe(unknownSandbox))) return;
+    const { switching } = yield* compute
+      .binding({ kind: "t3", threadId }, { threadId })
+      .pipe(unknownSandbox);
+    if (!switching?.onwardTo) return;
     yield* compute.applySwitch(threadId, true).pipe(unknownSandbox);
     if (yield* compute.bound(threadId).pipe(unknownSandbox))
       return yield* new ThreadHandoffError({

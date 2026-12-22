@@ -436,7 +436,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      machines: ({ runtimeMode }) =>
+        Effect.succeed({ mayAsk: runtimeMode === "full-access", machines: [] }),
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
@@ -1402,6 +1403,98 @@ it.effect.each([
       yield* eventually(Effect.map(next, (state) => state === "stopping"));
     else assert.isUndefined(yield* next);
   }).pipe(Effect.provide(layer)),
+);
+
+/** A switch of `movable`'s thread, asked for by its agent. */
+const switchTo = (
+  { service, status }: Effect.Success<typeof movable>,
+  to: "machine" | "sandbox" | null,
+  clientRequestId: string,
+) =>
+  Effect.flatMap(status, ({ revision: bindingRevision }) =>
+    service.switchTo(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId,
+      to,
+      ...(to === "machine" && { reason: "Needs Docker" }),
+    }),
+  );
+
+it.effect("works on the machine from the next turn, and back in a sandbox with both works", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { service, start, state, store, status, old, ask, binding } = made;
+    yield* switchTo(made, "machine", "first");
+    assert.equal((yield* ask().pipe(Effect.flip)).code, "busy");
+    yield* switchTo(made, null, "taken back");
+    assert.isNull(yield* service.applySwitch(threadId));
+    assert.isNotNull((yield* status).binding);
+
+    yield* switchTo(made, "machine", "second");
+    assert.isNotNull((yield* status).binding);
+    assert.deepEqual(yield* service.applySwitch(threadId), { machine: "Workshop", asked: true });
+    const there = yield* status;
+    assert.isNull(there.binding);
+    assert.notProperty(there, "switching");
+    assert.deepInclude(there.onMachine, { name: "Workshop", reason: "Needs Docker" });
+    const digest = there.onMachine!.snapshotDigest!;
+    assert.deepEqual(state.brought, ["t3/thread"]);
+    yield* eventually(Effect.map(old, (state) => state === "stopping"));
+    assert.isNull(yield* service.applySwitch(threadId));
+
+    // Its files are all that is left of the sandbox, however long the thread works here.
+    yield* store.snapshots.removeUnused(now + 60 * 24 * 3_600_000);
+    assert.isNotNull(yield* store.snapshots.get(digest));
+
+    yield* switchTo(made, "sandbox", "back");
+    assert.isTrue(yield* service.returning(threadId));
+    state.onMachine = { head: "d".repeat(40), uncommitted: 2, ahead: 1, pack: fingerprint("pack") };
+    yield* start;
+    const back = yield* status;
+    assert.notEqual(back.binding!.target.targetId, binding.target.targetId);
+    assert.notProperty(back, "onMachine");
+    assert.notProperty(back, "switching");
+    assert.deepInclude(back.cameBack, {
+      machine: "Workshop",
+      branches: ["t3-machine/thread"],
+      uncommitted: 2,
+      restored: true,
+    });
+    assert.deepEqual(state.received, [`${threadId}: t3-machine/thread`]);
+    const news = newsText((yield* service.session(owner, { threadId }))!);
+    assert.include(news, "The commits made on Workshop are on `t3-machine/thread` here");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["unsaved", "no_answer", "denied"] as const)(
+  "stays in its sandbox, and says so, where a switch ends with %s",
+  (reason) =>
+    Effect.gen(function* () {
+      const made = yield* movable;
+      const { service, state, status, old, binding } = made;
+      yield* switchTo(made, "machine", "first");
+      if (reason === "unsaved") state.refsLeft = 1;
+      if (reason === "no_answer")
+        state.whileSaving = Effect.fail(failure("unavailable", "channel"));
+      if (reason === "denied") state.runtimeMode = "auto-accept-edits";
+      assert.isNull(yield* service.applySwitch(threadId));
+      const stayed = yield* status;
+      assert.deepEqual(stayed.binding?.target, binding.target);
+      assert.equal(stayed.switching?.problem?.reason, reason);
+      assert.equal(yield* old, "running");
+      assert.include(
+        newsText((yield* service.session(owner, { threadId }))!),
+        "This thread did not switch to the machine",
+      );
+      const again = switchTo(made, "machine", "again");
+      if (reason === "denied") return assert.equal((yield* again.pipe(Effect.flip)).code, "denied");
+      state.refsLeft = 0;
+      state.whileSaving = Effect.void;
+      yield* again;
+      assert.isNotNull(yield* service.applySwitch(threadId));
+      assert.isNull((yield* status).binding);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("takes a move back while it waits, and goes on with one after a restart", () =>

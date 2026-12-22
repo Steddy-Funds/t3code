@@ -109,7 +109,7 @@ export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
       service: () => Effect.succeed(null),
       bound: (threadId) => Effect.sync(() => sandboxed.has(threadId)),
       settled: () => Effect.void,
-      applySwitch: () => Effect.void,
+      applySwitch: () => Effect.succeed(null),
       returning: () => Effect.succeed(false),
       turnStopped: () => Effect.void,
       working: () => Effect.succeed(false),

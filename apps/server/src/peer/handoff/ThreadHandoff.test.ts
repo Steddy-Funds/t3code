@@ -2,6 +2,7 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  ComputeClientRequestId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -410,14 +411,57 @@ const makeLaptop = (
           );
     const sandboxed = new Set<ThreadId>();
     const working = new Set<ThreadId>();
+    const sandbox = {
+      maySwitch: false,
+      uncommitted: 0,
+      branch: undefined as string | undefined,
+      onwardTo: undefined as EnvironmentId | undefined,
+    };
+    const switched = new Set<ThreadId>();
     const layerHere = ThreadHandoff.layer.pipe(
       Layer.provideMerge(forwarding),
       Layer.provide(
         layerStub({
           bound: (id) => Effect.sync(() => sandboxed.has(id)),
           working: (id) => Effect.sync(() => working.has(id)),
-          maySwitch: () => Effect.succeed(false),
-          returned: () => Effect.succeed({ machine: laptop.label }),
+          maySwitch: () => Effect.sync(() => sandbox.maySwitch),
+          binding: (_, { threadId }) =>
+            Effect.sync(() => ({
+              threadId,
+              revision: 1,
+              binding: null,
+              ...(sandbox.onwardTo && {
+                switching: {
+                  clientRequestId: ComputeClientRequestId.make("switch"),
+                  to: "machine" as const,
+                  requestedAtMs: 0,
+                  onwardTo: sandbox.onwardTo,
+                },
+              }),
+            })),
+          switchTo: (_, { threadId }, onwardTo) =>
+            Effect.sync(() => {
+              sandbox.onwardTo = onwardTo;
+              return { threadId, revision: 1, binding: null };
+            }),
+          applySwitch: (id) =>
+            Effect.sync(() => {
+              sandboxed.delete(id);
+              switched.add(id);
+              return { machine: laptop.label, asked: true };
+            }),
+          returned: (id) =>
+            Effect.sync(() => ({
+              machine: laptop.label,
+              ...(switched.has(id) && {
+                switched: {
+                  name: laptop.label,
+                  sinceMs: 0,
+                  ...(sandbox.uncommitted && { uncommitted: sandbox.uncommitted }),
+                },
+              }),
+              ...(sandbox.branch && { branch: sandbox.branch }),
+            })),
         }),
       ),
       Layer.provide(handoffGit),
@@ -443,6 +487,7 @@ const makeLaptop = (
     const here = yield* Layer.build(layerHere);
     return {
       sandboxed,
+      sandbox,
       working,
       links: Context.get(linking, PeerLinks.PeerLinks),
       sink: Context.get(core, EventSink.EventSinkV2),
@@ -826,6 +871,71 @@ it.live("a thread whose subagents were stopped moves with their task and their w
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+const agentScope = {
+  environmentId: laptop.environmentId,
+  requestNamespace: "test",
+  thread: {
+    threadId,
+    providerSessionId: "session",
+    providerInstanceId: modelSelection.instanceId,
+  },
+  client: undefined,
+  capabilities: new Set(["orchestration"] as const),
+  issuedAt: 0,
+};
+
+it.live.each([0, 1])(
+  "a full-access thread goes from its sandbox to the box once its turn ends (uncommitted files: %i)",
+  (uncommitted) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const boxTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const laptopTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), boxTurns);
+        const releases = yield* Queue.unbounded<void>();
+        const a = yield* makeLaptop(laptopRepo, laptopTurns, Queue.take(releases));
+        yield* linkTo(a.links, b, "full-access");
+        yield* git(laptopRepo, ["checkout", "--quiet", "-b", "t3/fix"]);
+        yield* git(laptopRepo, ["commit", "--quiet", "--allow-empty", "-m", "sandbox fix"]);
+        yield* git(laptopRepo, ["checkout", "--quiet", "main"]);
+        const seeding = yield* seedThread(a, laptopRepo).pipe(Effect.forkScoped);
+        yield* until(a.orchestrator, threadId, (projection) =>
+          projection.runs.some((run) => run.status === "running"),
+        );
+        a.sandboxed.add(threadId);
+        Object.assign(a.sandbox, { maySwitch: true, uncommitted, branch: "t3/fix" });
+        yield* a.handoff.propose(agentScope, {
+          environmentId: box.environmentId,
+          continuationPrompt: "Run the release.",
+          now: { reason: "Needs the release key." },
+        });
+        expect(a.sandbox.onwardTo).toBe(box.environmentId);
+        expect(a.sandboxed.has(threadId)).toBe(true);
+        yield* Queue.offer(releases, undefined);
+        yield* Fiber.join(seeding);
+        yield* a.handoff.settle(threadId);
+        const { handoff } = (yield* a.orchestrator.getThreadProjection(threadId)).thread;
+        if (uncommitted > 0) {
+          expect(handoff).toMatchObject({
+            state: "failed",
+            lastError: expect.stringContaining("Its sandbox had work in no commit"),
+          });
+          expect(yield* b.orchestrator.getShellSnapshot()).toMatchObject({ threads: [] });
+          return;
+        }
+        expect(handoff?.state).toBe("departed");
+        if (handoff?.state !== "departed") return;
+        yield* idle(b.orchestrator, handoff.threadId);
+        expect(yield* git(boxRepo, ["log", "--branches", "--format=%s"])).toContain("sandbox fix");
+        const [turn] = yield* Ref.get(boxTurns);
+        expect(turn?.text).toContain("Run the release.");
+        expect(turn?.text).toContain("The commits from your sandbox are on the branch");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("a thread stays while its work is in a sandbox", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -841,21 +951,7 @@ it.live("a thread stays while its work is in a sandbox", () =>
         projection.runs.some((run) => run.status === "running"),
       );
       const move = { threadId, environmentId: box.environmentId };
-      const ask = a.handoff.propose(
-        {
-          environmentId: laptop.environmentId,
-          requestNamespace: "test",
-          thread: {
-            threadId,
-            providerSessionId: "session",
-            providerInstanceId: modelSelection.instanceId,
-          },
-          client: undefined,
-          capabilities: new Set(["orchestration"]),
-          issuedAt: 0,
-        },
-        { environmentId: box.environmentId },
-      );
+      const ask = a.handoff.propose(agentScope, { environmentId: box.environmentId });
       const returnFirst = "Return it to this machine first";
       a.sandboxed.add(threadId);
       expect((yield* ask.pipe(Effect.flip)).message).toContain(returnFirst);

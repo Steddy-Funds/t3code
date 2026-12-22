@@ -332,7 +332,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         .pipe(Effect.flip);
       assert.equal(changed.code, "request_conflict");
 
-      yield* Effect.forEach(Array.from({ length: 140 }), () => exec("true"), { concurrency: 16 });
+      yield* Effect.forEach(Array.from({ length: 160 }), () => exec("true"), { concurrency: 16 });
       yield* channel.request(message(command));
       assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/count`, "utf8")), "run\n");
     }),

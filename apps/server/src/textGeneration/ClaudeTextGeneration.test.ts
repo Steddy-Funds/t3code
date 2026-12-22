@@ -154,12 +154,14 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           argsMustContain: "--setting-sources  --disable-slash-commands",
           argsMustNotContain: "ENDPOINT",
           expectedTools: "Read,Grep,Glob,Bash",
+          stdinMustContain: "See @\u2060notes.md",
           settingsLog,
           claudeConfig: { homePath: home, launchArgs: `--settings '${launchSettings}'` },
         },
         (textGeneration) =>
           textGeneration.generateReviewGuide({
             ...reviewGuideInput,
+            description: "See @notes.md",
             cwd: process.cwd(),
             projectCwd: process.cwd(),
           }),

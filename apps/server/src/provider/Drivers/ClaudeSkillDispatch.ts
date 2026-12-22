@@ -7,6 +7,10 @@ import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
  * https://github.com/anthropics/claude-code/issues/87113
  */
 
+/** Claude opens a file named as `@path` before the agent reads the text; the word joiner stops it. */
+export const escapeClaudeFileReferences = (text: string) =>
+  text.replace(/(?<=^|\s)@/gu, "@\u2060");
+
 export function hasClaudeSkillMention(text: string): boolean {
   return !text.matchAll(SKILL_MENTION_PATTERN).next().done;
 }

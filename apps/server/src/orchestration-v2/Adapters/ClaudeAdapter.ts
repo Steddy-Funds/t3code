@@ -227,6 +227,7 @@ import {
   readClaudeInChromeDefaultEnabled,
 } from "../../provider/Drivers/ClaudeChrome.ts";
 import {
+  escapeClaudeFileReferences,
   hasClaudeSkillMention,
   planClaudeSkillDispatch,
   type ClaudeSkillTarget,
@@ -3644,7 +3645,7 @@ const withoutClaudeFileReferences = (message: SDKUserMessage): SDKUserMessage =>
   const last = typeof content === "string" ? undefined : content.at(-1);
   const prompt = typeof content === "string" ? content : last?.type === "text" ? last.text : "";
   if (!/^\/[^\s/]+(?:\s|$)/u.test(prompt)) return { ...message, client_composed: true };
-  const text = prompt.replace(/(?<=\s)@/gu, "@\u2060");
+  const text = escapeClaudeFileReferences(prompt);
   return {
     ...message,
     message: {

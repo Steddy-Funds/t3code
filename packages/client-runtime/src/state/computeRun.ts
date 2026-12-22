@@ -16,6 +16,7 @@ import { type M, msg, part, plural } from "gt-i18n";
 
 import {
   computeFailureCopy,
+  computeLeftOutLabel,
   computeProviderName,
   computeShortName,
   computeWithheldLabel,
@@ -286,25 +287,28 @@ function filesRow(
   formatTime: (atMs: number) => string,
   resolve: M,
 ) {
-  const { withheld, withheldCount } = files;
+  const { withheld, withheldCount, leftOut } = files;
   return {
     lines: [filesLabel(files, formatTime, resolve)],
-    ...(withheldCount === 0
-      ? {}
-      : {
-          warning: computeWithheldLabel(
-            withheldCount,
-            withheld.slice(0, NAMED_WITHHELD).map(({ path }) => path),
-            resolve,
-          ),
-        }),
+    warnings: [
+      ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
+      ...(withheldCount === 0
+        ? []
+        : [
+            computeWithheldLabel(
+              withheldCount,
+              withheld.slice(0, NAMED_WITHHELD).map(({ path }) => path),
+              resolve,
+            ),
+          ]),
+    ],
   };
 }
 
 export interface ComputeRunRow {
   readonly label: string;
   readonly lines: readonly string[];
-  readonly warning?: string;
+  readonly warnings?: readonly string[];
   /** What can be opened from this row, while it is kept. */
   readonly file?: "instructions" | "log";
   readonly started?: readonly StartedThread[];

@@ -15588,7 +15588,6 @@
   "bc96be4ed92771e4": "Die Dateien werden gespeichert, sobald keine Runde mehr läuft.",
   "56069298ddf2c497": "Die neue Sandbox wird erstellt.",
   "53ad9a085c8e76d1": "Die Dateien werden kopiert.",
-  "e90200d38df2e8ae": "Einige Dateien brauchen zuerst deine Zustimmung. Erstelle einen Snapshot, um sie zu sehen.",
   "2dd31b0924611fc5": "Die anderen Branches und Stashes passen nicht alle in einen Snapshot.",
   "d94913d1e4836ce3": "Die Dateien konnten nicht kopiert werden.",
   "5786ad7efb5cfbb9": "Eine Sandbox hat nicht geantwortet.",
@@ -15600,24 +15599,6 @@
   "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
   "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
   "31510330c09c50fd": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher gespeichert, das kann bei einem großen Projekt 10 Minuten dauern. Lässt sich etwas nicht speichern, wird die Sandbox nicht gestoppt und du entscheidest.",
-  "c1f1149823360813": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Nicht gestoppt: Die Arbeit von ",
-          ["count"],
-          " Thread konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
-        ],
-        "other": [
-          "Nicht gestoppt: Die Arbeit von ",
-          ["count"],
-          " Threads konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
-        ]
-      }
-    ]
-  ],
   "940d60ca8f6eb023": "alles, was er dort gemacht hat",
   "ab2a77238dcb6be9": ["alles seit ", ["time"]],
   "2a783beac5eec439": "Ohne Speichern stoppen",
@@ -15712,5 +15693,51 @@
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
-  "eef178581e5989d8": "Erneut ausführen kannst du ihn im Web oder auf dem Desktop."
+  "eef178581e5989d8": "Erneut ausführen kannst du ihn im Web oder auf dem Desktop.",
+  "48c8ad7a92b2ad76": "Trotzdem umziehen",
+  "185a4b1a24eabbac": "Diese Dateien in den Snapshot aufnehmen?",
+  "cd2411a45dc80342": "Aufnehmen und Snapshot erstellen",
+  "f725a831ce861155": "Auch sichern…",
+  "be85f674c63b8fd6": ["Verloren: ", ["files"]],
+  "aeb62cf21902c7d7": ["Ihre Dateien sind bis ", ["time"], " gesichert."],
+  "8302ebb1e6910d34": [["path"], " (Hardlink)"],
+  "5b19c7fd4d763759": [["path"], " (enthält eventuell Zugangsdaten)"],
+  "7188d9b0cf44d096": [["path"], " (Link aus dem Projekt heraus)"],
+  "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
+  "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
+  "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
+  "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",
+  "58f04cd10c2f65f4": "Nicht gesichert",
+  "fa7a39a18dfb8a18": "Bisher ist nichts gesichert.",
+  "8c84183b3927b26d": ["Zuletzt gesichert: ", ["time"], ". Seitdem nichts mehr."],
+  "5409c95781701899": "Git hat ungelöste Konflikte.",
+  "f59da688682937ad": "Das Projekt hat ein Submodul.",
+  "6ccebdb1e3937eaf": "Mehr als 2 GB haben sich geändert.",
+  "3a553710af340ba5": "Das Sichern schlägt immer wieder fehl.",
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nicht gestoppt: Ein Teil der Arbeit von ",
+          ["count"],
+          " Thread konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
+        ],
+        "other": [
+          "Nicht gestoppt: Ein Teil der Arbeit von ",
+          ["count"],
+          " Threads konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
+        ]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], " und alles seit ", ["time"]],
+  "db0e30eb994b7a20": [
+    "Die Dateien sind mitgekommen, außer ",
+    ["files"],
+    ". Befehle und Terminals in der alten Sandbox wurden beendet."
+  ],
+  "d442b19b5b1051d0": ["Zurück bliebe: ", ["files"], "."],
+  "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen."
 }

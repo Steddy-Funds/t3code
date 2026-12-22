@@ -2,14 +2,17 @@ import {
   type ComputeBinding,
   type ComputeBindingStatus,
   type ComputeBudgetPolicy,
+  type ComputeCaptureExceptions,
   type ComputeEligibleTarget,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
   type ComputeInventory,
+  type ComputeLeftOut,
   type ComputeProvider,
   type ComputeResources,
   type ComputeReuseCost,
+  type ComputeSaveProblem,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
@@ -20,6 +23,7 @@ import {
   type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -382,7 +386,7 @@ export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
 type SandboxStatus = Pick<
   ComputeBindingStatus,
-  "connection" | "continues" | "cannotContinue" | "savedAtMs" | "changedSinceSave"
+  "connection" | "continues" | "cannotContinue" | "savedAtMs" | "changedSinceSave" | "leftOut"
 >;
 
 /** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
@@ -432,7 +436,7 @@ export function computeConnectionNote(
   formatTime: (atMs: number) => string,
   resolve: M,
 ): { readonly title: string; readonly detail: string } | null {
-  const { connection, savedAtMs } = status;
+  const { connection, savedAtMs, leftOut } = status;
   if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
   const time = savedAtMs === undefined ? null : formatTime(savedAtMs);
   switch (connection) {
@@ -442,14 +446,24 @@ export function computeConnectionNote(
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
     case "stopped":
-      return { title: resolve(msg("Sandbox ended")), detail: endedDetail(status, time, resolve) };
+      return {
+        title: resolve(msg("Sandbox ended")),
+        detail: [
+          endedDetail(status, time, resolve),
+          ...(leftOut
+            ? [resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)]
+            : []),
+        ].join(" "),
+      };
     case "unreachable":
       return {
         title: resolve(msg("This sandbox doesn’t answer")),
-        detail:
+        detail: [
           time === null
             ? resolve(msg("It may still be running. It has no snapshot of its files."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
+          ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
+        ].join(" "),
       };
     default:
       return null;
@@ -457,7 +471,7 @@ export function computeConnectionNote(
 }
 
 function endedDetail(
-  { continues, cannotContinue, changedSinceSave }: SandboxStatus,
+  { continues, cannotContinue, changedSinceSave, leftOut }: SandboxStatus,
   time: string | null,
   resolve: M,
 ): string {
@@ -485,8 +499,11 @@ function endedDetail(
     return continues
       ? resolve(msg("Your next message starts a new one. None of its files were saved."))
       : resolve(msg("It has no snapshot, so the changes made there are lost."));
-  return continues
-    ? resolve(msg`Your next message starts a new one with the files of ${{ time }}.`)
+  if (continues)
+    return resolve(msg`Your next message starts a new one with the files of ${{ time }}.`);
+  // `changedSinceSave` says no more than that then.
+  return leftOut
+    ? resolve(msg`Its files are saved up to ${{ time }}.`)
     : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
 }
 
@@ -578,6 +595,102 @@ export function computeWithheldLabel(count: number, paths: readonly string[], re
       },
     )}`,
   );
+}
+
+type LeftOutFile = Pick<ComputeLeftOut["files"][number], "root" | "path"> &
+  Partial<ComputeLeftOut["files"][number]>;
+
+interface LeftOut {
+  readonly count: number;
+  readonly files: readonly LeftOutFile[];
+}
+
+const NAMED_LEFT_OUT = 5;
+/** Where a person approves them. */
+export const NAMED_TO_APPROVE = 20;
+
+/** A file that a save left out, and why where that is known. */
+export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, resolve: M): string {
+  switch (reason) {
+    case "size":
+      return sizeBytes === undefined ? path : `${path} (${formatBytes(sizeBytes)})`;
+    case "hard_link":
+      return resolve(msg`${{ path }} (hard link)`);
+    case "name":
+      return resolve(msg`${{ path }} (may hold credentials)`);
+    case "link":
+      return resolve(msg`${{ path }} (link out of the project)`);
+    case "repository":
+      return resolve(msg`${{ path }} (Git repository)`);
+    default:
+      return path;
+  }
+}
+
+export function computeLeftOutNames(
+  { count, files }: LeftOut,
+  resolve: M,
+  limit = NAMED_LEFT_OUT,
+): string {
+  const named = files
+    .slice(0, limit)
+    .map((file) => computeLeftOutFile(file, resolve))
+    .join(", ");
+  const rest = count - Math.min(files.length, limit);
+  return rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
+}
+
+export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
+  resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+
+/** Whether a person can have any of these saved too. */
+export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
+  files.some(({ reason }) => reason !== "link" && reason !== "repository");
+
+/** The files a snapshot asks for, with the reasons that the last save gave. */
+export const computeApprovalFiles = (
+  { paths }: ComputeCaptureExceptions,
+  leftOut: ComputeLeftOut | undefined,
+): LeftOut => ({
+  count: paths.length,
+  files: paths.map(
+    (asked) =>
+      leftOut?.files.find(({ root, path }) => root === asked.root && path === asked.path) ?? asked,
+  ),
+});
+
+export const COMPUTE_APPROVAL_NOTE = msg(
+  "A large file is also saved when it changes later. Any other file is saved only as it is now.",
+);
+
+/** For a thread whose every save fails, where a line is short. */
+export const COMPUTE_NOT_SAVED = msg("Not saved");
+
+/** In place of when the files were saved, while every save fails. */
+export function computeSaveProblemLabel(
+  { reason }: ComputeSaveProblem,
+  savedAtMs: number | undefined,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const since =
+    savedAtMs === undefined
+      ? resolve(msg("Nothing is saved yet."))
+      : resolve(msg`Nothing has been saved since ${{ time: formatTime(savedAtMs) }}.`);
+  return `${since} ${saveProblem(reason, resolve)}`;
+}
+
+function saveProblem(reason: ComputeSaveProblem["reason"], resolve: M): string {
+  switch (reason) {
+    case "merge":
+      return resolve(msg("Git has unresolved conflicts."));
+    case "submodule":
+      return resolve(msg("The project has a submodule."));
+    case "size":
+      return resolve(msg("More than 2 GB has changed."));
+    case "other":
+      return resolve(msg("Saving keeps failing."));
+  }
 }
 
 export type ComputeAction = "capture" | "move" | "replace" | "unbind";
@@ -822,6 +935,7 @@ export function computeFailureCopy(
     case "unavailable":
       return resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
+      if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
       return reason === "native_tools" || reason === "startup_reads"
         ? resolve(msg("This agent can’t run in a sandbox. Switch the thread to Codex or Claude."))
         : resolve(msg("That doesn’t work in a sandbox."));

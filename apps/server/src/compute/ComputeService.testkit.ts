@@ -82,6 +82,7 @@ const untouched: ComputeService["Service"] = {
   commits: unexpected,
   bringCommits: unexpected,
   bringChildWork: unexpected,
+  readToPublish: unexpected,
   snapshot: unexpected,
   offload: unexpected,
   replace: unexpected,

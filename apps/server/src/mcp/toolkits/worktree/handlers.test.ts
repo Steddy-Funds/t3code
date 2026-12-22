@@ -80,6 +80,11 @@ const handoffFrom = <A, E>(
       never,
       HandoffServices
     >;
+    readonly handoffFromBranch: (
+      baseRef: string,
+    ) => Effect.Effect<WorktreeMcpHandoffResult, never, HandoffServices>;
+    readonly project: string;
+    readonly git: (cwd: string, ...args: ReadonlyArray<string>) => Effect.Effect<string>;
     readonly writeLayout: Effect.Effect<void>;
     readonly approveLayout: Effect.Effect<void, never, HandoffServices>;
     readonly layoutRan: Effect.Effect<boolean>;
@@ -285,9 +290,9 @@ const handoffFrom = <A, E>(
     const toolkit = yield* WorktreeToolkit.pipe(
       Effect.provide(McpToolAccess.HandlersLayer.layer(WorktreeHandlers.layer)),
     );
-    return yield* test({
-      handoff: toolkit
-        .handle("t3_worktree_handoff", { branch: "handed-off", startFromOrigin: false })
+    const handoff = (base: { readonly baseRef?: string }) =>
+      toolkit
+        .handle("t3_worktree_handoff", { branch: "handed-off", startFromOrigin: false, ...base })
         .pipe(
           Stream.unwrap,
           Stream.runCollect,
@@ -295,6 +300,15 @@ const handoffFrom = <A, E>(
             (results) =>
               results.at(-1)?.result as WorktreeMcpHandoffResult & { readonly message?: string },
           ),
+          Effect.orDie,
+        );
+    return yield* test({
+      handoff: handoff({}),
+      handoffFromBranch: (baseRef) => handoff({ baseRef }),
+      project,
+      git: (cwd, ...args) =>
+        run(cwd, ...args).pipe(
+          Effect.map(({ stdout }) => stdout.trim()),
           Effect.orDie,
         ),
       writeLayout: fileSystem
@@ -431,4 +445,29 @@ it.live(
       undefined,
       { plainFolderRepositories: 9 },
     ),
+);
+
+it.live("a thread back from a sandbox goes on from its commits and leaves the project's folder", () =>
+  handoffFrom(fullAccess, ({ handoffFromBranch, project, git }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const tree = yield* git(project, "rev-parse", "HEAD^{tree}");
+      const commit = yield* git(project, "commit-tree", tree, "-p", "HEAD", "-m", "in the sandbox");
+      yield* git(project, "branch", "t3/thread", commit);
+      yield* fileSystem.writeFileString(`${project}/README.md`, "the user's change\n");
+      yield* fileSystem.writeFileString(`${project}/mine.md`, "the user's file\n");
+      const state = git(project, "status", "--porcelain=v2", "--branch");
+      const before = yield* state;
+
+      const { worktreePath } = yield* handoffFromBranch("t3/thread");
+
+      assert.equal(yield* git(worktreePath, "rev-parse", "HEAD"), commit);
+      assert.equal(yield* git(worktreePath, "status", "--porcelain"), "");
+      assert.equal(yield* state, before);
+      assert.equal(
+        yield* fileSystem.readFileString(`${project}/README.md`),
+        "the user's change\n",
+      );
+    }).pipe(Effect.orDie),
+  ),
 );

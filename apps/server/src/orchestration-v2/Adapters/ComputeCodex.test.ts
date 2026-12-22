@@ -35,6 +35,7 @@ import * as McpToolAccessTestkit from "../../mcp/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { ThreadHandoff } from "../../peer/handoff/ThreadHandoff.ts";
 import { buildCodexInitializeParams } from "../../provider/CodexProvider.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapter.ts";
 import * as ComputeCodex from "./ComputeCodex.ts";
@@ -233,6 +234,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(Layer.mock(ThreadHandoff)({})),
       Layer.provide(
         McpToolAccessTestkit.liveThreads({
           dispatch: (command) =>

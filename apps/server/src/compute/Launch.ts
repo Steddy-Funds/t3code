@@ -103,7 +103,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.some(({ access }) => !access)
-      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user, and comes back with return_to_sandbox. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
+      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user, and comes back with return_to_sandbox. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
       : machines?.length
         ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
         : "",
@@ -239,7 +239,7 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
       ? `The commits made on ${machine} are on ${branches.map((name) => `\`${name}\``).join(" and ")} here. Merge what this work needs.`
       : "",
     uncommitted
-      ? `${files(uncommitted)} in the project's folder on ${machine} stayed there, because they are in no commit. They can be the user's own.`
+      ? `${files(uncommitted)} in the folder this thread used on ${machine} stayed there, because they are in no commit. They can be the user's own.`
       : "",
     commitsLeft
       ? `Commits made on ${machine} may be missing here. They are still there. Tell the user if this work needs them.`
@@ -263,7 +263,13 @@ const switchProblemText = ({ switchProblem }: ComputeSessionContext) =>
     ? `This thread did not switch to the machine, ${switchProblems[switchProblem.reason]} It still works in the sandbox, and nothing was lost.`
     : "";
 
-function switchedText({ uncommitted, withheldCount, commitsLeft, reason }: ComputeOnMachine) {
+function switchedText(
+  { uncommitted, withheldCount, commitsLeft, reason }: ComputeOnMachine,
+  branch: string | undefined,
+  ownWorktree: boolean,
+) {
+  // Without `startFromOrigin: false`, a setting can start the worktree from an older pushed state.
+  const base = branch ? `, baseRef \`${branch}\` and startFromOrigin false` : "";
   return [
     commitsLeft
       ? "Not all of its commits could be brought to this repository. They are saved with the sandbox's files."
@@ -274,7 +280,9 @@ function switchedText({ uncommitted, withheldCount, commitsLeft, reason }: Compu
     withheldCount
       ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out of that save for a name that suggests credentials.`
       : "",
-    "The project's folder can hold the user's own changes: leave those alone, and commit only your own, by name.",
+    ownWorktree
+      ? `This is this thread's own worktree.${branch ? ` Merge \`${branch}\` if the work needs those commits.` : ""}`
+      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is. Only if the user wants the changes in this folder, make them here, and commit only your own, by name.`,
     reason ? "When what needed this machine is done and work is left, call return_to_sandbox." : "",
   ];
 }
@@ -287,11 +295,12 @@ export const returnedText = (
     switched,
   }: { readonly machine: string; readonly branch?: string; readonly switched?: ComputeOnMachine },
   cwd: string | null,
+  ownWorktree: boolean,
 ) =>
   [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
     `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
-    ...(switched ? switchedText(switched) : []),
+    ...(switched ? switchedText(switched, branch, ownWorktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ]
     .filter(Boolean)

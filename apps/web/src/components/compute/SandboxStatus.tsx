@@ -350,7 +350,7 @@ export function useSandboxSwitch(
 }
 
 /** Takes a switch back, tries one that failed again, or ends the work on the machine. */
-export function SandboxSwitchActions({
+function SandboxSwitchActions({
   threadRef,
   status,
 }: Pick<BoundProps, "threadRef" | "status">) {

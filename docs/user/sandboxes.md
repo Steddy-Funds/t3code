@@ -85,8 +85,8 @@ You can do the same: open **Sandbox…** and choose **Switch to** your machine, 
 
 - **It takes effect with the next message**, never in the middle of a turn. When the agent asked for it, T3 Code goes on by itself. Until then you can cancel.
 - **The sandbox is saved first.** Its commits come to a branch in your project. Files in no commit stay in the save, except files Git ignores and files that hold credentials, which are lost when the sandbox stops. If something can't be saved, the thread stays in its sandbox and says why.
-- **On the machine, the agent works in the project's folder** as in any other thread there, beside your own uncommitted changes. The header and the line above the message box name the machine for as long as it works there, and the conversation shows each switch.
-- **Back to a sandbox** ends it with one click. The new sandbox starts with the files of the last one and the commits made on the machine. Changes the agent didn't commit there stay in the project's folder.
+- **On the machine, the agent works in the thread's own worktree,** if it has one. Otherwise it starts in the project's folder, and moves to a new worktree before it changes files, so your own uncommitted changes stay as they are. The header and the line above the message box name the machine for as long as it works there, and the conversation shows each switch.
+- **Back to a sandbox** ends it with one click. The new sandbox starts with the files of the last one and the commits made on the machine. Changes the agent didn't commit there stay in the folder it used.
 
 Subagents and other threads that this one started stay where they are. Threads that others started for it, and threads without full access, can't switch by themselves, but you can switch them.
 

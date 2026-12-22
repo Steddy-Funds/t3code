@@ -1523,7 +1523,7 @@ export const buildMessages = (sample: Sample) => {
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const { returned } = testCase.setup;
-  const returnedNote = returned ? `${returnedText(returned, base.environment.cwd)}\n\n` : "";
+  const returnedNote = returned ? `${returnedText(returned, base.environment.cwd, false)}\n\n` : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +

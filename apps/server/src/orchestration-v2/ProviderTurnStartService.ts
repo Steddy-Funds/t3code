@@ -2285,7 +2285,11 @@ export const layer: Layer.Layer<
         );
         const attempt = last && told(last);
         if (!attempt || !(yield* computeStore.runs.get(attempt.id))) return "";
-        return returnedText(yield* compute.returned(threadId), resolvedRuntimePolicy.cwd);
+        return returnedText(
+          yield* compute.returned(threadId),
+          resolvedRuntimePolicy.cwd,
+          projection.thread.worktreePath !== null,
+        );
       });
       const turnContext = [
         yield* leftSandboxNote,

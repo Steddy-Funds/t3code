@@ -283,7 +283,7 @@ export const computeTools = [
   ),
   tool(
     "switch_to_machine",
-    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there in the project's folder, as the user, with your normal tools and the user's logins. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files, or when the user asks for that machine. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call return_to_sandbox. Commands in the sandbox end. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
+    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there as the user, with your normal tools and the user's logins, in this thread's own worktree or, if it has none, in the project's folder. That folder can hold the user's own changes, so before you change files there, call t3_worktree_handoff: it gives this thread a worktree from the branch your commits came to. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files, or when the user asks for that machine. If the task needs the machine throughout, as when the user's rules have you build and test with a tool only it has, switch before you start any of it. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call return_to_sandbox. Commands in the sandbox end. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
     Schema.Struct({
       machine: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
       clientRequestId: ComputeSwitchInput.fields.clientRequestId,
@@ -311,7 +311,7 @@ export const computeTools = [
   ),
   tool(
     "return_to_sandbox",
-    "Take this thread back from the user's machine to a sandbox, once what needed the machine is done. The new sandbox has the files your last one had, uncommitted ones included, and the commits you made on the machine as a branch to merge. So commit what you did here first: uncommitted changes in the project's folder stay in it. Call it last and end your turn. `continuationPrompt` is your next message there. If no work is left, finish your reply instead.",
+    "Take this thread back from the user's machine to a sandbox, once what needed the machine is done. The new sandbox has the files your last one had, uncommitted ones included, and the commits you made on the machine as a branch to merge. So commit what you did here first: uncommitted changes stay in the folder you work in now. Call it last and end your turn. `continuationPrompt` is your next message there. If no work is left, finish your reply instead.",
     Schema.Struct({
       clientRequestId: ComputeSwitchInput.fields.clientRequestId,
       continuationPrompt: TrimmedNonEmptyString,

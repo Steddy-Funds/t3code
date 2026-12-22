@@ -32,6 +32,7 @@ import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
 import * as NodePath from "node:path";
 
+import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import { makeBoundary, permitted } from "../mcp/ComputeTools.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -646,7 +647,23 @@ it.effect(
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
       assert.deepEqual(listed("return_to_sandbox"), ["switched"]);
-      assert.isTrue(permitted("switched", "tools/list", "t3_thread_launch"));
+      const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
+      const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
+      assert.sameMembers(
+        all.filter((name) => permitted("switched", "tools/list", name)),
+        [...ordinary, "return_to_sandbox", "list_compute_runs", "read_compute_run"],
+      );
+      for (const name of [
+        "t3_worktree_handoff",
+        "t3_thread_launch",
+        "pull_request_create",
+        "pull_request_merge",
+        "watch_pull_request",
+        "link_pull_request",
+      ]) {
+        assert.include(ordinary, name);
+        assert.isTrue(permitted("switched", "tools/call", name));
+      }
       assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
       assert.isFalse(names.has("compute_grant"));
     }),

@@ -200,7 +200,12 @@ const addProject = Effect.fn(function* (id: string, workspaceRoot: string) {
   });
 });
 
-const addThread = Effect.fn(function* (project: string, id = threadId, projectId = "project") {
+const addThread = Effect.fn(function* (
+  project: string,
+  id = threadId,
+  projectId = "project",
+  worktreePath: string | null = null,
+) {
   yield* addProject(projectId, project);
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -221,7 +226,7 @@ const addThread = Effect.fn(function* (project: string, id = threadId, projectId
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: null,
+      worktreePath,
       activeProviderThreadId: null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
       forkedFrom: null,
@@ -630,6 +635,30 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
       const digest = yield* Effect.promise(() => blobs.put(manifestBytes(content)));
       const restored = yield* workspaces.restore(later.access, { ...moved, digest });
       assert.strictEqual(restored.startCommit, start);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("takes a thread's commits from its own worktree, and counts what stays there", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const project = NodePath.join(dir, "project");
+      const worktree = NodePath.join(dir, "worktree");
+      repository(project);
+      const start = git(project, "rev-parse", "HEAD").trim();
+      git(project, "worktree", "add", "-qb", "topic", worktree);
+      yield* addThread(project, threadId, "project", worktree);
+      write(worktree, "done.md", "done\n");
+      const head = commitAll(worktree, "on the machine");
+      write(worktree, "loose.md", "in no commit\n");
+      write(project, "one.md", "the user's\n");
+      write(project, "two.md", "the user's\n");
+      const workspaces = yield* ComputeWorkspaces;
+      const found = yield* workspaces.machineCommits(threadId, { start, tip: null, from: "HEAD" });
+      assert.deepInclude(found, { head, ahead: 1, uncommitted: 1 });
+      assert.isNotNull(found.pack);
+      assert.isTrue(exists(worktree, "loose.md"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

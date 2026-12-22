@@ -527,7 +527,7 @@ export type ComputeWork = typeof ComputeWork.Type;
 
 const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
-  /** T3 moved it while the old sandbox still ran, so nothing it had saved or changed is missing. */
+  /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
   planned: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it has were saved. Absent where nothing was. */
   savedAtMs: Schema.optionalKey(NonNegativeInt),

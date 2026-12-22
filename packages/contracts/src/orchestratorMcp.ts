@@ -59,7 +59,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 export const OrchestratorMcpPlace = Schema.optional(
   ComputeStartPlace.annotate({
     description:
-      "Where it runs: its own 'sandbox', or this 'machine'. Omit for the user's default. Only name one the user or the work needs.",
+      "Where it runs: its own 'sandbox', or this 'machine'. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them. Otherwise omit it for the user's default, unless the user names one.",
   }),
 );
 /** Older linked environments omit it. */

@@ -109,6 +109,9 @@ export const readInstructions = Effect.fn("ComputeWorkspaces.readInstructions")(
   return sections.join("\n\n");
 });
 
+export const userInstructionsText = (files: string) =>
+  `The user's own instructions for every project. A script, file or folder they name is on the machine that runs T3. It does not exist in this sandbox, so don't try it here.\n\n${files}`;
+
 /**
  * The user's own instructions for every project, which an agent on this machine reads from its home
  * folder and a sandbox session does not. They only go into its prompt, never into the sandbox.
@@ -145,7 +148,5 @@ export const readUserInstructions = Effect.fn("ComputeWorkspaces.readUserInstruc
   // Codex imports nothing.
   else if (!(yield* add(NodePath.join(home, "AGENTS.override.md"), () => null)))
     yield* add(NodePath.join(home, "AGENTS.md"), () => null);
-  return sections.length
-    ? `The user's own instructions for every project. Paths in them are on the machine that runs T3, not in this sandbox.\n\n${sections.join("\n\n")}`
-    : "";
+  return sections.length ? userInstructionsText(sections.join("\n\n")) : "";
 });

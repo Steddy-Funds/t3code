@@ -1423,7 +1423,7 @@ it.effect.each([
 });
 
 /** A turn's start reads the project itself, not the service that these fixtures stand in for. */
-const storeProject = Effect.fn(function* (workspaceRoot: string = process.cwd()) {
+const storeProject = Effect.fn(function* (workspaceRoot: string) {
   const at = "2026-06-20T00:00:00.000Z";
   yield* (yield* ProjectStore.ProjectStoreV2).apply({
     aggregateKind: "project",
@@ -1510,7 +1510,7 @@ const makeSwitchedFixture = (
     });
   });
   const launch = Effect.gen(function* () {
-    yield* storeProject(options.workspaceRoot);
+    yield* storeProject(options.workspaceRoot ?? process.cwd());
     const launches = yield* ThreadLaunch.ThreadLaunchService;
     yield* launches.launch({
       ...launchInput({ command: "command:launch:switched", thread: threadId }),
@@ -1588,7 +1588,7 @@ it.live.each([
         childrenAtWork: () => Effect.succeed([]),
         stranded: () => Effect.succeed(null),
         machines: () =>
-          Effect.succeed([{ environmentId: EnvironmentId.make("main"), name: "Laptop" }]),
+          Effect.succeed([{ environmentId: EnvironmentId.make("main"), name: "Laptop", access: null }]),
         switchTo: (_, { clientRequestId, to }) =>
           write(to ? { switching: { clientRequestId, to, requestedAtMs: 1, byAgent: true } } : {}),
       });
@@ -1656,7 +1656,7 @@ it.live.each([
       yield* Effect.gen(function* () {
         const threads = yield* ThreadManagement.ThreadManagementService;
         const launches = yield* ThreadLaunch.ThreadLaunchService;
-        yield* storeProject();
+        yield* storeProject(process.cwd());
         yield* launches.launch({
           ...launchInput({ command: "command:launch:switched", thread: threadId }),
           place: "machine",
@@ -1695,7 +1695,7 @@ it.live.each([
                 providerInstanceId: modelSelection.instanceId,
               },
               client: undefined,
-              capabilities: new Set(["orchestration"]),
+              capabilities: new Set(["orchestration"] as const),
               issuedAt: 1,
               compute: to === "machine" ? "bound_root" : "switched",
             }),

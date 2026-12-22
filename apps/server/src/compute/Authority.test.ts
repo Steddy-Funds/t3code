@@ -19,6 +19,7 @@ import {
   type ComputeGrant,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
+  type ComputeSwitch,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -40,12 +41,13 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
+import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
-import { computeTools } from "./Tools.ts";
+import { computeTools, type SandboxMove } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(
@@ -714,6 +716,77 @@ it.effect(
       assert.isFalse(names.has("compute_grant"));
     }),
 );
+
+it.effect("moves a thread into its first sandbox with one call, and nothing once it can't go", () => {
+  let switching: ComputeSwitch | undefined;
+  let queued: ReadonlyArray<string> = [];
+  const commit = "c".repeat(40);
+  const status = () => ({
+    threadId: root,
+    revision: 0,
+    binding: null,
+    ...(switching && { switching }),
+  });
+  const move = (continuationPrompt: string, check: SandboxMove) =>
+    Effect.gen(function* () {
+      const tool = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
+      return yield* tool.invoke(
+        yield* ComputeService,
+        { kind: "thread", threadId: root },
+        { continuationPrompt },
+        {
+          next: (_, text) =>
+            Effect.sync(() => {
+              queued = [...queued, text];
+              return true;
+            }),
+          move: () => Effect.die("no linked machine"),
+          ask: () => Effect.die("no machine to ask for"),
+          checkMove: () => Effect.succeed(check),
+          projectProblem: Effect.succeed(null),
+          withdraw: Effect.sync(() => {
+            switching = undefined;
+            queued = [];
+          }),
+        },
+      );
+    });
+  const fits = {
+    starts: { commit, follows: "origin/main", behind: 3, ahead: 0 },
+    ownWorktree: false,
+    comes: 0,
+    stays: ["notes.md"],
+    commitsLeft: 0,
+  };
+  return Effect.gen(function* () {
+    const refused = yield* move("first", { problem: "The project has submodules." });
+    assert.deepInclude(refused, { switched: false });
+    assert.isUndefined(switching);
+    assert.deepEqual(queued, []);
+
+    const going = yield* move("first", fits);
+    assert.deepInclude(going, {
+      continues: true,
+      staysHere: { uncommitted: 1, files: ["notes.md"] },
+    });
+    assert.match(JSON.stringify(going), /3 behind origin\/main.*baseRef `origin\/main`/);
+    assert.match(JSON.stringify(yield* move("second", fits)), /replaces your earlier one/);
+    assert.deepEqual(queued, ["second"]);
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        binding: () => Effect.sync(status),
+        childrenAtWork: () => Effect.succeed([]),
+        maySwitch: () => Effect.succeed(true),
+        switchTo: (_, { clientRequestId, to }) =>
+          Effect.sync(() => {
+            switching = { clientRequestId, to, requestedAtMs: 0 };
+            return status();
+          }),
+      }),
+    ),
+  );
+});
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

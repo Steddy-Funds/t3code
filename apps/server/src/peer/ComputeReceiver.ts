@@ -23,6 +23,7 @@ import type { ComputeStoreError } from "../compute/ComputeStore.ts";
 import {
   failure,
   fingerprint,
+  mayRunInSandbox,
   operationId,
   publicResult,
   refused,
@@ -78,7 +79,7 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     command.kind === "stop" ||
     command.kind === "extend"
   ) {
-    if (runtimeMode !== "full-access" || interactionMode !== "default")
+    if (!mayRunInSandbox({ runtimeMode, interactionMode }))
       return yield* failure("denied", "permission");
     if (
       command.kind === "create" &&
@@ -92,7 +93,7 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
 const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequest) => {
   const { command, context } = request;
   if (context.bindingRevision === 0 || !context.roots.every(validGrantRoot)) return false;
-  if (message.runtimeMode === "full-access" && message.interactionMode === "default") return true;
+  if (mayRunInSandbox(message)) return true;
   const edits =
     message.interactionMode === "default" && message.runtimeMode !== "approval-required";
   switch (command.kind) {

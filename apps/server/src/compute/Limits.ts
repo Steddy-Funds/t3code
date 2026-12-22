@@ -31,10 +31,19 @@ export const retryAfter = 5 * MINUTE;
 /** One that ends sooner takes no new thread, which would soon have to go on in another. */
 export const LASTS = HOUR;
 
-/** What T3 makes for a thread, so that others can join it. */
-export const SHARED_SIZE = { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 10 * GIB };
-/** What it makes where no other thread joins, or where the limits don't allow the larger one. */
-export const OWN_SIZE = { ...SHARED_SIZE, cpuMillicores: 2000, memoryBytes: 4 * GIB };
+const DISK = 10 * GIB;
+/** What T3 makes where no other thread joins. */
+export const OWN_SIZE = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: DISK };
+/**
+ * What it makes for a thread so that others can join: the first that the provider has, that leaves
+ * room for one more of `OWN_SIZE`, and that costs at most `MOST_OF_CAP` of what may still be spent.
+ */
+export const SHARED_SIZES = [
+  { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: DISK },
+  { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: DISK },
+  OWN_SIZE,
+] as const;
+export const MOST_OF_CAP = 1 / 2;
 /** The least a thread can work with, and what one that works counts for. */
 export const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
 /** What a thread that waits for its next message keeps of that. */

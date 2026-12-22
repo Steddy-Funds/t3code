@@ -1,7 +1,14 @@
-import type { ComputeBindingStatus, ComputeFailure, ComputeResources } from "@t3tools/contracts";
+import type {
+  ComputeBindingStatus,
+  ComputeFailure,
+  ComputeResources,
+  OrchestrationV2LinkOrigin,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
+import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
@@ -18,7 +25,7 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept"
 >;
 
 /** Only the user can change what is in the way. */
@@ -41,9 +48,7 @@ function overQuota({ quota }: Pick<ComputeFailure, "quota">) {
     ? forAgent(
         `${what} One of at most ${size(free)} still fits. If the work needs more, tell the user.`,
       )
-    : forUser(
-        `${what} The user can stop a sandbox or raise the quota in Settings, Connections, Sandboxes.`,
-      );
+    : forUser(`${what} The user can stop a sandbox or raise the quota in Settings, Compute.`);
 }
 
 function explain(failure: Refused) {
@@ -61,7 +66,7 @@ function explain(failure: Refused) {
           );
         case "policy":
           return forAgent(
-            "Only a top-level thread with full access can get a machine. Do that part in such a thread, or tell the user.",
+            "Only a thread the user started, with full access and outside plan mode, can work on a machine itself. Go on without it, or tell the user what is left undone.",
           );
         case "provider":
           return forUser(
@@ -77,6 +82,22 @@ function explain(failure: Refused) {
           return forAgent("That sandbox no longer exists. list_compute names those that do.");
         case "lease":
           return forAgent("Another thread has reserved that sandbox. Use another one.");
+        case "saved_value":
+          return forAgent(
+            "Nothing ran. `savedValues` takes names that get_compute_binding lists under savedValues now, and works only in a sandbox. If the command needs another login, tell the user which one: a person saves it for the project in its settings, under Saved values, and switches it on for agents there.",
+          );
+        case "narrower_task":
+          return forAgent(
+            "Nothing ran. This task has less access than the thread that started it, so its commands get none of the project's saved values. Do what needs none, and name what is left in your answer: the thread that started this task can run it.",
+          );
+        case "docker":
+          return forAgent(
+            "The sandbox of the thread that started this one has Docker, which makes commands root there. A thread with less access can't work in it. Say so in your answer.",
+          );
+        case "origin_gone":
+          return forUser(
+            "Nothing ran. A thread that this one came from, as a fork or a subagent, is gone. T3 can no longer tell whose it was, so no command here gets a saved value. The user can start a new thread for work that needs one.",
+          );
         case "job":
           return forAgent("That job is not one this thread may use that way.");
         default:
@@ -88,7 +109,7 @@ function explain(failure: Refused) {
           return overQuota(failure);
         case "rate":
           return forUser(
-            "The user has set no price for this kind of sandbox, so T3 can't check it against their budget. They set it in Settings, Connections, Sandboxes.",
+            "This size is not turned on for that provider, so T3 has no price to check against the user's budget. They turn it on in Settings, Compute.",
           );
         case "ttl":
         case "expired":
@@ -114,12 +135,24 @@ function explain(failure: Refused) {
           return forUser(
             "This thread's agent can't run in a sandbox. Only Codex and Claude threads can.",
           );
+        case "protocol":
+          return forUser(
+            "The machine that runs the sandbox needs a newer T3 Code. The user has to update it there.",
+          );
         case "merge":
           return forAgent(
             "Nothing was saved: a merge, rebase, cherry-pick or stash is unfinished, and Git still lists conflicts. It has to be committed or aborted first.",
           );
         case "submodule":
           return forAgent("Nothing was saved: T3 can't save a project with a changed submodule.");
+        case "generation":
+          return forAgent(
+            `Nothing was created or charged: this thread already works in a sandbox, and can't go into a second one by itself. ${DOCKER_BY_USER}`,
+          );
+        case "docker":
+          return forUser(
+            "That provider can't give a sandbox Docker, or T3 Code on the machine that runs its sandboxes is too old for it. Nothing was created or charged.",
+          );
         default:
           return forAgent("That does not work in a sandbox.");
       }
@@ -162,12 +195,14 @@ function explain(failure: Refused) {
                   "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
                 )
               : reason === "rate"
-                ? forUser(noStartsText(failure.startsAgainAtMs))
+                ? forAgent(
+                    `${noStartsText(failure)} Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                  )
                 : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(
-          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can ask for.",
+          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can use.",
         );
       if (reason === "roots")
         return forAgent(
@@ -183,19 +218,23 @@ function explain(failure: Refused) {
   }
 }
 
-type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
+type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own"> & {
+  /** The call named a machine or a sandbox other than the thread's own. */
+  readonly elsewhere?: boolean;
+};
 
 const MODES: Record<Mode["runtimeMode"], string | null> = {
   "approval-required": "in Supervised mode, where it can only read in a sandbox",
   "auto-accept-edits":
     "in Auto-accept edits mode, where it can read and change files in its sandbox but run nothing",
-  auto: "in Auto mode, where it can read and change files in its sandbox but run nothing",
+  auto: "in Auto mode, where it can do everything in its own sandbox but use nothing outside it",
   "full-access": null,
 };
 
 /** A narrow mode takes most rights away, and new ones from the thread's menu don't bring them back. */
-function narrowed({ runtimeMode, interactionMode, own }: Mode) {
+function narrowed({ runtimeMode, interactionMode, own, elsewhere }: Mode) {
   const plan = interactionMode === "plan";
+  if (!plan && runtimeMode === "auto" && !elsewhere) return null;
   const now = plan ? "in plan mode, where it can only read in a sandbox" : MODES[runtimeMode];
   if (!now) return null;
   const change = plan ? "turn plan mode off" : "switch it to Full access";
@@ -205,10 +244,18 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
 /** Whether only a second sandbox is out of reach. The thread's own may still do for the job. */
 const noSecond = ({ code, reason }: Refused, stop: boolean) =>
   code === "budget_exceeded" ||
-  (stop &&
-    (code === "no_capacity" || code === "unavailable" || code === "busy" || reason === "provider"));
+  reason === "rate" ||
+  (stop && (code === "no_capacity" || code === "unavailable" || reason === "provider"));
+
+const NO_SWITCH: Record<string, string> = {
+  switch_to_machine: "This thread already works on a machine.",
+  switch_to_sandbox:
+    "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
+};
 
 function message(tool: string, failure: Refused, mode?: Mode) {
+  const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
+  if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);
@@ -216,7 +263,7 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
     return `${what} Then call again with the same clientRequestId and the same input.`;
   if (tool === "offload_compute" && noSecond(failure, stop))
-    return `${what} If the job can run in this thread's own sandbox, run it there with compute_exec. If not, stop here and tell the user.`;
+    return `${failure.code === "busy" ? noStartsText(failure) : what} If the job can run in this thread's own sandbox, run it there with compute_exec. If not, stop here and tell the user.`;
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;
@@ -232,6 +279,25 @@ export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
   operationId: failure.operationId,
   message: message(tool, failure, mode),
 });
+
+/**
+ * Work that a linked machine's agent started gets no sandbox by the setting, and neither do its
+ * tasks. `who` is the thread that reads it, or those it wants to start.
+ */
+export const linkRefusal = (
+  { label }: Pick<OrchestrationV2LinkOrigin, "label">,
+  machine: string,
+  who: "this" | "new",
+) => {
+  const link = label.startsWith(LINK_CLIENT_NAME_PREFIX)
+    ? label.slice(LINK_CLIENT_NAME_PREFIX.length)
+    : label;
+  const why =
+    who === "this"
+      ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
+      : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
+  return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
+};
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {
   time: "reached its time limit and was stopped",

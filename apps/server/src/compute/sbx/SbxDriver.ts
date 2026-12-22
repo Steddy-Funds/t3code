@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { DOCKERS_OWN_MEMORY } from "../Limits.ts";
+import { DOCKERS_OWN_MEMORY, SHARED_SIZES } from "../Limits.ts";
 import {
   isInstalled,
   runCli,
@@ -24,7 +24,8 @@ const PRODUCT = "shell";
 const SIZES = [{ product: PRODUCT, hourlyMicros: 0 }];
 
 /** What a person runs once, so that nothing in a sandbox opens pages in their browser. */
-export const CLOSE_BROWSER = "sbx settings set browser.enabled false";
+const CLOSE = ["settings", "set", "browser.enabled", "false"];
+export const CLOSE_BROWSER = `sbx ${CLOSE.join(" ")}`;
 
 const Daemon = Schema.fromJsonString(Schema.Struct({ socket: Schema.NonEmptyString }));
 const Listing = Schema.fromJsonString(
@@ -79,17 +80,23 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
   });
 
   // Any process inside could open pages in the user's own browser. Only this host setting stops it.
-  const closedBrowser = Effect.gen(function* () {
+  const opensBrowser = Effect.gen(function* () {
     const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);
-    if ((yield* decode(readHostBrowser, browser)).value)
-      return yield* failure("denied", "provider");
+    return (yield* decode(readHostBrowser, browser)).value;
+  });
+  const closedBrowser = Effect.gen(function* () {
+    if (yield* opensBrowser) return yield* failure("denied", "provider");
   });
 
   const provider: SandboxProvider = {
     label: "Docker Sandboxes",
+    docker: true,
     local: true,
     ownMemoryBytes: DOCKERS_OWN_MEMORY,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
+    closeBrowser: Effect.gen(function* () {
+      if (yield* opensBrowser) yield* sbx(CLOSE);
+    }),
     sizes: SIZES,
     check: list.pipe(
       Effect.andThen(closedBrowser),
@@ -97,7 +104,15 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
     ),
     room: () => {
       const cores = NodeOS.availableParallelism() - (NodeOS.loadavg()[0] ?? 0);
-      return Math.max(0, Math.floor(Math.min(cores / 2, NodeOS.freemem() / (4 * 1024 * MIB))));
+      return Math.max(
+        0,
+        Math.floor(
+          Math.min(
+            (cores * 1000) / SHARED_SIZES[1].cpuMillicores,
+            NodeOS.freemem() / SHARED_SIZES[1].memoryBytes,
+          ),
+        ),
+      );
     },
     list,
     quote: Effect.fn("SbxDriver.quote")(function* (input, expiresAtMs) {
@@ -120,6 +135,8 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");
       yield* claim(name);
+      // One runs on this host, whose size the server that asks may not know.
+      const cores = NodeOS.availableParallelism();
       // Without a path, sbx mounts no host folder. Its default MCP mode lets a process inside attach
       // any server registered on the host.
       const created = yield* sbx(
@@ -129,9 +146,9 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
           "--name",
           name,
           "--cpus",
-          String(Math.floor(resources.cpuMillicores / 1000)),
+          String(Math.min(Math.floor(resources.cpuMillicores / 1000), cores)),
           "--memory",
-          `${Math.floor(resources.memoryBytes / MIB)}m`,
+          `${Math.floor(Math.min(resources.memoryBytes, NodeOS.totalmem() / 2) / MIB)}m`,
           "--skills",
           "off",
           "--static-mcp",

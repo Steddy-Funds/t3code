@@ -8,11 +8,14 @@ import {
   resolveCurrentWorkspaceLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
+  sandboxAt,
   type EnvMode,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
 import {
   type DraftPlace,
+  draftSandboxValue,
+  SandboxChoiceContent,
   SandboxItemContent,
   useEachModelStarts,
   useSandboxPlaceLabel,
@@ -68,6 +71,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   );
   const showPreviousWorktree = Boolean(previousWorktreeLabel && onUsePreviousWorktree);
   const inSandbox = draftPlace?.place === "sandbox";
+  const sandboxValue = draftPlace ? draftSandboxValue(draftPlace) : "sandbox";
   const sandboxLabel = useSandboxPlaceLabel(draftPlace);
   const workspaceLabel = inSandbox
     ? sandboxLabel
@@ -75,7 +79,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       ? resolveEnvModeLabel("worktree", m)
       : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const envModeItems = [
-    ...(draftPlace ? [{ value: "sandbox", label: sandboxLabel }] : []),
+    ...(draftPlace ? [{ value: sandboxValue, label: sandboxLabel }] : []),
     {
       value: "local",
       label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
@@ -129,7 +133,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   return (
     <Select
       modal={false}
-      value={inSandbox ? "sandbox" : effectiveEnvMode}
+      value={inSandbox ? sandboxValue : effectiveEnvMode}
       onValueChange={(value: string | null) => {
         if (value === PREVIOUS_WORKTREE_SELECT_VALUE) {
           onUsePreviousWorktree?.();
@@ -181,12 +185,14 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           </SelectGroupLabel>
           {draftPlace ? (
             <SelectItem value="sandbox" disabled={draftPlace.offer.problem !== undefined}>
-              <SandboxItemContent
-                problem={draftPlace.offer.problem}
-                runtimeMode={draftPlace.runtimeMode}
-              />
+              <SandboxItemContent offer={draftPlace.offer} runtimeMode={draftPlace.runtimeMode} />
             </SelectItem>
           ) : null}
+          {draftPlace?.choices.map((choice) => (
+            <SelectItem key={choice.adapterId} value={sandboxAt(choice.adapterId)}>
+              <SandboxChoiceContent choice={choice} />
+            </SelectItem>
+          ))}
           <SelectItem value="local" disabled={forceNewWorktree}>
             <span className="inline-flex items-center gap-1.5">
               {activeWorktreePath ? (

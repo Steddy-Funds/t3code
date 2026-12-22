@@ -52,6 +52,25 @@ export const go = (workerBytes = 0, nodeBytes = 0) =>
   new TextEncoder().encode(`go ${workerBytes} ${nodeBytes}\n`);
 
 /**
+ * A port that Docker publishes from a network with IPv6 is open to everyone at the sandbox's public
+ * address: its packets are forwarded, and Boat's firewall only covers what the sandbox itself
+ * receives. Docker leaves a table that isn't its own alone.
+ */
+const CLOSE_CONTAINERS = `outside=$({ ip -4 route show default; ip -6 route show default; } |
+  sed -n 's/.* dev \\([^ ]*\\).*/"\\1"/p' | sort -u | paste -sd, -)
+nft -f - << END
+table inet t3_compute
+delete table inet t3_compute
+table inet t3_compute {
+  chain forward {
+    type filter hook forward priority -10
+    iifname { $outside } ct state new drop
+  }
+}
+END
+`;
+
+/**
  * Ends whatever an earlier worker left running, brings the worker up to date and starts it. It can
  * run again at any point: files, workspace records and skills stay. It joins the worker's group
  * before it looks at the owner, so a late one is either killed or refused, also halfway. The image
@@ -60,7 +79,11 @@ export const go = (workerBytes = 0, nodeBytes = 0) =>
 export const start = (
   { targetId, generation }: ComputeTargetRef,
   owner: string,
-  ownMemoryBytes: number,
+  {
+    docker,
+    local,
+    ownMemoryBytes,
+  }: { readonly docker: boolean; readonly local: boolean; readonly ownMemoryBytes: number },
 ) => `umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
@@ -76,7 +99,7 @@ echo $$ > ${WORKER_GROUP}/cgroup.procs
 [ "$(cat ${STATE}/owner)" = ${owner} ]
 echo 1 > /proc/sys/fs/protected_hardlinks
 echo 1 > /proc/sys/fs/protected_symlinks
-rm -rf ${ROOT}/worker ${ROOT}/node.part
+${docker && !local ? CLOSE_CONTAINERS : ""}rm -rf ${ROOT}/worker ${ROOT}/node.part
 rm -f ${PARTS}*
 mkdir -p ${ROOT}/skills ${ROOT}/attachments ${ROOT}/worker/node_modules ${ROOT}/node.part
 # A thread is told the names of its own, and can't list those of the others.
@@ -115,4 +138,4 @@ fi
 # A login shell may start from its own PATH.
 echo 'case ":$PATH:" in *:${NODE_BIN}:*) ;; *) PATH="$PATH:${NODE_BIN}" ;; esac' \\
   > /etc/profile.d/t3-compute.sh
-exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}" ${ownMemoryBytes}`;
+exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}" ${ownMemoryBytes}${docker ? " docker" : ""}`;

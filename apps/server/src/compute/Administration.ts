@@ -20,8 +20,10 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
-import { observe, reconcileHolds } from "./Accounting.ts";
+import { currentBudget, monthAt, observe, reconcileHolds, reservedSince } from "./Accounting.ts";
+import { productSize } from "./Allowance.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -80,28 +82,68 @@ const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
     return yield* failure("invalid_request", "policy");
 });
 
-/** The budget with another policy. A period that is over starts again without its spending. */
-export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
-  budget: ComputeBudget | undefined,
-  policy: ComputeBudget["policy"],
+/** The clock of who asks may be up to an hour ahead of this one, and then means now. */
+const orNow = (atMs: number, now: number) => (atMs > now && atMs <= now + 3_600_000 ? now : atMs);
+
+/** From when spending starts again every month. An older day than this month's would skip months. */
+export const monthStart = Effect.fn("ComputeController.monthStart")(function* (
+  asked: number | undefined,
+  before: number | undefined,
 ) {
+  if (asked === undefined || asked === before) return asked;
+  const now = yield* Clock.currentTimeMillis;
+  const from = orNow(asked, now);
+  if (from > now || monthAt(from, now).startsAtMs !== from)
+    return yield* failure("invalid_request", "policy");
+  return from;
+});
+
+/**
+ * The budget with another policy, and with or without a new start every month. Of a period that is
+ * over only what is reserved for the time since then still counts. A start that lies ahead comes from
+ * a clock that was wrong once, and is none.
+ */
+export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
+  store: Store,
+  budget: ComputeBudget | undefined,
+  asked: ComputeBudget["policy"],
+  month?: ComputeSetBudgetInput["monthlyFromMs"],
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const before: Partial<ComputeBudget> = budget ?? {};
+  const { providers, monthlyFromMs: had, ...rest } = before;
+  const isAhead = ({ countsFromMs = 0 }: Pick<ComputeBudget, "countsFromMs">) => countsFromMs > now;
+  const monthlyFromMs = yield* monthStart(month === undefined ? had : (month ?? undefined), had);
+  const from = isAhead(rest) ? Math.min(asked.startsAtMs, now) : orNow(asked.startsAtMs, now);
+  const { startsAtMs, endsAtMs } =
+    monthlyFromMs === undefined ? { ...asked, startsAtMs: from } : monthAt(monthlyFromMs, now);
+  const policy = { ...asked, startsAtMs: Math.max(from, startsAtMs), endsAtMs };
   yield* checkPolicy(policy);
-  const { reservedMicros = 0, strategy, providers } = budget ?? {};
-  const rollover =
-    budget &&
-    policy.startsAtMs >= budget.policy.endsAtMs &&
-    (yield* Clock.currentTimeMillis) >= budget.policy.endsAtMs &&
-    reservedMicros === 0;
-  const committedMicros = rollover ? 0 : (budget?.committedMicros ?? 0);
+  const endedAtMs = budget?.policy.endsAtMs ?? Infinity;
+  const isOver = now >= endedAtMs && policy.startsAtMs >= endedAtMs;
+  const reservedFrom = yield* reservedSince(store);
+  const counts = isOver || isAhead(rest);
+  const countsFrom = isOver ? { countsFromMs: endedAtMs } : {};
+  const reservedMicros = counts
+    ? reservedFrom(countsFrom.countsFromMs)
+    : (rest.reservedMicros ?? 0);
+  const committedMicros = isOver ? 0 : (rest.committedMicros ?? 0);
   if (policy.capMicros < reservedMicros + committedMicros)
     return yield* failure("budget_exceeded", "cap");
   const next: ComputeBudget = {
+    ...(counts ? { ...Struct.omit(rest, ["countsFromMs"]), ...countsFrom } : rest),
     policy,
     reservedMicros,
     committedMicros,
-    ...(strategy && { strategy }),
+    ...(monthlyFromMs !== undefined && { monthlyFromMs }),
     ...(providers && {
-      providers: rollover ? providers.map((one) => ({ ...one, usedMicros: 0 })) : providers,
+      providers: providers.map((one) => {
+        const follows = isOver && one.monthlyFromMs === undefined;
+        if (!follows && !isAhead(one)) return one;
+        const own = follows ? { countsFromMs: endedAtMs } : {};
+        const usedMicros = reservedFrom(own.countsFromMs, one.adapterId);
+        return { ...Struct.omit(one, ["countsFromMs"]), ...own, usedMicros };
+      }),
     }),
   };
   return next;
@@ -182,7 +224,13 @@ export function administration(
             ...(idleSinceMs && { idleSinceMs }),
           })),
         );
-        return { ...view, items };
+        const { adapters, budget } = view;
+        const sizes = (budget?.policy.rates ?? []).flatMap(({ adapterId, product }) => {
+          const adapter = adapters.find((one) => one.adapterId === adapterId);
+          const fixed = adapter && productSize(adapter.provider, product);
+          return fixed ? [{ adapterId, product, ...fixed }] : [];
+        });
+        return { ...view, items, sizes };
       }),
     );
   }, publicResult);
@@ -286,7 +334,7 @@ export function administration(
     const receipt = yield* newReceipt(namespace, "setBudget", input);
     return yield* store.transaction(
       Effect.gen(function* () {
-        const row = yield* store.budget.get(1);
+        const row = yield* currentBudget(store);
         if (yield* replay(store, receipt)) return (yield* required(row, "policy")).value;
         const { policy: next } = input;
         if (
@@ -294,7 +342,7 @@ export function administration(
           next.revision !== input.expectedRevision + 1
         )
           return yield* failure("request_conflict", "policy");
-        const budget = yield* withPolicy(row?.value, next);
+        const budget = yield* withPolicy(store, row?.value, next, input.monthlyFromMs);
         yield* written(
           row
             ? yield* store.budget.replace(budget, row.version)

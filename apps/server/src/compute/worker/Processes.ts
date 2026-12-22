@@ -72,6 +72,8 @@ export interface JobAccount {
   readonly name: string;
   readonly uid: number;
   readonly gid: number;
+  /** Docker's, where jobs may use it. Whoever is in it can become root. */
+  readonly docker?: number;
   readonly home: string;
   /** Where its jobs look for programs. Root never does: a job may be able to write there. */
   readonly path: string;
@@ -161,9 +163,9 @@ bind "$0/shm" /dev/shm
 bind "$0/attachments" ${attachmentsDirectory}
 exec "$@"`;
 
-/** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
+/** Starts a command as the job account, for good: no groups but Docker's, and no way to gain privileges. */
 export const asAccount = (
-  { uid, gid, temporary }: JobAccount,
+  { uid, gid, docker, temporary }: JobAccount,
   command: Readonly<Command>,
 ): Command => [
   ...(temporary
@@ -172,7 +174,7 @@ export const asAccount = (
   "setpriv",
   `--reuid=${uid}`,
   `--regid=${gid}`,
-  "--clear-groups",
+  docker === undefined ? "--clear-groups" : `--groups=${docker}`,
   "--no-new-privs",
   "--",
   ...command,

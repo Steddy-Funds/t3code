@@ -1,4 +1,5 @@
 import {
+  ComputeAdapterId,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type VcsRef,
@@ -37,8 +38,21 @@ export const ADD_TO_MACHINE_LABEL_CLASS =
 
 export const EnvMode = Schema.Literals(["local", "worktree"]);
 export type EnvMode = typeof EnvMode.Type;
-/** What the Workspace control offers. A sandbox starts from a base branch, as a worktree does. */
-export type WorkspaceChoice = EnvMode | "sandbox";
+/**
+ * What the Workspace control offers. A sandbox starts from a base branch, as a worktree does;
+ * `sandbox:<id>` is one at that provider only.
+ */
+export type WorkspaceChoice = EnvMode | "sandbox" | `sandbox:${ComputeAdapterId}`;
+
+export const sandboxAt = (adapterId: ComputeAdapterId) => `sandbox:${adapterId}` as const;
+
+/** What a workspace choice says about the sandbox, or null for one on the machine. */
+export const readSandboxChoice = (choice: WorkspaceChoice) =>
+  choice === "sandbox"
+    ? {}
+    : choice.startsWith("sandbox:")
+      ? { sandboxAdapterId: ComputeAdapterId.make(choice.slice("sandbox:".length)) }
+      : null;
 
 const GENERIC_LOCAL_ENVIRONMENT_LABELS = new Set(["local", "local environment"]);
 

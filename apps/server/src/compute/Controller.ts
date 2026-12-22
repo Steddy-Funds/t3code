@@ -26,6 +26,7 @@ import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { switches } from "./Switch.ts";
 import { threadFiles } from "./ThreadFiles.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
@@ -37,8 +38,8 @@ function makeAll(
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
-  const arrivals: Arrivals = new Map();
   const files = jobFiles(ports, running.settle);
+  const arrivals: Arrivals = new Map();
   const { recoverCreate, discard, ...sandboxes } = capacity(
     ports,
     notRunning,
@@ -83,17 +84,20 @@ function makeAll(
   );
   const administered = administration(ports, deliverCancel, saved.capture, files.keepAll);
   const sent = dispatches(ports, access, deliverCancel, files);
+  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll),
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    thisMachine: ports.policy.thisMachine,
     startPlace,
     startSandbox,
     dropSandbox,
     move,
     settled,
+    ...switched,
     turnStopped,
     ...saved,
     ...threadFiles(ports),
@@ -180,7 +184,10 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   yield* store.transaction(reconcileHolds(store));
   const active = yield* store.jobs.active();
   const bound = yield* store.bindings.active();
-  const used = active.length + bound.length + (yield* store.holds.active()).length > 0;
+  const holds = yield* store.holds.active();
+  // What has stopped is only settled once a listing says so.
+  const unsettled = yield* store.operations.unsettled();
+  const used = active.length + bound.length + holds.length + unsettled.length > 0;
   if (used)
     yield* refresh(ports, {
       namespace: fingerprint(["compute-monitor", ports.environmentId]),

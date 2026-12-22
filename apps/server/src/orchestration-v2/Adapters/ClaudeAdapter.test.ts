@@ -83,6 +83,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
@@ -192,6 +193,7 @@ interface ClaudeHarnessOptions {
   readonly routeModelCatalog?: ClaudeAdapter.ClaudeAdapterOptions["routeModelCatalog"];
   readonly onSessionInit?: ClaudeAdapter.ClaudeAdapterOptions["onSessionInit"];
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  readonly installedVersion?: string;
   readonly resolveSettings?: typeof ClaudeSdk.resolveSettings;
   readonly fileSystem?: FileSystem.FileSystem;
   readonly query?: FakeClaudeQueryOptions;
@@ -204,6 +206,7 @@ interface ClaudeHarnessOptions {
 }
 
 interface ClaudeTurnOptions {
+  readonly typedLength?: number;
   readonly attemptId?: RunAttemptId;
   readonly runId?: RunId;
   readonly providerTurnOrdinal?: number;
@@ -274,6 +277,9 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     ...(options.installationGate === undefined
       ? {}
       : { installationGate: options.installationGate }),
+    ...(options.installedVersion === undefined
+      ? {}
+      : { installedVersion: Effect.succeed(options.installedVersion) }),
     continuationRequests: {
       offer: (request) =>
         Effect.sync(() => {
@@ -342,6 +348,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
           messageId: MessageId.make(`message-${attemptId}`),
           text,
           attachments: opts.attachments ?? [],
+          ...(opts.typedLength === undefined ? {} : { typedLength: opts.typedLength }),
         },
         modelSelection,
         runtimePolicy: policy,
@@ -373,6 +380,8 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       readonly attachments?: ProviderAdapter.ProviderAdapterTurnMessage["attachments"];
       readonly modelSelection?: ModelSelection;
       readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
+      readonly createdBy?: ProviderAdapter.ProviderAdapterTurnMessage["createdBy"];
+      readonly typedLength?: number;
     } = {},
   ) =>
     harness.session.steerTurn({
@@ -384,13 +393,14 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
         nativeTurnId: `turn:${turn.attemptId}`,
       }),
       message: {
-        createdBy: "user",
+        createdBy: opts.createdBy ?? "user",
         creationSource: "web",
         messageId:
           opts.messageId ??
           MessageId.make(`steer-${turn.attemptId}-${fake.controller.offers().length}`),
         text,
         attachments: opts.attachments ?? [],
+        ...(opts.typedLength === undefined ? {} : { typedLength: opts.typedLength }),
       },
       ...(opts.modelSelection === undefined ? {} : { modelSelection: opts.modelSelection }),
       ...(opts.appContext === undefined ? {} : { appContext: opts.appContext }),
@@ -3948,7 +3958,9 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
             ? [content]
             : (content ?? []).map((b) => (b.type === "text" ? b.text : ""));
         assert.isFalse(blocks.some((b) => b.startsWith("/review")));
-        assert.include(blocks.join("\n"), "$review the diff");
+        // Claude acts on file references in the last block only, so history stays out of it.
+        // It reads the effort word there only, too.
+        assert.deepEqual(blocks, [history, "Ultrathink:\nUser message:\nStart the long task."]);
 
         const needsOwnTurn = (prompt: string) =>
           h.adapter.needsOwnTurn!({ text: prompt, providerThreadId: h.providerThread.id });
@@ -3978,6 +3990,71 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       assert.equal(steer?.priority, "next");
       assert.isTrue(steer?.client_composed);
       assert.isUndefined(command?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("leaves the files named in a message nobody typed for the agent to read", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+        installedVersion: "2.1.354",
+      });
+      const text = "Look at @notes.md";
+      const turn = yield* h.startTurn(text, { createdBy: "agent", creationSource: "mcp" });
+      yield* h.steerTurn(turn, text, { createdBy: "system" });
+      yield* h.steerTurn(turn, "/review @notes.md", { createdBy: "agent" });
+      yield* h.steerTurn(turn, text);
+      const [agent, system, command, user] = h.claude.offers();
+      assert.equal(agent?.message.content, text);
+      assert.isTrue(agent?.client_composed);
+      assert.isTrue(system?.client_composed);
+      // Composed messages run no command, so this one keeps its meaning and escapes the file.
+      assert.isUndefined(command?.client_composed);
+      assert.equal(command?.message.content, "/review @\u2060notes.md");
+      assert.equal(user?.message.content, text);
+      assert.isUndefined(user?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["2.1.247", undefined])(
+    "escapes the files in a message nobody typed for Claude Code %s",
+    (installedVersion) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness({
+          modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+          ...(installedVersion === undefined ? {} : { installedVersion }),
+        });
+        yield* h.startTurn("@a.md、@b.md (@c.md) me@example.com", { createdBy: "agent" });
+        const [sent] = h.claude.offers();
+        assert.isUndefined(sent?.client_composed);
+        assert.equal(
+          sent?.message.content,
+          "@\u2060a.md、@\u2060b.md (@\u2060c.md) me@example.com",
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("lets only the typed end of a person's message open files", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+        installedVersion: "2.1.354",
+      });
+      const answer = "The one in @b.md";
+      const text = `Which file, @a.md?\n${answer}`;
+      const turn = yield* h.startTurn(text, { typedLength: answer.length });
+      yield* h.steerTurn(turn, text, { typedLength: answer.length });
+      yield* h.steerTurn(turn, text, { typedLength: 0 });
+      const [started, steered, untyped] = h.claude.offers();
+      const blocks = [
+        { type: "text" as const, text: "Which file, @a.md?" },
+        { type: "text" as const, text: `User message:\n${answer}` },
+      ];
+      assert.deepEqual(started?.message.content, blocks);
+      assert.deepEqual(steered?.message.content, blocks);
+      assert.isUndefined(started?.client_composed);
+      assert.equal(untyped?.message.content, text);
+      assert.isTrue(untyped?.client_composed);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -11209,7 +11286,10 @@ describe("ClaudeAdapter sandbox threads", () => {
     readonly context: string;
   };
 
-  const startBound = Effect.fn(function* (surface: Surface) {
+  const startBound = Effect.fn(function* (
+    surface: Surface,
+    { version = "2.1.290", modelSelection = CLAUDE_TEST_MODEL_SELECTION } = {},
+  ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-main-" });
     yield* fileSystem.writeFileString(
@@ -11219,6 +11299,7 @@ describe("ClaudeAdapter sandbox threads", () => {
     const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
     const offered: Array<SDKUserMessage> = [];
     let closed = 0;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
       instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
       settings: {
@@ -11266,7 +11347,12 @@ describe("ClaudeAdapter sandbox threads", () => {
         subagentModel: () => Effect.succeed(null),
         assertComplete: Effect.void,
       },
-    });
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, {
+        ...spawner,
+        string: () => Effect.succeed(`${version} (Claude Code)`),
+      }),
+    );
     const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -11275,7 +11361,7 @@ describe("ClaudeAdapter sandbox threads", () => {
     });
     const session = {
       threadId,
-      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      modelSelection,
       runtimePolicy,
     };
     const sessionScope = yield* Scope.fork(yield* Effect.scope);
@@ -11290,7 +11376,7 @@ describe("ClaudeAdapter sandbox threads", () => {
     const input: ProviderAdapter.ProviderAdapterTurnInput = {
       appThread: AdapterHarness.appThread({
         threadId,
-        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        modelSelection,
         now: yield* DateTime.now,
         activeProviderThreadId: providerThread.id,
       }),
@@ -11316,7 +11402,7 @@ describe("ClaudeAdapter sandbox threads", () => {
           },
         ],
       },
-      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      modelSelection,
       runtimePolicy,
     };
     return {
@@ -11330,6 +11416,34 @@ describe("ClaudeAdapter sandbox threads", () => {
       closed: () => closed,
     };
   });
+
+  it.effect.each([
+    { version: "2.1.289", says: "This thread’s Claude Code is 2.1.289." },
+    { version: "", says: "Claude did not report its version" },
+  ])("starts no Claude Code that says it is '$version'", ({ version, says }) =>
+    Effect.gen(function* () {
+      const error = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        { version },
+      ).pipe(Effect.flip);
+      assert.include(String(error.cause), says);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("leaves the files a person names in a sandbox thread for the agent to read", () =>
+    Effect.gen(function* () {
+      const { runtime, input, offered } = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        { modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION },
+      );
+      yield* runtime.startTurn({
+        ...input,
+        message: { ...input.message, text: "Look at @notes.md", attachments: [] },
+      });
+      assert.include(JSON.stringify(offered[0]?.message.content), "Look at @notes.md");
+      assert.isTrue(offered[0]?.client_composed);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 
   it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
     Effect.gen(function* () {
@@ -11350,7 +11464,17 @@ describe("ClaudeAdapter sandbox threads", () => {
       });
       for (const native of ["canUseTool", "hooks", "additionalDirectories", "extraArgs"])
         assert.notProperty(options, native);
-      assert.deepInclude(settings, { disableAllHooks: true, autoMemoryEnabled: false });
+      const locked = {
+        disableAllHooks: true,
+        autoMemoryEnabled: false,
+        permissions: { deny: ["Read"] },
+      };
+      assert.deepInclude(settings, locked);
+      // A setting changed while Claude runs opens nothing again.
+      const changed: object = ComputeClaude.withLockedSettings({
+        permissions: { allow: ["Read"] },
+      });
+      assert.deepInclude(changed, locked);
       assert.include(systemPrompt, "guest skill index");
       assert.include(cwd, "t3-isolated-");
       assert.include(env?.CLAUDE_CONFIG_DIR, "t3-isolated-");

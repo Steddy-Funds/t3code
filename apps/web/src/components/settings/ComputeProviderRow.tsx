@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
+import { computeOverdueOf, computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   COMPUTE_MICROS,
@@ -8,8 +8,11 @@ import {
   type ComputeSignIn,
   computeCapNote,
   computeChosenSizes,
+  computeMonthStart,
   computeNewTotal,
   computeOfferedSizes,
+  computeOverdueLabel,
+  computePlanLeft,
   computeProviderChange,
   computeProviderCost,
   computeProviderFailureCopy,
@@ -18,12 +21,13 @@ import {
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import type {
-  ComputeBudgetPolicy,
+  ComputeBudget,
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
+  ComputeRemoveProviderInput,
+  ComputeSetup,
   EnvironmentId,
-  ThreadId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
@@ -54,6 +58,7 @@ import { Switch } from "../ui/switch";
 import {
   ComputeAmountInput,
   ComputeError,
+  ComputePeriodSelect,
   ComputeProviderIcon,
   ComputeSignInField,
   ComputeSizesField,
@@ -61,6 +66,7 @@ import {
   emptyKey,
   signInReady,
 } from "./ComputeProviderFields";
+import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsRow } from "./settingsLayout";
 
 interface RowProps {
@@ -70,6 +76,13 @@ interface RowProps {
   readonly entry: ComputeProviderEntry;
 }
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+
+/** What T3 Code's own set-up can put right. */
+const canSetUpAgain = (docker: ComputeSetup | undefined, state: ComputeProviderEntry["state"]) =>
+  docker !== undefined &&
+  (state === "signed_out" ||
+    state === "not_running" ||
+    (state === "not_installed" && docker.installer !== null));
 
 /** Changes one provider, a request at a time. */
 function useProviderChange(
@@ -83,10 +96,27 @@ function useProviderChange(
     computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
   );
   const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
+  const docker =
+    entry.provider === "sbx" && entry.environmentId === environmentId
+      ? compute.setup?.docker
+      : undefined;
   return {
     ...request,
+    // A set-up saves the provider as it was at the press, so nothing else may change it meanwhile.
+    pending: request.pending || Boolean(docker?.state),
     requests,
     offered,
+    /** Where T3 Code sets this one up itself. */
+    docker,
+    setUpAgain: () => {
+      if (entry.setup)
+        void request.send(
+          requests.setUpProvider({
+            ...computeProviderChange(entry, entry.setup, offered, {}),
+            ...(entry.state === "not_installed" && { closeBrowser: true as const }),
+          }),
+        );
+    },
     save: (
       change: Parameters<typeof computeProviderChange>[3],
       onDone?: (saved: ComputeProviders) => void,
@@ -116,7 +146,7 @@ export function ComputeProviderRow({
   const gt = useGT();
   const m = useMessages();
   const panelId = useId();
-  const { pending, error, save } = useProviderChange(props);
+  const { pending, error, save, docker } = useProviderChange(props);
   const {
     attributes,
     listeners,
@@ -133,6 +163,9 @@ export function ComputeProviderRow({
     ? name
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
+  const problem = trouble ?? computeOverdueLabel(entry, m);
+  const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
+  const setsUpAgain = canSetUpAgain(docker, entry.state);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -145,8 +178,8 @@ export function ComputeProviderRow({
       >
         {title}
       </SharedTooltipTrigger>
-      {trouble ? (
-        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{trouble}</span>
+      {problem ? (
+        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{problem}</span>
       ) : (
         <span className="flex min-w-0 flex-1 gap-x-4 text-sm text-muted-foreground">
           {setup ? (
@@ -196,8 +229,11 @@ export function ComputeProviderRow({
         )}
         {setup ? (
           <>
-            {open || trouble === null ? null : entry.state === "signed_out" ||
-              entry.state === "needs_setting" ? (
+            {trouble === null || docker?.state || open ? null : setsUpAgain ? (
+              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
+              </Button>
+            ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                 {entry.state === "needs_setting"
                   ? gt`Show command`
@@ -225,6 +261,16 @@ export function ComputeProviderRow({
           </>
         ) : null}
       </div>
+      {planLeft ? (
+        <p
+          className={cn(
+            "-mt-1.5 pe-4 pb-2.5 text-xs text-muted-foreground",
+            sortable ? "ps-17 sm:ps-18" : "ps-9 sm:ps-10",
+          )}
+        >
+          {planLeft}
+        </p>
+      ) : null}
       {error ? (
         <div className="px-4 pb-2">
           <ComputeError>{error}</ComputeError>
@@ -264,13 +310,20 @@ function ProviderEditor({
 }: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
-  const { pending, error, save, offered } = useProviderChange(props);
+  const overdue = computeOverdueLabel(entry, useMessages());
+  const { pending, error, save, offered, docker, setUpAgain } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
-  const limits = compute.setup?.budget?.policy;
+  const limits = compute.setup?.budget;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
   return (
     <>
+      {overdue ? (
+        <SettingsRow
+          title={overdue}
+          description={gt`T3 Code keeps asking ${{ provider: title }} to stop. Until it has, this can cost more than your limit.`}
+        />
+      ) : null}
       <SettingsRow
         title={gt`Name`}
         control={
@@ -307,6 +360,35 @@ function ProviderEditor({
           }
         />
       ) : null}
+      {docker && docker.state === null && canSetUpAgain(docker, entry.state) ? (
+        <SettingsRow
+          title={
+            entry.state === "not_installed"
+              ? gt`Install it again`
+              : entry.state === "signed_out"
+                ? gt`Sign in to Docker`
+                : gt`Set up again`
+          }
+          status={
+            <DockerSetupNotes
+              machine={machine}
+              installer={docker.installer}
+              installed={entry.state !== "not_installed"}
+              startsInSandbox={false}
+              keepsBrowser={entry.state !== "not_installed"}
+            />
+          }
+          control={
+            <Button size="sm" disabled={pending} onClick={setUpAgain}>
+              {entry.state === "not_installed"
+                ? gt`Install`
+                : entry.state === "signed_out"
+                  ? gt`Sign in`
+                  : gt`Set up again`}
+            </Button>
+          }
+        />
+      ) : null}
       {own && kind?.accounts ? (
         <AccountRow {...props} setup={setup} machineAccount={kind.machineAccount} />
       ) : null}
@@ -319,7 +401,7 @@ function ProviderEditor({
       </SettingsRow>
       <SettingsRow
         title={gt`Create without asking`}
-        description={gt`Any thread with full access may create these sizes, inside the limits.`}
+        description={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
         control={
           <Switch
             aria-label={gt`Create without asking`}
@@ -331,16 +413,21 @@ function ProviderEditor({
       />
       {paid && limits ? (
         <CapRow
-          key={setup.capMicros}
-          capMicros={setup.capMicros ?? null}
+          key={`${setup.capMicros}:${setup.monthlyFromMs}`}
+          setup={setup}
           limits={limits}
           pending={pending}
-          onSave={(capMicros, total) => save({ capMicros, total })}
+          onSave={save}
         />
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
         <ComputeError>{error}</ComputeError>
-        <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>
+        <Button
+          size="sm"
+          variant="ghost-destructive"
+          disabled={pending}
+          onClick={() => setRemoving(true)}
+        >
           <T>Remove…</T>
         </Button>
       </div>
@@ -365,19 +452,40 @@ function RemoveDialog({
   const gt = useGT();
   const { pending, error, send, requests } = useProviderChange(props);
   const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const [overdue, setOverdue] = useState<ReturnType<typeof computeOverdueOf>>(null);
+  const [agreed, setAgreed] = useState<
+    Pick<ComputeRemoveProviderInput, "withoutSaving" | "overdueGone">
+  >({});
   const running = entry.running > 0;
-  const remove = async (withoutSaving?: readonly ThreadId[]) => {
+  const sandboxes = overdue?.map(({ name }) => name).join(", ");
+  const listed = overdue?.some((one) => one.listed);
+  const remove = async () => {
+    const answers = {
+      ...agreed,
+      ...(unsaved && { withoutSaving: unsaved.map(({ threadId }) => threadId) }),
+      ...(overdue && {
+        overdueGone: [...(agreed.overdueGone ?? []), ...overdue.map(({ targetId }) => targetId)],
+      }),
+    };
     setUnsaved(null);
+    setOverdue(null);
     const result = await send(
       requests.removeProvider({
         adapterId: entry.adapterId,
         expectedRevision: setup.revision,
         stopRunning: running,
-        ...(withoutSaving && { withoutSaving }),
+        ...answers,
       }),
       onClose,
     );
-    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+    if (result._tag !== "Failure") return;
+    const failure = squashAtomCommandFailure(result);
+    const asked = computeUnsavedOf(failure);
+    const asksOverdue = computeOverdueOf(failure);
+    setUnsaved(asked);
+    setOverdue(asksOverdue);
+    // A yes counts for the questions of one removal, not for a later try.
+    setAgreed(asked || asksOverdue ? answers : {});
   };
   return (
     <AlertDialog
@@ -390,15 +498,19 @@ function RemoveDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {running
-              ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-              : setup.account?.by === "key"
-                ? gt`Its API key is deleted from ${{ machine }}.`
-                : gt`You can add it again at any time.`}
+            {listed
+              ? gt`${{ provider: title }} still lists ${{ sandboxes }} as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it.`
+              : overdue
+                ? gt`T3 Code couldn’t see that these sandboxes have stopped: ${{ sandboxes }}. Check at ${{ provider: title }} that none of them runs. After this, T3 Code can’t stop them.`
+                : running
+                  ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
+                  : setup.account?.by === "key"
+                    ? gt`Its API key is deleted from ${{ machine }}.`
+                    : gt`You can add it again at any time.`}
           </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
-          ) : (
+          ) : overdue ? null : (
             <ComputeError>{error}</ComputeError>
           )}
         </AlertDialogHeader>
@@ -406,20 +518,20 @@ function RemoveDialog({
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button
-            variant="destructive"
-            disabled={pending}
-            onClick={() => void remove(unsaved?.map(({ threadId }) => threadId))}
-          >
+          <Button variant="destructive" disabled={pending} onClick={() => void remove()}>
             {pending
               ? running
                 ? gt`Stopping…`
                 : gt`Removing…`
               : unsaved
                 ? gt`Remove without saving`
-                : running
-                  ? gt`Stop them and remove`
-                  : gt`Remove`}
+                : listed
+                  ? gt`Remove anyway`
+                  : overdue
+                    ? gt`None runs, remove`
+                    : running
+                      ? gt`Stop them and remove`
+                      : gt`Remove`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -537,34 +649,49 @@ function AccountRow({
 }
 
 function CapRow({
-  capMicros,
+  setup: { capMicros, monthlyFromMs, renewsAtMs },
   limits,
   pending,
   onSave,
 }: {
-  readonly capMicros: number | null;
-  readonly limits: ComputeBudgetPolicy;
+  readonly setup: Setup;
+  readonly limits: ComputeBudget;
   readonly pending: boolean;
-  readonly onSave: (capMicros: number | null, total: ComputeProviderSave["total"]) => void;
+  readonly onSave: (
+    change: Pick<ComputeProviderSave, "monthlyFromMs"> & {
+      readonly capMicros: number | null;
+      readonly total: ComputeProviderSave["total"];
+    },
+  ) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const saved = capMicros === null ? "" : String(capMicros / COMPUTE_MICROS);
+  const now = useNowMinuteMs();
+  const saved = capMicros === undefined ? "" : String(capMicros / COMPUTE_MICROS);
   const [draft, setDraft] = useState(saved);
+  const savedMonthly = monthlyFromMs !== undefined;
+  const [monthly, setMonthly] = useState(savedMonthly);
   const none = draft.trim() === "";
   const next = none ? null : parseAmount(draft, COMPUTE_MICROS, 0);
   const invalid = !none && next === null;
-  const total = computeNewTotal(limits, next, useNowMinuteMs());
+  const total = computeNewTotal(limits, next, now);
   return (
     <SettingsRow
       title={gt`Spend at most`}
-      status={computeCapNote(limits, total, formatLastDay, m)}
+      status={computeCapNote(limits, total, formatLastDay, m, monthly ? renewsAtMs : undefined)}
       control={
         <form
-          className="flex items-center gap-2 text-sm"
+          className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!invalid && !pending) onSave(next, total);
+            if (!invalid && !pending)
+              onSave({
+                capMicros: next,
+                total,
+                ...(monthly !== savedMonthly && {
+                  monthlyFromMs: monthly ? computeMonthStart(limits, now) : null,
+                }),
+              });
           }}
         >
           $
@@ -575,7 +702,20 @@ function CapRow({
             reason={gt`Type an amount`}
             onChange={setDraft}
           />
-          {draft !== saved ? (
+          {/* Without a month of its own it follows the total, which may be monthly itself. */}
+          {none || (limits.monthlyFromMs !== undefined && !savedMonthly) ? null : (
+            <ComputePeriodSelect
+              once={
+                limits.monthlyFromMs === undefined
+                  ? gt`until ${{ day: formatLastDay((total ?? limits.policy).endsAtMs) }}`
+                  : gt({ context: "how long a limit lasts" })`with everything`
+              }
+              monthly={monthly}
+              disabled={pending}
+              onChange={setMonthly}
+            />
+          )}
+          {draft !== saved || (!none && monthly !== savedMonthly) ? (
             <Button type="submit" size="xs" disabled={invalid || pending}>
               <T context="button, save a changed limit">Save</T>
             </Button>

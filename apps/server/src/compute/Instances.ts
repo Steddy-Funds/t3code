@@ -24,6 +24,7 @@ import { boatAccount, makeBoat } from "./boat/BoatDriver.ts";
 import { failure, newAdapterId } from "./Core.ts";
 import type { SandboxProvider } from "./SandboxProvider.ts";
 import { makeSbx } from "./sbx/SbxDriver.ts";
+import { makeSbxSetup } from "./sbx/SbxSetup.ts";
 
 export type ComputeAccountInput = NonNullable<ComputeSaveProviderInput["account"]>;
 
@@ -140,6 +141,9 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
   return {
     get,
 
+    /** Getting Docker Sandboxes onto this machine. */
+    setup: yield* makeSbxSetup({ command: options.sbx, stateDir }),
+
     /** What the provider says of the account it uses. */
     check: Effect.fn("ComputeInstances.check")(function* (
       adapterId: ComputeAdapterId,
@@ -157,6 +161,24 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
       Effect.timeout("5 seconds"),
       Effect.orElseSucceed(() => 0),
     ),
+
+    closeBrowser: Effect.fn("ComputeInstances.closeBrowser")(function* (provider: ComputeProvider) {
+      const { driver } = yield* machineOf(provider);
+      if (!driver.closeBrowser || !(yield* driver.available)) return yield* unsupported();
+      yield* driver.closeBrowser;
+    }),
+
+    /** Null only when a start there is known to be possible for one that leaves `keepStarts`. */
+    noStarts: Effect.fn("ComputeInstances.noStarts")(function* (
+      adapterId: ComputeAdapterId,
+      keepStarts: number,
+    ) {
+      const instance = yield* get(adapterId);
+      const { driver } = instance;
+      if (!driver.noStarts) return yield* Effect.as(checkOf(instance), null);
+      if (!(yield* driver.available)) return yield* unsupported();
+      return yield* driver.noStarts(keepStarts);
+    }),
 
     /** Tries an account before it is saved. */
     test: Effect.fn("ComputeInstances.test")(function* (

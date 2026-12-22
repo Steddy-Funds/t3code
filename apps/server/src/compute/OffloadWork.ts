@@ -37,7 +37,7 @@ import { isShut } from "./ThreadFiles.ts";
 import { lastMinutes, longestSave, silence } from "./workspace/AutoCapture.ts";
 import { problemText, undoneText } from "./workspace/Commits.ts";
 import { approvedIn, sortEntries } from "./workspace/Manifest.ts";
-import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
+import { checkBound, hidesFrom, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Jobs = ReturnType<typeof jobs>;
 
@@ -428,25 +428,42 @@ export const offloadWork = (
         }),
       ),
     );
-    const [problem] = found.problems;
-    const left = snapshot.leftOut?.files.map(({ path }) => path) ?? [];
+    const hide = yield* hidesFrom(ports, actor, threadId);
+    const { problems, undone, ...rest } = hide.commits(found);
+    const [problem] = problems;
+    const left = hide.leftOut(snapshot).leftOut?.files ?? [];
+    const lacking = left.filter(({ savedValue }) => !savedValue).map(({ path }) => path);
+    const holding = left.flatMap(({ path, savedValue }) =>
+      savedValue ? [`${path} (${savedValue})`] : [],
+    );
     const notes = [
       ...(unmerged && !problem && !refused
         ? [
             "The job stopped in the middle of a merge. Its files are as it left them: look for conflict marks (`<<<<<<<`) before you merge this branch.",
           ]
         : []),
-      ...(found.undone ? [undoneText(found.undone)] : []),
+      ...(undone ? [undoneText(undone)] : []),
       ...(before && found.pack && !refused
         ? ["T3 had already brought this job's files once. These are the ones it saved last."]
         : []),
     ];
     const wrong = refused
-      ? refusedText(refused)
+      ? refusedText({ ...refused, ...(refused.path && { path: hide.text(refused.path) }) })
       : problem
-        ? `The job's files can't come: ${problemText(problem, found)}`
+        ? `The job's files can't come: ${problemText(problem, rest)}`
         : left.length > 0
-          ? `T3 could not take these files along: ${left.join(", ")}. Print or shrink them in the job's folder, using compute_exec with the job's \`target\`.`
+          ? [
+              ...(holding.length > 0
+                ? [
+                    `These files hold a saved value, and T3 never takes one out of a sandbox: ${holding.join(", ")}. Take the value out of them in the job's folder, using compute_exec with the job's \`target\`, and have the program read the environment variable.`,
+                  ]
+                : []),
+              ...(lacking.length > 0
+                ? [
+                    `T3 could not take these files along: ${lacking.join(", ")}. Print or shrink them in the job's folder, using compute_exec with the job's \`target\`.`,
+                  ]
+                : []),
+            ].join(" ")
           : null;
     const work: ComputeOffloadWork = {
       ...(wrong && {
@@ -461,13 +478,13 @@ export const offloadWork = (
     };
     yield* files.asked(job.workspaceId, {
       ...(branch && { brought: branch }),
-      ...(!found.pack && !wrong && !found.undone && { unchanged: true }),
+      ...(!found.pack && !wrong && !undone && { unchanged: true }),
     });
     if (found.pack && !branch && !refused)
       notes.push("The branch you have checked out already has what this job left.");
     return {
       ...work,
       ...(notes.length > 0 && { note: notes.join(" ") }),
-      ...(branch && { branch }),
+      ...(branch && { branch: hide.text(branch) }),
     };
   }, publicResult);

@@ -249,6 +249,58 @@ describe("GuestWorkspace", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("names what only another user can read, and doesn't take it for deleted", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      repository(root);
+      write(root, "seeds/sub/start.sql", "start\n");
+      git(root, "add", "seeds");
+      git(root, "commit", "-q", "-m", "seeds");
+      write(root, ".gitignore", "cache/\n");
+      write(root, "note.md", "note\n");
+      write(root, "owned.log", "log\n");
+      const closed = ["seeds", "services/db data", "cache/db"].map((path) =>
+        NodePath.join(root, path),
+      );
+      for (const folder of closed) write(folder, "base/1", "row\n");
+      const modes = (folders: number, file: number) => {
+        for (const folder of closed) NodeFS.chmodSync(folder, folders);
+        NodeFS.chmodSync(NodePath.join(root, "owned.log"), file);
+      };
+      modes(0o000, 0o000);
+      yield* Effect.addFinalizer(() => Effect.sync(() => modes(0o755, 0o644)));
+      const guest = worker(NodePath.join(dir, "state"), [root]);
+      const { send } = guest;
+      const saved = yield* send({ kind: "capture", revision: 2, leaveOut: "unsavable" });
+      const { entries, leftOut } = readManifest(yield* fetchBlob(guest, captured(saved)));
+      assert.deepStrictEqual(
+        leftOut?.files.map(({ path, reason, unreadable }) => [path, reason, unreadable]),
+        ["owned.log", "seeds", "seeds/sub/start.sql", "services/db data"].map((path) => [
+          path,
+          "link",
+          true as const,
+        ]),
+      );
+      const paths = entries.map(({ path }) => path);
+      assert.includeMembers(paths, [".gitignore", "note.md"]);
+      assert.deepStrictEqual(
+        paths.filter((path) => /^(seeds|services|cache|owned)/.test(path)),
+        [],
+      );
+      const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
+      assert.strictEqual(error.code, "denied");
+      // Without it Git would list the cache as new files.
+      const ignores = NodePath.join(root, ".gitignore");
+      NodeFS.chmodSync(ignores, 0o000);
+      const blind = yield* Effect.flip(
+        send({ kind: "capture", revision: 4, leaveOut: "unsavable" }),
+      );
+      NodeFS.chmodSync(ignores, 0o644);
+      assert.strictEqual(blind.code, "denied");
+    }).pipe(Effect.scoped),
+  );
+
   const whole = null;
   const newer = "snapshot_mismatch";
   const unsaved = "unsupported_surface";

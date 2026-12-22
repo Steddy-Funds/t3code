@@ -11,11 +11,11 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox } from "./Allowance.ts";
+import { nextSandbox, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { publicResult, readBinding, ref, sameTarget } from "./Core.ts";
-import { OWN_SIZE } from "./Limits.ts";
+import { pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import type { sharing, Shortage } from "./Sharing.ts";
@@ -43,6 +43,7 @@ const fullBecause = (why: Shortage) => {
 export interface ComputeAdvice {
   readonly sandboxes: ReadonlyArray<
     Pick<ComputeEligibility, "available" | "activeJobs" | "roots" | "operations" | "shared"> & {
+      readonly docker?: true;
       readonly target: ComputeTargetRef;
       readonly name: string;
       readonly provider: ComputeProvider;
@@ -71,6 +72,8 @@ export interface ComputeAdvice {
         readonly ttlSeconds: number;
         readonly hourlyUsd: number;
         readonly maxCostMicros: number;
+        /** Its project has Docker in the sandboxes T3 makes. */
+        readonly docker?: true;
       };
 }
 
@@ -123,22 +126,31 @@ export function advice(
           threadsOnHost: new Set(beside.flatMap((item) => item.threadIds)).size,
         }),
         hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
-        ...(expiresAtMs !== null && { endsAtMs: expiresAtMs }),
+        ...(expiresAtMs !== null && { endsAtMs: expiresAtMs - STOP_AHEAD_MS }),
         ...(option.shared && { shared: option.shared }),
+        ...(target.docker && { docker: target.docker }),
         roots,
         operations,
       };
     });
-    const rights = authority.grants.flatMap(({ scope }) =>
-      scope.kind === "create" ? [scope] : [],
+    const picked = yield* pickedProvider(store, threadId);
+    const rights = authority.grants.flatMap(({ issuer, scope }) =>
+      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
+        ? [scope]
+        : [],
     );
-    // Only those T3 starts by itself are joined, so it needs no room for others.
-    const next = yield* nextSandbox(ports, OWN_SIZE, rights);
+    // Only those T3 starts by itself are joined.
+    const next = yield* nextSandbox(ports, threadId, {
+      rights,
+      alone: true,
+      against: (adapter) =>
+        startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
+    });
     const running = { sandboxes, ...(full.length && { full }) };
     if (!next) return running;
     if ("problem" in next)
       return { ...running, new: { problem: cannotStart(next.problem).message } };
-    const { adapter, rate, plan } = next;
+    const { adapter, rate, plan, docker } = next;
     const { resources, ttlSeconds, maxCostMicros } = plan;
     return {
       ...running,
@@ -150,6 +162,7 @@ export function advice(
         ttlSeconds,
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
+        ...(docker && { docker: true as const }),
       },
     };
   }, publicResult);

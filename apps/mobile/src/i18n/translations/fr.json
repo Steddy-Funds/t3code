@@ -112,6 +112,15 @@
   "a2b6a9bf7a33afb7": "Changer le dossier du projet",
   "e7bd97e7e42f893c": "Choisir un dossier de travail",
   "84b2622c626d0b01": "Travail des sous-agents",
+  "20bf98d0d72fad93": "Commits du bac à sable",
+  "0bf04a4362e635ce": "Continuer dans un nouveau bac à sable ?",
+  "a24ebe6d3068cc24": [
+    "Revenir à ",
+    [
+      "machine"
+    ],
+    " ?"
+  ],
   "8e13d7c081a05ceb": "Modifier le groupe",
   "b66171431b1948db": "Organiser les fils",
   "39727ba5f67a4a40": [
@@ -4197,6 +4206,23 @@
       "path"
     ]
   ],
+  "7b91f1dff48bbdf3": [
+    "Impossible d’enregistrer la modification de ",
+    [
+      "name"
+    ]
+  ],
+  "3d82e47755a19e14": [
+    "Supprimer ",
+    [
+      "name"
+    ],
+    " ?"
+  ],
+  "e1fe752d0bed1cec": "Les commandes ne pourront plus l’utiliser. Révoquez aussi la clé là où elle a été créée, car un bac à sable peut encore en contenir une copie. Vous pourrez l’ajouter à nouveau sur le web ou l’application de bureau.",
+  "6a8b45377cbe1a20": "T3 Code continue de la masquer et d’exclure des sauvegardes et des push les fichiers qui la contiennent, tant qu’un bac à sable ou une sauvegarde peut encore l’avoir.",
+  "9808798485d9eb72": "Supprimer, pas un secret",
+  "8da524b4bb310141": "Supprimer",
   "6b790262919a7486": [
     [
       "count",
@@ -4233,6 +4259,13 @@
   "a7e28cc09bb85621": "Supprimer le checkout",
   "9d1ed461ed54d833": [
     "Dépôts · ",
+    [
+      "environment"
+    ]
+  ],
+  "1629e29d244649dd": "Valeurs enregistrées",
+  "cc0adfcd95cdaca6": [
+    "Valeurs enregistrées · ",
     [
       "environment"
     ]
@@ -4577,7 +4610,10 @@
   "3a062e698b951ddc": "Projet indisponible",
   "7f82a2bdd249e4f9": "Utiliser les valeurs par défaut",
   "8a0d63098b57730b": "Espace de travail par défaut",
+  "5b132854834064d3": "Bacs à sable",
   "87116d3aa4641da2": "Autorisations par défaut",
+  "5930c9e40418961b": "Tâches des agents sur la machine",
+  "fab797610f6e1fe3": "Tâches des agents dans des bacs à sable",
   "6e01051c277edcf0": "Affichage progressif des réponses",
   "080216bcb7953282": "Navigateur d’aperçu",
   "cc274ca68179cb42": "Accès des agents au navigateur",
@@ -6178,6 +6214,12 @@
   "b3aad2dbbbd74823": "Impossible d’envoyer le message de l’invité",
   "3bb3bdfb5d4897f5": "Impossible d’ignorer le message de l’invité",
   "a9c009ddc444e832": "Ignorer",
+  "d2643e3da0f25665": [
+    "Passer sur ",
+    [
+      "machine"
+    ]
+  ],
   "07e1ec06abd2c4fd": "Envoyer",
   "e99e4f88c2647948": "Envoyez ou ignorez les messages de l'invité en attente dans le fil avant de créer un nouveau lien.",
   "db30c2a1ad04dfa0": "Des messages de l'invité sont en attente",
@@ -6255,6 +6297,13 @@
   "ff8499f923b0d7d6": "Fil déplacé depuis",
   "f58539dda26ef3a3": "Fil déplacé",
   "bec2ae5558e973aa": "depuis une autre machine",
+  "994aa5ec8c25e5aa": [
+    "Démarré à partir d’une exécution dans ",
+    [
+      "title"
+    ]
+  ],
+  "2f6abd0f5ffbdab2": "Démarré à partir d’une exécution précédente",
   "50f167ba2a9765f4": "Transfert de contexte",
   "5ba1a795e4ccbb92": "Impossible de déplacer le fil.",
   "f3ea92a83471df49": "Le fil est déplacé avec sa conversation et son code, y compris les commits non poussés et les modifications non commitées. Cette copie passe en lecture seule.",
@@ -6369,8 +6418,133 @@
     " associées"
   ],
   "5737875718619901": "Bac à sable",
+  "4c43b68c424d1ff1": [
+    "Revenir à ",
+    [
+      "machine"
+    ],
+    "…"
+  ],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " commit reste dans le bac à sable."
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " commits restent dans le bac à sable."
+        ]
+      }
+    ]
+  ],
+  "5cfa3261268ae98a": "Les pousser d’abord",
+  "e3b48a8f55e6018f": "Les récupérer d’abord",
+  "375363f10c25d4ae": [
+    "Le fil continue avec ses fichiers sur ",
+    [
+      "machine"
+    ],
+    ". Les modifications faites dans le bac à sable ne suivent pas."
+  ],
+  "c957b01f1d42b921": [
+    "Le fil continue avec ses fichiers sur ",
+    [
+      "machine"
+    ],
+    ". Les fichiers modifiés dans le bac à sable y restent."
+  ],
+  "556e58b8567a34ff": [
+    "Revenir à ",
+    [
+      "machine"
+    ]
+  ],
+  "558cd5c049e35b3b": "Pour en créer un, ajoutez d’abord un fournisseur avec « Créer sans demander » dans Paramètres → Calcul.",
+  "b24ac369bafb3a7e": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
+  "9791b1b2b9a47c2d": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
+  "64e0bdb81f3a158b": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
+  "cbf8b077b6e37534": "Un autre bac à sable est réservé pour ce fil. Pour continuer plutôt là-bas, déplacez-le sur le web ou l’ordinateur.",
+  "7fe1f1465058661e": "Démarrer un nouveau bac à sable",
+  "abb04a985c76807e": "Fermer",
+  "222755476f7e0bc8": [
+    [
+      "branch"
+    ],
+    " poussée"
+  ],
+  "62e56510442c59bc": [
+    [
+      "branch"
+    ],
+    " est sur ",
+    [
+      "machine"
+    ]
+  ],
+  "8edf502f870f3691": "Demander une pull request",
+  "6a9b0023221920d3": "Chargement des commits",
+  "5d9574c16431d5ae": "Impossible de lire les commits",
+  "183f730e10aa2148": [
+    "D’après les derniers fichiers enregistrés (",
+    [
+      "time"
+    ],
+    ")"
+  ],
+  "4aac3df10e042338": "Tout est poussé.",
+  "0767caf4e3351687": [
+    "Tout est sur ",
+    [
+      "machine"
+    ],
+    "."
+  ],
+  "dfa4280847af3996": "Le bac à sable n’a pas de nouveaux commits.",
+  "7f2de02e7965c285": "Branche",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " fichier non commité reste dans le bac à sable"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " fichiers non commités restent dans le bac à sable"
+        ]
+      }
+    ]
+  ],
+  "f6bcf32068b8e7ed": "Demander à l’agent de commiter",
+  "fb7b2f994a80ade7": "Les hooks Git ne s’exécutent pas.",
+  "8681280df55ea9d4": [
+    "Pousser vers ",
+    [
+      "git"
+    ]
+  ],
+  "a58daaf61fb23163": [
+    "Récupérer sur ",
+    [
+      "machine"
+    ]
+  ],
+  "5b2584dcf83dcdf5": "Connectez-vous à Git dans les Paramètres, sur le web ou l’ordinateur.",
   "0cbf17448762f387": "Une autre machine",
-  "b1cb2a570a595749": "Modifiez ceci dans T3 Code sur le web ou l’ordinateur.",
   "e24e37b097fc521a": [
     "Ouvrir dans ",
     [
@@ -14055,6 +14229,30 @@
     " par heure"
   ],
   "563850c207aad291": "Coût inconnu",
+  "6b8b195eb78e5a12": "Le forfait du fournisseur ne permet aucun démarrage pour l’instant",
+  "6e08f19e9577bcc0": [
+    "Le forfait de ",
+    [
+      "provider"
+    ],
+    " ne permet aucun démarrage pour l’instant"
+  ],
+  "6d4b9f13541464a6": [
+    "Le forfait du fournisseur n’a plus de démarrages jusqu’à ",
+    [
+      "time"
+    ]
+  ],
+  "2bb698ac0cc15e41": [
+    "Le forfait de ",
+    [
+      "provider"
+    ],
+    " n’a plus de démarrages jusqu’à ",
+    [
+      "time"
+    ]
+  ],
   "2d2c2ccfd714000a": [
     [
       "cpu"
@@ -14069,6 +14267,10 @@
     ],
     " Go de disque"
   ],
+  "5be9979a169c490f": "Docker dans les bacs à sable",
+  "0a37868469e2e5e8": "Les nouveaux bacs à sable peuvent exécuter Docker et Docker Compose. Chacun n’est utilisé que par un fil et ses sous-agents.",
+  "74633a9dd0d1c31d": "Taille du bac à sable",
+  "19af69955c333564": "Ce que reçoit le nouveau bac à sable d’un fil. Un plus grand utilise davantage des limites et peut coûter plus cher.",
   "0fe5d3853d3ecbba": "Préparation",
   "595d9869a41b4e95": "Prêt",
   "a1bd9d4d442fff07": "Bloqué",
@@ -14113,9 +14315,29 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    [
+      "path"
+    ],
+    " (contient ",
+    [
+      "name"
+    ],
+    ", une valeur enregistrée qui a été supprimée ou remplacée)"
+  ],
+  "9a13e448e4e4b034": [
+    [
+      "path"
+    ],
+    " (contient la valeur enregistrée ",
+    [
+      "name"
+    ],
+    ")"
+  ],
   "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
-  "c47c56aa549bbc9f": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres, Connexions.",
+  "3f6535c9e48600a1": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres → Environnements.",
   "3f89b1f80a043a55": "L’accès a expiré. Un administrateur peut l’accorder de nouveau.",
   "3a99b77070cfba6d": "L’un de ces dossiers ne peut pas être utilisé. Dans un bac à sable, choisissez des dossiers sous /home/t3-job.",
   "c6e2d07a0c4fd888": "Ce bac à sable n’existe plus.",
@@ -14679,6 +14901,20 @@
       "environmentId"
     ],
     " n’est pas connecté."
+  ],
+  "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
+  "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
+  "9be7fe1b4a4908ea": [
+    "Saisissez entre ",
+    [
+      "min"
+    ],
+    " et ",
+    [
+      "max"
+    ],
+    " caractères."
   ],
   "90164b8a5bf68c9f": [
     "Impossible de confirmer que le serveur a redémarré sur t3@",
@@ -21122,6 +21358,13 @@
     " du projet"
   ],
   "37e80263a4e725ab": "Retirer",
+  "81ab183754e08ba1": [
+    "Autoriser les agents à utiliser ",
+    [
+      "name"
+    ]
+  ],
+  "8f8c7a03056194be": "Supprimer",
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
@@ -21505,6 +21748,8 @@
       "reason"
     ]
   ],
+  "69a757cbdbadef6e": "Le maximum que peut faire sur la machine une tâche ou un fil lancé par un agent, la commande t3 thread start ou un autre client MCP.",
+  "6f63317c3a73e297": "Le maximum que peut faire dans un bac à sable une tâche ou un fil lancé par un agent, la commande t3 thread start ou un autre client MCP.",
   "3df28e6504fad0c4": "Utilisez le filtre ci-dessus pour sélectionner un environnement connecté.",
   "42d09b7c7cb05555": "Faites glisser pour réordonner · ordre des puces et priorité",
   "50928829ebba1966": "Ordre des puces et priorité",
@@ -23081,6 +23326,7 @@
       "branch"
     ]
   ],
+  "176a04cb74bd9045": "Tout faire dans son bac à sable, sans accès à une machine.",
   "ae34c537dfc5679e": "Agent géré par le fournisseur",
   "dcdf040dcbb09692": "Relancer la préparation de l’espace de travail",
   "63023e9894d35df8": [
@@ -26590,7 +26836,6 @@
       "state"
     ]
   ],
-  "b3cf4633c23a10f5": "Modifiez ceci dans T3 Code sur le web ou l’ordinateur.",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Ouvrir le fil parent",
   "6f85c9695b17c08a": "Open agents",
@@ -26682,19 +26927,14 @@
       "machine"
     ]
   ],
-  "09a369936c59b5bf": [
-    "Revenez sur ",
-    [
-      "machine"
-    ],
-    " depuis le Web ou l’ordinateur."
-  ],
   "4613958e305723c0": [
     [
       "more"
     ],
     " de plus"
   ],
+  "d5cd0a448858056a": "Changer quand même",
+  "4e926eddedd6481b": "Revenir dans un bac à sable",
   "71b92dfc83a9577d": [
     [
       "title"
@@ -26705,13 +26945,33 @@
     ],
     " de plus"
   ],
-  "e931ec9567b4b466": "Pour continuer, déplacez ou ramenez le fil dans T3 Code sur le Web ou l’ordinateur.",
   "1a92f659204eb689": [
     "Fichiers enregistrés : ",
     [
       "time"
     ]
   ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " fichier non commité"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " fichiers non commités"
+        ]
+      }
+    ]
+  ],
+  "67ee306fdfd77cee": "Nouveau bac à sable…",
   "57b19d739297b46b": [
     "Autorisé sur ",
     [
@@ -26888,7 +27148,7 @@
   "d4db931e295c3be4": "Ses fichiers sont enregistrés, et votre prochain message reprend à partir d’eux.",
   "123db36a7facd2a8": "Bac à sable terminé",
   "81988266c964a2e5": "Ce bac à sable ne répond pas",
-  "b3d5959f38959d97": "Il est peut-être encore en marche. Il n’existe aucun instantané de ses fichiers.",
+  "ef1f320b38dfa694": "Il tourne peut-être encore. Aucun de ses fichiers n’est enregistré.",
   "732f4361f43b4ee6": [
     "Il est peut-être encore en marche. Ses fichiers sont enregistrés jusqu’au ",
     [
@@ -26903,7 +27163,7 @@
   "902110bf15a5da4a": "Votre prochain message en démarre un nouveau.",
   "a60092cb75f09de6": "Ses fichiers sont enregistrés.",
   "7ed80d7a0352d87d": "Votre prochain message en démarre un nouveau. Aucun de ses fichiers n’a été enregistré.",
-  "2e323b126e2154e3": "Il n’a aucun instantané, les modifications qui y ont été faites sont donc perdues.",
+  "87fcd4ff16eb847e": "Aucun de ses fichiers n’a été enregistré.",
   "6493fb9c132a3d44": [
     "Votre prochain message en démarre un nouveau avec les fichiers de ",
     [
@@ -26917,6 +27177,83 @@
       "time"
     ],
     ". Les modifications ultérieures sont perdues."
+  ],
+  "ad3f837a720c7cdd": "Le bac à sable ne répond pas",
+  "ce82b8563ac6b165": "Bac à sable terminé · limites de dépenses expirées",
+  "c0bf57328bec3569": "Bac à sable terminé · pas de place pour un nouveau actuellement",
+  "910a8dde637e0064": "Les limites de dépenses ont pris fin.",
+  "c3ef4d843c1b2116": "La limite de dépenses est atteinte.",
+  "2f41961c4cc29027": "Le fournisseur choisi pour ce fil est désactivé ou supprimé.",
+  "d023daf27ad7108c": [
+    [
+      "provider"
+    ],
+    ", choisi pour ce fil, est désactivé ou supprimé."
+  ],
+  "8638f0282525a90b": "Ce fil ne peut pas en avoir un nouveau.",
+  "781a2676312853ca": [
+    [
+      "row"
+    ],
+    " · aucun de ses fichiers n’a été enregistré"
+  ],
+  "01aac8d85409915b": [
+    [
+      "row"
+    ],
+    " · les modifications faites après ",
+    [
+      "time"
+    ],
+    " sont perdues"
+  ],
+  "d5d3e5edf9bca8d7": "Bac à sable terminé · son fournisseur est désactivé ou supprimé",
+  "527c9815aa870c0d": [
+    "Prochain bac à sable : ",
+    [
+      "sandbox"
+    ]
+  ],
+  "905bb67ff00ce3ee": "Le fournisseur choisi est désactivé ou supprimé",
+  "83e401c9b32fed14": [
+    [
+      "provider"
+    ],
+    " est désactivé ou supprimé"
+  ],
+  "ae1a5cc22a134689": "Les bacs à sable de ce fil y sont créés jusqu’à ce que vous en choisissiez un autre.",
+  "4c7c059742f373f9": "Le fournisseur choisi pour ce fil ne crée plus de bacs à sable sans demander.",
+  "5e4e9d19c50b5d99": [
+    [
+      "provider"
+    ],
+    ", choisi pour ce fil, ne crée plus de bacs à sable sans demander."
+  ],
+  "5dc679bfca283b9a": "Bac à sable terminé · son fournisseur n’en crée pas sans demander",
+  "3a35f445c0291a3c": "Le fournisseur choisi n’en crée pas sans demander",
+  "19ba2d9ff1ee84e0": [
+    [
+      "provider"
+    ],
+    " ne crée plus de bacs à sable sans demander"
+  ],
+  "1571cdbd139708bd": "Bac à sable terminé · limite de dépenses atteinte",
+  "b1f02b4075307538": "Bac à sable terminé · son fournisseur n’en accepte pas de nouveaux",
+  "e6ddb8a5ae0608e8": "Bac à sable terminé · ce fil ne peut pas en avoir un nouveau",
+  "57c0851097293634": "Bac à sable terminé · votre prochain message en démarre un nouveau",
+  "b7e784a1d85ea324": "Bac à sable terminé · votre prochain message en démarre un nouveau sans ses modifications",
+  "4cc8fddceaa79fea": "Bac à sable terminé · aucun de ses fichiers n’a été enregistré",
+  "5a9c04be7755925c": [
+    "Bac à sable terminé · votre prochain message en démarre un nouveau avec les fichiers de ",
+    [
+      "time"
+    ]
+  ],
+  "d947726d10a549b7": [
+    "Bac à sable terminé · ses fichiers sont enregistrés jusqu’à ",
+    [
+      "time"
+    ]
   ],
   "1f817b97337cbb80": "T3 Code ne l’a pas arrêté.",
   "b9c9b7fe0602fb16": [
@@ -27038,12 +27375,81 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ce bac à sable contient déjà les fichiers d’un autre fil.",
+  "a0491ce8042bddfc": [
+    "Jusqu’à ",
+    [
+      "price"
+    ],
+    " pour ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " minute"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " minutes"
+        ]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": [
+    "Jusqu’à ",
+    [
+      "price"
+    ],
+    " pour ",
+    [
+      "hours"
+    ],
+    " h ",
+    [
+      "minutes"
+    ],
+    " min"
+  ],
+  "8a4d9fddae329a51": [
+    "Jusqu’à ",
+    [
+      "price"
+    ],
+    " pour ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " heure"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " heures"
+        ]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Supervisé",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Codex et Claude uniquement",
   "b819cb41cf8e4dc8": "Nécessite un Codex plus récent",
-  "d0affc656f713e9d": [
-    "Nécessite Codex ",
+  "b1f45641f8b84dda": [
+    "Nécessite ",
+    [
+      "agent"
+    ],
+    " ",
     [
       "version"
     ],
@@ -27067,6 +27473,17 @@
       "day"
     ]
   ],
+  "36586be2ae7d566b": "Par défaut pour ce projet",
+  "18ed3651e9cb98f5": "Ce projet démarre sur la machine",
+  "7ff671d15c80933a": "Par défaut pour tous les projets",
+  "fb1940395ce51bd6": "Tous les projets démarrent sur la machine",
+  "522cb1a8f86f98f5": "Par défaut sur ce serveur",
+  "ad8a29faf778559f": "Ce serveur démarre les fils sur la machine",
+  "12a3ee7bc12819c6": "Démarrer les nouveaux fils",
+  "a0bb0d3a4a77fcb0": "Les bacs à sable nécessitent « Créer sans demander » dans Paramètres → Calcul. Vous pouvez choisir un autre emplacement pour chaque fil dans la zone de saisie.",
+  "9054f2807c272f50": "Valeur par défaut du serveur",
+  "74ada8af02cc7a0c": "Dans un bac à sable",
+  "539d7591882e1e06": "Sur la machine",
   "fa573a27b9e5048b": [
     [
       "cpu"
@@ -27123,6 +27540,8 @@
     ],
     " Go pour tous les bacs à sable réunis."
   ],
+  "9d6dacfb99f14a80": "Il est plus grand que ce qu’autorisent les limites ou les fournisseurs. Choisissez une taille plus petite dans les paramètres du projet ou augmentez les limites.",
+  "41cb7cc789193b69": "Désactivez « Docker dans les bacs à sable » dans les paramètres du projet ou mettez à jour T3 Code sur la machine qui exécute les bacs à sable.",
   "e49d5d5a797e3149": [
     [
       "used"
@@ -27161,6 +27580,26 @@
     ],
     "."
   ],
+  "18df38bcaa1e2e2a": [
+    "Les derniers démarrages du jour de ",
+    [
+      "provider"
+    ],
+    " sont gardés pour vos propres fils"
+  ],
+  "ace73a1bb8e254aa": [
+    [
+      "provider"
+    ],
+    " n’indique pas quand il y en aura d’autres."
+  ],
+  "9871e7e2c4466030": [
+    "Les tâches, même planifiées, pourront redémarrer à ",
+    [
+      "time"
+    ],
+    " au plus tard."
+  ],
   "025a19ff3bac49c1": [
     [
       "provider"
@@ -27174,6 +27613,8 @@
     ],
     "."
   ],
+  "c279957cf44f0ac5": "Le nouveau bac à sable n’a pas répondu",
+  "7e20f0bd77fe754d": "Il a été arrêté. Réessayez pour en obtenir un autre.",
   "bddb7f75d22eff64": [
     [
       "provider"
@@ -27253,7 +27694,291 @@
     ],
     " h"
   ],
-  "6c0f803ddd9a0880": "Pour continuer, déplacez ou ramenez le fil dans T3 Code sur le Web ou l’ordinateur.",
+  "e62ff54c9be8630a": [
+    "Le prochain message s’exécute sur ",
+    [
+      "machine"
+    ],
+    "."
+  ],
+  "23829f350745ecd0": [
+    "Le prochain message s’exécute sur ",
+    [
+      "machine"
+    ],
+    ". Le bac à sable est enregistré pour le retour du fil."
+  ],
+  "340ac18e6f9c4c5d": "Il pourra revenir dans un bac à sable une fois « Créer sans demander » activé.",
+  "649c16cb4d67199a": "Son bac à sable s’est terminé avant tout enregistrement : ses fichiers sont perdus.",
+  "73f73242e2f31efc": [
+    "Son bac à sable est terminé et enregistré jusqu’à ",
+    [
+      "time"
+    ],
+    ". Les modifications ultérieures sont perdues."
+  ],
+  "edda36a31fc90429": [
+    "Le fil n’est pas passé sur ",
+    [
+      "machine"
+    ]
+  ],
+  "80ced7e823ef8b38": "Le fil n’est pas revenu dans un bac à sable",
+  "8df9fc7ec6f9500f": [
+    "Travaille sur ",
+    [
+      "machine"
+    ],
+    " à partir du prochain message"
+  ],
+  "c84df3f5749bd1a8": "Son bac à sable est d’abord enregistré, pour son retour.",
+  "0ce719824c9d0744": "Travaille de nouveau dans un bac à sable à partir du prochain message",
+  "315ba13f9f49b54d": [
+    "Les commits faits sur ",
+    [
+      "machine"
+    ],
+    " suivent."
+  ],
+  "504e12b99abee704": "Pas dans un bac à sable.",
+  "5b1377e589e0c33f": [
+    "Pas dans un bac à sable. Le dernier est enregistré (",
+    [
+      "time"
+    ],
+    ")."
+  ],
+  "2baf655a673f4345": "Les commits qui n’ont pas pu entrer dans le projet seront de nouveau là à son retour.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " fichier non commité sera de nouveau là à son retour."
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " fichiers non commités seront de nouveau là à son retour."
+        ]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " fichier contenant des identifiants n’a pas été enregistré."
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " fichiers contenant des identifiants n’ont pas été enregistrés."
+        ]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": [
+    "Travaille sur ",
+    [
+      "machine"
+    ]
+  ],
+  "87524c54c721f060": "Ses commandes et services y ont été arrêtés.",
+  "e1112a9ef0314c66": "Tout le contenu de son bac à sable n’a pas pu être enregistré, il y reste donc.",
+  "dccdd17eefdffb2e": "Son bac à sable n’a pas répondu, rien n’a donc pu être enregistré.",
+  "51c6a0d86077c393": "Son agent ne peut le faire qu’avec un accès complet.",
+  "e8ef3e3386fe8a4d": [
+    "Encore au travail dans les mêmes fichiers : ",
+    [
+      "threads"
+    ],
+    ". Ce qu’ils modifient après le changement ne suit pas."
+  ],
+  "a1d53aa8aae62cfd": "Une partie de son travail n’est dans aucun commit, et il ne pourrait pas revenir la chercher tant que « Créer sans demander » est désactivé.",
+  "479225b77a549a30": "Il continue dans son bac à sable.",
+  "0b9ef2fedfa06934": [
+    "Pousser ",
+    [
+      "branch"
+    ],
+    "…"
+  ],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Récupérer ",
+          [
+            "count"
+          ],
+          " commit…"
+        ],
+        "other": [
+          "Récupérer ",
+          [
+            "count"
+          ],
+          " commits…"
+        ]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Pousser ",
+          [
+            "count"
+          ],
+          " commit…"
+        ],
+        "other": [
+          "Pousser ",
+          [
+            "count"
+          ],
+          " commits…"
+        ]
+      }
+    ]
+  ],
+  "d5628089e372e490": [
+    [
+      "git"
+    ],
+    " a refusé le push"
+  ],
+  "67033087f8728b3e": [
+    [
+      "machine"
+    ],
+    " ne peut pas se connecter à ",
+    [
+      "git"
+    ]
+  ],
+  "0341be39c8ae60a0": [
+    [
+      "machine"
+    ],
+    " n’arrive pas à joindre ",
+    [
+      "git"
+    ]
+  ],
+  "0bfb7a6de9751845": [
+    "La branche est sur ",
+    [
+      "machine"
+    ],
+    "."
+  ],
+  "b74b9d4e24645978": "Ces commits remplacent des commits déjà récupérés",
+  "deca23a29e5f35ef": "La branche du fil est extraite dans un dossier",
+  "fc54f84ccdcf7155": [
+    "La branche précédente reste telle quelle. Ces commits vont dans ",
+    [
+      "branch"
+    ],
+    "."
+  ],
+  "b43d810c3c1e3461": "Un fichier",
+  "0b16064d86bd94d8": [
+    [
+      "branch"
+    ],
+    " contient d’autres commits"
+  ],
+  "f81f53bc93592045": "Choisissez un autre nom.",
+  "38bb5aaf837a0719": [
+    [
+      "branch"
+    ],
+    " est extraite dans un dossier"
+  ],
+  "3fcd0106ae7013c0": "Plus de 100 commits",
+  "832bb49782821898": [
+    [
+      "count"
+    ],
+    " commits"
+  ],
+  "e78f15ca1f099ae8": "100 au maximum à la fois.",
+  "ae35d955f05b7424": "Demander à l’agent de les regrouper",
+  "421195a8ef8c5cf3": "Les changements de sous-modules ne peuvent pas être récupérés",
+  "009ec8347c5e1e51": "Demander à l’agent de l’annuler",
+  "e12208045c0e9010": "Les nouveaux fichiers LFS ne peuvent pas être récupérés",
+  "43930697f52876b0": "Ces commits ne peuvent pas être récupérés",
+  "4c93797b1f24ef99": "Ils ne s’appuient plus sur le commit de départ du bac à sable.",
+  "f6627b01b1ddb97f": "La vérification de Git les refuse.",
+  "4528bd231a5c0cee": "Demander à l’agent de les refaire",
+  "1d942e60f0d7ba72": [
+    [
+      "file"
+    ],
+    " ne peut pas quitter le bac à sable"
+  ],
+  "4f6a209486e62341": [
+    "Il se trouve dans le commit ",
+    [
+      "commit"
+    ],
+    "."
+  ],
+  "b26052a91a2c6c58": [
+    "Il contient ",
+    [
+      "name"
+    ],
+    ", une valeur enregistrée qui a été supprimée ou remplacée."
+  ],
+  "a916d82866d15024": [
+    "Il contient la valeur enregistrée ",
+    [
+      "name"
+    ],
+    "."
+  ],
+  "8c7776a79b30ed03": "Demander à l’agent de le retirer",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Et ",
+          [
+            "count"
+          ],
+          " autre du même genre."
+        ],
+        "other": [
+          "Et ",
+          [
+            "count"
+          ],
+          " autres du même genre."
+        ]
+      }
+    ]
+  ],
   "478c57c99bcac1a1": "Préparation du bac à sable",
   "19df0160cfbbce63": "Démarrage",
   "a21501dbf35f2d7b": "En cours",
@@ -27401,6 +28126,12 @@
       "until"
     ]
   ],
+  "d8d73d1a96f8b7c2": [
+    "Aurait dû s’arrêter : ",
+    [
+      "time"
+    ]
+  ],
   "6556a9510af2abd8": [
     "S’arrête : ",
     [
@@ -27424,6 +28155,13 @@
       "until"
     ]
   ],
+  "491c4a03e9244b54": [
+    "Fixe la limite pour tout à ",
+    [
+      "cap"
+    ],
+    " par mois"
+  ],
   "10c3638d0c60eb2d": "Pas de bac à sable",
   "b2f0b69f3005fa52": "Il ne peut pas être relancé d’ici.",
   "16d131ad0de999e7": "Arrêter le bac à sable",
@@ -27436,6 +28174,8 @@
   ],
   "ecbe1d22c00cc6cf": "Pas avec plusieurs dépôts",
   "655716f840c37b98": "Il n’y a pas de place pour l’instant. T3 Code essaie d’en libérer quand vous envoyez un message.",
+  "44e48f2bee56fafc": "La taille de bac à sable de ce projet ne convient pas",
+  "e7b988e6cd750bb2": "Aucun fournisseur ici ne peut exécuter Docker dans un bac à sable",
   "facb8dffcc1c485d": "Passé à un autre bac à sable",
   "99b09728cd0f4bc6": "Ses fichiers ont suivi. Les commandes et terminaux de l’ancien se sont arrêtés.",
   "fec2c48214bc50ec": "Le fil n’a pas été déplacé",
@@ -27450,6 +28190,7 @@
   "09f8b9ac3c89668c": "Le fournisseur est en cours de vidage et n’accepte pas de nouveaux bacs à sable.",
   "41b8518bb202867b": "En cours de vidage",
   "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
+  "885e3537f46560b3": "La machine du bac à sable a besoin d’une version plus récente de T3 Code",
   "4f8dcb3b829c667c": [
     [
       "provider"
@@ -27471,13 +28212,16 @@
   "c514b8f9d01cc139": "Détails de l’exécution",
   "b3244829b8a473a6": "Impossible de charger l’exécution.",
   "673d55913b71fbaf": "Impossible de relancer : ses fichiers ont été supprimés.",
-  "2cbf61ed8ee0a398": "Relancez-la sur le web ou l’application de bureau.",
+  "9eed094df25366fa": "Relancer dans un nouveau bac à sable…",
   "151a025ec193075e": [
     "Tentative précédente, ",
     [
       "time"
     ]
   ],
+  "276f30a02e23e13f": "Enregistrer",
+  "625af5f859fca461": "Afficher",
+  "9313fea9a6aa4268": "Masquer",
   "bf8a7a623a901bfd": "Pas démarré",
   "8e87a705b94895b2": "En cours",
   "abf353ad9fc0ef97": "Inconnu",
@@ -27684,6 +28428,7 @@
   ],
   "f9b2b1de6e5fba04": "Autorisé",
   "d9e1765307098ba6": "Lancé",
+  "e5fd5f6dd378b3df": "Valeurs enregistrées utilisées",
   "d57eef71f53204b9": "Coût",
   "e5cb24b0dea0bdb7": "Rien de plus",
   "c56e785c4113d6ed": [
@@ -27693,8 +28438,21 @@
     " pour le bac à sable"
   ],
   "7a2f3c01c674b630": "Journal de l’agent",
+  "18c3e61535380907": [
+    "Bac à sable · ",
+    [
+      "provider"
+    ]
+  ],
   "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
-  "eef178581e5989d8": "Relancez-la sur le web ou l’application de bureau.",
+  "a85b47a3f605095c": "Commits",
+  "593f5f1cf0ed1a22": "Pour en créer un, ajoutez d’abord un fournisseur avec « Créer sans demander » dans Paramètres → Calcul.",
+  "163a524159ca36fa": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
+  "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
+  "334c7e4f8021db21": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
+  "c3a9dd0735a46898": "Un autre bac à sable est réservé pour ce fil. Pour continuer plutôt là-bas, déplacez-le sur le web ou l’ordinateur.",
+  "d909cc1335ca7bb0": "Branche",
+  "232f6f5fc157165f": "Les hooks Git ne s’exécutent pas.",
   "48c8ad7a92b2ad76": "Déplacer quand même",
   "185a4b1a24eabbac": "Inclure ces fichiers dans l’instantané ?",
   "cd2411a45dc80342": "Inclure et prendre un instantané",
@@ -27736,6 +28494,12 @@
     ],
     " (dépôt Git)"
   ],
+  "fb92f9a8a382751e": [
+    [
+      "path"
+    ],
+    " (appartient à un autre utilisateur du bac à sable)"
+  ],
   "e529ba0c9beace3e": [
     [
       "named"
@@ -27766,6 +28530,7 @@
   "f59da688682937ad": "Le projet contient un sous-module.",
   "6ccebdb1e3937eaf": "Plus de 2 Go ont changé.",
   "3a553710af340ba5": "L’enregistrement échoue à chaque fois.",
+  "f154d53a81b76a58": "Sur le web ou l’ordinateur, le fil peut continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -27812,36 +28577,211 @@
     "."
   ],
   "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
+  "9543493432101abc": "Gratuit",
+  "94bc15c79340d20d": "Aucune taille activée",
+  "d795af9b4dd1de9f": [
+    [
+      "price"
+    ],
+    " · ",
+    [
+      "spent"
+    ],
+    " dépensés"
+  ],
+  "7a8628f111077e3f": [
+    [
+      "price"
+    ],
+    " · ",
+    [
+      "spent"
+    ],
+    " sur ",
+    [
+      "cap"
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [
+          [
+            "startsLeft"
+          ],
+          " démarrage restant aujourd’hui"
+        ],
+        "other": [
+          [
+            "startsLeft"
+          ],
+          " démarrages restants aujourd’hui"
+        ]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [
+          [
+            "hours"
+          ],
+          " heure restante"
+        ],
+        "other": [
+          [
+            "hours"
+          ],
+          " heures restantes"
+        ]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": [
+    "épuisées vers le ",
+    [
+      "day"
+    ],
+    " au rythme du dernier jour"
+  ],
+  "86d4ed6b56d243be": [
+    "suffisant jusqu’aux nouvelles du ",
+    [
+      "day"
+    ]
+  ],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [
+          [
+            "overdue"
+          ],
+          " bac à sable a dépassé son temps"
+        ],
+        "other": [
+          [
+            "overdue"
+          ],
+          " bacs à sable ont dépassé leur temps"
+        ]
+      }
+    ]
+  ],
+  "7e0ed517909cb10c": "Clé expirée ou révoquée",
+  "6ac112d1fd762a45": "Déconnecté",
+  "57a22d22bafcb893": "Pas de réponse",
+  "8721281582dcfc14": "Non lancé",
+  "dbc0086c962f29f7": "Non installé",
+  "bcf5d2b8ea0f4f9f": "Un réglage est nécessaire",
+  "c39cf12adbdb25a9": [
+    "un en cours de création (",
+    [
+      "machine"
+    ],
+    ")"
+  ],
+  "989bb7fc96132d63": [
+    "Arrêtez d’abord ceux-ci sur la machine qui les a créés : ",
+    [
+      "sandboxes"
+    ]
+  ],
+  "5c28b49792e6fb96": [
+    [
+      "provider"
+    ],
+    " n’a pas accepté cette clé."
+  ],
+  "67dcd19023516c74": [
+    [
+      "provider"
+    ],
+    " n’a pas accepté cette connexion."
+  ],
+  "750a5e2194c6d8f4": [
+    [
+      "provider"
+    ],
+    " utilise déjà ce compte."
+  ],
+  "e2ef5a4ac97fbcd5": "Un autre fournisseur utilise déjà ce compte.",
+  "3d41d78981c9996d": "Des bacs à sable y sont encore en cours d’exécution.",
+  "2c251a5b230cc4b9": "Dans cet ordre",
+  "32e74876a2aadd64": "Le moins cher d’abord",
+  "873ccdd1042ae1dd": "Le plus de place d’abord",
+  "c41559fcf7726518": "Les Machines inactives d’abord",
+  "fbaa14665a8dfcca": [
+    "Fixe la limite pour tout à ",
+    [
+      "cap"
+    ],
+    ", jusqu’au ",
+    [
+      "day"
+    ]
+  ],
+  "9a82e35c026be23f": [
+    "Jusqu’au ",
+    [
+      "day"
+    ],
+    ", dans les ",
+    [
+      "cap"
+    ],
+    " pour tout"
+  ],
+  "135316d6c3975321": [
+    "Repart à zéro le ",
+    [
+      "day"
+    ],
+    ", dans les ",
+    [
+      "cap"
+    ],
+    " par mois pour tout"
+  ],
+  "b4543fa388f7ce11": [
+    "Repart à zéro le ",
+    [
+      "day"
+    ],
+    ", dans les ",
+    [
+      "cap"
+    ],
+    " pour tout jusqu’au ",
+    [
+      "end"
+    ]
+  ],
+  "5b88216163c13914": [
+    "Les bacs à sable sur ",
+    [
+      "machine"
+    ],
+    " ne pourront alors plus ouvrir de pages dans son navigateur, y compris ceux que vous créez vous-même."
+  ],
+  "1b47646e9cbdde4c": "Petit",
+  "1385dbf1d12edecf": "Moyen",
+  "29d01a21b68f3db0": "Grand",
+  "fe5152e353840f46": "Très grand",
+  "fd5b7317e3d19217": "Toute taille dans les limites",
   "88c715648ede3368": "Seuls les fichiers texte d’un bac à sable peuvent être affichés.",
   "c126bfbec487e70b": "Chargement du fichier…",
   "e849a90b6c270e5c": "Vous voyez le premier mégaoctet de ce fichier.",
   "28b2a6b47da7b29d": "Un dossier contient plus de fichiers que ceux affichés.",
   "61e8fe68d757a365": "Rien n’a changé depuis le démarrage de ce bac à sable.",
   "475244c6df9d6132": "Fichiers enregistrés",
-  "40b2764462ccfde8": "Le forfait du fournisseur n’a plus de démarrages pour l’instant",
-  "6e943b057aa27f4a": [
-    "Le forfait de ",
-    [
-      "provider"
-    ],
-    " n’a plus de démarrages pour l’instant"
-  ],
-  "6d4b9f13541464a6": [
-    "Le forfait du fournisseur n’a plus de démarrages jusqu’à ",
-    [
-      "time"
-    ]
-  ],
-  "2bb698ac0cc15e41": [
-    "Le forfait de ",
-    [
-      "provider"
-    ],
-    " n’a plus de démarrages jusqu’à ",
-    [
-      "time"
-    ]
-  ],
   "94080c06096dcd23": "Un problème est survenu dans le bac à sable. Réessayez.",
   "3dbcfd7ae32bab5a": "Impossible de lister les modifications : le commit de départ de ce fil n’a pas été enregistré avec ses fichiers.",
   "f48ea219e6c1fdda": "Vous voyez le premier mégaoctet de ce fichier.",
@@ -27913,99 +28853,5 @@
     [
       "time"
     ]
-  ],
-  "9543493432101abc": "Gratuit",
-  "94bc15c79340d20d": "Aucune taille activée",
-  "d795af9b4dd1de9f": [
-    [
-      "price"
-    ],
-    " · ",
-    [
-      "spent"
-    ],
-    " dépensés"
-  ],
-  "7a8628f111077e3f": [
-    [
-      "price"
-    ],
-    " · ",
-    [
-      "spent"
-    ],
-    " sur ",
-    [
-      "cap"
-    ]
-  ],
-  "7e0ed517909cb10c": "Clé expirée ou révoquée",
-  "6ac112d1fd762a45": "Déconnecté",
-  "57a22d22bafcb893": "Pas de réponse",
-  "8721281582dcfc14": "Non lancé",
-  "dbc0086c962f29f7": "Non installé",
-  "bcf5d2b8ea0f4f9f": "Un réglage est nécessaire",
-  "c39cf12adbdb25a9": [
-    "un en cours de création (",
-    [
-      "machine"
-    ],
-    ")"
-  ],
-  "989bb7fc96132d63": [
-    "Arrêtez d’abord ceux-ci sur la machine qui les a créés : ",
-    [
-      "sandboxes"
-    ]
-  ],
-  "5c28b49792e6fb96": [
-    [
-      "provider"
-    ],
-    " n’a pas accepté cette clé."
-  ],
-  "67dcd19023516c74": [
-    [
-      "provider"
-    ],
-    " n’a pas accepté cette connexion."
-  ],
-  "750a5e2194c6d8f4": [
-    [
-      "provider"
-    ],
-    " utilise déjà ce compte."
-  ],
-  "e2ef5a4ac97fbcd5": "Un autre fournisseur utilise déjà ce compte.",
-  "3d41d78981c9996d": "Des bacs à sable y sont encore en cours d’exécution.",
-  "2c251a5b230cc4b9": "Dans cet ordre",
-  "32e74876a2aadd64": "Le moins cher d’abord",
-  "873ccdd1042ae1dd": "Le plus de place d’abord",
-  "c41559fcf7726518": "Les Machines inactives d’abord",
-  "fbaa14665a8dfcca": [
-    "Fixe la limite pour tout à ",
-    [
-      "cap"
-    ],
-    ", jusqu’au ",
-    [
-      "day"
-    ]
-  ],
-  "9a82e35c026be23f": [
-    "Jusqu’au ",
-    [
-      "day"
-    ],
-    ", dans les ",
-    [
-      "cap"
-    ],
-    " pour tout"
-  ],
-  "1b47646e9cbdde4c": "Petit",
-  "1385dbf1d12edecf": "Moyen",
-  "29d01a21b68f3db0": "Grand",
-  "fe5152e353840f46": "Très grand",
-  "fd5b7317e3d19217": "Toute taille dans les limites"
+  ]
 }

@@ -77,6 +77,7 @@ function ContextPermissions() {
       supportedRuntimeModes={["approval-required", "full-access"]}
       instanceId={undefined}
       cwd={null}
+      sandboxed={false}
       onRuntimeModeChange={setMode}
     />
   );

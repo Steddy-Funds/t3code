@@ -135,6 +135,8 @@ export const ComputeWorkerCommand = Schema.Union([
     jobId: ComputeJobId,
     expiresAtMs: PositiveInt,
     resources: Schema.NullOr(ComputeResourceRequest),
+    /** The saved values that `operation` names. Nothing keeps or logs them. */
+    environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
   Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
   Schema.Struct({
@@ -247,6 +249,8 @@ export const ComputeProvision = Schema.Struct({
   operationId: ComputeOperationId,
   validUntilMs: PositiveInt,
   policyRevision: PositiveInt,
+  /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
+  keepStarts: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeProvision = typeof ComputeProvision.Type;
 

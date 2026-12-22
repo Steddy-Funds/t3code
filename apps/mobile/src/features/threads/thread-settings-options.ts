@@ -46,6 +46,14 @@ export function runtimeModeChoicesForSupportedModes(
     : RUNTIME_MODE_CHOICES;
 }
 
+/** Auto in a sandbox, where no action is ever put to a person. */
+export const withSandboxDescription = (choices: typeof RUNTIME_MODE_CHOICES) =>
+  choices.map((choice) =>
+    choice.mode === "auto"
+      ? { ...choice, description: msg("Do everything in its sandbox. It can’t reach a machine.") }
+      : choice,
+  );
+
 export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
   /** Set when a managed policy caps modes below this one, or the provider cannot run it here. */
   readonly disabledReason?: string;

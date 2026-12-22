@@ -387,6 +387,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-task-machine-mode",
+    title: msg("Agents’ tasks on the machine"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
+    id: "agent-task-sandbox-mode",
+    title: msg("Agents’ tasks in sandboxes"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",
@@ -1136,11 +1152,35 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "new-thread-place",
+    title: msg("Start new threads"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("default sandbox machine place where threads run")],
+  },
+  {
     id: "new-threads",
     title: msg("New threads"),
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("default workspace mode draft local worktree")],
+  },
+  {
+    id: "sandbox-docker",
+    title: msg("Docker in sandboxes"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("sandbox docker compose container database pod")],
+  },
+  {
+    id: "sandbox-size",
+    title: msg("Sandbox size"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("sandbox cpu memory disk resources larger")],
   },
   {
     id: "worktree-submodules",
@@ -1703,6 +1743,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Repositories"),
     to: "/settings/projects",
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
+  },
+  {
+    id: "project-saved-values",
+    title: msg("Saved values"),
+    to: "/settings/projects",
+    searchTerms: [
+      msg("sandbox secret login key token password environment variable npm private registry"),
+    ],
   },
   {
     id: "environment-icon",

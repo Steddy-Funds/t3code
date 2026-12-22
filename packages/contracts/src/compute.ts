@@ -33,6 +33,9 @@ export type ComputeDigest = typeof ComputeDigest.Type;
 export const ComputePath = NonBlankString.check(Schema.isMaxLength(4096));
 export const ComputeClientRequestId = Id;
 
+/** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
+export const COMPUTE_STOP_AHEAD_MS = 2 * 60_000;
+
 export const ComputeFailureCode = Schema.Literals([
   "denied",
   "no_capacity",
@@ -90,6 +93,14 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
+  /** The provider, or the server that runs its sandboxes, can't make one with Docker. */
+  "docker",
+  /** No saved value of that name may be used there. */
+  "saved_value",
+  /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
+  "origin_gone",
+  /** The task runs in a narrower mode than the thread that started it. */
+  "narrower_task",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -122,7 +133,16 @@ export const ComputeLeftOut = Schema.Struct({
        * leads out of the project (`link`) or a repository inside it.
        */
       reason: Schema.Literals(["size", "hard_link", "name", "link", "repository"]),
+      /**
+       * Only another user of the sandbox can read it. The reason is `link` then, which nobody can
+       * have saved either: a peer from before this field couldn't read a new reason.
+       */
+      unreadable: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
+      /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
+      savedValue: Schema.optionalKey(TrimmedNonEmptyString),
+      /** That value was removed or replaced, so the project's settings no longer show it. */
+      savedValueRetired: Schema.optionalKey(Schema.Boolean),
     }),
   ).check(Schema.isMaxLength(100)),
 });
@@ -152,6 +172,15 @@ export const ComputeLinkedSandbox = Schema.Struct({
 });
 export type ComputeLinkedSandbox = typeof ComputeLinkedSandbox.Type;
 
+/** A sandbox past its time that T3 couldn't see stop. */
+export const ComputeOverdueSandbox = Schema.Struct({
+  targetId: ComputeTargetId,
+  name: Schema.String,
+  /** The provider still lists it. Such a one is asked about by itself. */
+  listed: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeOverdueSandbox = typeof ComputeOverdueSandbox.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -161,9 +190,13 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
   /** With `running`: what only the machines that made it can stop, as their threads work there. */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
+  /** With `running`: those past their time that only a person can say are gone. */
+  overdue: Schema.optionalKey(Schema.Array(ComputeOverdueSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Then the last starts of the day are kept for threads a person starts. */
+  startsKept: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -199,19 +232,27 @@ export const ComputeStartProblem = Schema.Struct({
     "emptying",
     "limits_ended",
     "no_room",
+    // The size its project asks for is more than the limits or any provider allow.
+    "size",
+    "no_docker",
     "spending_cap",
     "signed_out",
     "no_starts",
     "not_running",
     "no_answer",
     "needs_setting",
+    "host_version",
     "copy",
+    "provider_off",
+    "provider_asks",
     "time_limit",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
   /** `agent_version`: the first version that works. */
   minimumVersion: Schema.optionalKey(Id),
+  /** `agent_version`: whose version it is. Codex where a server doesn't say. */
+  agentName: Schema.optionalKey(Id),
   /** `no_room` */
   quota: Schema.optionalKey(ComputeQuotaUse),
   /** `spending_cap` */
@@ -222,10 +263,29 @@ export const ComputeStartProblem = Schema.Struct({
   limitsEndAtMs: Schema.optionalKey(PositiveInt),
   /** `no_starts`, if the provider says when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
+  /** `no_starts`: the last ones of the day are kept for threads a person starts. */
+  startsKept: Schema.optionalKey(Schema.Boolean),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
+  /**
+   * The provider picked for the thread. `provider_off`: it was switched off or removed.
+   * `provider_asks`: it is on, but no longer makes sandboxes without someone being asked.
+   */
+  adapterName: Schema.optionalKey(Id),
 });
 export type ComputeStartProblem = typeof ComputeStartProblem.Type;
+
+/** A provider a new sandbox can be made at without asking, and the most one costs there. */
+export const ComputeStartChoice = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  provider: ComputeProvider,
+  name: Id,
+  maxCostMicros: NonNegativeInt,
+  ttlSeconds: PositiveInt,
+  /** What it gets, as far as limits leave room. */
+  size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
+});
+export type ComputeStartChoice = typeof ComputeStartChoice.Type;
 
 /** What is known so far of the sandbox a new thread starts in. */
 export const ComputeSandboxStart = Schema.Struct({
@@ -240,6 +300,8 @@ export const ComputeSandboxStart = Schema.Struct({
   /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
   startedFrom: Schema.optionalKey(Schema.Literals(["branch", "start"])),
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** Where else it could start now. A person has to choose one, since it may cost money. */
+  otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
 });
 export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
 
@@ -272,6 +334,8 @@ export const ComputeAdapter = Schema.Struct({
   account: Schema.optionalKey(ComputeAccount),
   /** Kept for the names of its old sandboxes, and so that no other provider gets its id. */
   removed: Schema.optionalKey(Schema.Literal(true)),
+  /** It can make sandboxes with Docker. A server from before that ignores `docker` in a create. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
 
@@ -287,6 +351,24 @@ export const ComputeResourceRequest = Schema.Struct({
   diskBytes: PositiveInt,
 });
 export type ComputeResourceRequest = typeof ComputeResourceRequest.Type;
+
+const GIB = 1024 ** 3;
+/** What a project asks for the sandboxes T3 makes for its threads. */
+export const SandboxSize = Schema.Literals(["standard", "medium", "large", "xlarge"]);
+export type SandboxSize = typeof SandboxSize.Type;
+export const SANDBOX_SIZES: Record<SandboxSize, ComputeResourceRequest> = {
+  standard: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
+  medium: { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 20 * GIB },
+  large: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 40 * GIB },
+  xlarge: { cpuMillicores: 16_000, memoryBytes: 32 * GIB, diskBytes: 80 * GIB },
+};
+/** Whether a sandbox whose provider fixes its size is large enough. */
+export const holdsSandboxSize = (
+  fixed: Pick<ComputeResourceRequest, "cpuMillicores" | "memoryBytes">,
+  size: SandboxSize,
+) =>
+  fixed.cpuMillicores >= SANDBOX_SIZES[size].cpuMillicores &&
+  fixed.memoryBytes >= SANDBOX_SIZES[size].memoryBytes;
 
 export const ComputeSample = Schema.Struct({
   sampledAtMs: NonNegativeInt,
@@ -333,7 +415,7 @@ export const ComputeBudgetPolicy = Schema.Struct({
       hourlyMicros: NonNegativeInt,
     }),
   ).check(Schema.isMaxLength(256)),
-  /** Adapters whose priced products full-access threads may create and use without a grant. */
+  /** Adapters whose priced products threads in Auto or Full access may create and use without a grant. */
   createWithoutAsking: Schema.optionalKey(
     Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
   ),
@@ -360,11 +442,21 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** As for everything, with its own month. Absent: it starts again when everything does. */
+        monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+        countsFromMs: Schema.optionalKey(NonNegativeInt),
       }),
     ),
   ),
   /** Absent: `order`. */
   strategy: Schema.optionalKey(ComputeStrategy),
+  /**
+   * The spending starts again every month on this day and time, in UTC. The policy's start and end
+   * are then those of the current month, and the server moves them on. Absent: it ends for good.
+   */
+  monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+  /** Written by the server when a month starts: what ran before then counted in an earlier one. */
+  countsFromMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -376,6 +468,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   provider: ComputeProvider,
   resourceId: Id,
   product: Id,
+  /** Its jobs may use Docker, which gives them root there. It is shared like one that is `unshared`. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   /**
    * An account of its own is not enough to keep threads apart there. Besides those that work in it,
    * only children of the thread it was made for may join. It stays so until the sandbox ends.
@@ -395,6 +489,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
+  /** When its provider last listed it here. */
+  listedAtMs: Schema.optionalKey(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   /** An average of `available` over the last minutes. A server reckons its own. */
@@ -465,6 +561,7 @@ export const ComputeCreateRequest = Schema.Struct({
   adapterId: ComputeAdapterId,
   product: Id,
   resources: ComputeResourceRequest,
+  docker: Schema.optionalKey(Schema.Literal(true)),
   ttlSeconds: PositiveInt,
   maxCostMicros: NonNegativeInt,
 });
@@ -647,6 +744,24 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
+});
+
+/** What a thread that worked on the machine has in its new sandbox. */
+const ComputeCameBack = Schema.Struct({
+  atMs: NonNegativeInt,
+  machine: Id,
+  /** Branches with the commits made there. */
+  branches: Schema.Array(Id),
+  /** Changed files there that are in no commit, and stayed. */
+  uncommitted: Schema.optionalKey(NonNegativeInt),
+  /** Commits made there could not be copied. */
+  commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /** The files of the sandbox it had before are here again. */
+  restored: Schema.optionalKey(Schema.Literal(true)),
+  /** Branches and stashes of that one that did not come back. */
+  refsLeft: Schema.optionalKey(NonNegativeInt),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */
@@ -660,6 +775,8 @@ export type ComputeMoveTo = typeof ComputeMoveTo.Type;
 export const ComputeMove = Schema.Struct({
   clientRequestId: Id,
   to: ComputeMoveTo,
+  /** To a `new` one: the thread's pick until then, which it gets back if the move is taken back. */
+  pickedBefore: Schema.optionalKey(ComputeAdapterId),
   requestedAtMs: NonNegativeInt,
   /** What the person who asked for the move was shown and gives up. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),
@@ -675,6 +792,76 @@ export const ComputeMove = Schema.Struct({
 });
 export type ComputeMove = typeof ComputeMove.Type;
 
+const ComputeSwitchProblem = Schema.Struct({
+  /**
+   * `unsaved`: the save would have left something out. `denied`: the thread's mode changed.
+   * `children`: threads it started still work in the files it would leave. `one_way`: some of its
+   * work is in no commit, and T3 may not make a sandbox to bring that back.
+   */
+  reason: Schema.Literals(["unsaved", "no_answer", "denied", "children", "one_way", "other"]),
+  atMs: NonNegativeInt,
+  /** The titles of those threads. */
+  children: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Its commands had been ended for the save that failed. */
+  jobsEnded: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeSwitchProblem = typeof ComputeSwitchProblem.Type;
+
+/**
+ * A change between the sandbox and the machine that was asked for. It happens when the thread's next
+ * turn starts.
+ */
+export const ComputeSwitch = Schema.Struct({
+  clientRequestId: Id,
+  to: Schema.Literals(["machine", "sandbox"]),
+  requestedAtMs: NonNegativeInt,
+  /** What for, in the agent's words. Absent where a person asked. */
+  reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
+  /** Its agent asked, which hears of it when a person takes that back. */
+  byAgent: Schema.optionalKey(Schema.Literal(true)),
+  /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
+  onwardTo: Schema.optionalKey(EnvironmentId),
+  /** A person let it go on although threads it started work in the files it leaves. */
+  withChildren: Schema.optionalKey(Schema.Literal(true)),
+  /** It failed, and the thread goes on where it was. */
+  problem: Schema.optionalKey(ComputeSwitchProblem),
+});
+export type ComputeSwitch = typeof ComputeSwitch.Type;
+
+/** A switch that its agent had asked for, and a person took back. */
+const ComputeTakenBack = Schema.Struct({ to: ComputeSwitch.fields.to, atMs: NonNegativeInt });
+
+/** A thread that left its sandbox to work on the machine, and what a sandbox starts from again. */
+export const ComputeOnMachine = Schema.Struct({
+  name: Id,
+  sinceMs: NonNegativeInt,
+  /** The sandbox's last save. Absent where nothing was saved. */
+  snapshotDigest: Schema.optionalKey(ComputeDigest),
+  workspaceId: Schema.optionalKey(ComputeWorkspaceId),
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Changed files in that save that are in no commit. */
+  uncommitted: Schema.optionalKey(NonNegativeInt),
+  /** Files that save leaves out for their credential names. */
+  withheldCount: Schema.optionalKey(NonNegativeInt),
+  /** It had Docker, and its containers, images and volumes are in no save. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
+  /** Commits that are only in that save, because the project could not take them. */
+  commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The sandbox had ended before, and what came after `savedAtMs` is gone. Without that time nothing
+   * was ever saved.
+   */
+  lost: Schema.optionalKey(
+    Schema.Struct({
+      leftOut: Schema.optionalKey(ComputeLeftOut),
+      refsLeft: Schema.optionalKey(PositiveInt),
+    }),
+  ),
+  /** What for, in the agent's words. Absent where a person asked. */
+  reason: ComputeSwitch.fields.reason,
+});
+export type ComputeOnMachine = typeof ComputeOnMachine.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
@@ -685,9 +872,23 @@ export const ComputeBindingStatus = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Every save fails since. `other` is returned only once that has lasted 15 minutes. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
+  /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
+  untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** The thread came back from the machine. Its agent is told once. */
+  cameBack: Schema.optionalKey(ComputeCameBack),
+  switching: Schema.optionalKey(ComputeSwitch),
+  /** Its agent is told once. */
+  takenBack: Schema.optionalKey(ComputeTakenBack),
+  /** Set while a thread that switched works on the machine. */
+  onMachine: Schema.optionalKey(ComputeOnMachine),
+  /**
+   * The provider a person picked for the thread. T3 makes none of its sandboxes anywhere else. A
+   * fork or child starts with its parent's.
+   */
+  pickedAdapterId: Schema.optionalKey(ComputeAdapterId),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -695,6 +896,8 @@ export const ComputeBindingStatus = Schema.Struct({
   /** Only `compute.binding` returns the fields below. */
   targetName: Schema.optionalKey(Id),
   adapterName: Schema.optionalKey(Id),
+  /** What the sandbox costs an hour, 0 where it adds nothing. Absent when nobody knows. */
+  hourlyMicros: Schema.optionalKey(NonNegativeInt),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
@@ -711,13 +914,19 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /** Where that one is made. */
+  next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
   cannotContinue: Schema.optionalKey(ComputeStartProblem),
+  /** Beside `next` or `cannotContinue`: where else it could go on, once a person chooses it. */
+  otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
   /**
    * Not everything is saved: files may have changed after `savedAtMs`, or since the start where
    * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.
    */
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
+  /** T3 may not make a sandbox without asking, so one that switches can't go back by itself. */
+  oneWay: Schema.optionalKey(Schema.Literal(true)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
   /** The sandbox beside it where the thread's offloaded jobs go, while that runs. */
@@ -755,6 +964,8 @@ export const ComputeSessionContext = Schema.Struct({
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
   /** Whose uncommitted changes the sandbox started with, if any. */
   startChanges: Schema.optionalKey(Schema.Literals(["parent", "run"])),
+  /** Its jobs may use Docker. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   /** What the user calls the sandbox and the machine that runs it. */
   sandboxName: Schema.optionalKey(Id),
   hostName: Schema.optionalKey(Id),
@@ -772,7 +983,13 @@ export const ComputeSessionContext = Schema.Struct({
       }),
     ),
   ),
-  /** With `continued`: jobs whose files were never brought, and whether they still can be. */
+  /** Set until the thread's first run after it came back from the machine. */
+  cameBack: Schema.optionalKey(ComputeCameBack),
+  /** A switch to the machine that failed since the thread's last run. */
+  switchProblem: Schema.optionalKey(ComputeSwitchProblem),
+  /** Set if it is new since the thread's last run. */
+  takenBack: Schema.optionalKey(ComputeTakenBack),
+  /** With `continued` or `cameBack`: jobs whose files were never brought, and whether they still can be. */
   leftJobs: Schema.optionalKey(
     Schema.Array(Schema.Struct({ jobId: ComputeJobId, saved: Schema.Boolean })),
   ),
@@ -781,6 +998,8 @@ export const ComputeSessionContext = Schema.Struct({
   /** Set if it is new since the thread's last run. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Names of the project's saved values that its commands may use. */
+  savedValues: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
@@ -849,6 +1068,17 @@ export const ComputeInventory = Schema.Struct({
   budget: Schema.NullOr(ComputeBudget),
   /** What counts against the quota now, a create without an answer included. */
   inUse: ComputeResources,
+  /** Of the products with a price, those whose size the provider fixes. */
+  sizes: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        adapterId: ComputeAdapterId,
+        product: Id,
+        cpuMillicores: PositiveInt,
+        memoryBytes: PositiveInt,
+      }),
+    ),
+  ),
 });
 export type ComputeInventory = typeof ComputeInventory.Type;
 
@@ -875,6 +1105,10 @@ export const ComputeProviderCheck = Schema.Struct({
   startsLeft: Schema.optionalKey(NonNegativeInt),
   /** What is left of the hours the plan includes. */
   hoursLeft: Schema.NullOr(Schema.Finite),
+  /** When those are used up at the pace of the last day, if that is before the plan gets new ones. */
+  hoursRunOutAtMs: Schema.optionalKey(NonNegativeInt),
+  /** When the plan gets new hours, if they last until then. */
+  hoursRenewAtMs: Schema.optionalKey(NonNegativeInt),
   sizes: Schema.Array(ComputeSize),
 });
 export type ComputeProviderCheck = typeof ComputeProviderCheck.Type;
@@ -906,6 +1140,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
+  /** How many of those are past their time. */
+  overdue: Schema.optionalKey(PositiveInt),
   /** Only for administrators. */
   setup: Schema.optionalKey(
     Schema.Struct({
@@ -918,6 +1154,9 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+      renewsAtMs: Schema.optionalKey(PositiveInt),
     }),
   ),
 });
@@ -936,6 +1175,69 @@ export const ComputeProviderKind = Schema.Struct({
 });
 export type ComputeProviderKind = typeof ComputeProviderKind.Type;
 
+/** Getting Docker Sandboxes ready on the server's machine, up to where only a person can go on. */
+export const ComputeSetupState = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("running"),
+    step: Schema.Literals(["checking", "installing", "allowing", "signing_in", "turning_on"]),
+    /** Docker's page for this sign-in, which any browser can open, and the code it shows. */
+    signIn: Schema.optionalKey(
+      Schema.Struct({ url: Schema.String, code: Schema.optionalKey(Schema.String) }),
+    ),
+    /** A person cancelled it, and a step that can't be cut short still ends. */
+    stopping: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("needs"),
+    need: Schema.Literals([
+      /** Docker doesn't support this system. */
+      "system",
+      /**
+       * `command` needs an administrator's password. With `file`, that is a source of Docker's
+       * packages which may not have this one.
+       */
+      "password",
+      /** Installations that something else left unfinished, which `command` ends. */
+      "packages",
+      /** The source of Docker's packages in `file` doesn't have this one, or is turned off. */
+      "source",
+      "homebrew",
+      "winget",
+      /** The machine has no virtualization, or it is off. */
+      "virtualization",
+      /** The same on Windows, where `command` turns it on. */
+      "hypervisor",
+      /** The right to run virtual machines only counts after a new login. */
+      "new_login",
+      /** The sign-in ran out or was refused. */
+      "sign_in",
+    ]),
+    command: Schema.optionalKey(Schema.String),
+    file: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("failed"),
+    step: Schema.Literals(["checking", "installing", "signing_in", "turning_on"]),
+    /** The last thing the program that failed said. */
+    detail: Schema.optionalKey(Schema.String),
+    failure: Schema.optionalKey(ComputeFailure),
+  }),
+]);
+export type ComputeSetupState = typeof ComputeSetupState.Type;
+
+export const ComputeSetup = Schema.Struct({
+  /** What Docker tells people to install it with there. Null where Docker doesn't support it. */
+  installer: Schema.NullOr(Schema.Literals(["apt", "homebrew", "winget"])).pipe(
+    Schema.catchDecoding(() => Effect.succeedSome(null)),
+  ),
+  /** Null while nobody asked for it. */
+  state: Schema.NullOr(ComputeSetupState).pipe(
+    // An app that doesn't know a later state still shows the page.
+    Schema.catchDecoding(() => Effect.succeedSome(null)),
+  ),
+});
+export type ComputeSetup = typeof ComputeSetup.Type;
+
 export const ComputeProviders = Schema.Struct({
   observedAtMs: NonNegativeInt,
   strategy: ComputeStrategy,
@@ -948,6 +1250,8 @@ export const ComputeProviders = Schema.Struct({
       budget: Schema.NullOr(ComputeBudget),
       inUse: ComputeResources,
       kinds: Schema.Array(ComputeProviderKind),
+      /** Absent on servers that can't set up Docker Sandboxes. */
+      docker: Schema.optionalKey(ComputeSetup),
     }),
   ),
 });

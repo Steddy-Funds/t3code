@@ -158,8 +158,9 @@ export const withRuntimeModeCeiling = (
 };
 
 /**
- * How a sandbox changes what a thread's tools may do. `offered` and `open` only add tools: such a
- * thread has full access here anyway. The others also lose the ways to work outside their limits.
+ * How a sandbox changes what a thread's tools may do. `offered`, `open` and `switched`, which left
+ * its sandbox for this machine, only add tools: such a thread works here anyway. The others also
+ * lose the ways to work outside their limits.
  */
 export type McpComputeAccess =
   | "bound"
@@ -167,7 +168,10 @@ export type McpComputeAccess =
   | "granted"
   | "restricted"
   | "open"
-  | "offered";
+  | "switched"
+  | "offered"
+  /** The user's own full-access thread, which may only read what ran in sandboxes. */
+  | "runs";
 
 /** Whether it works in a sandbox. `bound_root` is the user's own full-access thread there. */
 export const isComputeBound = (access: McpComputeAccess | undefined) =>
@@ -179,7 +183,7 @@ export const isComputeConfined = (access: McpComputeAccess | undefined) =>
 /** Thread callers default to their own thread; client callers need thread for tools that act as the caller. */
 export interface McpInvocationScope {
   readonly compute?: McpComputeAccess;
-  /** The machines a `bound_root` thread was given. It starts nothing on any other. */
+  /** The machines a `bound_root` thread may switch to. It starts nothing on any other. */
   readonly machines?: ReadonlyArray<EnvironmentId>;
   readonly questionCursor?: string | undefined;
   readonly environmentId: EnvironmentId;

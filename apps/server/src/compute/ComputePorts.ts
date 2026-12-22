@@ -26,6 +26,7 @@ import type {
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
+  ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -41,15 +42,18 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  ModelSelection,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
+  SandboxSize,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+import type { ComputeSavedValue } from "./SavedValues.ts";
 import type { UndoneChanges } from "./workspace/Commits.ts";
 import type { JobUser } from "./workspace/Git.ts";
 
@@ -91,6 +95,25 @@ export interface ComputeAuthority {
   readonly grants: ReadonlyArray<ComputeGrant>;
   /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
   readonly own?: boolean;
+  /** Someone else can write in it, or in one it came from: a guest or another server. */
+  readonly foreign?: boolean;
+  /** A thread it came from is gone, which makes it `foreign` too. */
+  readonly orphaned?: boolean;
+  /** It is a task in a narrower mode than the thread that started it, or below such a task. */
+  readonly narrowed?: boolean;
+}
+
+export interface ProjectSandbox {
+  readonly docker: boolean;
+  readonly size: SandboxSize;
+}
+
+/** What a run was asked to do. */
+export interface ComputeRunRequest {
+  readonly text: string;
+  /** How many files came with the message. */
+  readonly attachments: number;
+  readonly modelSelection: ModelSelection;
 }
 
 export interface ComputePolicyPort {
@@ -100,13 +123,27 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** What its project asks for the sandboxes T3 makes for it. */
+  readonly projectSandbox: (threadId: ThreadId) => Result<ProjectSandbox>;
+  /** From the thread's own records, so it is gone with the thread. */
+  readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
+  /** The titles of the threads it started that are in a turn in the same files it works in. */
+  readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
   /** Null for a thread that is not known here. */
   readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
   readonly isSideChat: (threadId: ThreadId) => Result<boolean>;
+  /**
+   * Whether a person started the thread or waits for an answer in it. Its agent and T3 act for them
+   * there. A task, a thread an agent or a schedule started and a linked machine's are nobody's own.
+   */
+  readonly isPersons: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
-  readonly machines: (
-    authority: ComputeAuthority,
-  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
+  readonly machines: (authority: ComputeAuthority) => Result<{
+    readonly mayAsk: boolean;
+    /** Whether its agent may take the whole thread to one. */
+    readonly maySwitch: boolean;
+    readonly machines: ReadonlyArray<ComputeMachine>;
+  }>;
 }
 
 export interface ComputeRoute {
@@ -237,12 +274,6 @@ export interface ComputeChildWork {
   readonly note?: string;
 }
 
-/** This machine, the branch its commits were brought to, and what it never asked for. */
-export type ComputeReturned = Pick<ComputeSessionContext, "leftJobs"> & {
-  readonly machine: string;
-  readonly branch?: string;
-};
-
 /** An offload with its files saved and its place chosen. */
 export type ComputePlacedOffload = ComputeOffloadInput &
   Required<Pick<ComputeOffloadInput, "snapshotDigest" | "target">>;
@@ -266,6 +297,8 @@ export interface ComputeWorkspacePort {
     file: "log" | "instructions",
   ) => Result<{ readonly path: string; readonly sizeBytes: number } | null>;
   readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
+  /** Those of the thread's project, also the ones its agents may not use. */
+  readonly savedValues: (threadId: ThreadId) => Result<ReadonlyArray<ComputeSavedValue>>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
@@ -300,6 +333,14 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     commits: { readonly branch: string; readonly head: string; readonly pack: ComputeDigest },
   ) => Result<string | null>;
+  /**
+   * The commits that `from` has on this machine after `start` and `tip`. `ahead` is null where it
+   * doesn't come after `start`, and a pack is missing where there are none or too many.
+   */
+  readonly machineCommits: (
+    threadId: ThreadId,
+    commits: { readonly start: string; readonly tip: string | null; readonly from: string },
+  ) => Result<Omit<Extract<ComputeWorkerResult, { readonly kind: "commits" }>, "kind">>;
   /** A free branch name from `name` or the thread's title. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (
@@ -317,6 +358,12 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeWorkspace>;
   /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
   readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
+  /** Puts what a run left there too. Returns where jobs find it. */
+  readonly attachRunFile: (
+    access: ComputeWorkspaceAccess,
+    run: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) => Result<string>;
   readonly context: (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,

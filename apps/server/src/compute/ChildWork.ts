@@ -9,6 +9,7 @@ import type { ComputeActor, ComputeChildWork, ComputeChildWorkInput } from "./Co
 import type { ComputeService } from "./ComputeService.ts";
 import { failure, operationId, publicResult, readBinding, taskParent } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 import { problemText, undoneText } from "./workspace/Commits.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
@@ -54,10 +55,12 @@ export const childWork = (
       );
     const wanted = { ...bound, orSaved: true, saved: fresh || uncommitted, uncommitted };
     const last = yield* lastSave(store, child);
+    const hide = hideSavedValues(yield* workspaces.savedValues(threadId));
     const result = (
-      found: Effect.Success<ReturnType<Out["readCommits"]>>,
+      read: Effect.Success<ReturnType<Out["readCommits"]>>,
       branch: string | null,
     ) => {
+      const found = hide.commits(read);
       const [problem] = found.problems;
       // A folder that was deleted had nothing newer.
       const old =
@@ -71,7 +74,7 @@ export const childWork = (
         ...(found.undone ? [undoneText(found.undone)] : []),
       ];
       return {
-        ...(branch && { branch }),
+        ...(branch && { branch: hide.text(branch) }),
         ...(found.uncommitted && { uncommitted: found.uncommitted }),
         ...(problem && {
           problem: `The child has to change this before its commits can come: ${problemText(problem, found)}`,

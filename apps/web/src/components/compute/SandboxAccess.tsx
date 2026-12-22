@@ -4,6 +4,7 @@ import {
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import { takesNew } from "@t3tools/client-runtime/state/compute-start";
 import {
   type ComputeAdapterId,
   type ComputeBudget,
@@ -42,7 +43,6 @@ import {
   parseLines,
   RAW_ACCESS_OPERATIONS,
   type RawAccess,
-  takesNew,
 } from "./sandbox.logic";
 import { DurationField, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";

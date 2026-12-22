@@ -345,7 +345,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
 
   const start = Effect.fn("ComputeWorker.start")(function* (
     job: Job,
-    { operation, resources }: ProcessCommand,
+    { operation, resources, environment: savedValues }: ProcessCommand,
     account: JobAccount | undefined,
   ) {
     const { roots } = job.context;
@@ -398,6 +398,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const env = {
       ...environment,
       ...(account && { HOME: account.home, USER: account.name, LOGNAME: account.name }),
+      // Compose names its containers and volumes after the folder, which is `project` for each account.
+      ...(account?.docker !== undefined && { COMPOSE_PROJECT_NAME: account.name }),
+      ...savedValues,
       [JOB_MARKER]: job.marker,
       ...(options.threadVariable && { [options.threadVariable]: job.context.threadId }),
       ...(operation.kind === "git" ? { GIT_TERMINAL_PROMPT: "0" } : {}),

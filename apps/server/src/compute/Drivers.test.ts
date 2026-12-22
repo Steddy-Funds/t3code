@@ -88,7 +88,8 @@ const host = Effect.fn(function* () {
       settings) cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
-        case "\${10}" in *t3-tailnet*) ${inGuest("\${10}")}; exit ;; esac
+        script="\${10}"
+        case "$script" in *t3-tailnet*) ${inGuest("$script")}; exit ;; esac
         cat boot >&2
         read -r line && echo "released $line" >> calls
         [ -e worker.mjs ] || exit 1
@@ -788,7 +789,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     yield* script("bin/curl", '[ ! -e offline ] && touch "$7"');
     yield* script("bin/sha256sum", "");
     yield* script("bin/tar", 'cp bin/tailscale bin/tailscaled "$6"');
-    yield* script("bin/mknod", "");
+    yield* script("bin/xargs", "");
     yield* script("bin/setsid", 'exec "$@"');
     yield* script("bin/timeout", 'shift; exec "$@"');
     yield* script("bin/rmdir", 'rm -rf "$@"');
@@ -826,8 +827,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     key: Redacted.make(JOIN_KEY),
   });
 
-  for (const provider of ["sbx", "boat"] as const) {
-    it.effect(`joins a tailnet from ${provider}, and signs out before it stops`, () =>
+  it.effect.each(["sbx", "boat"] as const)(
+    "joins a tailnet from %s, and signs out before it stops",
+    (provider) =>
       Effect.gen(function* () {
         const { drivers, route, target, since, tailnet, folder, names } =
           yield* reachable(provider);
@@ -870,8 +872,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.match(stopped ?? "", / stop /);
         assert.isUndefined(yield* tailnet);
       }),
-    );
-  }
+  );
 
   it.effect("leaves nothing of a join that failed, and says why it did", () =>
     Effect.gen(function* () {

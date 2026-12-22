@@ -3786,6 +3786,7 @@
   "b3aad2dbbbd74823": "Impossible d’envoyer le message de l’invité",
   "3bb3bdfb5d4897f5": "Impossible d’ignorer le message de l’invité",
   "a9c009ddc444e832": "Ignorer",
+  "d2643e3da0f25665": ["Passer sur ", ["machine"]],
   "07e1ec06abd2c4fd": "Envoyer",
   "e99e4f88c2647948": "Envoyez ou ignorez les messages de l'invité en attente dans le fil avant de créer un nouveau lien.",
   "db30c2a1ad04dfa0": "Des messages de l'invité sont en attente",
@@ -15329,6 +15330,7 @@
   "52a9e566676cab87": ["Exécuter sur ", ["machine"]],
   "09a369936c59b5bf": ["Revenez sur ", ["machine"], " depuis le Web ou l’ordinateur."],
   "4613958e305723c0": [["more"], " de plus"],
+  "4e926eddedd6481b": "Revenir dans un bac à sable",
   "71b92dfc83a9577d": [["title"], " et ", ["others"], " de plus"],
   "e931ec9567b4b466": "Pour continuer, déplacez ou ramenez le fil dans T3 Code sur le Web ou l’ordinateur.",
   "1a92f659204eb689": ["Fichiers enregistrés : ", ["time"]],
@@ -15540,6 +15542,39 @@
   "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
+  "edda36a31fc90429": ["Le fil n’est pas passé sur ", ["machine"]],
+  "8df9fc7ec6f9500f": ["Travaille sur ", ["machine"], " à partir du prochain message"],
+  "c84df3f5749bd1a8": "Son bac à sable est d’abord enregistré, pour son retour.",
+  "0ce719824c9d0744": "Travaille de nouveau dans un bac à sable à partir du prochain message",
+  "315ba13f9f49b54d": ["Les commits faits sur ", ["machine"], " suivent."],
+  "504e12b99abee704": "Pas dans un bac à sable.",
+  "5b1377e589e0c33f": ["Pas dans un bac à sable. Le dernier est enregistré (", ["time"], ")."],
+  "2baf655a673f4345": "Les commits qui n’ont pas pu entrer dans le projet seront de nouveau là à son retour.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité sera de nouveau là à son retour."],
+        "other": [["count"], " fichiers non commités seront de nouveau là à son retour."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier contenant des identifiants n’a pas été enregistré."],
+        "other": [["count"], " fichiers contenant des identifiants n’ont pas été enregistrés."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Travaille sur ", ["machine"]],
+  "e1112a9ef0314c66": "Tout le contenu de son bac à sable n’a pas pu être enregistré, il y reste donc.",
+  "dccdd17eefdffb2e": "Son bac à sable n’a pas répondu, rien n’a donc pu être enregistré.",
+  "51c6a0d86077c393": "Son agent ne peut le faire qu’avec un accès complet.",
+  "479225b77a549a30": "Il continue dans son bac à sable.",
   "6c0f803ddd9a0880": "Pour continuer, déplacez ou ramenez le fil dans T3 Code sur le Web ou l’ordinateur.",
   "478c57c99bcac1a1": "Préparation du bac à sable",
   "19df0160cfbbce63": "Démarrage",

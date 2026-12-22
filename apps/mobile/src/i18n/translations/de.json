@@ -3747,6 +3747,7 @@
   "b3aad2dbbbd74823": "Gastnachricht konnte nicht gesendet werden",
   "3bb3bdfb5d4897f5": "Gastnachricht konnte nicht geschlossen werden",
   "a9c009ddc444e832": "Verwerfen",
+  "d2643e3da0f25665": ["Zu ", ["machine"], " wechseln"],
   "07e1ec06abd2c4fd": "Senden",
   "e99e4f88c2647948": "Sende oder verwirf ausstehende Gastnachrichten im Thread, bevor du einen neuen Link erstellst.",
   "db30c2a1ad04dfa0": "Gastnachrichten warten",
@@ -15316,6 +15317,7 @@
   "52a9e566676cab87": ["Auf ", ["machine"], " ausführen"],
   "09a369936c59b5bf": ["Hol den Thread im Web oder auf dem Desktop auf ", ["machine"], " zurück."],
   "4613958e305723c0": [["more"], " weitere"],
+  "4e926eddedd6481b": "Zurück in eine Sandbox",
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
   "e931ec9567b4b466": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
   "1a92f659204eb689": ["Dateien gesichert: ", ["time"]],
@@ -15527,6 +15529,43 @@
   "933b66a83d91e2cc": "Ungenutzt",
   "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
   "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
+  "edda36a31fc90429": ["Der Thread hat nicht zu ", ["machine"], " gewechselt"],
+  "8df9fc7ec6f9500f": ["Arbeitet ab der nächsten Nachricht auf ", ["machine"]],
+  "c84df3f5749bd1a8": "Seine Sandbox wird vorher für die Rückkehr gespeichert.",
+  "0ce719824c9d0744": "Arbeitet ab der nächsten Nachricht wieder in einer Sandbox",
+  "315ba13f9f49b54d": ["Auf ", ["machine"], " erstellte Commits kommen mit."],
+  "504e12b99abee704": "Nicht in einer Sandbox.",
+  "5b1377e589e0c33f": [
+    "Nicht in einer Sandbox. Seine letzte ist gespeichert, Stand ",
+    ["time"],
+    "."
+  ],
+  "2baf655a673f4345": "Commits, die nicht ins Projekt passten, sind nach der Rückkehr wieder da.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei ist nach der Rückkehr wieder da."],
+        "other": [["count"], " nicht committete Dateien sind nach der Rückkehr wieder da."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei mit Zugangsdaten wurde nicht gespeichert."],
+        "other": [["count"], " Dateien mit Zugangsdaten wurden nicht gespeichert."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Arbeitet auf ", ["machine"]],
+  "e1112a9ef0314c66": "Nicht alles in seiner Sandbox konnte gespeichert werden, deshalb bleibt er dort.",
+  "dccdd17eefdffb2e": "Seine Sandbox hat nicht geantwortet, deshalb konnte nichts gespeichert werden.",
+  "51c6a0d86077c393": "Sein Agent kann das nur mit Vollzugriff.",
+  "479225b77a549a30": "Er macht in seiner Sandbox weiter.",
   "6c0f803ddd9a0880": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
   "19df0160cfbbce63": "Wird gestartet",

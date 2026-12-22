@@ -3742,6 +3742,7 @@
   "b3aad2dbbbd74823": "Kunde inte skicka gästmeddelandet",
   "3bb3bdfb5d4897f5": "Kunde inte avfärda gästmeddelandet",
   "a9c009ddc444e832": "Stäng",
+  "d2643e3da0f25665": ["Byt till ", ["machine"]],
   "07e1ec06abd2c4fd": "Skicka",
   "e99e4f88c2647948": "Skicka eller avvisa väntande gästmeddelanden i tråden innan du skapar en ny länk.",
   "db30c2a1ad04dfa0": "Gästmeddelanden väntar",
@@ -15122,6 +15123,7 @@
   "52a9e566676cab87": ["Kör på ", ["machine"]],
   "09a369936c59b5bf": ["Gå tillbaka till ", ["machine"], " på webben eller datorn."],
   "4613958e305723c0": [["more"], " till"],
+  "4e926eddedd6481b": "Tillbaka till en sandlåda",
   "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
   "e931ec9567b4b466": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
@@ -15329,6 +15331,39 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "edda36a31fc90429": ["Tråden bytte inte till ", ["machine"]],
+  "8df9fc7ec6f9500f": ["Arbetar på ", ["machine"], " från och med nästa meddelande"],
+  "c84df3f5749bd1a8": "Först sparas dess sandlåda tills den återvänder.",
+  "0ce719824c9d0744": "Arbetar i en sandlåda igen från och med nästa meddelande",
+  "315ba13f9f49b54d": ["Commits som gjorts på ", ["machine"], " följer med."],
+  "504e12b99abee704": "Inte i en sandlåda.",
+  "5b1377e589e0c33f": ["Inte i en sandlåda. Den senaste är sparad som den var ", ["time"], "."],
+  "2baf655a673f4345": "Commits som inte fick plats i projektet finns där igen när den återvänder.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil finns där igen när den återvänder."],
+        "other": [["count"], " ocommittade filer finns där igen när den återvänder."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil med inloggningsuppgifter sparades inte."],
+        "other": [["count"], " filer med inloggningsuppgifter sparades inte."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Arbetar på ", ["machine"]],
+  "e1112a9ef0314c66": "Allt i dess sandlåda kunde inte sparas, så den stannar där.",
+  "dccdd17eefdffb2e": "Dess sandlåda svarade inte, så inget kunde sparas.",
+  "51c6a0d86077c393": "Dess agent kan bara göra det med full åtkomst.",
+  "479225b77a549a30": "Den fortsätter i sin sandlåda.",
   "6c0f803ddd9a0880": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "478c57c99bcac1a1": "Sandlådans förberedelse",
   "19df0160cfbbce63": "Startar",

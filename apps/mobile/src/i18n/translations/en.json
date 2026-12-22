@@ -3707,6 +3707,7 @@
   "b3aad2dbbbd74823": "Could not send guest message",
   "3bb3bdfb5d4897f5": "Could not dismiss guest message",
   "a9c009ddc444e832": "Dismiss",
+  "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "07e1ec06abd2c4fd": "Send",
   "e99e4f88c2647948": "Send or dismiss pending guest messages in the thread before creating a new link.",
   "db30c2a1ad04dfa0": "Guest messages are waiting",
@@ -15023,6 +15024,7 @@
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "09a369936c59b5bf": ["Return to ", ["machine"], " on the web or desktop."],
   "4613958e305723c0": [["more"], " more"],
+  "4e926eddedd6481b": "Back to a sandbox",
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],
   "e931ec9567b4b466": "To go on, move or return the thread in T3 Code on the web or desktop.",
   "1a92f659204eb689": ["Files saved ", ["time"]],
@@ -15215,6 +15217,39 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
+  "8df9fc7ec6f9500f": ["Works on ", ["machine"], " from the next message"],
+  "c84df3f5749bd1a8": "Its sandbox is saved first, for when it goes back.",
+  "0ce719824c9d0744": "Works in a sandbox again from the next message",
+  "315ba13f9f49b54d": ["Commits made on ", ["machine"], " come along."],
+  "504e12b99abee704": "Not in a sandbox.",
+  "5b1377e589e0c33f": ["Not in a sandbox. Its last one is saved from ", ["time"], "."],
+  "2baf655a673f4345": "Commits that didn’t fit in the project are back when it returns.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is back when it returns."],
+        "other": [["count"], " uncommitted files are back when it returns."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials was not saved."],
+        "other": [["count"], " files with credentials were not saved."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Works on ", ["machine"]],
+  "e1112a9ef0314c66": "Not everything in its sandbox could be saved, so it stays there.",
+  "dccdd17eefdffb2e": "Its sandbox didn’t answer, so nothing could be saved.",
+  "51c6a0d86077c393": "Its agent can do that only with full access.",
+  "479225b77a549a30": "It goes on in its sandbox.",
   "6c0f803ddd9a0880": "To go on, move or return the thread in T3 Code on the web or desktop.",
   "478c57c99bcac1a1": "Sandbox setup",
   "19df0160cfbbce63": "Starting",

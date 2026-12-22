@@ -20,6 +20,7 @@ import type {
 
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
+import { isLoadPauseInterrupt } from "./LoadPausePolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
   type BackgroundWorkLossCause,
@@ -111,7 +112,14 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       turnItemTypes: ["run_interrupt_request"],
       turnItemStatuses: ["completed"],
     });
-    if (turnItems.some((item) => item.runId === source.id && item.type === "run_interrupt_request"))
+    if (
+      turnItems.some(
+        (item) =>
+          item.runId === source.id &&
+          item.type === "run_interrupt_request" &&
+          !isLoadPauseInterrupt(item),
+      )
+    )
       return true;
     const { lineage, forkedFrom } = thread;
     const taskId =
@@ -133,13 +141,11 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       !isOrchestrationV2WorkActive(task.status)
     )
       return false;
-    return (
-      (yield* getThreadRecords(lineage.parentThreadId, ["turnItems"], {
-        turnItemTypes: ["run_interrupt_request"],
-        turnItemStatuses: ["completed"],
-        turnItemRunIds: [task.runId],
-      })).turnItems.length > 0
-    );
+    return (yield* getThreadRecords(lineage.parentThreadId, ["turnItems"], {
+      turnItemTypes: ["run_interrupt_request"],
+      turnItemStatuses: ["completed"],
+      turnItemRunIds: [task.runId],
+    })).turnItems.some((item) => !isLoadPauseInterrupt(item));
   },
 );
 

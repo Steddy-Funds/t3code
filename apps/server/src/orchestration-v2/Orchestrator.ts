@@ -182,6 +182,11 @@ import {
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
 import { idleCompactionWindow } from "./IdleCompaction.ts";
 import {
+  isLoadPauseInterrupt,
+  LOAD_PAUSE_CONTINUATION_ID_PREFIX,
+  LOAD_PAUSE_INTERRUPT_REASON,
+} from "./LoadPausePolicy.ts";
+import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
   readInheritedHandoffItems,
@@ -940,7 +945,6 @@ function delegatedTasksStopEffect(command: {
 }
 
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
-const LOAD_PAUSE_INTERRUPT_REASON = "Paused: this machine is under load";
 /** How long automatic settlement waits for a queued turn to start. */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
@@ -3975,7 +3979,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     runId: RunId,
   ) {
-    if (yield* projectionStore.hasRunInterruptRequest(threadId, runId)) return false;
+    if (yield* runWasStopped(threadId, runId)) return false;
     const retry = yield* readContinuationStartRetry(threadId, runId);
     if (retry === undefined) return false;
     const { run, delayMs } = retry;
@@ -4242,6 +4246,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /** A load pause interrupts a run as Stop does, but its unread messages and results stay owed. */
+  const runWasStopped = (threadId: ThreadId, runId: RunId) =>
+    projectionStore.hasRunInterruptRequest(threadId, runId, { ignoreLoadPause: true });
+
   const isUnreadSteer = (item: OrchestrationV2TurnItem) =>
     item.type === "user_message" &&
     item.status === "pending" &&
@@ -4283,7 +4291,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         continue;
       }
       // Stop drops a steer it reached; say so, as the adapter does for steers it still held.
-      if (yield* projectionStore.hasRunInterruptRequest(threadId, run.id)) {
+      if (yield* runWasStopped(threadId, run.id)) {
         const now = yield* DateTime.now;
         yield* writeSystemEvents([
           {
@@ -5320,7 +5328,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         })
         .pipe(mapDispatchError(command));
       const latest = latestExecutedRun(runs);
-      if (latest !== null && (yield* stopReachedRun(command, command.threadId, latest.id))) {
+      if (
+        latest !== null &&
+        (yield* runWasStopped(command.threadId, latest.id).pipe(mapDispatchError(command)))
+      ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -8555,7 +8566,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
-        (yield* stopReachedRun(command, command.threadId, source.id))
+        (yield* runWasStopped(command.threadId, source.id).pipe(mapDispatchError(command)))
       ) {
         yield* emit(
           events,
@@ -8667,12 +8678,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.scheduledTaskId === undefined;
     if (command.loadPauseContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.loadPauseContinuationOfRunId);
+      const stopped =
+        source !== undefined &&
+        (yield* runWasStopped(command.threadId, source.id).pipe(mapDispatchError(command)));
       if (
         command.dispatchMode.type !== "start_immediately" ||
         command.createdBy !== "agent" ||
         command.creationSource !== "server" ||
         projection.thread.loadPause != null ||
         source === undefined ||
+        stopped ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         // A resume can land before the pause interrupt settles; the continuation then
         // queues first behind that run, so it is still owed when the run ends.
@@ -8685,8 +8700,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.runtimeRequests.some((request) => request.status === "pending")
       ) {
         const now = yield* DateTime.now;
-        // The run moved on without its continuation; the queue it held still follows.
-        if (projection.thread.loadPause == null && !worktreeSetupPending(projection)) {
+        // The run moved on without its continuation; the queue it held still follows, unless Stop holds it.
+        if (projection.thread.loadPause == null && !stopped && !worktreeSetupPending(projection)) {
           yield* releaseHeldQueuedRuns(command, events, projection.runs, now);
         }
         yield* emit(
@@ -8737,7 +8752,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             !cancelledBeforeStart(run) &&
             runRanAfter(run, source),
         ) ||
-        (yield* stopReachedRun(command, command.threadId, source.id))
+        (yield* runWasStopped(command.threadId, source.id).pipe(mapDispatchError(command)))
       ) {
         // Preserve the current row so stale automatic deliveries receive an
         // accepted receipt without changing work or repeatedly retrying.
@@ -14587,7 +14602,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     // A stopped run stays active until its provider settles; what it submits then is not kept.
-    if (yield* stopReachedRun(command, command.threadId, run.id)) {
+    if (yield* runWasStopped(command.threadId, run.id).pipe(mapDispatchError(command))) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -15665,7 +15680,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     } as const;
   });
 
-  /** Late tool calls and restart continuations must not outlive Stop. */
+  /** Whether Stop or a load pause is ending the run, so nothing new may join it. */
   const stopReachedRun = (
     command: OrchestrationV2ServerCommand,
     threadId: ThreadId,
@@ -15690,7 +15705,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     if (
       pendingItems.some((item) => item.runId === run.id && item.type === "run_interrupt_request") ||
-      (yield* stopReachedRun(command, thread.id, run.id))
+      (yield* runWasStopped(thread.id, run.id).pipe(mapDispatchError(command)))
     ) {
       return;
     }
@@ -15801,6 +15816,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       { readonly type: "run.interrupt" | "thread.stop" }
     >;
     readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
     readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
     readonly cohortRunIds: ReadonlyArray<RunId>;
     readonly now: DateTime.Utc;
@@ -15849,6 +15865,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
     }
+    // Left in place, the pause would continue the stopped run and release the held queue.
+    if (thread.loadPause != null) {
+      yield* pushLoadPauseCleanup(input.command, input.effects, thread.loadPause, false);
+      thread = { ...thread, loadPause: null };
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: input.now,
+        payload: thread,
+      });
+    }
     const queuedRuns = runs.filter((run) => run.status === "queued");
     const queuedMessages =
       queuedRuns.length === 0
@@ -15876,7 +15903,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* markStoppedRun({ ...input, thread, run });
       }
       if (run.status !== "queued") continue;
-      if (bufferedMessageIds.has(run.userMessageId)) {
+      if (
+        bufferedMessageIds.has(run.userMessageId) ||
+        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX)
+      ) {
         yield* dispatchQueuedRunCancel(
           {
             type: "queued-run.cancel",
@@ -16379,7 +16409,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const continueRun =
       source !== undefined &&
       latestExecutedRun(projection.runs)?.id === source.id &&
-      (source.status === "interrupted" || isActiveRun(source));
+      (source.status === "interrupted" || isActiveRun(source)) &&
+      !(yield* runWasStopped(thread.id, source.id).pipe(mapDispatchError(command)));
     yield* emitEvent({
       type: "thread.metadata-updated",
       threadId: thread.id,
@@ -16538,6 +16569,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? holdStoppedThread({
               command,
               events,
+              effects,
               projection,
               cohortRunIds: [completionCohortRunId],
               now,
@@ -17272,7 +17304,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
       });
     }
-    yield* holdStoppedThread({ command, events, projection, cohortRunIds: [], now });
+    yield* holdStoppedThread({ command, events, effects, projection, cohortRunIds: [], now });
     yield* cancelIdleOrphans({ command, events, projection });
     yield* stopDelegatedTasks;
     return undefined;
@@ -17620,7 +17652,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Math.abs(
         DateTime.toEpochMillis(yield* DateTime.now) - DateTime.toEpochMillis(run.completedAt),
       ) < QUEUED_TURN_START_GRACE_MS &&
-      !(yield* projectionStore.hasRunInterruptRequest(run.threadId, run.id)) &&
+      !(yield* runWasStopped(run.threadId, run.id)) &&
       (yield* readContinuationStartRetry(run.threadId, run.id)) !== undefined
     );
   });
@@ -18118,6 +18150,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (item) =>
             item.runId === childRun.id &&
             item.type === "run_interrupt_request" &&
+            !isLoadPauseInterrupt(item) &&
             item.providerTurnId !== null,
         );
       if ((cancelled || stopped) && terminalStatus === "completed")
@@ -18559,7 +18592,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       cohort.disposition === "open" &&
       projection.thread.archivedAt === null &&
       projection.thread.deletedAt === null &&
-      !(yield* projectionStore.hasRunInterruptRequest(threadId, runId))
+      !(yield* runWasStopped(threadId, runId))
         ? delegatedDeliveryStartRetry(
             deliveryRun,
             parentRun.id,
@@ -18632,8 +18665,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const ownership = message.delegatedCompletion;
         return item === undefined || ownership === undefined ? [] : [{ message, item, ownership }];
       });
-      if (unread.length === 0 || (yield* projectionStore.hasRunInterruptRequest(threadId, runId)))
-        return;
+      if (unread.length === 0 || (yield* runWasStopped(threadId, runId))) return;
       for (const parentRunId of new Set(unread.map(({ ownership }) => ownership.parentRunId))) {
         const projection = yield* projectionStore.getThreadRecords(
           threadId,
@@ -18935,7 +18967,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               armed ||
               (arm?.type === "thread.metadata.update" &&
                 arm.limitRecovery?.autoResume &&
-                !(yield* stopReachedRun(command, thread.id, arm.limitRecovery.runId)))
+                !(yield* runWasStopped(thread.id, arm.limitRecovery.runId).pipe(
+                  mapDispatchError(command),
+                )))
             ) {
               return yield* new OrchestratorDispatchError({
                 commandId: command.commandId,
@@ -20803,7 +20837,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             };
           }
           // A Stop that reached the run before its limit failure landed had nothing to disarm.
-          const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
+          const stopped = yield* runWasStopped(input.threadId, input.limitRecovery.runId).pipe(
+            mapDispatchError(command),
+          );
           yield* dispatchWithReceiptEffect(
             stopped
               ? {

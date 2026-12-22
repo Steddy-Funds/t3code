@@ -15,6 +15,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
+import { LOAD_PAUSE_INTERRUPT_REASON } from "./LoadPausePolicy.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
@@ -1105,10 +1106,15 @@ export interface ProjectionStoreV2Shape {
     requestId: TurnItemId,
     resultId: TurnItemId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
-  /** Whether Stop reached the run. Reads one index entry, however long the thread is. */
+  /**
+   * Whether an interrupt reached the run, so it is ending. A load pause interrupts too, but its
+   * work resumes: `ignoreLoadPause` asks whether someone stopped the run. Reads one index entry,
+   * however long the thread is.
+   */
   readonly hasRunInterruptRequest: (
     threadId: ThreadId,
     runId: RunId,
+    options?: { readonly ignoreLoadPause?: boolean },
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** One run and node with the run's provider thread, active attempt and provider turn, read together. */
   readonly getRunProviderRecords: (
@@ -8316,17 +8322,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const hasRunInterruptRequest: ProjectionStoreV2Shape["hasRunInterruptRequest"] = Effect.fn(
       "ProjectionStore.hasRunInterruptRequest",
     )(
-      function* (threadId, runId) {
+      function* (threadId, runId, options) {
         yield* requireThread(threadId);
         // The literal type lets SQLite use the partial stop-request index.
         const rows = yield* sql<{ readonly found: number }>`
           SELECT 1 AS found FROM orchestration_v2_projection_turn_items
             INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
           WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'run_interrupt_request' AND status <> 'cancelled'
+            ${
+              options?.ignoreLoadPause === true
+                ? sql`AND json_extract(payload_json, '$.message') IS NOT ${LOAD_PAUSE_INTERRUPT_REASON}`
+                : sql``
+            }
           LIMIT 1`;
         return rows.length > 0;
       },
-      (effect, threadId, _runId) =>
+      (effect, threadId, _runId, _options) =>
         sql.withTransaction(effect).pipe(Effect.mapError(controlReadError(threadId))),
     );
 

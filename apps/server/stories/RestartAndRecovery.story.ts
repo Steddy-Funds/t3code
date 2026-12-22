@@ -107,6 +107,24 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
     },
   );
 
+  it.effect("continues a run a load pause was interrupting when the server restarted", () => {
+    const t1 = Thread.ref("restart-load-pause");
+    return autoContinueStory(
+      Story.runningTurn(t1, "refactor parser"),
+      Story.when(Thread.loadPause(t1)),
+      Story.call(Provider.interruptTurn, { threadId: t1 }),
+
+      // The continuation waits behind the pause, which outlives the restart.
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.runs(t1, ["cancelled", "queued:held"]),
+
+      Story.when(Thread.loadResume(t1)),
+      Story.turnStarts(t1),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.runs(t1, ["cancelled", "completed"]),
+    );
+  });
+
   it.effect("does not continue a run the user already asked to stop before the restart", () => {
     const t1 = Thread.ref("restart-after-stop");
     return autoContinueStory(

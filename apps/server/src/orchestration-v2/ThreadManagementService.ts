@@ -1972,6 +1972,17 @@ const make = Effect.gen(function* () {
                 providerTurnId: providerTurn.id,
                 reason: FORCE_STOP_REASON,
               });
+        // The run ended under the load pause's request, not a Stop's, so the pause would continue it.
+        const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []);
+        if (thread.loadPause != null) {
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(`${commandId}:load-pause`),
+            threadId: input.threadId,
+            stopDelegatedTasks: false,
+            reason: FORCE_STOP_REASON,
+          });
+        }
       }
       const ownProviderThreadIds = providerThreads.flatMap((providerThread) =>
         providerThread.appThreadId === input.threadId ? [providerThread.id] : [],

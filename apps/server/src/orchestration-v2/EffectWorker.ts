@@ -25,6 +25,7 @@ import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import { DelegateLaunches, type LaunchSlot } from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { LOAD_PAUSE_CONTINUATION_ID_PREFIX } from "./LoadPausePolicy.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
@@ -699,10 +700,10 @@ export const layerExecutor: Layer.Layer<
                 : threads.dispatch({
                     type: "message.dispatch",
                     commandId: CommandId.make(
-                      `load-pause-continue:${effect.threadId}:${continuation.episodeId}`,
+                      `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
                     ),
                     messageId: MessageId.make(
-                      `load-pause-continue:${effect.threadId}:${continuation.episodeId}`,
+                      `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
                     ),
                     threadId: effect.threadId,
                     loadPauseContinuationOfRunId: continuation.runId,

@@ -1034,6 +1034,40 @@ export const ProviderEvents = {
       }),
     ),
 
+  /** The provider reports the thread's latest steered delegated wake as queued, read or dropped. */
+  steeredWakeUpdated: (threadId: ThreadId, status: "pending" | "completed" | "cancelled") =>
+    builder(
+      threadId,
+      `steered wake ${status}`,
+      Effect.fn("Story.Provider.steeredWakeUpdated")(function* (turn, ctx) {
+        const { messages } = yield* projectionOf(ctx.orchestrator, turn.threadId);
+        const wake = messages.findLast((message) => message.delegatedCompletion !== undefined);
+        if (wake === undefined || wake.runId === null) {
+          return yield* new StepFailed({
+            message: `Provider.steeredWakeUpdated: ${turn.threadId} has no steered wake`,
+          });
+        }
+        const { id: messageId, runId } = wake;
+        return {
+          events: [
+            {
+              type: "steer.updated",
+              driver: turn.driver,
+              threadId: turn.threadId,
+              runId,
+              messageId,
+              status,
+            },
+          ],
+          ingested: (event) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "notification" &&
+            event.payload.runId === runId &&
+            event.payload.status === status,
+        };
+      }),
+    ),
+
   /**
    * The provider rewound its native thread: only the turns of the runs at `keepRuns` ordinals
    * remain in its history, as after a native `/rewind`.

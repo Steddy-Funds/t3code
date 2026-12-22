@@ -7,6 +7,7 @@ import {
   type ComputeThreadStartInput,
   type ProjectId,
   type RunId,
+  type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -18,7 +19,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { ComputeService } from "../compute/ComputeService.ts";
-import { cannotStart, ComputeStartFailure } from "../compute/Start.ts";
+import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -62,10 +63,14 @@ export const make = Effect.gen(function* () {
     );
     if (!adapter?.computeV1) return { reason: "agent" } satisfies ComputeStartProblem;
     if (adapter.driver === "codex") {
-      const provider = (yield* providers.getProviders).find(
-        ({ instanceId }) => instanceId === providerInstanceId,
-      );
-      const version = provider?.installedVersion ?? provider?.version;
+      const versionIn = (all: ReadonlyArray<ServerProvider>) => {
+        const provider = all.find(({ instanceId }) => instanceId === providerInstanceId);
+        return provider?.installedVersion ?? provider?.version;
+      };
+      // Just after T3 starts it hasn't looked yet, and a sandbox made for an old one is wasted.
+      const version =
+        versionIn(yield* providers.getProviders) ??
+        versionIn(yield* providers.refreshInstance(providerInstanceId));
       if (version && compareSemverVersions(version, FIRST_ISOLATED) < 0)
         return {
           reason: "agent_version",
@@ -255,7 +260,7 @@ export const make = Effect.gen(function* () {
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
-      const ready = yield* compute.startSandbox({
+      const starting = compute.startSandbox({
         threadId,
         source: snapshotDigest
           ? { snapshotDigest }
@@ -270,6 +275,11 @@ export const make = Effect.gen(function* () {
           yield* setupTracker.stageStatus(threadId, "checkout", "running");
         }),
       });
+      const ready = yield* snapshotDigest
+        ? starting.pipe(
+            Effect.mapError((error) => (isStartFailure(error) ? withShared(error) : error)),
+          )
+        : starting;
       yield* show(ready);
       yield* setupTracker.stageStatus(threadId, "fetch", "done");
       yield* setupTracker.stageStatus(threadId, "checkout", "done");

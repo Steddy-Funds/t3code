@@ -27,6 +27,7 @@ import {
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHoldId,
+  type ComputeLeftOut,
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeProvider,
@@ -76,7 +77,7 @@ import { liveTarget, type ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
-import { captureExceptions } from "./workspace/Manifest.ts";
+import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
 
@@ -227,6 +228,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     brought: [] as string[],
     pushed: [] as string[],
     refsLeft: 0,
+    leftOut: [] as ComputeLeftOut["files"],
+    revision: 1,
     refsLost: 0,
     received: [] as string[],
     unlisted: false,
@@ -447,9 +450,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint(access.workspaceId),
+            digest: fingerprint([access.workspaceId, state.leftOut]),
             workspaceId: access.workspaceId,
-            revision: 2,
+            revision: ++state.revision,
             policyRevision: access.policyRevision,
             bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
             entries: [
@@ -462,6 +465,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
               },
             ],
             ...(state.refsLeft && { refsLeft: state.refsLeft }),
+            ...leftOutFields(state.leftOut),
             withheld: Array.from({ length: 101 }, (_, i) => ({ root: 0, path: `.env.${i}` })),
             withheldCount: 5000,
             verifiedAtMs: now,
@@ -1194,12 +1198,14 @@ const movable = Effect.gen(function* () {
     status: service.binding(owner, { threadId }),
     old: statusOf("created"),
     next: statusOf("next"),
-    ask: service.move(admin, {
-      threadId,
-      bindingRevision,
-      clientRequestId: "move",
-      to: { kind: "new", adapterId: boat.adapterId },
-    }),
+    ask: (clientRequestId = "move", withoutFiles?: ComputeLeftOut) =>
+      service.move(admin, {
+        threadId,
+        bindingRevision,
+        clientRequestId,
+        to: { kind: "new", adapterId: boat.adapterId },
+        ...(withoutFiles && { withoutFiles }),
+      }),
     takeBack: service.move(admin, {
       threadId,
       bindingRevision,
@@ -1226,7 +1232,7 @@ it.effect("moves a thread after its turn, with what it did meanwhile, and stops 
     yield* recordAttempt(store, running, yield* DateTime.now);
     yield* TestClock.adjust("1 second");
     yield* send("server");
-    yield* ask;
+    yield* ask();
     yield* TestClock.adjust("10 seconds");
     assert.deepInclude((yield* status).move, { stage: "waiting" });
     assert.isUndefined(yield* next);
@@ -1280,7 +1286,7 @@ it.effect("moves a thread without ending what its fork runs in the same folder",
     const operationId = ComputeOperationId.make(jobId);
     yield* store.jobs.insert({ ...own!.value, jobId, operationId, threadId: forkId });
 
-    yield* ask;
+    yield* ask();
     yield* eventually(Effect.map(status, ({ binding }) => binding?.provider === "boat"));
     assert.equal((yield* store.jobs.get(own!.value.jobId))?.value.state, "failed");
     assert.equal((yield* store.jobs.get(jobId))?.value.state, "running");
@@ -1300,7 +1306,7 @@ it.effect.each([
     if (what === "no room for a stash") state.refsLeft = 1;
     if (what === "no restore") state.fail = true;
     if (what === "a lost stash") state.refsLost = 1;
-    yield* ask;
+    yield* ask();
     yield* eventually(Effect.map(status, ({ move }) => move?.problem !== undefined));
     const stayed = yield* status;
     assert.deepInclude(stayed.move, why);
@@ -1317,7 +1323,7 @@ it.effect("takes a move back while it waits, and goes on with one after a restar
     const made = yield* movable;
     const { service, state, status, store, ports, next, ask, takeBack, binding: first } = made;
     state.inTurn = true;
-    const { move } = yield* ask;
+    const { move } = yield* ask();
     yield* takeBack;
     state.inTurn = false;
     yield* TestClock.adjust("5 seconds");
@@ -2417,9 +2423,87 @@ it.effect("brings a child's work to where its parent works", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("says what a save left out to the thread, its agent and who stops or moves it", () =>
+  Effect.gen(function* () {
+    const { service, state, store, binding, status, next, ask } = yield* movable;
+    const bindingRevision = binding.revision;
+    const save = (clientRequestId: string) =>
+      service.capture(owner, { threadId, bindingRevision, clientRequestId });
+    const news = Effect.map(service.session(owner, { threadId }), (now) => newsText(now!));
+    const model = { root: 0, path: "model.bin", reason: "size", sizeBytes: 48e6 } as const;
+    state.leftOut = [model];
+    yield* save("first");
+    const shown = yield* status;
+    assert.deepInclude(shown, { leftOut: { count: 1, files: [model] }, changedSinceSave: true });
+    assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(48 MB\).*\nCommit a file/);
+
+    const context = (yield* service.session(owner, { threadId }))!;
+    const attempt = { id: RunAttemptId.make("told"), runId: RunId.make("told") };
+    const start = { ...admission, attempt, binding: context.binding, context };
+    yield* admitRun(store, { ...start, startedAtMs: now });
+    const at = yield* DateTime.now;
+    yield* recordAttempt(store, { ...attempt, status: "running", completedAt: null }, at);
+    yield* recordAttempt(store, { ...attempt, status: "completed", completedAt: at }, at);
+    assert.equal(yield* news, "");
+    const link = { root: 0, path: "out", reason: "link" } as const;
+    state.leftOut = [model, link];
+    yield* save("second");
+    const second = yield* news;
+    assert.include(second, "/out: a symbolic link");
+    assert.notMatch(second, /model\.bin|Commit a file/);
+
+    const stop = service.stopSandbox(admin, { clientRequestId: "stop", target: binding.target });
+    const [unsaved] = (yield* Effect.flip(stop)).unsaved ?? [];
+    assert.deepInclude(unsaved, { threadId, leftOut: { count: 2, files: [model, link] } });
+
+    const settledMove = eventually(
+      Effect.map(status, ({ move }) => !move || move.problem !== undefined),
+    );
+    yield* ask("not all shown", shown.leftOut);
+    yield* settledMove;
+    const stayed = yield* status;
+    assert.deepInclude(stayed.move, { problem: { reason: "copy" }, unsaved: "approval" });
+    assert.isUndefined(yield* next);
+    yield* ask("all shown", stayed.leftOut);
+    yield* settledMove;
+    const moved = yield* status;
+    assert.deepInclude(moved.binding, { state: "bound", provider: "boat" });
+    assert.notProperty(moved, "leftOut");
+    assert.match(yield* news, /stayed behind:\n- \S+\/model\.bin/);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("says that nothing is saved while a merge is open or the sandbox stays silent", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const save = (clientRequestId: string) =>
+      service.capture(owner, { threadId, bindingRevision, clientRequestId }).pipe(Effect.exit);
+    const problem = Effect.map(service.binding(owner, { threadId }), (s) => s.saveProblem);
+    state.whileSaving = Effect.fail(failure("unsupported_surface", "merge"));
+    yield* save("merging");
+    const news = newsText((yield* service.session(owner, { threadId }))!);
+    assert.match(news, /^Nothing in this sandbox is saved, because a merge.*abort it/);
+    yield* TestClock.adjust("1 minute");
+    yield* answersAt(store, yield* Clock.currentTimeMillis);
+    yield* save("still merging");
+    assert.deepEqual(yield* problem, { reason: "merge", sinceMs: now });
+
+    state.whileSaving = Effect.fail(failure("unavailable", "channel"));
+    yield* save("silent");
+    assert.isUndefined(yield* problem);
+    yield* TestClock.adjust("15 minutes");
+    yield* answersAt(store, yield* Clock.currentTimeMillis);
+    assert.deepEqual(yield* problem, { reason: "other", sinceMs: now + 60_000 });
+    state.whileSaving = Effect.void;
+    yield* save("saved");
+    assert.isUndefined(yield* problem);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
   Effect.gen(function* () {
-    const { ports, service, start, state, store } = yield* bySetting();
+    const { service, start, state, store } = yield* bySetting();
     yield* start;
     assert.isNull(yield* service.parentFiles(otherId));
     yield* store.delegations.insert({
@@ -2430,18 +2514,9 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
       inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
       createdAtMs: now,
     });
-    const unsaved = makeController({
-      ...ports,
-      workspaces: {
-        ...ports.workspaces,
-        capture: () =>
-          Effect.succeed({
-            digest: "e".repeat(64),
-            paths: [{ root: 0, path: "credentials.ts" }],
-          }),
-      },
-    });
-    const { message } = yield* unsaved.parentFiles(otherId).pipe(Effect.flip);
+    state.leftOut = [{ root: 0, path: "credentials.ts", reason: "name" }];
+    const { message } = yield* service.parentFiles(otherId).pipe(Effect.flip);
+    state.leftOut = [];
     assert.match(message, /could not be saved.*approve `credentials\.ts`.*Isolation "shared"/);
     const snapshotDigest = yield* service.parentFiles(otherId);
     if (!snapshotDigest) return assert.fail("expected the parent's files");
@@ -2663,13 +2738,19 @@ it.effect(
       let running = 0;
       const capture: ControllerPorts["workspaces"]["capture"] = Effect.fnUntraced(function* (
         access,
-        { exceptions },
+        { exceptions, approved, leaveOut },
       ) {
         assert.equal(++running, 1, "two captures of one workspace at once");
         yield* Effect.yieldNow;
         running--;
-        const asked = captureExceptions(files);
-        if (asked && exceptions?.digest !== asked.digest) return asked;
+        const pending = files.filter(
+          (entry) =>
+            entry.approval === "exception" &&
+            !approved?.some(({ digest }) => digest === fingerprint(entry)),
+        );
+        const asked = captureExceptions(pending);
+        const leaves = leaveOut === "unapproved";
+        if (!leaves && asked && exceptions?.digest !== asked.digest) return asked;
         const row = yield* store.workspaces.get(access.workspaceId).pipe(Effect.orDie);
         const revision = (row?.value.revision ?? 0) + 1;
         return {
@@ -2678,9 +2759,11 @@ it.effect(
           revision,
           policyRevision: 1,
           bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
-          entries: files,
+          entries: leaves ? files.filter((entry) => !pending.includes(entry)) : files,
           withheld: [],
           withheldCount: 0,
+          ...(leaves &&
+            leftOutFields(pending.map(({ path }) => ({ root: 0, path, reason: "size" })))),
           verifiedAtMs: now,
         };
       });
@@ -2737,10 +2820,13 @@ it.effect(
         childs,
       );
 
-      // Never approved, so it is not saved without a person.
+      // Never approved, so it is not saved without a person. The rest is.
       files = [file("b.bin"), file("c.bin")];
-      const unapproved = restarted.capture(other, { ...parent, clientRequestId: "unapproved" });
-      assert.equal((yield* Effect.flip(unapproved)).code, "approval_required");
+      const rest = yield* restarted.capture(other, { ...parent, clientRequestId: "rest" });
+      if (rest.kind !== "captured") return assert.fail("expected a snapshot");
+      assert.equal(rest.snapshot.pathCount, 1);
+      assert.deepEqual(rest.snapshot.leftOut?.files, [{ root: 0, path: "c.bin", reason: "size" }]);
+      const partial = yield* saved(otherId);
 
       const move = (snapshotDigest: string) =>
         restarted.replace(admin, {
@@ -2766,7 +2852,8 @@ it.effect(
       assert.equal((yield* Effect.flip(move(first))).code, "snapshot_mismatch");
       const unnamed = restarted.snapshot(admin, { ...page, digest: second! });
       assert.equal((yield* Effect.flip(unnamed)).code, "not_found");
-      assert.equal((yield* move(own)).binding?.snapshotDigest, own);
+      const moved = yield* move(partial!);
+      assert.equal(moved.binding?.snapshotDigest, partial);
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

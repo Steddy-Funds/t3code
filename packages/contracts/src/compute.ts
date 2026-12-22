@@ -82,7 +82,7 @@ export const ComputeFailureReason = Schema.Literals([
   "withheld",
   /** A person has to decide whether to lose work that can't be saved. `unsaved` says whose. */
   "unsaved",
-  /** A merge, rebase or the like is unfinished there. */
+  /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
 ]);

@@ -3,6 +3,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureResult,
   ComputeFailure,
+  ComputeLeftOut,
   ComputeMove,
   ComputeMoveInput,
   ComputeSandboxTarget,
@@ -59,10 +60,18 @@ const problemOf = (error: ComputeStartFailure | ComputeFailure | ComputeStoreErr
   return { problem: { reason: silent ? "no_answer" : "other" } };
 };
 
+/** Whether a person who gave up `shown` has seen everything in `left`. */
+const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
+  shown !== undefined &&
+  left.count <= shown.count &&
+  left.files.every(({ root, path }) =>
+    shown.files.some((file) => file.root === root && file.path === path),
+  );
+
 /**
  * Moves a thread to another sandbox while its own still runs. The new one is made and the files are
  * saved before anything ends. The thread changes over only if nothing happened since the snapshot,
- * so nothing is lost and nobody has to agree to a loss.
+ * so nothing is lost but the files a person was shown and gave up.
  */
 export function moves(
   ports: ControllerPorts,
@@ -129,6 +138,7 @@ export function moves(
   const save = Effect.fn("ComputeMoves.save")(function* (
     actor: ComputeActor,
     { threadId, revision: bindingRevision, target }: ComputeBinding,
+    { withoutFiles }: ComputeMove,
   ) {
     yield* reach(actor, threadId, target);
     const clientRequestId = operationId();
@@ -146,7 +156,9 @@ export function moves(
     }
     const result: ComputeCaptureResult = saved.success;
     if (result.kind !== "captured") return notSaved("approval");
-    if (result.snapshot.refsLeft) return notSaved("refs");
+    const { refsLeft, leftOut } = result.snapshot;
+    if (refsLeft) return notSaved("refs");
+    if (leftOut && !wasShown(leftOut, withoutFiles)) return notSaved("approval");
     return { snapshotDigest: result.snapshot.digest };
   });
 
@@ -173,7 +185,7 @@ export function moves(
         continue;
       }
       // What can't be saved is known before a sandbox is made or a command ends.
-      const first = yield* save(actor, binding);
+      const first = yield* save(actor, binding, move);
       // A command that keeps writing ends before the last save.
       if ("failed" in first && !first.changing) return first;
       const { to } = move;
@@ -191,7 +203,7 @@ export function moves(
       yield* update(threadId, id, { stage: "copying" });
       yield* endJobs(yield* ownJobs(store, binding));
       const quietSinceMs = yield* Clock.currentTimeMillis;
-      const last = yield* save(actor, binding);
+      const last = yield* save(actor, binding, move);
       if ("failed" in last) return last;
       const moved = yield* moveTo(actor, {
         threadId,
@@ -278,7 +290,7 @@ export function moves(
 
   const move = Effect.fn("ComputeService.move")(function* (
     actor: ComputeActor,
-    { threadId, bindingRevision, clientRequestId, to }: ComputeMoveInput,
+    { threadId, bindingRevision, clientRequestId, to, withoutFiles }: ComputeMoveInput,
   ) {
     const authority = yield* policy.resolve(actor, threadId);
     if (!to) {
@@ -322,7 +334,13 @@ export function moves(
         if (status.move && !status.move.problem) return yield* failure("busy", "workspace");
         const next: ComputeBindingStatus = {
           ...status,
-          move: { clientRequestId, to, requestedAtMs, stage: "waiting" },
+          move: {
+            clientRequestId,
+            to,
+            requestedAtMs,
+            ...(withoutFiles && { withoutFiles }),
+            stage: "waiting",
+          },
         };
         yield* written(yield* store.bindings.replace(next, row.version));
         return next;

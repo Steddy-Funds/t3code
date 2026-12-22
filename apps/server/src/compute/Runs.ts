@@ -67,6 +67,7 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
     const snapshot = yield* snapshotOf(record);
     if (!snapshot) return null;
     const withheld = {
+      ...(snapshot.leftOut && { leftOut: snapshot.leftOut }),
       withheld: snapshot.withheld.slice(0, 100),
       withheldCount: snapshot.withheldCount,
     };

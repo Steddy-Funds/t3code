@@ -10,7 +10,15 @@ import { failure } from "../Core.ts";
 import { rootDirectory } from "../worker/Files.ts";
 import type { Blobs } from "./Blobs.ts";
 import { git, gitBlobs, gitLine, gitRecords, runTo, type GitOptions, type JobUser } from "./Git.ts";
-import { contentPolicy, namePolicy, safeLink, validPath, type PathPolicy } from "./Policy.ts";
+import {
+  exceptionReason,
+  largeFile,
+  namePolicy,
+  safeLink,
+  validPath,
+  type ExceptionReason,
+  type LeftReason,
+} from "./Policy.ts";
 import { readFiles, type FileStats, type Found } from "./Reader.ts";
 
 type Value = ComputeSnapshotEntry["value"];
@@ -19,7 +27,14 @@ export interface Change {
   readonly path: string;
   readonly layer: ComputeSnapshotEntry["layer"];
   readonly value: Value;
-  readonly policy: Exclude<PathPolicy, "withheld">;
+  /** Why it leaves only when a user approves it. */
+  readonly exception: ExceptionReason | null;
+}
+
+export interface LeftFile {
+  readonly path: string;
+  readonly reason: LeftReason;
+  readonly sizeBytes?: number;
 }
 
 export interface RootState {
@@ -29,6 +44,14 @@ export interface RootState {
   readonly changes: readonly Change[];
   /** Files that stay behind because of their names. Ignored files are not listed. */
   readonly withheld: readonly string[];
+  /** What the caller lets the read leave out. */
+  readonly leftOut: readonly LeftFile[];
+}
+
+/** Without it, a read fails over what nobody can approve. */
+export interface Leaving {
+  /** Whether a new file this large at `path` is left out unread, so one still growing is no matter. */
+  readonly large: (path: string) => boolean;
 }
 
 interface Leaf {
@@ -48,6 +71,7 @@ const symlink = "120000";
 const linkLimit = 4096;
 
 const unsupportedRoot = () => failure("unsupported_surface", "workspace");
+const submodule = () => failure("unsupported_surface", "submodule");
 
 /** Reuses a hash only for a file that was already quiet when it was read. */
 export type LeafCache = Map<string, Leaf>;
@@ -97,8 +121,9 @@ export async function indexEntries(options: GitOptions) {
   const entries = new Map<string, Entry>();
   for (const record of await gitRecords(["ls-files", "-z", "--stage", "-t"], options)) {
     const match = /^(\S) (\d{6}) ([0-9a-f]+) (\d)\t([^]+)$/.exec(record);
+    if (!match?.[2] || !match[3] || !match[5]) throw unsupportedRoot();
     // An unfinished merge has no single index version to restore.
-    if (!match?.[2] || !match[3] || !match[5] || match[4] !== "0") throw unsupportedRoot();
+    if (match[4] !== "0") throw failure("unsupported_surface", "merge");
     entries.set(match[5], { mode: match[2], object: match[3], skipped: match[1] === "S" });
   }
   return entries;
@@ -132,6 +157,7 @@ async function compare(
   options: GitOptions,
   tracked: boolean,
   cache: LeafCache,
+  leaving: Leaving | undefined,
 ): Promise<RootState> {
   const commit = tracked
     ? await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { ...options, allow: [1] })
@@ -145,12 +171,22 @@ async function compare(
   const head = commit ? await headEntries(commit, options) : new Map<string, Entry>();
   const index = tracked ? await indexEntries(options) : new Map<string, Entry>();
   const changes: Change[] = [];
-  const add = (path: string, layer: Change["layer"], value: Value, policy: PathPolicy) => {
-    if (policy === "withheld") return;
+  const left = new Map<string, LeftFile>();
+  const add = (
+    path: string,
+    layer: Change["layer"],
+    value: Value,
+    file: { readonly hardLinked?: boolean; readonly tracked?: boolean } = {},
+  ) => {
+    if (namePolicy(path) === "withheld") return;
     if (!validPath(path)) throw unsupportedRoot();
-    if (value.kind === "symlink" && !safeLink(path, value.destination))
-      throw failure("denied", "roots");
-    changes.push({ path, layer, value, policy });
+    if (value.kind === "symlink" && !safeLink(path, value.destination)) {
+      if (!leaving) throw failure("denied", "roots");
+      left.set(path, { path, reason: "link" });
+      return;
+    }
+    const sizeBytes = value.kind === "file" ? value.sizeBytes : 0;
+    changes.push({ path, layer, value, exception: exceptionReason(path, { ...file, sizeBytes }) });
   };
 
   const staged = new Map<string, string[]>();
@@ -158,8 +194,8 @@ async function compare(
     const before = head.get(path);
     const after = index.get(path);
     if (before?.mode === after?.mode && before?.object === after?.object) continue;
-    if (before?.mode === gitlink || after?.mode === gitlink) throw unsupportedRoot();
-    if (!after) add(path, "index", { kind: "deleted" }, namePolicy(path));
+    if (before?.mode === gitlink || after?.mode === gitlink) throw submodule();
+    if (!after) add(path, "index", { kind: "deleted" });
     else if (namePolicy(path) !== "withheld")
       staged.set(after.object, [...(staged.get(after.object) ?? []), path]);
   }
@@ -180,7 +216,7 @@ async function compare(
         mode === symlink
           ? { kind: "symlink", destination: Buffer.concat(link).toString("utf8") }
           : { kind: "file", digest: file, sizeBytes, executable: mode === "100755" },
-        contentPolicy(path, { sizeBytes, tracked: head.has(path) }),
+        { tracked: head.has(path) },
       );
     }
   });
@@ -191,16 +227,29 @@ async function compare(
   const requests = paths.flatMap((path) => {
     if (namePolicy(path.replace(/\/$/, "")) === "withheld") return [];
     // A nested repository is listed as a folder and would lose its own history.
-    if (path.endsWith("/")) throw unsupportedRoot();
+    if (path.endsWith("/")) {
+      const folder = path.slice(0, -1);
+      if (!leaving || !validPath(folder)) throw unsupportedRoot();
+      left.set(folder, { path: folder, reason: "repository" });
+      return [];
+    }
+    const limit = !index.has(path) && leaving?.large(path) ? largeFile : undefined;
     const known = cache.get(NodePath.join(root, path));
     const quiet = known && known.stats.changedAtMs < known.stats.readAtMs - 100;
-    return [{ path, known: quiet ? known.stats.signature : undefined }];
+    return [{ path, known: quiet ? known.stats.signature : undefined, limit }];
   });
   await readFiles(root, options.user, requests, async ({ path }, found, content) => {
     const entry = index.get(path);
     if (entry?.mode === gitlink) {
       if (found.kind !== "missing" && !(found.kind === "directory" && found.empty))
-        throw unsupportedRoot();
+        throw submodule();
+      return;
+    }
+    if (found.kind === "large") {
+      if (!validPath(path)) throw unsupportedRoot();
+      const { size: sizeBytes, hardLinked } = found;
+      const reason = exceptionReason(path, { sizeBytes, hardLinked }) ?? "size";
+      left.set(path, { path, reason, sizeBytes });
       return;
     }
     const absolute = NodePath.join(root, path);
@@ -211,26 +260,21 @@ async function compare(
           ? await hashLeaf(found, content, algorithm)
           : undefined;
     if (!leaf) {
-      if (entry && !entry.skipped) add(path, "worktree", { kind: "deleted" }, namePolicy(path));
+      if (entry && !entry.skipped) add(path, "worktree", { kind: "deleted" });
       return;
     }
     cache.set(absolute, leaf);
     if (entry && entry.object === leaf.object && entry.mode === modeOf(leaf.value)) return;
-    add(
-      path,
-      "worktree",
-      leaf.value,
-      contentPolicy(path, {
-        sizeBytes: leaf.value.kind === "file" ? leaf.value.sizeBytes : 0,
-        hardLinked: leaf.stats.hardLinked,
-        tracked: entry !== undefined,
-      }),
-    );
+    add(path, "worktree", leaf.value, {
+      hardLinked: leaf.stats.hardLinked,
+      tracked: entry !== undefined,
+    });
   });
   changes.sort((a, b) =>
     a.path === b.path ? (a.layer < b.layer ? -1 : 1) : a.path < b.path ? -1 : 1,
   );
-  return { git: tracked, branch, commit, changes, withheld };
+  const leftOut = [...left.values()];
+  return { git: tracked, branch, commit, changes, withheld, leftOut };
 }
 
 /** What differs from the base commit, split between the index and the worktree. */
@@ -238,15 +282,16 @@ export async function readRoot(
   root: string,
   user: JobUser | undefined,
   cache: LeafCache = new Map(),
+  leaving?: Leaving,
 ): Promise<RootState> {
   await rootDirectory([root], root);
-  if (await repository(root, user)) return compare(root, { cwd: root, user }, true, cache);
+  if (await repository(root, user)) return compare(root, { cwd: root, user }, true, cache, leaving);
   // Git still applies ignore files to a plain folder, given an empty repository to hold no state.
   const scratch = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-workspace-"));
   try {
     await git(["init", "-q", "--bare", "--template=", scratch], { cwd: scratch });
     await NodeFSP.chmod(scratch, 0o755);
-    return await compare(root, { cwd: root, user, gitDir: scratch }, false, cache);
+    return await compare(root, { cwd: root, user, gitDir: scratch }, false, cache, leaving);
   } finally {
     await NodeFSP.rm(scratch, { recursive: true, force: true });
   }

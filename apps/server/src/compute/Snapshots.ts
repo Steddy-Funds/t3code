@@ -3,6 +3,7 @@ import type {
   ComputeCaptureResult,
   ComputeFailure,
   ComputeOffloadInput,
+  ComputeSaveProblem,
   ComputeSnapshotInput,
   ComputeSnapshotManifest,
   ComputeSnapshotSummary,
@@ -46,9 +47,10 @@ import {
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
-  const { refsLeft } = manifest;
+  const { refsLeft, leftOut } = manifest;
   return {
     ...(refsLeft && { refsLeft }),
+    ...(leftOut && { leftOut }),
     digest,
     workspaceId,
     revision,
@@ -59,8 +61,18 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
 }
 
 /** What was captured. The revision alone makes each manifest of an untouched workspace new. */
-const content = ({ bases, entries, withheld, withheldCount }: ComputeSnapshotManifest) =>
-  fingerprint([bases, sortEntries(entries), withheld, withheldCount]);
+const content = (manifest: ComputeSnapshotManifest) => {
+  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
+  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
+};
+
+/** Null where the thread changed its sandbox or its rights meanwhile. */
+function problemOf({ code, reason }: ComputeFailure): ComputeSaveProblem["reason"] | null {
+  if (code === "stale_binding" || code === "request_conflict") return null;
+  if (code === "denied" && reason !== "roots") return null;
+  if (reason === "merge" || reason === "submodule") return reason;
+  return code === "invalid_request" && reason === "quota" ? "size" : "other";
+}
 
 export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(function* (
   ports: ControllerPorts,
@@ -124,8 +136,28 @@ export function snapshots(ports: ControllerPorts) {
           Effect.logDebug("Sandbox commits not read", { threadId: input.threadId, code, reason }),
         ),
       );
+    const failed = Option.getOrNull(Exit.findErrorOption(exit));
+    if (failed) yield* noteProblem(input.threadId, failed);
     return yield* exit;
   }, publicResult);
+  /** A save that nobody asked for fails without a word, so the thread says it. */
+  const noteProblem = Effect.fnUntraced(function* (threadId: ThreadId, failed: ComputeFailure) {
+    const reason = problemOf(failed);
+    if (!reason) return;
+    const sinceMs = yield* Clock.currentTimeMillis;
+    yield* store
+      .transaction(
+        Effect.gen(function* () {
+          const { row, status } = yield* readBinding(store, threadId);
+          if (status.binding?.state !== "bound" || status.saveProblem?.reason === reason) return;
+          const next = { ...status, saveProblem: { reason, sinceMs } };
+          if (row) yield* store.bindings.replace(next, row.version);
+        }),
+      )
+      .pipe(
+        Effect.catch((error) => Effect.logWarning("Save problem not noted", { threadId, error })),
+      );
+  });
   const capture = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const result = yield* saveFiles(actor, input);
     if (result.kind === "approval" && actor.kind !== "client")
@@ -152,31 +184,27 @@ export function snapshots(ports: ControllerPorts) {
     const previous = binding.snapshotDigest
       ? (yield* store.snapshots.get(binding.snapshotDigest))?.value
       : undefined;
-    // What a person approved for the last snapshot stays approved while it is exactly the same.
-    const approved = previous?.entries ?? [];
+    // What a person approved for the last snapshot stays approved.
+    const approved = (previous?.entries ?? []).filter(({ approval }) => approval === "exception");
+    // A worker that doesn't know `approved` yet still takes all of it at once.
+    const exceptions = input.exceptions ?? captureExceptions(approved);
     const savedAtMs = yield* Clock.currentTimeMillis;
-    let exceptions = input.exceptions ?? captureExceptions(approved);
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    const request = () =>
-      ports.workspaces.capture(access, { ...input, ...(exceptions ? { exceptions } : {}) });
-    let result = yield* request();
-    if ("paths" in result && !input.exceptions) {
-      // Some of them may be gone since. The digest shows whether the rest is unchanged.
-      const { digest, paths } = result;
-      const rest = captureExceptions(
-        approved.filter((entry) =>
-          paths.some(({ root, path }) => root === entry.root && path === entry.path),
-        ),
-      );
-      if (rest?.digest === digest) {
-        exceptions = rest;
-        result = yield* request();
-      }
-    }
+    const result = yield* ports.workspaces.capture(access, {
+      ...(exceptions && { exceptions }),
+      approved: approved.map((entry) => {
+        const { root, path } = entry;
+        return { root, path, digest: fingerprint(entry) };
+      }),
+      // Only a person can be asked. Nobody else's save waits for an answer.
+      leaveOut: actor.kind === "client" ? "unsavable" : "unapproved",
+    });
     if ("paths" in result) return { kind: "approval", exceptions: result };
+    const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
     if (actor.kind !== "client" && previous && content(previous) === content(result)) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
-      if (row) yield* store.bindings.replace({ ...status, savedAtMs }, row.version);
+      const { saveProblem: _, ...rest } = status;
+      if (row) yield* store.bindings.replace({ ...rest, savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
     }
     if (
@@ -187,7 +215,7 @@ export function snapshots(ports: ControllerPorts) {
         (entry) =>
           entry.root >= binding.roots.length ||
           (entry.approval === "exception" &&
-            !exceptions?.paths.some((p) => p.root === entry.root && p.path === entry.path)),
+            !allowed.some((p) => p.root === entry.root && p.path === entry.path)),
       )
     )
       return yield* failure("snapshot_mismatch", "workspace");
@@ -216,9 +244,10 @@ export function snapshots(ports: ControllerPorts) {
             workspace.version,
           ),
         );
+        const { saveProblem: _, ...rest } = status;
         yield* written(
           yield* store.bindings.replace(
-            { ...status, savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
+            { ...rest, savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
             row.version,
           ),
         );
@@ -278,9 +307,23 @@ export function snapshots(ports: ControllerPorts) {
       Effect.mapError((error) => parentUnsaved(error)),
     );
     if (!saved || "digest" in saved) return saved?.digest ?? null;
-    if (saved.kind === "captured") return saved.snapshot.digest;
-    const paths = saved.exceptions.paths.map(({ path }) => path);
-    return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
+    if (saved.kind === "approval") {
+      const paths = saved.exceptions.paths.map(({ path }) => path);
+      return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
+    }
+    const { digest, leftOut } = saved.snapshot;
+    if (!leftOut) return digest;
+    const unsavable = leftOut.files.find(
+      ({ reason }) => reason === "link" || reason === "repository",
+    );
+    return yield* parentUnsaved(
+      unsavable?.reason === "link"
+        ? failure("denied", "roots")
+        : unsavable
+          ? failure("unsupported_surface", "workspace")
+          : failure("approval_required", "workspace"),
+      leftOut.files.map(({ path }) => path),
+    );
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
   return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };

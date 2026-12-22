@@ -7,7 +7,6 @@ import type {
   ComputeBinding,
   ComputeBringCommitsInput,
   ComputeCaptureExceptions,
-  ComputeCaptureInput,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
@@ -158,6 +157,11 @@ export interface ComputeWorkspaceAccess {
   ) => Result<ComputeWorkerResult>;
 }
 
+export type ComputeCaptureRequest = Pick<
+  Extract<ComputeWorkspaceCommand, { kind: "capture" }>,
+  "exceptions" | "approved" | "leaveOut"
+>;
+
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
   /** The thread's own branch, used when no `branch` is given. */
   readonly own: string;
@@ -218,7 +222,7 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeWorkspace>;
   readonly capture: (
     access: ComputeWorkspaceAccess,
-    input: ComputeCaptureInput,
+    input: ComputeCaptureRequest,
   ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
   /** From a sandbox, or from what one that is gone had saved. */
   readonly commits: (

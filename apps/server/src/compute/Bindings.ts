@@ -79,6 +79,9 @@ type Preparing = {
 const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
   work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
 
+/** T3 connects again and tries a save once more by itself, so a short fault is no news. */
+const lastingProblem = 15 * 60_000;
+
 /** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
 export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   store: Store,
@@ -87,17 +90,20 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   if (!binding?.snapshotDigest) return null;
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
-  return atMs === undefined ? null : { atMs, refsLeft: snapshot?.refsLeft };
+  // After a move or a new start, what the snapshot lacks is not in the sandbox either.
+  const leftOut = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
+  if (atMs === undefined) return null;
+  return { atMs, partly: Boolean(snapshot?.refsLeft || leftOut), ...(leftOut && { leftOut }) };
 });
 
-/** Whether files may have changed since the last save, or it had no room for some branches. */
+/** Whether files may have changed since the last save, or it could not take everything. */
 export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
   store: Store,
   { threadId, target }: Pick<ComputeBinding, "threadId" | "target">,
   saved: Effect.Success<ReturnType<typeof lastSave>>,
 ) {
   return (
-    Boolean(saved?.refsLeft) ||
+    saved?.partly === true ||
     (yield* store.runs.active(threadId)) !== null ||
     (yield* store.lastEnded(target.targetId)) > (saved?.atMs ?? 0)
   );
@@ -111,6 +117,31 @@ const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   if (!continued) return {};
   const lastRun = (yield* store.runs.latest(threadId))?.value;
   return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
+});
+
+/** What the thread's agent has to do something about, or its next work may be lost. */
+const saveNews = Effect.fn("ComputeController.saveNews")(function* (
+  store: Store,
+  status: ComputeBindingStatus,
+) {
+  const { threadId, binding, saveProblem } = status;
+  const saved = yield* lastSave(store, status);
+  const lastRun = (yield* store.runs.latest(threadId))?.value;
+  const before =
+    lastRun?.snapshotDigest && (yield* store.snapshots.get(lastRun.snapshotDigest))?.value;
+  const known = before && before.workspaceId === binding?.workspaceId ? before.leftOut : undefined;
+  const { count = 0, files = [] } = saved?.leftOut ?? {};
+  const added = files.filter(
+    ({ root, path }) => !known?.files.some((file) => file.root === root && file.path === path),
+  );
+  const isNew = saveProblem && saveProblem.sinceMs > (lastRun?.startedAtMs ?? 0);
+  return {
+    ...(saved && { savedAtMs: saved.atMs }),
+    ...(added.length && {
+      leftOut: { count: Math.max(added.length, count - (known?.count ?? 0)), files: added },
+    }),
+    ...(isNew && saveProblem.reason !== "other" && { saveProblem }),
+  };
 });
 
 /**
@@ -194,20 +225,26 @@ export function bindings(
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
     const changedSinceSave =
       place !== undefined &&
-      (Boolean(saved?.refsLeft) ||
+      (saved?.partly ||
         (!complete && (yield* hasChanged(store, { threadId, target: place }, saved))));
     const sharedWith = (place ? yield* store.bindings.forTarget(place.targetId) : []).flatMap(
       ({ value }) =>
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
-    const { continued: _, ...current } = status;
+    const { continued: _, saveProblem, ...current } = status;
+    const lasts =
+      saveProblem &&
+      (saveProblem.reason !== "other" ||
+        (connection !== "stopped" && now - saveProblem.sinceMs >= lastingProblem));
     return {
       ...current,
+      ...(lasts && { saveProblem }),
       ...(yield* continuedNews(store, status)),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
+      ...(saved?.leftOut && { leftOut: saved.leftOut }),
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
@@ -274,6 +311,7 @@ export function bindings(
         }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
+      ...(yield* saveNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,
@@ -458,6 +496,7 @@ export function bindings(
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
+      ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
     };
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),

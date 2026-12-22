@@ -241,7 +241,6 @@ const snapshotOf = (result: object) => {
   if (!("digest" in result) || "paths" in result) throw new Error("Expected a snapshot");
   return result as ComputeSnapshotManifest;
 };
-const input = { threadId, bindingRevision: 1, clientRequestId: "capture" };
 
 describe("ComputeWorkspaces", () => {
   it.effect("replaces a lost worker from main's own verified copy", () =>
@@ -258,15 +257,13 @@ describe("ComputeWorkspaces", () => {
         yield* store.workspaces.insert(yield* workspaces.prepare(first.access, { kind: "worker" }));
 
         // Main never fills an exception in itself.
-        const asked = yield* workspaces.capture(first.access, input);
+        const asked = yield* workspaces.capture(first.access, {});
         if (!("paths" in asked)) throw new Error("Expected an approval request");
         assert.deepStrictEqual(
           asked.paths.map(({ path }) => path),
           [".env.example"],
         );
-        const snapshot = snapshotOf(
-          yield* workspaces.capture(first.access, { ...input, exceptions: asked }),
-        );
+        const snapshot = snapshotOf(yield* workspaces.capture(first.access, { exceptions: asked }));
         assert.deepStrictEqual(
           snapshot.withheld.map(({ path }) => path),
           [".env"],
@@ -276,7 +273,7 @@ describe("ComputeWorkspaces", () => {
 
         // Who commits is not part of what was captured.
         git(first.root, "config", "user.name", "Someone Else");
-        const same = yield* workspaces.capture(first.access, { ...input, exceptions: asked });
+        const same = yield* workspaces.capture(first.access, { exceptions: asked });
         assert.strictEqual(snapshotOf(same).digest, snapshot.digest);
 
         // Main keeps what the binding names. Newer content may belong to a move under way.
@@ -286,7 +283,7 @@ describe("ComputeWorkspaces", () => {
         );
         write(first.root, "later.md", "superseded\n".repeat(50_000));
         first.state.old = true;
-        const newer = yield* workspaces.capture(first.access, { ...input, exceptions: asked });
+        const newer = yield* workspaces.capture(first.access, { exceptions: asked });
         const later = { ...snapshotOf(newer), revision: snapshot.revision + 1 };
         NodeFS.rmSync(NodePath.join(first.root, "later.md"));
         const unnamed = { ...later, digest: "f".repeat(64), revision: later.revision + 1 };
@@ -411,9 +408,7 @@ describe("ComputeWorkspaces", () => {
           yield* store.workspaces.insert(yield* workspaces.prepare(access, source));
         });
         const save = ({ access }: ReturnType<typeof sandbox>) =>
-          workspaces
-            .capture(access, { ...input, threadId: access.threadId })
-            .pipe(Effect.map(snapshotOf));
+          workspaces.capture(access, {}).pipe(Effect.map(snapshotOf));
         const summary = ({ bases, entries }: ComputeSnapshotManifest) => ({
           bases: bases.map(({ root, commit }) => ({ root, commit })),
           paths: entries.map(({ path }) => path),
@@ -605,7 +600,7 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
       // The sandbox is gone. Its last snapshot has the commits, for a branch of another name too.
       const workspaces = yield* ComputeWorkspaces;
       write(root, "loose.md", "changed since\n");
-      const saved = snapshotOf(yield* workspaces.capture(access, input));
+      const saved = snapshotOf(yield* workspaces.capture(access, {}));
       const other = { threadId, bindingRevision: 1, own, apply: true, branch: "topic/mine" };
       assert.deepInclude(yield* workspaces.commits(saved, other), {
         branch: "topic/mine",
@@ -647,7 +642,7 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
       const workspaces = yield* ComputeWorkspaces;
       const store = yield* ComputeStore.ComputeStore;
       const capture = (from: ComputeWorkspaceAccess) =>
-        Effect.map(workspaces.capture(from, input), snapshotOf);
+        Effect.map(workspaces.capture(from, {}), snapshotOf);
       git(root, "branch", "nothing-new");
       git(root, "checkout", "-qb", "topic/other");
       write(root, "other.md", "only on the other branch\n");
@@ -721,7 +716,7 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
         openBlobs(NodePath.join(stateDir, "compute", "blobs")),
       );
       const capture = (from: ComputeWorkspaceAccess) =>
-        Effect.map(workspaces.capture(from, input), snapshotOf);
+        Effect.map(workspaces.capture(from, {}), snapshotOf);
       const packs = ({ bases }: ComputeSnapshotManifest) =>
         Effect.promise(async () =>
           packsOf(readBase(await blobs.read(bases[0]?.treeDigest ?? ""))).map((p) => p.digest),
@@ -824,7 +819,7 @@ it.effect("brings the files back even if a branch or stash can't come along whol
       const stashes = () => git(root, "stash", "list", "--format=%H");
       const before = stashes();
       assert.lengthOf(before.trim().split("\n"), 2);
-      const saved = snapshotOf(yield* workspaces.capture(access, input));
+      const saved = snapshotOf(yield* workspaces.capture(access, {}));
       assert.deepInclude(saved.withheld, { root: 0, path: "deploy/.env" });
 
       const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -875,7 +870,7 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       write(parent.root, "parent.md", "committed in the parent only\n");
       const from = commitAll(parent.root, "the parent's own");
       write(parent.root, "run.sh", "echo the parent goes on\n");
-      const began = snapshotOf(yield* workspaces.capture(parent.access, input));
+      const began = snapshotOf(yield* workspaces.capture(parent.access, {}));
 
       const child = sandbox(dir, "work-b", { root: NodePath.join(dir, "child") });
       yield* store.snapshots.insert(began);
@@ -886,7 +881,7 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       const wanted = { threadId, bindingRevision: 1, own, apply: false, packed: true };
       const give = Effect.fnUntraced(function* (uncommitted = false) {
         const source = uncommitted
-          ? snapshotOf(yield* workspaces.capture(child.access, input))
+          ? snapshotOf(yield* workspaces.capture(child.access, {}))
           : child.access;
         const found = yield* workspaces.commits(source, { ...wanted, uncommitted });
         assert.deepEqual(found.problems, []);
@@ -919,7 +914,7 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       write(child.root, ".env.local", "TOKEN=stays\n");
       NodeFS.rmSync(NodePath.join(child.root, "same.txt"));
       const uncommitted = Effect.gen(function* () {
-        const saved = snapshotOf(yield* workspaces.capture(child.access, input));
+        const saved = snapshotOf(yield* workspaces.capture(child.access, {}));
         return (yield* workspaces.commits(saved, wanted)).uncommitted;
       });
       assert.strictEqual(yield* uncommitted, 3);

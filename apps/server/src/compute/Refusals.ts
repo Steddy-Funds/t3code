@@ -104,9 +104,21 @@ function explain(failure: Refused) {
     case "approval_required":
       return forUser("The user has to approve this first.");
     case "unsupported_surface":
-      return reason === "native_tools" || reason === "startup_reads"
-        ? forUser("This thread's agent can't run in a sandbox. Only Codex and Claude threads can.")
-        : forAgent("That does not work in a sandbox.");
+      switch (reason) {
+        case "native_tools":
+        case "startup_reads":
+          return forUser(
+            "This thread's agent can't run in a sandbox. Only Codex and Claude threads can.",
+          );
+        case "merge":
+          return forAgent(
+            "Nothing was saved: a merge, rebase, cherry-pick or stash is unfinished, and Git still lists conflicts. It has to be committed or aborted first.",
+          );
+        case "submodule":
+          return forAgent("Nothing was saved: T3 can't save a project with a changed submodule.");
+        default:
+          return forAgent("That does not work in a sandbox.");
+      }
     case "unavailable":
       switch (reason) {
         case "signed_out":

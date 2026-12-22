@@ -237,10 +237,11 @@ export const computeStartsInSandbox = (compute: ComputeProviders) =>
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(
   {
+    provider,
     state,
     setup,
     startsAgainAtMs,
-  }: Pick<ComputeProviderEntry, "state" | "setup" | "startsAgainAtMs">,
+  }: Pick<ComputeProviderEntry, "provider" | "state" | "setup" | "startsAgainAtMs">,
   resolve: M,
 ): string | null {
   switch (state) {
@@ -251,7 +252,7 @@ export function computeProviderTrouble(
         ? resolve(msg("Key expired or revoked"))
         : resolve(msg("Signed out"));
     case "no_starts":
-      return computeNoStartsLabel(startsAgainAtMs, resolve);
+      return computeNoStartsLabel(computeProviderName(provider, resolve), startsAgainAtMs, resolve);
     case "no_answer":
       return resolve(msg("No answer"));
     case "not_running":

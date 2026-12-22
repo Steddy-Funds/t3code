@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
+  type AuthEnvironmentScope,
+  AuthOrchestrationReadScope,
   type AuthSessionState,
+  AuthStandardClientScopes,
   ComputeBinding,
   ComputeFailure,
   type ComputeInventory,
@@ -125,7 +128,11 @@ it("never calls a sandbox ready from its binding alone", () => {
   expect(computeStateLabel(binding, "ready", mSource)).toBe("Ready");
 });
 
-const connect = Effect.fn(function* (environmentId: EnvironmentId, client: object) {
+const connect = Effect.fn(function* (
+  environmentId: EnvironmentId,
+  client: object,
+  permissions: ReadonlyArray<AuthEnvironmentScope> = AuthAdministrativeClientScopes,
+) {
   const supervisor = {
     target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
     session: yield* SubscriptionRef.make(Option.some({ client })),
@@ -138,13 +145,10 @@ const connect = Effect.fn(function* (environmentId: EnvironmentId, client: objec
         Stream.provideService(stream, EnvironmentSupervisor, supervisor),
     } as EnvironmentRegistry["Service"]),
   );
-  const administrator = {
-    authenticated: true,
-    permissions: AuthAdministrativeClientScopes,
-  } as unknown as AuthSessionState;
+  const signedIn = { authenticated: true, permissions } as unknown as AuthSessionState;
   const session = vi
     .spyOn(createEnvironmentSessionAtoms(runtime), "sessionStateAtom")
-    .mockReturnValue(Atom.make(AsyncResult.success(administrator)));
+    .mockReturnValue(Atom.make(AsyncResult.success(signedIn)));
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
@@ -192,6 +196,40 @@ it.effect("shows a setting this client changed without waiting for the next inve
       },
     });
     yield* shown(true);
+  }),
+);
+
+it.effect.each([
+  { who: "an administrator", scopes: AuthAdministrativeClientScopes, asked: ["inventory"] },
+  { who: "anyone who operates threads", scopes: AuthStandardClientScopes, asked: ["rows"] },
+  { who: "a guest", scopes: [AuthOrchestrationReadScope], asked: [] },
+])("asks for the sandboxes only what $who may read", ({ scopes, asked }) =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const calls: string[] = [];
+    const answer = (name: string) => () =>
+      Stream.sync(() => calls.push(name)).pipe(Stream.concat(Stream.never));
+    const { compute, registry } = yield* connect(
+      environmentId,
+      {
+        [WS_METHODS.computeSubscribeInventory]: answer("inventory"),
+        [WS_METHODS.computeSubscribeSandboxes]: answer("rows"),
+      },
+      scopes,
+    );
+    const all = createThreadSandboxAtoms({
+      compute,
+      config: () =>
+        Atom.make({ environment: { capabilities: { computeV1: true, computeSandboxRows: true } } }),
+      runs: () => Atom.make([]),
+      registry,
+    }).allAtom(environmentId);
+    registry.mount(all);
+    yield* AtomRegistry.toStream(registry, all).pipe(
+      Stream.takeUntil((result) => asked.length === 0 || AsyncResult.isSuccess(result)),
+      Stream.runDrain,
+    );
+    expect(calls).toEqual(asked);
   }),
 );
 
@@ -332,9 +370,8 @@ it("counts on how long ago a sandbox was seen while its server can't be reached"
     const received = Atom.make(AsyncResult.success(inventory));
     const fleet = createSandboxFleetAtom({
       serversAtom: Atom.make([{ environmentId, label: "Server" }]),
-      asks: () => Atom.make(true),
       unreachable: () => unreachable,
-      inventory: () => received,
+      sandboxes: () => received,
     });
     registry.mount(received);
     registry.mount(fleet);

@@ -24854,6 +24854,10 @@
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
+  "40b2764462ccfde8": "The provider’s plan has no starts left for now",
+  "6e943b057aa27f4a": [["provider"], "’s plan has no starts left for now"],
+  "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
+  "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
   "0fe5d3853d3ecbba": "Preparing",
   "595d9869a41b4e95": "Ready",
@@ -25553,6 +25557,7 @@
   "48ef92be50724f15": "Hide",
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "9fa2c77d640bbcc3": "Run again in a new sandbox…",
+  "cf90ee426e291357": "Open Machines",
   "be85f674c63b8fd6": ["Lost: ", ["files"]],
   "aeb62cf21902c7d7": ["Its files are saved up to ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hard link)"],
@@ -25629,6 +25634,16 @@
       {
         "one": [["canStart"], " more sandbox can start"],
         "other": [["canStart"], " more sandboxes can start"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start left today"],
+        "other": [["startsLeft"], " starts left today"]
       }
     ]
   ],

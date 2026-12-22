@@ -7677,6 +7677,16 @@
   "aa6264e104264833": "Keine Zusatzkosten",
   "6d4ba75fa556904d": [["price"], " pro Stunde"],
   "563850c207aad291": "Kosten unbekannt",
+  "40b2764462ccfde8": "Im Tarif des Anbieters sind vorerst keine Starts mehr übrig",
+  "6e943b057aa27f4a": ["Im Tarif von ", ["provider"], " sind vorerst keine Starts mehr übrig"],
+  "6d4b9f13541464a6": ["Im Tarif des Anbieters sind bis ", ["time"], " keine Starts mehr übrig"],
+  "2bb698ac0cc15e41": [
+    "Im Tarif von ",
+    ["provider"],
+    " sind bis ",
+    ["time"],
+    " keine Starts mehr übrig"
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",

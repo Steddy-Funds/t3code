@@ -25229,6 +25229,16 @@
   "aa6264e104264833": "Keine Zusatzkosten",
   "6d4ba75fa556904d": [["price"], " pro Stunde"],
   "563850c207aad291": "Kosten unbekannt",
+  "40b2764462ccfde8": "Im Tarif des Anbieters sind vorerst keine Starts mehr übrig",
+  "6e943b057aa27f4a": ["Im Tarif von ", ["provider"], " sind vorerst keine Starts mehr übrig"],
+  "6d4b9f13541464a6": ["Im Tarif des Anbieters sind bis ", ["time"], " keine Starts mehr übrig"],
+  "2bb698ac0cc15e41": [
+    "Im Tarif von ",
+    ["provider"],
+    " sind bis ",
+    ["time"],
+    " keine Starts mehr übrig"
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25962,6 +25972,7 @@
   "48ef92be50724f15": "Ausblenden",
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "9fa2c77d640bbcc3": "In neuer Sandbox erneut ausführen…",
+  "cf90ee426e291357": "Machines öffnen",
   "be85f674c63b8fd6": ["Verloren: ", ["files"]],
   "aeb62cf21902c7d7": ["Ihre Dateien sind bis ", ["time"], " gesichert."],
   "8302ebb1e6910d34": [["path"], " (Hardlink)"],
@@ -26038,6 +26049,16 @@
       {
         "one": [["canStart"], " weitere Sandbox kann starten"],
         "other": [["canStart"], " weitere Sandboxes können starten"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Heute noch ", ["startsLeft"], " Start"],
+        "other": ["Heute noch ", ["startsLeft"], " Starts"]
       }
     ]
   ],

@@ -14,6 +14,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -68,13 +69,18 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
-  no_starts: "All starts of the sandbox provider's plan are used for now.",
+  no_starts: "The sandbox provider's plan has no starts left for now.",
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   needs_setting: "The sandbox provider needs a setting.",
   copy: "The project couldn't be copied to the sandbox.",
   other: "The sandbox wasn't created.",
 };
+
+export const noStartsText = (againAtMs?: number) =>
+  againAtMs === undefined
+    ? TEXT.no_starts
+    : `The sandbox provider's plan has no starts left until ${DateTime.formatIso(DateTime.makeUnsafe(againAtMs))}.`;
 
 export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>()(
   "ComputeStartFailure",
@@ -90,7 +96,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
         .map((key) => `${AMOUNT[key](inUse[key])} of ${AMOUNT[key](limit[key])} ${UNIT[key]}`);
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
-    return TEXT[this.start.problem?.reason ?? "other"];
+    const { reason = "other", startsAgainAtMs } = this.start.problem ?? {};
+    return reason === "no_starts" ? noStartsText(startsAgainAtMs) : TEXT[reason];
   }
 }
 

@@ -340,13 +340,14 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         activeSandboxes: 2,
         machineTypes: [{ type: "large", available: false }],
         planIncluded: { vmHoursRemaining: 12.5 },
+        starts: { unlimited: false, day: { limit: 1408, used: 1400, remaining: 8 } },
       });
       const drivers = yield* start;
       const id = ComputeProviderInstanceId.make("boat-work");
       const adapterId = ComputeAdapterId.make(`${id}:${environmentId}`);
       const boatId = ComputeAdapterId.make(`boat:${environmentId}`);
       const tried = yield* drivers.test("boat", { by: "key", key: KEY });
-      assert.deepInclude(tried, { account: KEY, canStart: 3, hoursLeft: 12.5 });
+      assert.deepInclude(tried, { account: KEY, canStart: 3, startsLeft: 8, hoursLeft: 12.5 });
       assert.deepEqual(
         tried.sizes.flatMap((size) => (size.unavailable ? [size.product] : [])),
         ["large"],

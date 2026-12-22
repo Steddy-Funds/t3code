@@ -37,6 +37,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeSaveProvider]: (input) => compute.saveProvider(computeActor, input),
     [WS_METHODS.computeRemoveProvider]: (input) => compute.removeProvider(computeActor, input),
     [WS_METHODS.computeOrderProviders]: (input) => compute.orderProviders(computeActor, input),
+    [WS_METHODS.computeSubscribeSandboxes]: () => compute.subscribeSandboxes(computeActor),
     [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
     [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
     [WS_METHODS.computeRelease]: (input) => compute.release(computeActor, input),

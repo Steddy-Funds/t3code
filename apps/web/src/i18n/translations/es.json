@@ -25169,6 +25169,10 @@
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
+  "40b2764462ccfde8": "Al plan del proveedor no le quedan inicios por ahora",
+  "6e943b057aa27f4a": ["Al plan de ", ["provider"], " no le quedan inicios por ahora"],
+  "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
+  "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25905,6 +25909,7 @@
   "48ef92be50724f15": "Ocultar",
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "9fa2c77d640bbcc3": "Volver a ejecutar en un nuevo sandbox…",
+  "cf90ee426e291357": "Abrir Machines",
   "be85f674c63b8fd6": ["Perdido: ", ["files"]],
   "aeb62cf21902c7d7": ["Sus archivos están guardados hasta ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (enlace duro)"],
@@ -25981,6 +25986,16 @@
       {
         "one": ["Puede iniciarse ", ["canStart"], " sandbox más"],
         "other": ["Pueden iniciarse ", ["canStart"], " sandboxes más"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Queda ", ["startsLeft"], " inicio hoy"],
+        "other": ["Quedan ", ["startsLeft"], " inicios hoy"]
       }
     ]
   ],

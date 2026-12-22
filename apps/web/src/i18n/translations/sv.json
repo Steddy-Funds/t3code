@@ -24993,6 +24993,10 @@
   "aa6264e104264833": "Ingen extra kostnad",
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
+  "40b2764462ccfde8": "Leverantörens plan har inga starter kvar just nu",
+  "6e943b057aa27f4a": [["provider"], "s plan har inga starter kvar just nu"],
+  "6d4b9f13541464a6": ["Leverantörens plan har inga starter kvar förrän ", ["time"]],
+  "2bb698ac0cc15e41": [["provider"], "s plan har inga starter kvar förrän ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
   "0fe5d3853d3ecbba": "Förbereder",
   "595d9869a41b4e95": "Redo",
@@ -25715,6 +25719,7 @@
   "48ef92be50724f15": "Dölj",
   "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
   "9fa2c77d640bbcc3": "Kör igen i en ny sandlåda…",
+  "cf90ee426e291357": "Öppna Machines",
   "be85f674c63b8fd6": ["Förlorat: ", ["files"]],
   "aeb62cf21902c7d7": ["Dess filer är sparade fram till ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hård länk)"],
@@ -25791,6 +25796,16 @@
       {
         "one": [["canStart"], " sandlåda till kan starta"],
         "other": [["canStart"], " sandlådor till kan starta"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start kvar i dag"],
+        "other": [["startsLeft"], " starter kvar i dag"]
       }
     ]
   ],

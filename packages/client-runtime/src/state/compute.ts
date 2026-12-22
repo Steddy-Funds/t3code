@@ -7,12 +7,16 @@ import {
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
+  type ComputeHold,
   type ComputeInventory,
   type ComputeLeftOut,
   type ComputeProvider,
   type ComputeProviders,
   type ComputeResources,
   type ComputeReuseCost,
+  type ComputeSandboxes,
+  type ComputeSandboxRow,
+  type ComputeSandboxTarget,
   type ComputeSaveProblem,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
@@ -154,10 +158,15 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
-  // Sandbox-wide data for administrators only, so nothing of it outlives the view.
+  // Of every thread's sandbox, with the money for administrators, so nothing of it outlives the view.
   const inventory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "compute:inventory",
     tag: WS_METHODS.computeSubscribeInventory,
+    idleTtlMs: 0,
+  });
+  const rows = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "compute:sandboxes",
+    tag: WS_METHODS.computeSubscribeSandboxes,
     idleTtlMs: 0,
   });
 
@@ -224,8 +233,9 @@ export function createComputeEnvironmentAtoms<R, E>(
         Effect.sync(() => {
           if (onSuccess !== undefined || tag === WS_METHODS.computeSetBudget)
             registry.refresh(providerFeed({ environmentId, input: {} }));
-          // The stream resends only now and then, but starts with the current state.
+          // The streams resend only now and then, but start with the current state.
           registry.refresh(inventory({ environmentId, input: {} }));
+          registry.refresh(rows({ environmentId, input: {} }));
           if (!("threadId" in input)) return;
           const target = { environmentId, input: { threadId: input.threadId as ThreadId } };
           registry.refresh(binding(target));
@@ -263,6 +273,11 @@ export function createComputeEnvironmentAtoms<R, E>(
     commits,
     readFile,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
+    rows: (environmentId: EnvironmentId) => rows({ environmentId, input: {} }),
+    rowsPermissionAtom: (environmentId: EnvironmentId) =>
+      createCommandPermissions(runtime, WS_METHODS.computeSubscribeSandboxes).permissionAtom(
+        environmentId,
+      ),
     /** Whether this connection administers sandboxes there: the inventory's own scopes. */
     adminAtom: (environmentId: EnvironmentId | null) =>
       createCommandPermissions(runtime, WS_METHODS.computeSubscribeInventory).permissionAtom(
@@ -388,10 +403,21 @@ export function computeCostLabel(
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
 
 /** Why a provider makes no new sandbox once its plan's starts are used. They come back within a day. */
-export function computeNoStartsLabel(againAtMs: number | undefined, resolve: M): string {
-  if (againAtMs === undefined) return resolve(msg("All starts of this plan are used for now"));
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-  return resolve(msg`All starts of this plan are used until ${{ time: time.format(againAtMs) }}`);
+export function computeNoStartsLabel(
+  provider: string | null,
+  againAtMs: number | undefined,
+  resolve: M,
+): string {
+  if (againAtMs === undefined)
+    return provider === null
+      ? resolve(msg("The provider’s plan has no starts left for now"))
+      : resolve(msg`${{ provider }}’s plan has no starts left for now`);
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
+    againAtMs,
+  );
+  return provider === null
+    ? resolve(msg`The provider’s plan has no starts left until ${{ time }}`)
+    : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
 }
 
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
@@ -787,7 +813,10 @@ export function createThreadSandboxAtoms(options: {
   readonly compute: ReturnType<typeof createComputeEnvironmentAtoms>;
   readonly config: (environmentId: EnvironmentId) => Atom.Atom<{
     readonly environment: {
-      readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "computeV1">;
+      readonly capabilities: Pick<
+        ExecutionEnvironmentCapabilities,
+        "computeV1" | "computeSandboxRows"
+      >;
     };
   } | null>;
   readonly runs: (ref: ScopedThreadRef) => Atom.Atom<ReadonlyArray<StartRun>>;
@@ -811,6 +840,24 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  const seesRows = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeSandboxRows === true &&
+        get(compute.rowsPermissionAtom(environmentId)),
+    ),
+  );
+
+  /** Every sandbox there, from the one stream this connection may read; initial without any. */
+  const allAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): AsyncResult.AsyncResult<ComputeInventory | ComputeSandboxes, unknown> => {
+      if (get(adminAtom(environmentId))) return get(compute.inventory(environmentId));
+      return get(seesRows(environmentId))
+        ? get(compute.rows(environmentId))
+        : AsyncResult.initial();
+    }).pipe(Atom.withLabel(`compute:all:${environmentId}`)),
   );
 
   const sandboxed = Atom.family((threadKey: string) =>
@@ -880,6 +927,7 @@ export function createThreadSandboxAtoms(options: {
   return {
     supportedAtom,
     adminAtom,
+    allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,
     /** `sandboxedAtom` for a thread that is open, also while its sandbox is being made. */
@@ -925,6 +973,25 @@ export const RETURN_FROM_SANDBOX_FIRST = msg(
 /** The providers that take nothing new because an administrator is emptying them. */
 export const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
   new Set(adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])));
+
+/** A sandbox as either stream shows it: only administrators hear what it costs and reserves. */
+export interface ComputeSandboxItem extends Omit<ComputeSandboxRow, "target"> {
+  readonly target: ComputeSandboxRow["target"] &
+    Partial<Pick<ComputeSandboxTarget, "cost" | "expiresAtMs">>;
+  readonly holds?: readonly ComputeHold[];
+}
+
+export function computeSandboxItems(
+  seen: ComputeInventory | ComputeSandboxes,
+): readonly ComputeSandboxItem[] {
+  if (!("adapters" in seen)) return seen.items;
+  const emptied = emptiedAdapters(seen);
+  return seen.items.map((item) => ({ ...item, emptying: emptied.has(item.target.adapterId) }));
+}
+
+/** The threads in a sandbox by the title of one of them. */
+export const computeThreadsLabel = (title: string, threads: number, resolve: M) =>
+  threads > 1 ? resolve(msg`${{ title }} and ${{ others: threads - 1 }} more`) : title;
 
 /** Sandboxes an administrator could still approve: running and reporting. */
 export function grantableTargets(
@@ -1049,7 +1116,7 @@ export function computeFailureCopy(
           : reason === "roots"
             ? resolve(msg("That sandbox already holds another thread's files."))
             : reason === "rate"
-              ? computeNoStartsLabel(startsAgainAtMs, resolve)
+              ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
               : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return resolve(msg("That no longer exists."));

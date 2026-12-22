@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -839,6 +840,8 @@ export const ComputeProviderCheck = Schema.Struct({
   canStart: Schema.NullOr(NonNegativeInt),
   /** All starts of the plan are used. Null where the provider doesn't say until when. */
   startsAgainAtMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** How many starts the plan still has today, where the provider says so. */
+  startsLeft: Schema.optionalKey(NonNegativeInt),
   /** What is left of the hours the plan includes. */
   hoursLeft: Schema.NullOr(Schema.Finite),
   sizes: Schema.Array(ComputeSize),
@@ -918,6 +921,32 @@ export const ComputeProviders = Schema.Struct({
   ),
 });
 export type ComputeProviders = typeof ComputeProviders.Type;
+
+/** A sandbox for whoever operates threads: nothing of prices, limits or reservations. */
+export const ComputeSandboxRow = Schema.Struct({
+  ...Struct.pick(ComputeInventoryItem.fields, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+  target: Schema.Struct(
+    Struct.pick(ComputeSandboxTarget.fields, [
+      "targetId",
+      "generation",
+      "environmentId",
+      "provider",
+      "name",
+      "status",
+      "lastPingAtMs",
+      "sample",
+    ]),
+  ),
+  /** Its provider takes nothing new, and it is stopped once it is quiet. */
+  emptying: Schema.Boolean,
+});
+export type ComputeSandboxRow = typeof ComputeSandboxRow.Type;
+
+export const ComputeSandboxes = Schema.Struct({
+  observedAtMs: NonNegativeInt,
+  items: Schema.Array(ComputeSandboxRow),
+});
+export type ComputeSandboxes = typeof ComputeSandboxes.Type;
 
 export const ComputeEligibleTarget = Schema.Struct({
   ...ComputeSandboxTarget.fields,

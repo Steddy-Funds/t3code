@@ -25273,6 +25273,15 @@
   "aa6264e104264833": "Sans coût supplémentaire",
   "6d4ba75fa556904d": [["price"], " par heure"],
   "563850c207aad291": "Coût inconnu",
+  "40b2764462ccfde8": "Le forfait du fournisseur n’a plus de démarrages pour l’instant",
+  "6e943b057aa27f4a": ["Le forfait de ", ["provider"], " n’a plus de démarrages pour l’instant"],
+  "6d4b9f13541464a6": ["Le forfait du fournisseur n’a plus de démarrages jusqu’à ", ["time"]],
+  "2bb698ac0cc15e41": [
+    "Le forfait de ",
+    ["provider"],
+    " n’a plus de démarrages jusqu’à ",
+    ["time"]
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -26017,6 +26026,7 @@
   "48ef92be50724f15": "Masquer",
   "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
   "9fa2c77d640bbcc3": "Relancer dans un nouveau bac à sable…",
+  "cf90ee426e291357": "Ouvrir Machines",
   "be85f674c63b8fd6": ["Perdu : ", ["files"]],
   "aeb62cf21902c7d7": ["Ses fichiers sont enregistrés jusqu’au ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (lien physique)"],
@@ -26093,6 +26103,16 @@
       {
         "one": [["canStart"], " bac à sable de plus peut démarrer"],
         "other": [["canStart"], " bacs à sable de plus peuvent démarrer"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " démarrage restant aujourd’hui"],
+        "other": [["startsLeft"], " démarrages restants aujourd’hui"]
       }
     ]
   ],

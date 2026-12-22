@@ -5,6 +5,7 @@ import {
   type ComputeProviderCheck,
   type ComputeSandboxTarget,
   type ComputeSize,
+  NonNegativeInt,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -65,6 +66,18 @@ const Limits = Schema.Struct({
   nextStartDollars: Schema.NullOr(Schema.Number),
   startWindowFull: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ freesAt: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  ),
+  starts: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        unlimited: Schema.optionalKey(Schema.Boolean),
+        day: Schema.optionalKey(
+          Schema.NullOr(
+            Schema.Struct({ remaining: Schema.optionalKey(Schema.NullOr(NonNegativeInt)) }),
+          ),
+        ),
+      }),
+    ),
   ),
   canStart: Schema.optionalKey(Schema.Boolean),
   activeSandboxes: Schema.optionalKey(Schema.Number),
@@ -199,6 +212,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     const { maxActiveSandboxes: most, activeSandboxes = 0 } = plan;
     const offered = new Map(plan.machineTypes?.map(({ type, available }) => [type, available]));
     const againAtMs = startsAgainAtMs(plan);
+    const startsLeft = plan.starts?.unlimited ? null : plan.starts?.day?.remaining;
     const checked: ComputeProviderCheck = {
       ...(account.identifier && { account: account.identifier.slice(0, 256) }),
       canStart:
@@ -208,6 +222,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
             ? Math.max(0, Math.floor(most - activeSandboxes))
             : null,
       ...(againAtMs !== undefined && { startsAgainAtMs: againAtMs }),
+      ...(typeof startsLeft === "number" && { startsLeft }),
       hoursLeft: plan.planIncluded?.vmHoursRemaining ?? null,
       sizes: SIZES.map((size) =>
         offered.get(size.product) === false ? { ...size, unavailable: true } : size,

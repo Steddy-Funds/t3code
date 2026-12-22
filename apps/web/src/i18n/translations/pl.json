@@ -27329,6 +27329,8 @@
   "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " nie działa"],
   "7c9f325323cb5878": ["Uruchom to na ", ["machine"], "."],
+  "c279957cf44f0ac5": "Nowa piaskownica nie odpowiedziała",
+  "7e20f0bd77fe754d": "Została zatrzymana. Spróbuj ponownie, aby otrzymać inną.",
   "bddb7f75d22eff64": [["provider"], " nie odpowiada"],
   "01ae4bc2f6ea0a9e": [["provider"], " wymaga ustawienia"],
   "58d3be25954cfaee": ["Uruchom to na ", ["machine"], ":"],

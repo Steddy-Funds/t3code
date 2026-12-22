@@ -15515,6 +15515,8 @@
   "ccf58550e32a948e": ["Connectez-vous à ", ["provider"], " sur ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " n’est pas en cours d’exécution"],
   "7c9f325323cb5878": ["Démarrez-le sur ", ["machine"], "."],
+  "c279957cf44f0ac5": "Le nouveau bac à sable n’a pas répondu",
+  "7e20f0bd77fe754d": "Il a été arrêté. Réessayez pour en obtenir un autre.",
   "bddb7f75d22eff64": [["provider"], " n’a pas répondu"],
   "01ae4bc2f6ea0a9e": [["provider"], " a besoin d’un réglage"],
   "58d3be25954cfaee": ["Exécutez ceci sur ", ["machine"], " :"],

@@ -25424,6 +25424,8 @@
   "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " körs inte"],
   "7c9f325323cb5878": ["Starta det på ", ["machine"], "."],
+  "c279957cf44f0ac5": "Den nya sandlådan svarade inte",
+  "7e20f0bd77fe754d": "Den stoppades. Försök igen för att få en ny.",
   "bddb7f75d22eff64": [["provider"], " svarade inte"],
   "01ae4bc2f6ea0a9e": [["provider"], " behöver en inställning"],
   "58d3be25954cfaee": ["Kör det här på ", ["machine"], ":"],

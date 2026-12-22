@@ -481,9 +481,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       }
       if (session.waitingSince === null) {
         const again =
-          tries < FIRST_RETRIES &&
-          now - createdAt < FIRST_RETRY_MS &&
-          !(error && isFinal(error));
+          tries < FIRST_RETRIES && now - createdAt < FIRST_RETRY_MS && !(error && isFinal(error));
         yield* Effect.logWarning(
           `A new sandbox's worker did not start, ${again ? "trying again" : "stopping the sandbox"}`,
           reason,

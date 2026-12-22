@@ -112,12 +112,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
   // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
   const shell: SandboxProvider["shell"] = ({ resourceId }, script) => ({
     command,
-    args: [
-      "--no-update",
-      "ssh",
-      resourceId,
-      `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`,
-    ],
+    args: ["--no-update", "ssh", resourceId, `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`],
   });
 
   const first = yield* Semaphore.make(1);

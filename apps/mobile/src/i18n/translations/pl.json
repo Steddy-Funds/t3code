@@ -478,6 +478,9 @@
   "5d9ec13a4496fad2": "Nie udało się zapisać obrazu",
   "02a856cd05be1a3a": "Udostępnij",
   "a2abf7c762846f68": "Obraz",
+  "88c715648ede3368": "Z piaskownicy można pokazać tylko pliki tekstowe.",
+  "c126bfbec487e70b": "Wczytywanie pliku…",
+  "e849a90b6c270e5c": "Widzisz pierwszy megabajt tego pliku.",
   "0b303b3ba7026e1f": "Pliki",
   "faf75f6f50358378": "Sprawdzanie dostępu do plików...",
   "c93152b30d9da0fb": "Plik niedostępny",
@@ -508,6 +511,7 @@
   "51b91978b22fe2c8": "Przeszukiwanie plików…",
   "f4f273f98f62d092": "Couldn't load files",
   "2155bbe204e58369": "This folder is empty",
+  "28b2a6b47da7b29d": "Jeden z folderów zawiera więcej plików, niż pokazuje lista.",
   "98e41f32da95fc81": "No matching files",
   "a4594ce1af1da600": "This folder has more entries than can be listed.",
   "421f8e0c86477b36": "Showing the first matches. Refine the search to narrow them.",
@@ -2233,6 +2237,7 @@
   "dc729a93802e996c": "To połączenie nie może odczytać lokalnych diffów.",
   "7a7ce201c35ad042": "Loading the thread's folder",
   "5e23ec9df03ed48a": "Brak zmian",
+  "61e8fe68d757a365": "Od uruchomienia tej piaskownicy nic się nie zmieniło.",
   "43acfa8e58d393a5": "No uncommitted changes",
   "4638e55382990dda": ["Skomentuj ", ["range"]],
   "1a81ba3d88b688b6": "Zaznacz koniec zakresu",
@@ -4032,6 +4037,7 @@
   "5737875718619901": "Piaskownica",
   "0cbf17448762f387": "Inny komputer",
   "b1cb2a570a595749": "Zmień to w T3 Code w przeglądarce lub na komputerze.",
+  "475244c6df9d6132": "Zapisane pliki",
   "e24e37b097fc521a": ["Otwórz w ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -14379,6 +14385,7 @@
   "432b9348e3be0d06": "Serwer nie mógł przygotować triage.",
   "d709f5b9ca38b7d9": "Wysyłanie…",
   "55122b5dbc32e6d1": "Wykrywanie dostawców nie powiodło się.",
+  "f48ea219e6c1fdda": "Widzisz pierwszy megabajt tego pliku.",
   "346e42415ac6d374": "Wcześniejsze wyjście niewyświetlone",
   "fcbb0fb807f28ffe": "Pokaż konto dostawcy",
   "ee1504893044fff8": "Maksymalizuj wątek",
@@ -16363,6 +16370,7 @@
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Działa w piaskownicy: ", ["sandbox"], ", ", ["state"]],
   "b3cf4633c23a10f5": "Zmień to w T3 Code w przeglądarce lub na komputerze.",
+  "85e6febf8ed5294c": "Zapisane pliki",
   "92f67a0fb7be7d44": "Pokaż starsze wątki",
   "06eaa31e4413f4f0": "Otwórz wątek nadrzędny",
   "6f85c9695b17c08a": "Open agents",
@@ -16771,6 +16779,41 @@
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "0581c1496edac18d": "Niektóre zmiany są zbyt duże, aby je pokazać.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "few": [
+          [
+            "withheld"
+          ],
+          " zmienione pliki z danymi logowania zostają w piaskownicy."
+        ],
+        "many": [
+          [
+            "withheld"
+          ],
+          " zmienionych plików z danymi logowania zostaje w piaskownicy."
+        ],
+        "one": [
+          [
+            "withheld"
+          ],
+          " zmieniony plik z danymi logowania zostaje w piaskownicy."
+        ],
+        "other": [
+          [
+            "withheld"
+          ],
+          " zmienionych plików z danymi logowania zostaje w piaskownicy."
+        ]
+      }
+    ]
+  ],
+  "4d0f5ba31dba7824": [["path"], " (usunięty)"],
+  "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -16820,6 +16863,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "e9eae1e098996ec3": ["do ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",

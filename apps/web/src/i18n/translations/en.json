@@ -12236,6 +12236,7 @@
   "2a318dcf1e4415f9": [["error"], " Click to retry."],
   "2610f6db57c5e312": [["projectName"], " files"],
   "bb60a3700a8053c6": "More matches available. Refine your search.",
+  "2f623f564fe8fe7d": "A folder here holds more files than are listed.",
   "ffe1f2305d0a274d": "Loading files…",
   "723d88a5fa7e2fdd": "No matching files.",
   "4f35510f82831e79": "File explorer",
@@ -24923,6 +24924,9 @@
   "1e49d200deca1618": "The sandbox has no such file.",
   "0cb5783755999c85": "This file is in the sandbox. You see its first megabyte and can’t edit it here.",
   "23651cfb1f57ec45": "This file is in the sandbox. You can’t edit it here.",
+  "0ad6e26fba455611": "Changed files",
+  "203cce80de2f9441": "Nothing has changed since this sandbox started.",
+  "475244c6df9d6132": "Saved files",
   "a37b291e95377c9a": ["Could not read the sandboxes: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " of ", ["cap"], " spent or reserved"],
   "00aa2be94be95913": ["CPU ", ["used"], " of ", ["total"]],
@@ -25100,6 +25104,7 @@
   "1e11e4180f2a83a3": "Provider",
   "1c073837192ba96e": "Runs on",
   "bfa5124be12107ff": "Last snapshot",
+  "f09f5bf7aa96f709": "Show files",
   "ad2e74b35126a43b": "Take snapshot",
   "ea9701a295dd2604": "Move to another sandbox…",
   "8274649e8f0500ce": "Stop sandbox",
@@ -25448,6 +25453,11 @@
   "b3adaef0181ba1e9": "Manage sandboxes",
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
   "1a92f659204eb689": ["Files saved ", ["time"]],
+  "55f1c79aeee5a68a": "What the thread changed. All other files are as in the commit it works from.",
+  "ccec8ea1345d32db": "Nothing is saved yet.",
+  "d96b5895f9db2e98": "These stay in the sandbox",
+  "217a52bd13c1d836": "Nothing had changed.",
+  "58a56cb3f0905132": "Show more",
   "b640ef8bf9d50222": "Choose a sandbox…",
   "c64ef5b624fb8d22": "Until it stops",
   "78393691b472db8e": ["In use now: ", ["resources"], "."],
@@ -25582,6 +25592,19 @@
   "8b49f164b0d03301": ["Read files on ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Saved ", ["time"]],
+  "0581c1496edac18d": "Some changes are too large to show.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " changed file with credentials stays in the sandbox."],
+        "other": [["withheld"], " changed files with credentials stay in the sandbox."]
+      }
+    ]
+  ],
+  "4d0f5ba31dba7824": [["path"], " (deleted)"],
+  "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -25628,6 +25651,7 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
+  "e9eae1e098996ec3": ["until ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",

@@ -655,20 +655,23 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
 
       for (const from of [access, saved]) {
         const { files, patch, truncated } = yield* workspaces.changes(from);
-        assert.sameDeepMembers([...files], [
-          { path: "folder/only.md", change: "deleted", additions: 0, deletions: 1 },
-          { path: "generated.txt", change: "added", additions: 20_000, deletions: 0 },
-          { path: "link.md", change: "added", additions: 1, deletions: 0 },
-          { path: "new/änderung.md", change: "added", additions: 2, deletions: 0 },
-          {
-            path: "renamed.txt",
-            previousPath: "both.txt",
-            change: "renamed",
-            additions: 0,
-            deletions: 0,
-          },
-          { path: "same.txt", change: "modified", additions: 1, deletions: 1 },
-        ]);
+        assert.sameDeepMembers(
+          [...files],
+          [
+            { path: "folder/only.md", change: "deleted", additions: 0, deletions: 1 },
+            { path: "generated.txt", change: "added", additions: 20_000, deletions: 0 },
+            { path: "link.md", change: "added", additions: 1, deletions: 0 },
+            { path: "new/änderung.md", change: "added", additions: 2, deletions: 0 },
+            {
+              path: "renamed.txt",
+              previousPath: "both.txt",
+              change: "renamed",
+              additions: 0,
+              deletions: 0,
+            },
+            { path: "same.txt", change: "modified", additions: 1, deletions: 1 },
+          ],
+        );
         assert.include(patch, "+++ b/new/änderung.md\n@@ -0,0 +1,2 @@\n+one\n+two\n");
         assert.notInclude(patch, "stays");
         assert.notInclude(patch, "generated file");

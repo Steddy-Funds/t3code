@@ -13514,6 +13514,7 @@
   "2a318dcf1e4415f9": [["error"], " Kliknij, aby ponowić próbę."],
   "2610f6db57c5e312": ["Pliki ", ["projectName"]],
   "bb60a3700a8053c6": "Dostępnych jest więcej wyników. Doprecyzuj wyszukiwanie.",
+  "2f623f564fe8fe7d": "Jeden z folderów zawiera więcej plików, niż pokazuje lista.",
   "ffe1f2305d0a274d": "Wczytywanie plików…",
   "723d88a5fa7e2fdd": "Brak pasujących plików.",
   "4f35510f82831e79": "Eksplorator plików",
@@ -26957,6 +26958,9 @@
   "1e49d200deca1618": "W piaskownicy nie ma takiego pliku.",
   "0cb5783755999c85": "Ten plik jest w piaskownicy. Widzisz jego pierwszy megabajt i nie możesz go tu edytować.",
   "23651cfb1f57ec45": "Ten plik jest w piaskownicy. Nie możesz go tu edytować.",
+  "0ad6e26fba455611": "Zmienione pliki",
+  "203cce80de2f9441": "Od uruchomienia tej piaskownicy nic się nie zmieniło.",
+  "475244c6df9d6132": "Zapisane pliki",
   "a37b291e95377c9a": ["Nie udało się odczytać piaskownic: ", ["reason"]],
   "171154da713a0ed3": ["Wydano lub zarezerwowano ", ["spent"], " z ", ["cap"]],
   "00aa2be94be95913": ["CPU ", ["used"], " z ", ["total"]],
@@ -27145,6 +27149,7 @@
   "1e11e4180f2a83a3": "Dostawca",
   "1c073837192ba96e": "Działa na",
   "bfa5124be12107ff": "Ostatnia migawka",
+  "f09f5bf7aa96f709": "Pokaż pliki",
   "ad2e74b35126a43b": "Utwórz migawkę",
   "ea9701a295dd2604": "Przenieś do innej piaskownicy…",
   "8274649e8f0500ce": "Zatrzymaj piaskownicę",
@@ -27525,6 +27530,11 @@
   "b3adaef0181ba1e9": "Zarządzaj piaskownicami",
   "c5d1815fceeb6de9": ["Piaskownica: ", ["state"]],
   "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
+  "55f1c79aeee5a68a": "To zmienił wątek. Wszystkie inne pliki są takie jak w commicie, od którego zaczął.",
+  "ccec8ea1345d32db": "Nic jeszcze nie zapisano.",
+  "d96b5895f9db2e98": "Te zostają w piaskownicy",
+  "217a52bd13c1d836": "Nic się nie zmieniło.",
+  "58a56cb3f0905132": "Pokaż więcej",
   "b640ef8bf9d50222": "Wybierz piaskownicę…",
   "c64ef5b624fb8d22": "Do zatrzymania",
   "78393691b472db8e": ["Obecnie w użyciu: ", ["resources"], "."],
@@ -27685,6 +27695,41 @@
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "0581c1496edac18d": "Niektóre zmiany są zbyt duże, aby je pokazać.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "few": [
+          [
+            "withheld"
+          ],
+          " zmienione pliki z danymi logowania zostają w piaskownicy."
+        ],
+        "many": [
+          [
+            "withheld"
+          ],
+          " zmienionych plików z danymi logowania zostaje w piaskownicy."
+        ],
+        "one": [
+          [
+            "withheld"
+          ],
+          " zmieniony plik z danymi logowania zostaje w piaskownicy."
+        ],
+        "other": [
+          [
+            "withheld"
+          ],
+          " zmienionych plików z danymi logowania zostaje w piaskownicy."
+        ]
+      }
+    ]
+  ],
+  "4d0f5ba31dba7824": [["path"], " (usunięty)"],
+  "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -27733,6 +27778,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "e9eae1e098996ec3": ["do ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",

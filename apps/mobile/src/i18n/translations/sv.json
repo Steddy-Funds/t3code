@@ -463,6 +463,9 @@
   "5d9ec13a4496fad2": "Kunde inte spara bilden",
   "02a856cd05be1a3a": "Dela",
   "a2abf7c762846f68": "Bild",
+  "88c715648ede3368": "Bara textfiler kan visas från en sandlåda.",
+  "c126bfbec487e70b": "Läser in fil …",
+  "e849a90b6c270e5c": "Du ser den första megabyten av filen.",
   "0b303b3ba7026e1f": "Filer",
   "faf75f6f50358378": "Kontrollerar filåtkomst...",
   "c93152b30d9da0fb": "Filen är inte tillgänglig",
@@ -491,6 +494,7 @@
   "51b91978b22fe2c8": "Söker filer…",
   "f4f273f98f62d092": "Kunde inte läsa in filer",
   "2155bbe204e58369": "Mappen är tom",
+  "28b2a6b47da7b29d": "En mapp innehåller fler filer än de som visas.",
   "98e41f32da95fc81": "Inga matchande filer",
   "a4594ce1af1da600": "Mappen har fler poster än vad som kan listas.",
   "421f8e0c86477b36": "Visar de första träffarna. Förfina sökningen för att begränsa dem.",
@@ -2114,6 +2118,7 @@
   "dc729a93802e996c": "Den här anslutningen kan inte läsa lokala diffar.",
   "7a7ce201c35ad042": "Läser in trådens mapp",
   "5e23ec9df03ed48a": "Inga ändringar",
+  "61e8fe68d757a365": "Inget har ändrats sedan sandlådan startade.",
   "43acfa8e58d393a5": "Inga ej committade ändringar",
   "4638e55382990dda": ["Kommentera ", ["range"]],
   "1a81ba3d88b688b6": "Välj intervallets slut",
@@ -3882,6 +3887,7 @@
   "5737875718619901": "Sandlåda",
   "0cbf17448762f387": "En annan dator",
   "b1cb2a570a595749": "Ändra det här i T3 Code på webben eller datorn.",
+  "475244c6df9d6132": "Sparade filer",
   "e24e37b097fc521a": ["Öppna i ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -13185,6 +13191,7 @@
   "432b9348e3be0d06": "Servern kunde inte förbereda triage.",
   "d709f5b9ca38b7d9": "Skickar…",
   "55122b5dbc32e6d1": "Identifieringen av leverantörer misslyckades.",
+  "f48ea219e6c1fdda": "Du ser den första megabyten av filen.",
   "346e42415ac6d374": "Tidigare utdata visas inte",
   "fcbb0fb807f28ffe": "Visa leverantörskonto",
   "ee1504893044fff8": "Maximera tråden",
@@ -15072,6 +15079,7 @@
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Körs i en sandlåda: ", ["sandbox"], ", ", ["state"]],
   "b3cf4633c23a10f5": "Ändra det här i T3 Code på webben eller datorn.",
+  "85e6febf8ed5294c": "Sparade filer",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Öppna överordnad tråd",
   "6f85c9695b17c08a": "Open agents",
@@ -15469,6 +15477,29 @@
   "8b49f164b0d03301": ["Läsa filer på ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Sparades ", ["time"]],
+  "0581c1496edac18d": "Vissa ändringar är för stora för att visas.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [
+          [
+            "withheld"
+          ],
+          " ändrad fil med inloggningsuppgifter stannar i sandlådan."
+        ],
+        "other": [
+          [
+            "withheld"
+          ],
+          " ändrade filer med inloggningsuppgifter stannar i sandlådan."
+        ]
+      }
+    ]
+  ],
+  "4d0f5ba31dba7824": [["path"], " (borttagen)"],
+  "7b735cdc1c24c6dd": [["path"], " (länk)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -15516,6 +15547,7 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
+  "e9eae1e098996ec3": ["till ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",

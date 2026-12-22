@@ -1,10 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
+import {
+  awaitBound,
+  createComputeEnvironmentAtoms,
+  createOpenThreadSandboxedAtom,
+} from "@t3tools/client-runtime/state/compute";
 import type {
   ComputeThreadStart,
   ComputeThreadStartInput,
   EnvironmentId,
+  OrchestrationV2Run,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -15,6 +20,7 @@ import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
+import { environmentThreadDetails } from "./threads";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
   newId: uuidv4,
@@ -28,6 +34,8 @@ const computeSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
       true,
   ).pipe(Atom.withLabel(`mobile-compute:supported:${environmentId}`)),
 );
+
+const NO_RUNS: ReadonlyArray<OrchestrationV2Run> = [];
 
 const threadSandboxedAtom = Atom.family((threadKey: string) =>
   Atom.make((get) => {
@@ -52,6 +60,20 @@ export const confirmThreadSandboxed = async ({ environmentId, threadId }: Scoped
 /** Whether the thread works in a sandbox, as far as this app has heard. False without a thread. */
 export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(threadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
+
+const openThreadSandboxedAtom = createOpenThreadSandboxedAtom({
+  supported: computeSupportedAtom,
+  binding: ({ environmentId, threadId }) =>
+    computeEnvironment.binding({ environmentId, input: { threadId } }),
+  runs: (ref) =>
+    Atom.make(
+      (get) => get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs ?? NO_RUNS,
+    ),
+});
+
+/** `useThreadSandboxed` for a thread that is open, also while its sandbox is being made. */
+export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
+  useAtomValue(openThreadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
 export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {

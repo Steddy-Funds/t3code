@@ -314,7 +314,8 @@ import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
-import { useNewThreadPlace, useThreadSandboxed } from "../state/compute";
+import { sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
+import { useNewThreadPlace, useOpenThreadSandboxed } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
@@ -1333,7 +1334,7 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const sandboxed = useThreadSandboxed(isServerThread ? activeThreadRef : null);
+  const sandboxed = useOpenThreadSandboxed(isServerThread ? activeThreadRef : null);
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
@@ -1351,8 +1352,10 @@ export default function ChatView(props: ChatViewProps) {
     recovery: activeThreadShell?.limitRecovery,
     snoozedUntil: activeThreadShell?.snoozedUntil,
   });
+  // A sandbox that wasn't made says why on its own card.
   const timelineThreadError =
-    limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError
+    (limitRecoveryRun !== null || sandboxStartRun(serverProjection?.runs ?? []) !== null) &&
+    visibleThreadError === serverRuntime?.lastError
       ? null
       : visibleThreadError;
 
@@ -2014,6 +2017,8 @@ export default function ChatView(props: ChatViewProps) {
     ownerKey: draftId ?? routeThreadKey,
     activeThread,
     threadRef: activeThreadRef,
+    project: activeProject,
+    onError: setThreadError,
     serverProjection,
     activityRun: activeActivityRun,
     localPreparing: isLocallyPreparingWorktree,
@@ -4507,6 +4512,7 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
+                  sandboxed={sandboxed}
                   footer={timelineFooter}
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (

@@ -162,7 +162,7 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
-import { useThreadSandboxed } from "../../state/compute.ts";
+import { useOpenThreadSandboxed } from "../../state/compute.ts";
 import { ThreadSandboxBar } from "./ThreadSandboxBar.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
@@ -722,7 +722,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const promotion = promotionThread
     ? threadPromotionAction(promotionThread, promotionSupported, m)
     : null;
-  const sandboxed = useThreadSandboxed(threadRef);
+  const sandboxed = useOpenThreadSandboxed(threadRef);
   const threadMenuItems = [
     ...(promotion
       ? [

@@ -17,7 +17,7 @@ Links from `t3 pair` or **Settings → Sharing & access** don't give administrat
 
 With administrator access:
 
-1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
+1. In **Settings → Environments → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
@@ -31,7 +31,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 ## Start new threads in a sandbox
 
-Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Connections → Sandboxes**. Two things change for every thread with full access on this T3 Code server:
+Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Environments → Sandboxes**. Two things change for every thread with full access on this T3 Code server:
 
 - **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
 - **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
@@ -68,7 +68,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 ## What is different in a sandbox
 
-- **Your machine's copy stays as it was.** The Files and Changes panels still show that copy, and Git actions and **Open in** are hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
+- **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
@@ -82,22 +82,29 @@ Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Cod
 
 Snapshots don't support submodules with content, repositories inside the project, or an unfinished merge.
 
+## Bring commits out
+
+A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work, or do it yourself on the web or desktop:
+
+1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind.
+2. Choose **Push to …**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
+
+T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it.
+
+All commits stay behind if one of them holds a file such as `.env`, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. At most 100 commits go at once.
+
+If the sandbox has ended, you can still bring the commits from its last snapshot.
+
 ## Move or go back
 
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
-A sandbox isn't signed in to your Git server. T3 Code brings the work out instead, so ask the agent to commit, push and open a pull request. T3 Code puts the thread's commits on one branch of your project, named after the thread, and pushes that branch with your machine's login. It never forces a push and doesn't run your Git hooks. The agent can open and update a pull request from that branch only, and can't merge it.
+Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out). For anything else, copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes, and **Manage** in the thread details shows the sandbox's full name and folders:
 
-To bring over files without a commit, while the sandbox still runs:
-
-- **From Docker Sandboxes**, copy the folder on the machine that runs the sandbox. **Manage** in the thread details shows the sandbox's full name and folders:
-
-  ```bash
-  sbx cp <name>:/home/t3-job/project ./from-sandbox
-  ```
-
-- **From any sandbox**, ask the agent to show its changes as a patch in the chat before you return, and to apply that patch afterwards. This suits small changes.
+```bash
+sbx cp <name>:/home/t3-job/project ./from-sandbox
+```
 
 Stop anything still running in the sandbox before you return.
 
@@ -122,5 +129,5 @@ A thread that created a sandbox billed by the hour keeps it reserved, even when 
 ## If something doesn't work
 
 - **One of these folders can't be used**: choose folders below `/home/t3-job`.
-- **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Connections → Sandboxes**: they count all sandboxes together.
+- **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Environments → Sandboxes**: they count all sandboxes together.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

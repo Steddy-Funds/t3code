@@ -10,10 +10,9 @@ import {
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
 import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
-import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { T, useGT, useMessages } from "gt-react";
 import { BoxIcon } from "lucide-react";
-import { lazy, type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -22,20 +21,15 @@ import {
   openSandboxDialog,
   useSandboxHostName,
   useThreadCompute,
-  useThreadSandboxed,
 } from "~/state/compute";
 import { useEnvironmentQueryData } from "~/state/query";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { useProjectFileQuery } from "../files/projectFilesQueryState";
-import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SandboxName } from "./SandboxView";
-
-const SandboxFile = lazy(() => import("./SandboxFile"));
 
 interface BoundProps {
   readonly threadRef: ScopedThreadRef;
@@ -222,62 +216,6 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
       </Button>
     </>
   ) : null;
-}
-
-/** Above the files and changes of a sandboxed thread, which are read from its own machine. */
-export function SandboxCopyNote({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
-  return useThreadSandboxed(threadRef) ? (
-    <div className="shrink-0 p-2">
-      <Alert size="compact" variant="info">
-        <BoxIcon aria-hidden />
-        <AlertDescription>
-          <T>This thread’s files are in its sandbox. These are the main machine’s.</T>
-        </AlertDescription>
-      </Alert>
-    </div>
-  ) : null;
-}
-
-/**
- * One file tab. A sandboxed thread's file comes from its sandbox when the path is below the
- * folders there, or when this machine has no such project file. Else this machine's `children`.
- */
-export function SandboxFileOr({
-  threadRef,
-  cwd,
-  path,
-  children,
-  ...view
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly cwd: string;
-  readonly path: string;
-  readonly revision: string | null;
-  readonly revealLine: number | null;
-  readonly revealRequestId: number;
-  readonly children: ReactNode;
-}) {
-  const m = useMessages();
-  const binding = useThreadCompute(threadRef)?.binding ?? null;
-  const there = binding?.roots.some((root) => workspaceRelativeFilePath(path, root) !== null);
-  const here = useProjectFileQuery(
-    threadRef.environmentId,
-    cwd,
-    path,
-    binding !== null && !there && !isHostPath(path),
-    m,
-  );
-  if (binding === null || !(there || here.readError?.failure === "operation_failed"))
-    return children;
-  return (
-    <SandboxFile
-      {...view}
-      threadRef={threadRef}
-      binding={binding}
-      path={there ? path : `${binding.roots[0]}/${path}`}
-      missing={there ? null : children}
-    />
-  );
 }
 
 /** Thread details: where the thread runs. Absent while it runs on its own machine. */

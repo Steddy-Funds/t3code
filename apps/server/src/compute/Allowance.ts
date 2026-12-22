@@ -1,11 +1,10 @@
-import {
-  isRuntimeModeAbove,
-  type ComputeAdapter,
-  type ComputeBudget,
-  type ComputeCreateGrant,
-  type ComputeProvider,
-  type ComputeStartProblem,
-  type ThreadId,
+import type {
+  ComputeAdapter,
+  ComputeBudget,
+  ComputeCreateGrant,
+  ComputeProvider,
+  ComputeStartProblem,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -141,7 +140,7 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   if (rights.length) return yield* nextSandbox(store, threadId, rights);
   if (authority.interactionMode === "plan")
     return { problem: { reason: "interaction_mode" } as const };
-  if (isRuntimeModeAbove("auto", authority.runtimeMode))
+  if (authority.runtimeMode !== "full-access")
     return { problem: { reason: "access_mode" } as const };
   return null;
 });

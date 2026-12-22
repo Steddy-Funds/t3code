@@ -3,7 +3,6 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeOperationId,
-  isRuntimeModeAbove,
   type ComputeBindingStatus,
   type ComputeDelegation,
   type ComputeFailureCode,
@@ -93,13 +92,6 @@ export const sandboxScope = (
         sameTarget(scope.target, target) &&
         scope.operations.includes(permission),
     );
-
-/** Whether an agent may do everything in its own sandbox. Only full access also reaches machines. */
-export const mayRunInSandbox = ({
-  runtimeMode,
-  interactionMode,
-}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
-  interactionMode === "default" && !isRuntimeModeAbove("auto", runtimeMode);
 
 const SHARED = "shared:";
 export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);

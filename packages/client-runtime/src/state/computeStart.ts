@@ -69,7 +69,7 @@ export function computePlaceReason(
         ? resolve(msg("Needs a newer Codex"))
         : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
     case "agent_login":
-      return resolve(msg("Needs an API key or token for Claude"));
+      return resolve(msg("Needs an API key or a token"));
     case "access_mode":
       return resolve(msg`Not in ${{ mode: runtimeModeName(runtimeMode, resolve) }}`);
     case "interaction_mode":
@@ -80,6 +80,8 @@ export function computePlaceReason(
       return resolve(msg("Needs a first commit"));
     case "submodules":
       return resolve(msg("Not with Git submodules"));
+    case "subfolder":
+      return resolve(msg("Only a repository’s top folder"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -257,10 +259,12 @@ export function sandboxStartCopy(
     case "agent_login":
       return copy(resolve(msg`${{ agent }} can’t run in a sandbox`), {
         line: resolve(
-          msg(
-            "Its sign-in is in the Mac’s Keychain, which a sandbox can’t use. Add an API key or a token to it in Settings.",
-          ),
+          msg("Its sign-in can’t go into a sandbox. Add an API key or a token to it in Settings."),
         ),
+      });
+    case "subfolder":
+      return copy(resolve(msg("The sandbox wasn’t created")), {
+        line: resolve(msg("Only a repository’s top folder can go into a sandbox yet.")),
       });
     default:
       return copy(resolve(msg("The sandbox wasn’t created")), {

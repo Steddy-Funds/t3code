@@ -8,15 +8,16 @@ import * as DateTime from "effect/DateTime";
 
 type SetupRun = Pick<
   OrchestrationV2Run,
-  "startedAt" | "status" | "userMessageId" | "requestedAt" | "place"
+  "startedAt" | "status" | "userMessageId" | "requestedAt" | "place" | "workspacePreparation"
 >;
 
 /** The run that waits for a sandbox, or whose sandbox was never made. */
-export function sandboxStartRun<Run extends Pick<SetupRun, "startedAt" | "status" | "place">>(
-  runs: ReadonlyArray<Run>,
-): Run | null {
+export function sandboxStartRun<
+  Run extends Pick<SetupRun, "startedAt" | "status" | "place" | "workspacePreparation">,
+>(runs: ReadonlyArray<Run>): Run | null {
   const latest = runs.findLast((run) => run.status !== "queued");
   return latest?.place === "sandbox" &&
+    latest.workspacePreparation !== undefined &&
     latest.startedAt === null &&
     (latest.status === "preparing" || latest.status === "failed" || latest.status === "interrupted")
     ? latest

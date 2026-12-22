@@ -206,10 +206,11 @@ const setup = Effect.gen(function* () {
     ...ports,
     environmentId,
     store,
-    drivers: {
-      ...ports.drivers,
+    // The kit's sandboxes run on a linked machine.
+    peers: {
+      ...ports.peers,
       channel: (...input) =>
-        Effect.map(ports.drivers.channel(...input), (channel) => ({
+        Effect.map(ports.peers.channel(...input), (channel) => ({
           ...channel,
           tunnel: guest.channel("guest").tunnel,
         })),

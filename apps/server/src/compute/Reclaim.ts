@@ -149,14 +149,16 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
   const save = Effect.fn("ComputeReclaim.save")(function* (target: ComputeTargetRef, now: number) {
     const unsaved = new Set<string>();
     const saved = new Set<string>();
+    let whole = true;
     for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
       const { binding } = value;
       if (binding?.state !== "bound" || !sameTarget(binding.target, target)) continue;
       const result = yield* captureQuietly(capture, binding, `reclaim:${now}`);
+      if (result === "partly") whole = false;
       (result === "saved" ? saved : unsaved).add(binding.workspaceId);
     }
     // A subagent that may not save shares its parent's workspace.
-    return [...unsaved].every((workspaceId) => saved.has(workspaceId));
+    return whole && [...unsaved].every((workspaceId) => saved.has(workspaceId));
   });
 
   const stop = Effect.fn("ComputeReclaim.stop")(function* (

@@ -1,7 +1,9 @@
 import type { ComputeCaptureInput, ComputeWorkspaceId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Semaphore from "effect/Semaphore";
 
+import { lastSave } from "./Bindings.ts";
 import type { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeChildWork, ComputeChildWorkInput } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -41,26 +43,31 @@ export const childWork = (
       bindingRevision: child.revision,
     };
     // Only a snapshot tells the child's own changes from those its sandbox started with.
-    let saved = uncommitted;
+    let fresh = false;
     if (!(yield* isGone(store, child.binding)))
-      saved = yield* capture(itself, { ...bound, clientRequestId: operationId() }).pipe(
+      fresh = yield* capture(itself, { ...bound, clientRequestId: operationId() }).pipe(
         Effect.as(true),
         Effect.catchIf(
           (error) => !uncommitted || error.code === "unavailable",
-          () => Effect.succeed(uncommitted),
+          () => Effect.succeed(false),
         ),
       );
-    const wanted = { ...bound, orSaved: true, saved, uncommitted };
+    const wanted = { ...bound, orSaved: true, saved: fresh || uncommitted, uncommitted };
+    const last = yield* lastSave(store, child);
     const result = (
       found: Effect.Success<ReturnType<Out["readCommits"]>>,
       branch: string | null,
     ) => {
       const [problem] = found.problems;
+      const old = !fresh && found.savedAtMs !== undefined && last;
       return {
         ...(branch && { branch }),
         ...(found.uncommitted && { uncommitted: found.uncommitted }),
         ...(problem && {
           problem: `The child has to change this before its commits can come: ${problemText(problem, found)}`,
+        }),
+        ...(old && {
+          note: `The child's sandbox has ended or does not answer, so this is what T3 last saved of it, at ${DateTime.formatIso(DateTime.makeUnsafe(old.atMs))}. What it changed after that is not in it.`,
         }),
       };
     };

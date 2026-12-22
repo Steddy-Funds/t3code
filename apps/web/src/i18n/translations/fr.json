@@ -13451,7 +13451,7 @@
   "1193d16f4eb0caf2": "Déplacer",
   "c93d97f6fb31d9f1": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "86a08e8d5a67fad3": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
-  "08eee758a857280b": "Seule la branche actuelle est transférée, avec ses 100 derniers commits. Les autres branches et les stashs restent sur place.",
+  "4382ef22379bd6f1": "La branche actuelle est transférée, avec ses 100 derniers commits. Les autres branches locales et les stashs le sont aussi.",
   "98b33cb86baa13d8": "Perdre les modifications faites depuis cet instantané",
   "d8c3e5c650d93e02": "Les pousser d’abord",
   "f5be9300a44952d7": "Les récupérer d’abord",

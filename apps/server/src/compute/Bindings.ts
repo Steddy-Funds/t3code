@@ -74,13 +74,14 @@ const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "wo
   work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
 
 /** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
-const savedAt = Effect.fn("ComputeController.savedAt")(function* (
+export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   store: Store,
   { binding, savedAtMs }: ComputeBindingStatus,
 ) {
   if (!binding?.snapshotDigest) return null;
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
-  return savedAtMs ?? snapshot?.verifiedAtMs ?? null;
+  const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
+  return atMs === undefined ? null : { atMs, refsLeft: snapshot?.refsLeft };
 });
 
 /**
@@ -159,14 +160,15 @@ export function bindings(
     const connection = place && connectionOf(target, place, now);
     const ended =
       place && connection === "stopped" ? yield* readEnded(store, threadId, place, target) : null;
-    const savedAtMs = yield* savedAt(store, status);
+    const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
     const changedSinceSave =
       place !== undefined &&
-      !complete &&
-      ((yield* store.runs.active(threadId)) !== null ||
-        (yield* store.lastEnded(place.targetId)) > (savedAtMs ?? 0));
+      (Boolean(saved?.refsLeft) ||
+        (!complete &&
+          ((yield* store.runs.active(threadId)) !== null ||
+            (yield* store.lastEnded(place.targetId)) > (saved?.atMs ?? 0))));
     const sharedWith = (place ? yield* store.bindings.forTarget(place.targetId) : []).flatMap(
       ({ value }) =>
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
@@ -176,7 +178,7 @@ export function bindings(
       ...status,
       ...(connection && { connection }),
       ...ended,
-      ...(savedAtMs !== null && { savedAtMs }),
+      ...(saved && { savedAtMs: saved.atMs }),
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
@@ -389,12 +391,13 @@ export function bindings(
     )
       return yield* failure("denied", "grant");
     yield* verifyAccess(ports, live, next.target);
-    const saved = snapshot && after ? yield* savedAt(store, after) : null;
-    const from = snapshot && saved !== null ? { savedAtMs: saved } : {};
+    const saved = snapshot && after ? yield* lastSave(store, after) : null;
+    const from = saved ? { savedAtMs: saved.atMs } : {};
     const continued = after && {
       ...from,
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
+      ...(snapshot?.refsLeft && { refsLeft: snapshot.refsLeft }),
     };
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),

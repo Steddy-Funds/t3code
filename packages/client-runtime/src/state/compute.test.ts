@@ -27,6 +27,7 @@ import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connectio
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
+import { threadInSandbox } from "../worktreeSetup.ts";
 import {
   awaitBound,
   computeActions,
@@ -228,6 +229,7 @@ it.effect("knows a started thread's sandbox from its first moment, and that it r
     registry.mount(sandboxed);
     const read = AtomRegistry.getResult(registry, status, { suspendOnWaiting: true });
     expect(registry.get(sandboxed)).toBe(true);
+    expect(threadInSandbox(null, [{ ...run, status: "completed" }])).toBe(false);
     expect((yield* read).binding).toBeNull();
     expect(registry.get(sandboxed)).toBe(true);
 

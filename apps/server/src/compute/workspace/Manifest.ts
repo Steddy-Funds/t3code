@@ -24,6 +24,24 @@ export const WorkspaceBase = Schema.Struct({
   /** Commits whose parents were left behind. */
   shallow: Schema.Array(ComputeCommit).check(Schema.isMaxLength(4096)),
   pack: Schema.NullOr(Schema.Struct({ digest: ComputeDigest, sizeBytes: NonNegativeInt })),
+  /** The stashes, and the branches with commits that neither `commit` nor the start has. */
+  beside: Schema.optionalKey(
+    Schema.Struct({
+      /** All of them as they were read, so unchanged ones are not packed again. */
+      found: ComputeDigest,
+      refs: Schema.Array(
+        Schema.Struct({
+          name: Schema.String.check(Schema.isPattern(/^refs\/(?:heads\/.|stash$)/)),
+          commit: ComputeCommit,
+          message: Schema.optionalKey(Schema.String),
+        }),
+      ),
+      /** As above, for the commits only they have. */
+      shallow: Schema.Array(ComputeCommit).check(Schema.isMaxLength(4096)),
+      /** How many were too many, too large or incomplete. */
+      left: NonNegativeInt,
+    }),
+  ),
 });
 export type WorkspaceBase = typeof WorkspaceBase.Type;
 const BaseRecord = Schema.fromJsonString(WorkspaceBase);
@@ -50,7 +68,7 @@ export const sortEntries = (entries: readonly ComputeSnapshotEntry[]) =>
 
 export const manifestBytes = (manifest: ManifestContent) => {
   const { workspaceId, revision, policyRevision, checkpointId, bases, entries } = manifest;
-  const { withheld, withheldCount } = manifest;
+  const { withheld, withheldCount, refsLeft } = manifest;
   return bytes(
     encodeManifest({
       workspaceId,
@@ -61,6 +79,7 @@ export const manifestBytes = (manifest: ManifestContent) => {
       entries: sortEntries(entries),
       withheld,
       withheldCount,
+      ...(refsLeft && { refsLeft }),
     }),
   );
 };

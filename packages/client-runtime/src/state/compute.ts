@@ -310,6 +310,13 @@ export function createComputeEnvironmentAtoms<R, E>(
         Effect.sync(() => registry.refresh(providerFeed({ environmentId, input: {} }))),
     }),
     saveProvider: command(WS_METHODS.computeSaveProvider, showProviders),
+    setUpProvider: command(WS_METHODS.computeSetUpProvider, showProviders),
+    cancelSetUp: createEnvironmentRpcCommand(runtime, {
+      label: WS_METHODS.computeCancelSetUp,
+      tag: WS_METHODS.computeCancelSetUp,
+      onSuccess: ({ environmentId }, registry, result) =>
+        Effect.sync(() => showProviders(registry, environmentId, result)),
+    }),
     removeProvider: command(WS_METHODS.computeRemoveProvider, showProviders),
     orderProviders: command(WS_METHODS.computeOrderProviders, showProviders),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),

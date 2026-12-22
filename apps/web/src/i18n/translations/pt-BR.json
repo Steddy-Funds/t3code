@@ -25613,6 +25613,50 @@
   "905bb67ff00ce3ee": "O provedor escolhido está desativado ou foi removido",
   "83e401c9b32fed14": [["provider"], " está desativado ou foi removido"],
   "ae1a5cc22a134689": "Os sandboxes desta thread são criados lá até você escolher outro.",
+  "887d50da43cfadef": "Se a instalação do pacote docker-sbx foi interrompida, o T3 Code a conclui.",
+  "db9e6bdf8cb878e3": [
+    "O T3 Code atualiza as listas de pacotes de ",
+    ["machine"],
+    " e instala o pacote docker-sbx. Se a fonte de pacotes do Docker não existir ali, um script de get.docker.com a adiciona antes, com os pacotes ca-certificates e curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Se o seu usuário em ",
+    ["machine"],
+    " ainda não puder executar máquinas virtuais, o T3 Code o adiciona ao grupo kvm e dá a ele acesso a /dev/kvm."
+  ],
+  "79c6022045a13418": "Isso é executado com direitos de administrador. Se o seu usuário os tiver ali sem senha, o T3 Code não pede uma. Caso contrário, ele mostra o comando a executar.",
+  "357d5a56272a8a42": [
+    "A página do Docker deve mostrar o código ",
+    ["code"],
+    ". Ela também pode abrir em ",
+    ["machine"],
+    ". Aqui continua sozinho depois que você entrar."
+  ],
+  "66cc9e516594368a": [
+    "A página do Docker também pode abrir em ",
+    ["machine"],
+    ". Aqui continua sozinho depois que você entrar."
+  ],
+  "72e71b960dcd00ba": [
+    "Execute isto em um terminal em ",
+    ["machine"],
+    " e escolha Verificar novamente. Se docker-sbx não for encontrado, corrija a fonte de pacotes do Docker em ",
+    ["file"],
+    " e execute de novo."
+  ],
+  "14a3fffb94e8fe4b": ["Outra instalação em ", ["machine"], " não terminou"],
+  "3e04185750b41bb9": [
+    "Ela precisa terminar primeiro, e o T3 Code não faz isso sozinho. Execute isto em um terminal em ",
+    ["machine"],
+    " e escolha Verificar novamente."
+  ],
+  "bccb553506585bfc": ["A fonte de pacotes do Docker em ", ["machine"], " não oferece docker-sbx"],
+  "aed814ee5f167656": [
+    "Ela está em ",
+    ["file"],
+    ". Corrija-a, ou remova-a para que o T3 Code adicione a do Docker, e escolha Verificar novamente."
+  ],
+  "6bc04c43ab6319af": "Cada sandbox é uma. Se este Mac já for uma máquina virtual, o host dela precisa permitir virtualização aninhada. Depois escolha Verificar novamente.",
   "4c7c059742f373f9": "O provedor escolhido para esta thread não cria mais sandboxes sem perguntar.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -25987,6 +26031,65 @@
   "71b92dfc83a9577d": [["title"], " e mais ", ["others"]],
   "74e10e966c378336": "Sandbox",
   "bf683986bcd46221": "Novo sandbox · provedor não disponível",
+  "e04aca799b09967b": ["O T3 Code instala docker/tap/sbx em ", ["machine"], " com o Homebrew."],
+  "8a4219ff3a957f97": [
+    "O T3 Code instala Docker.sbx em ",
+    ["machine"],
+    " com o winget, para o seu usuário."
+  ],
+  "e4c89b63d3849a57": [
+    "Você entra com uma conta Docker, a menos que ",
+    ["machine"],
+    " já esteja conectada."
+  ],
+  "99d043827d20b07e": "Os sandboxes recebem as regras de rede “balanced” do Docker, a menos que você tenha definido outras.",
+  "3cfb5b36f2689637": "Configurar novamente",
+  "25de99c50ccb5035": "Vai parar assim que esta etapa terminar…",
+  "3f70473ad527f1ad": ["Verificando o que há em ", ["machine"], "…"],
+  "1f4030e8b9ed7bdb": ["Instalando o Docker Sandboxes em ", ["machine"], "…"],
+  "4f3c22ce48b62014": "Isso pode levar alguns minutos. Continua mesmo se você sair desta página.",
+  "1ba37e8bb4ac8ad2": ["Permitindo máquinas virtuais em ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Entre no Docker",
+  "92762617287a3454": "Pedindo um login ao Docker…",
+  "6a1e0626288ad42a": ["O Docker não é compatível com ", ["machine"]],
+  "5c16bada1a878f72": "Uma etapa precisa da senha de um administrador",
+  "48828e3aa6bf3cd8": [
+    "Execute isto em um terminal em ",
+    ["machine"],
+    " e escolha Verificar novamente. O T3 Code faz o resto."
+  ],
+  "96c0ac9e641f4b5d": ["Instale o Homebrew em ", ["machine"]],
+  "7753bd675a06cc54": "Ali, o Docker Sandboxes é instalado pelo Homebrew. Instale-o e escolha Verificar novamente.",
+  "8cad6910b441d4bd": ["Instale o winget em ", ["machine"]],
+  "62016693009d0874": "Ali, o Docker Sandboxes é instalado pelo winget. Instale o “Instalador de Aplicativo” da Microsoft Store e escolha Verificar novamente.",
+  "85ab5191b606f32d": [["machine"], " não pode executar máquinas virtuais"],
+  "329d99000b354c2a": "Cada sandbox é uma. Ative a virtualização nas configurações de BIOS ou UEFI. Se esta já for uma máquina virtual, o host dela precisa permitir virtualização aninhada. Depois escolha Verificar novamente.",
+  "3256b428196e9fcf": "Ative a Plataforma do Hipervisor do Windows",
+  "5dc61146180cd4bc": [
+    "Execute isto no PowerShell como administrador em ",
+    ["machine"],
+    ". Reinicie o Windows se ele pedir e escolha Verificar novamente."
+  ],
+  "1d72663ef3ced636": ["Entre novamente em ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Seu usuário poderá executar máquinas virtuais a partir do próximo login. Reinicie ",
+    ["machine"],
+    ", ou saia e entre de novo ali e inicie o T3 Code outra vez. Depois escolha Verificar novamente."
+  ],
+  "f15996e8f1e2979c": "Você ainda não entrou no Docker",
+  "2262cbb5d6274c3d": "O login expirou ou foi recusado. Escolha Verificar novamente para obter um novo.",
+  "de4e59219fb53bef": ["O Docker Sandboxes ainda não funciona em ", ["machine"]],
+  "73571e6acdf1471e": ["Não foi possível instalar o Docker Sandboxes em ", ["machine"]],
+  "766fc3a78a03f3ad": "O login do Docker não começou",
+  "869fc7ac71770051": "Não foi possível ativar o Docker Sandboxes",
+  "c1694ad21c5eca05": "Ao entrar, você aceita o Subscription Service Agreement do Docker.",
+  "211c419ccf8bbdf5": "Obter",
+  "2652b66160997e5d": "Em configuração",
+  "d86c5f3d03ef9308": ["Grátis. O T3 Code instala em ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Instalar e adicionar",
+  "de6259dd5e7616ed": "Instalar e ativar",
+  "5e2b2536b1954501": "Instalar novamente",
+  "31a0fca76981e5d3": "O Docker Sandboxes precisa do Ubuntu 24.04 ou posterior, do macOS 14 ou posterior em chip Apple, ou do Windows 11 em um processador Intel ou AMD.",
   "4c89a9ddba480a85": "A reserva terminou, então as mensagens não são executadas aqui.",
   "257b4a9584cc008f": "Depois de ativado, as novas threads começam em um sandbox.",
   "18ed00f55215e6c6": "Ainda não salvo",

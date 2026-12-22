@@ -25677,6 +25677,50 @@
   "905bb67ff00ce3ee": "Der gewählte Anbieter ist ausgeschaltet oder entfernt",
   "83e401c9b32fed14": [["provider"], " ist ausgeschaltet oder entfernt"],
   "ae1a5cc22a134689": "Die Sandboxes dieses Threads werden dort erstellt, bis du einen anderen wählst.",
+  "887d50da43cfadef": "Falls die Installation des Pakets docker-sbx abgebrochen wurde, schließt T3 Code sie ab.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code aktualisiert die Paketlisten von ",
+    ["machine"],
+    " und installiert das Paket docker-sbx. Fehlt dort die Paketquelle von Docker, fügt ein Skript von get.docker.com sie vorher hinzu, zusammen mit den Paketen ca-certificates und curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Falls dein Benutzer auf ",
+    ["machine"],
+    " noch keine virtuellen Maschinen ausführen darf, nimmt T3 Code ihn in die Gruppe kvm auf und gibt ihm Zugriff auf /dev/kvm."
+  ],
+  "79c6022045a13418": "Das läuft mit Administratorrechten. Hat dein Benutzer sie dort ohne Passwort, fragt T3 Code nicht danach. Sonst zeigt es dir den Befehl zum Ausführen.",
+  "357d5a56272a8a42": [
+    "Die Seite von Docker muss den Code ",
+    ["code"],
+    " zeigen. Sie kann sich auch auf ",
+    ["machine"],
+    " selbst öffnen. Sobald du angemeldet bist, geht es hier von selbst weiter."
+  ],
+  "66cc9e516594368a": [
+    "Die Seite von Docker kann sich auch auf ",
+    ["machine"],
+    " selbst öffnen. Sobald du angemeldet bist, geht es hier von selbst weiter."
+  ],
+  "72e71b960dcd00ba": [
+    "Führe das in einem Terminal auf ",
+    ["machine"],
+    " aus und wähle dann „Erneut prüfen“. Wird docker-sbx nicht gefunden, berichtige die Paketquelle von Docker in ",
+    ["file"],
+    " und führe es noch einmal aus."
+  ],
+  "14a3fffb94e8fe4b": ["Eine andere Installation auf ", ["machine"], " ist nicht abgeschlossen"],
+  "3e04185750b41bb9": [
+    "Sie muss zuerst abgeschlossen werden, und das macht T3 Code nicht von selbst. Führe das in einem Terminal auf ",
+    ["machine"],
+    " aus und wähle dann „Erneut prüfen“."
+  ],
+  "bccb553506585bfc": ["Die Paketquelle von Docker auf ", ["machine"], " enthält docker-sbx nicht"],
+  "aed814ee5f167656": [
+    "Sie steht in ",
+    ["file"],
+    ". Berichtige sie, oder entferne sie, damit T3 Code die von Docker hinzufügt. Wähle dann „Erneut prüfen“."
+  ],
+  "6bc04c43ab6319af": "Jede Sandbox ist eine. Ist dieser Mac selbst eine virtuelle Maschine, muss ihr Host verschachtelte Virtualisierung erlauben. Wähle dann „Erneut prüfen“.",
   "4c7c059742f373f9": "Der für diesen Thread gewählte Anbieter erstellt keine Sandboxes mehr ohne Nachfrage.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -26055,6 +26099,65 @@
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
   "74e10e966c378336": "Sandbox",
   "bf683986bcd46221": "Neue Sandbox · Anbieter nicht verfügbar",
+  "e04aca799b09967b": ["T3 Code installiert docker/tap/sbx auf ", ["machine"], " mit Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code installiert Docker.sbx auf ",
+    ["machine"],
+    " mit winget, für deinen Benutzer dort."
+  ],
+  "e4c89b63d3849a57": [
+    "Du meldest dich mit einem Docker-Konto an, falls ",
+    ["machine"],
+    " noch nicht angemeldet ist."
+  ],
+  "99d043827d20b07e": "Sandboxes bekommen die Netzwerkregeln „balanced“ von Docker, falls du keine anderen festgelegt hast.",
+  "3cfb5b36f2689637": "Erneut einrichten",
+  "25de99c50ccb5035": "Wird angehalten, sobald dieser Schritt fertig ist…",
+  "3f70473ad527f1ad": ["Es wird geprüft, was auf ", ["machine"], " vorhanden ist…"],
+  "1f4030e8b9ed7bdb": ["Docker Sandboxes wird auf ", ["machine"], " installiert…"],
+  "4f3c22ce48b62014": "Das kann ein paar Minuten dauern. Es läuft weiter, wenn du diese Seite verlässt.",
+  "1ba37e8bb4ac8ad2": ["Virtuelle Maschinen werden auf ", ["machine"], " erlaubt…"],
+  "9c61cbeb0db00c05": "Bei Docker anmelden",
+  "92762617287a3454": "Anmeldung wird bei Docker angefragt…",
+  "6a1e0626288ad42a": ["Docker unterstützt ", ["machine"], " nicht"],
+  "5c16bada1a878f72": "Ein Schritt braucht das Passwort eines Administrators",
+  "48828e3aa6bf3cd8": [
+    "Führe das in einem Terminal auf ",
+    ["machine"],
+    " aus und wähle dann „Erneut prüfen“. T3 Code erledigt den Rest."
+  ],
+  "96c0ac9e641f4b5d": ["Installiere Homebrew auf ", ["machine"]],
+  "7753bd675a06cc54": "Docker Sandboxes kommt dort über Homebrew. Installiere es und wähle dann „Erneut prüfen“.",
+  "8cad6910b441d4bd": ["Installiere winget auf ", ["machine"]],
+  "62016693009d0874": "Docker Sandboxes kommt dort über winget. Installiere „App-Installer“ aus dem Microsoft Store und wähle dann „Erneut prüfen“.",
+  "85ab5191b606f32d": [["machine"], " kann keine virtuellen Maschinen ausführen"],
+  "329d99000b354c2a": "Jede Sandbox ist eine. Schalte die Virtualisierung in den BIOS- oder UEFI-Einstellungen ein. Ist das selbst eine virtuelle Maschine, muss ihr Host verschachtelte Virtualisierung erlauben. Wähle dann „Erneut prüfen“.",
+  "3256b428196e9fcf": "Schalte die Windows-Hypervisor-Plattform ein",
+  "5dc61146180cd4bc": [
+    "Führe das in PowerShell als Administrator auf ",
+    ["machine"],
+    " aus. Starte Windows neu, falls es dich dazu auffordert, und wähle dann „Erneut prüfen“."
+  ],
+  "1d72663ef3ced636": ["Melde dich auf ", ["machine"], " neu an"],
+  "d5ab6585cc8328d6": [
+    "Dein Benutzer darf ab der nächsten Anmeldung virtuelle Maschinen ausführen. Starte ",
+    ["machine"],
+    " neu, oder melde dich dort ab und wieder an und starte T3 Code neu. Wähle dann „Erneut prüfen“."
+  ],
+  "f15996e8f1e2979c": "Du bist noch nicht bei Docker angemeldet",
+  "2262cbb5d6274c3d": "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Wähle „Erneut prüfen“ für eine neue.",
+  "de4e59219fb53bef": ["Docker Sandboxes funktioniert auf ", ["machine"], " noch nicht"],
+  "73571e6acdf1471e": ["Docker Sandboxes konnte auf ", ["machine"], " nicht installiert werden"],
+  "766fc3a78a03f3ad": "Die Anmeldung bei Docker ist nicht gestartet",
+  "869fc7ac71770051": "Docker Sandboxes konnte nicht aktiviert werden",
+  "c1694ad21c5eca05": "Mit der Anmeldung akzeptierst du das Subscription Service Agreement von Docker.",
+  "211c419ccf8bbdf5": "Herunterladen",
+  "2652b66160997e5d": "Wird eingerichtet",
+  "d86c5f3d03ef9308": ["Kostenlos. T3 Code installiert es auf ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Installieren und hinzufügen",
+  "de6259dd5e7616ed": "Installieren und aktivieren",
+  "5e2b2536b1954501": "Erneut installieren",
+  "31a0fca76981e5d3": "Docker Sandboxes braucht Ubuntu 24.04 oder neuer, macOS 14 oder neuer auf Apple-Chips oder Windows 11 auf einem Intel- oder AMD-Prozessor.",
   "4c89a9ddba480a85": "Die Reservierung ist abgelaufen, deshalb werden Nachrichten hier nicht ausgeführt.",
   "257b4a9584cc008f": "Sobald es eingeschaltet ist, starten neue Threads in einer Sandbox.",
   "18ed00f55215e6c6": "Noch nicht gespeichert",

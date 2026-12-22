@@ -65,6 +65,8 @@ const computeRpcScopes = {
   [WS_METHODS.computeSubscribeProviders]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeTestProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeSaveProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeSetUpProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeCancelSetUp]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeRemoveProvider]: [
     AuthComputeAdminScope,
     AuthSettingsWriteScope,

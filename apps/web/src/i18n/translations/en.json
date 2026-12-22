@@ -25270,6 +25270,50 @@
   "905bb67ff00ce3ee": "The picked provider is switched off or removed",
   "83e401c9b32fed14": [["provider"], " is switched off or removed"],
   "ae1a5cc22a134689": "This thread’s sandboxes are made there until you pick another.",
+  "887d50da43cfadef": "If the installation of the package docker-sbx was cut short, T3 Code finishes it.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code refreshes the package lists of ",
+    ["machine"],
+    " and installs the package docker-sbx. If Docker’s package source is missing there, a script from get.docker.com adds it first, with the packages ca-certificates and curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "If your user on ",
+    ["machine"],
+    " can’t run virtual machines yet, T3 Code adds it to the group kvm and gives it access to /dev/kvm."
+  ],
+  "79c6022045a13418": "This runs with administrator rights. If your user there has them without a password, T3 Code doesn’t ask for one. Otherwise it shows you the command to run.",
+  "357d5a56272a8a42": [
+    "Docker’s page must show the code ",
+    ["code"],
+    ". It may also open on ",
+    ["machine"],
+    " itself. It goes on here by itself once you have signed in."
+  ],
+  "66cc9e516594368a": [
+    "Docker’s page may also open on ",
+    ["machine"],
+    " itself. It goes on here by itself once you have signed in."
+  ],
+  "72e71b960dcd00ba": [
+    "Run this in a terminal on ",
+    ["machine"],
+    ", then choose Check again. If it doesn’t find docker-sbx, correct Docker’s package source in ",
+    ["file"],
+    " and run it again."
+  ],
+  "14a3fffb94e8fe4b": ["Another installation on ", ["machine"], " isn’t finished"],
+  "3e04185750b41bb9": [
+    "It has to end first, and T3 Code doesn’t do that by itself. Run this in a terminal on ",
+    ["machine"],
+    ", then choose Check again."
+  ],
+  "bccb553506585bfc": ["Docker’s package source on ", ["machine"], " doesn’t offer docker-sbx"],
+  "aed814ee5f167656": [
+    "It is in ",
+    ["file"],
+    ". Correct it, or remove it so that T3 Code adds Docker’s own, then choose Check again."
+  ],
+  "6bc04c43ab6319af": "Each sandbox is one. If this Mac is a virtual machine itself, its host must allow nested virtualization. Then choose Check again.",
   "4c7c059742f373f9": "The provider picked for this thread no longer creates sandboxes without asking.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -25625,6 +25669,61 @@
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],
   "74e10e966c378336": "Sandbox",
   "bf683986bcd46221": "New sandbox · provider not available",
+  "e04aca799b09967b": ["T3 Code installs docker/tap/sbx on ", ["machine"], " with Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code installs Docker.sbx on ",
+    ["machine"],
+    " with winget, for your user there."
+  ],
+  "e4c89b63d3849a57": ["You sign in with a Docker account, unless ", ["machine"], " already is."],
+  "99d043827d20b07e": "Sandboxes get Docker’s “balanced” network rules, unless you have set others.",
+  "3cfb5b36f2689637": "Set up again",
+  "25de99c50ccb5035": "Stopping once this step is done…",
+  "3f70473ad527f1ad": ["Looking at what ", ["machine"], " has…"],
+  "1f4030e8b9ed7bdb": ["Installing Docker Sandboxes on ", ["machine"], "…"],
+  "4f3c22ce48b62014": "This can take a few minutes. It goes on if you leave this page.",
+  "1ba37e8bb4ac8ad2": ["Allowing virtual machines on ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Sign in to Docker",
+  "92762617287a3454": "Asking Docker for a sign-in…",
+  "6a1e0626288ad42a": ["Docker doesn’t support ", ["machine"]],
+  "5c16bada1a878f72": "One step needs an administrator’s password",
+  "48828e3aa6bf3cd8": [
+    "Run this in a terminal on ",
+    ["machine"],
+    ", then choose Check again. T3 Code does the rest."
+  ],
+  "96c0ac9e641f4b5d": ["Install Homebrew on ", ["machine"]],
+  "7753bd675a06cc54": "Docker Sandboxes comes through Homebrew there. Install it, then choose Check again.",
+  "8cad6910b441d4bd": ["Install winget on ", ["machine"]],
+  "62016693009d0874": "Docker Sandboxes comes through winget there. Install “App Installer” from the Microsoft Store, then choose Check again.",
+  "85ab5191b606f32d": [["machine"], " can’t run virtual machines"],
+  "329d99000b354c2a": "Each sandbox is one. Turn on virtualization in the BIOS or UEFI settings. If this is a virtual machine itself, its host must allow nested virtualization. Then choose Check again.",
+  "3256b428196e9fcf": "Turn on the Windows Hypervisor Platform",
+  "5dc61146180cd4bc": [
+    "Run this in PowerShell as an administrator on ",
+    ["machine"],
+    ". Restart Windows if it asks you to, then choose Check again."
+  ],
+  "1d72663ef3ced636": ["Log in again on ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Your user may run virtual machines from the next login on. Restart ",
+    ["machine"],
+    ", or log out and in there and start T3 Code again. Then choose Check again."
+  ],
+  "f15996e8f1e2979c": "You aren’t signed in to Docker yet",
+  "2262cbb5d6274c3d": "The sign-in ran out or was refused. Choose Check again for a new one.",
+  "de4e59219fb53bef": ["Docker Sandboxes doesn’t work on ", ["machine"], " yet"],
+  "73571e6acdf1471e": ["Docker Sandboxes couldn’t be installed on ", ["machine"]],
+  "766fc3a78a03f3ad": "Docker’s sign-in didn’t start",
+  "869fc7ac71770051": "Docker Sandboxes couldn’t be turned on",
+  "c1694ad21c5eca05": "Signing in accepts Docker’s Subscription Service Agreement.",
+  "211c419ccf8bbdf5": "Get it",
+  "2652b66160997e5d": "Being set up",
+  "d86c5f3d03ef9308": ["Free. T3 Code installs it on ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Install and add",
+  "de6259dd5e7616ed": "Install and turn on",
+  "5e2b2536b1954501": "Install it again",
+  "31a0fca76981e5d3": "Docker Sandboxes needs Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, or Windows 11 on an Intel or AMD processor.",
   "4c89a9ddba480a85": "The reservation is over, so messages don’t run here.",
   "257b4a9584cc008f": "Once it is on, new threads start in a sandbox.",
   "18ed00f55215e6c6": "Not saved yet",

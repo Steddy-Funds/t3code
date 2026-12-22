@@ -27331,6 +27331,50 @@
   "905bb67ff00ce3ee": "Wybrany dostawca jest wyłączony lub usunięty",
   "83e401c9b32fed14": [["provider"], ": wyłączony lub usunięty"],
   "ae1a5cc22a134689": "Piaskownice tego wątku powstają tam, dopóki nie wybierzesz innego dostawcy.",
+  "887d50da43cfadef": "Jeśli instalacja pakietu docker-sbx została przerwana, T3 Code ją dokończy.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code odświeża listy pakietów na ",
+    ["machine"],
+    " i instaluje pakiet docker-sbx. Jeśli brakuje tam źródła pakietów Dockera, najpierw doda je skrypt z get.docker.com, razem z pakietami ca-certificates i curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Jeśli Twój użytkownik na ",
+    ["machine"],
+    " nie może jeszcze uruchamiać maszyn wirtualnych, T3 Code doda go do grupy kvm i da mu dostęp do /dev/kvm."
+  ],
+  "79c6022045a13418": "To działa z uprawnieniami administratora. Jeśli Twój użytkownik ma je tam bez hasła, T3 Code o nie nie pyta. W przeciwnym razie pokaże Ci polecenie do uruchomienia.",
+  "357d5a56272a8a42": [
+    "Strona Dockera musi pokazywać kod ",
+    ["code"],
+    ". Może się też otworzyć na ",
+    ["machine"],
+    ". Po zalogowaniu wszystko potoczy się tu dalej samo."
+  ],
+  "66cc9e516594368a": [
+    "Strona Dockera może się też otworzyć na ",
+    ["machine"],
+    ". Po zalogowaniu wszystko potoczy się tu dalej samo."
+  ],
+  "72e71b960dcd00ba": [
+    "Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”. Jeśli docker-sbx nie zostanie znaleziony, popraw źródło pakietów Dockera w ",
+    ["file"],
+    " i uruchom to jeszcze raz."
+  ],
+  "14a3fffb94e8fe4b": ["Inna instalacja na ", ["machine"], " nie jest dokończona"],
+  "3e04185750b41bb9": [
+    "Najpierw trzeba ją dokończyć, a T3 Code nie robi tego sam. Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”."
+  ],
+  "bccb553506585bfc": ["Źródło pakietów Dockera na ", ["machine"], " nie zawiera docker-sbx"],
+  "aed814ee5f167656": [
+    "Jest w ",
+    ["file"],
+    ". Popraw je albo usuń, żeby T3 Code dodał źródło Dockera, a potem wybierz „Sprawdź ponownie”."
+  ],
+  "6bc04c43ab6319af": "Każda piaskownica jest maszyną wirtualną. Jeśli ten Mac sam jest maszyną wirtualną, jego host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
   "4c7c059742f373f9": "Dostawca wybrany dla tego wątku nie tworzy już piaskownic bez pytania.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -27716,6 +27760,65 @@
   "71b92dfc83a9577d": [["title"], " i jeszcze ", ["others"]],
   "74e10e966c378336": "Piaskownica",
   "bf683986bcd46221": "Nowa piaskownica · dostawca niedostępny",
+  "e04aca799b09967b": ["T3 Code instaluje docker/tap/sbx na ", ["machine"], " za pomocą Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code instaluje Docker.sbx na ",
+    ["machine"],
+    " za pomocą winget, dla Twojego użytkownika."
+  ],
+  "e4c89b63d3849a57": [
+    "Logujesz się na konto Docker, chyba że ",
+    ["machine"],
+    " jest już zalogowana."
+  ],
+  "99d043827d20b07e": "Piaskownice dostają reguły sieciowe Dockera „balanced”, chyba że masz ustawione inne.",
+  "3cfb5b36f2689637": "Skonfiguruj ponownie",
+  "25de99c50ccb5035": "Zatrzyma się po zakończeniu tego kroku…",
+  "3f70473ad527f1ad": ["Sprawdzanie, co jest na ", ["machine"], "…"],
+  "1f4030e8b9ed7bdb": ["Instalowanie Docker Sandboxes na ", ["machine"], "…"],
+  "4f3c22ce48b62014": "To może potrwać kilka minut. Trwa dalej, gdy opuścisz tę stronę.",
+  "1ba37e8bb4ac8ad2": ["Zezwalanie na maszyny wirtualne na ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Zaloguj się do Dockera",
+  "92762617287a3454": "Proszenie Dockera o logowanie…",
+  "6a1e0626288ad42a": ["Docker nie obsługuje ", ["machine"]],
+  "5c16bada1a878f72": "Jeden krok wymaga hasła administratora",
+  "48828e3aa6bf3cd8": [
+    "Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”. T3 Code zrobi resztę."
+  ],
+  "96c0ac9e641f4b5d": ["Zainstaluj Homebrew na ", ["machine"]],
+  "7753bd675a06cc54": "Docker Sandboxes instaluje się tam przez Homebrew. Zainstaluj go, a potem wybierz „Sprawdź ponownie”.",
+  "8cad6910b441d4bd": ["Zainstaluj winget na ", ["machine"]],
+  "62016693009d0874": "Docker Sandboxes instaluje się tam przez winget. Zainstaluj „Instalator aplikacji” ze sklepu Microsoft Store, a potem wybierz „Sprawdź ponownie”.",
+  "85ab5191b606f32d": [["machine"], " nie może uruchamiać maszyn wirtualnych"],
+  "329d99000b354c2a": "Każda piaskownica jest maszyną wirtualną. Włącz wirtualizację w ustawieniach BIOS lub UEFI. Jeśli to też jest maszyna wirtualna, jej host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
+  "3256b428196e9fcf": "Włącz platformę funkcji hypervisor systemu Windows",
+  "5dc61146180cd4bc": [
+    "Uruchom to w PowerShell jako administrator na ",
+    ["machine"],
+    ". Uruchom ponownie Windows, jeśli o to poprosi, a potem wybierz „Sprawdź ponownie”."
+  ],
+  "1d72663ef3ced636": ["Zaloguj się ponownie na ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Twój użytkownik będzie mógł uruchamiać maszyny wirtualne od następnego logowania. Uruchom ponownie ",
+    ["machine"],
+    " albo wyloguj się tam i zaloguj, a potem uruchom ponownie T3 Code. Następnie wybierz „Sprawdź ponownie”."
+  ],
+  "f15996e8f1e2979c": "Nie zalogowano jeszcze do Dockera",
+  "2262cbb5d6274c3d": "Logowanie wygasło lub zostało odrzucone. Wybierz „Sprawdź ponownie”, aby dostać nowe.",
+  "de4e59219fb53bef": ["Docker Sandboxes jeszcze nie działa na ", ["machine"]],
+  "73571e6acdf1471e": ["Nie udało się zainstalować Docker Sandboxes na ", ["machine"]],
+  "766fc3a78a03f3ad": "Logowanie do Dockera się nie rozpoczęło",
+  "869fc7ac71770051": "Nie udało się włączyć Docker Sandboxes",
+  "c1694ad21c5eca05": "Logując się, akceptujesz Subscription Service Agreement firmy Docker.",
+  "211c419ccf8bbdf5": "Pobierz",
+  "2652b66160997e5d": "Trwa konfiguracja",
+  "d86c5f3d03ef9308": ["Bezpłatnie. T3 Code zainstaluje to na ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Zainstaluj i dodaj",
+  "de6259dd5e7616ed": "Zainstaluj i włącz",
+  "5e2b2536b1954501": "Zainstaluj ponownie",
+  "31a0fca76981e5d3": "Docker Sandboxes wymaga Ubuntu 24.04 lub nowszego, macOS 14 lub nowszego na procesorze Apple albo Windows 11 na procesorze Intel lub AMD.",
   "4c89a9ddba480a85": "Rezerwacja się skończyła, więc wiadomości nie są tu wykonywane.",
   "257b4a9584cc008f": "Po włączeniu nowe wątki uruchamiają się w piaskownicy.",
   "18ed00f55215e6c6": "Jeszcze nie zapisano",

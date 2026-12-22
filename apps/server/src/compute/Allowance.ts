@@ -3,6 +3,7 @@ import type {
   ComputeAdapterId,
   ComputeBudget,
   ComputeCreateGrant,
+  ComputeFailure,
   ComputeProvider,
   ComputeStartProblem,
   ThreadId,
@@ -12,7 +13,8 @@ import * as Effect from "effect/Effect";
 
 import { currentBudget, monthAt, quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
-import { failure, taskParent, type Store } from "./Core.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
+import { failure, publicResult, taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
 import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
 import type { NoStarts } from "./SandboxProvider.ts";
@@ -126,7 +128,7 @@ export const limitExtraStart = Effect.fn("ComputeAllowance.limitExtraStart")(fun
   store: Store,
   adapterId: ComputeAdapterId,
   { extraStart, ...none }: NoStarts,
-) {
+): Effect.fn.Return<NoStarts, ComputeFailure | ComputeStoreError> {
   const budget = (yield* currentBudget(store))?.value;
   const limits = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts;
   if (!extraStart || !budget || !limits) return none;
@@ -138,8 +140,7 @@ export const limitExtraStart = Effect.fn("ComputeAllowance.limitExtraStart")(fun
     over("price", 0, limits.maxMicros) ??
     over("month", yield* extraStartsSpent(store, adapterId), limits.capMicros) ??
     (spend && { kind: "spending" as const, ...spend });
-  const limited: NoStarts = { ...none, extraStart: { micros, ...(limit && { limit }) } };
-  return limited;
+  return { ...none, extraStart: { micros, ...(limit && { limit }) } };
 });
 
 /** The price of a start that a request gets which allows for it. */
@@ -205,7 +206,7 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
     const none = yield* ports.providers.noStarts(adapterId, keep);
     const problem: ComputeStartProblem | null = none && {
       reason: "no_starts",
-      ...(yield* limitExtraStart(ports.store, adapterId, none)),
+      ...(yield* limitExtraStart(ports.store, adapterId, none).pipe(publicResult)),
     };
     return problem;
   },

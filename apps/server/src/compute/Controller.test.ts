@@ -2945,7 +2945,7 @@ it.effect("lets only one of two starts at once have the last of a month's money"
   Effect.gen(function* () {
     const { save, createFor, spent } = yield* paidStarts();
     yield* save({ extraStarts: { maxMicros: 50_000, capMicros: 50_000 } });
-    const both = yield* Effect.all([createFor(30_060), createFor(30_060)].map(Effect.result), {
+    const both = yield* Effect.forEach([1, 2], () => Effect.result(createFor(30_060)), {
       concurrency: 2,
     });
     const failures = both.flatMap((one) => (Result.isFailure(one) ? [one.failure] : []));

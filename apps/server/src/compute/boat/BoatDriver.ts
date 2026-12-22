@@ -231,11 +231,11 @@ const noStartsOf = (
 ): NoStarts | null => {
   const againAtMs = startsAgainAtMs(plan);
   const missing = keep ? startsMissing(plan, keep) : 0;
-  if (againAtMs === undefined && missing === 0) return null;
   const extra = againAtMs === undefined ? null : extraStartOf(plan, keep);
   // Boat refuses, and says neither why nor for how long.
   if (againAtMs === null) return { ...extra };
-  if (missing === 0) return { startsAgainAtMs: againAtMs, ...extra };
+  if (missing === 0)
+    return againAtMs === undefined ? null : { startsAgainAtMs: againAtMs, ...extra };
   const backAtMs = startsBackAtMs(rows, missing, now);
   return {
     startsKept: true,

@@ -1,11 +1,19 @@
+import { computeStartsInSandbox } from "@t3tools/client-runtime/state/compute-providers";
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { computeEnvironment } from "./compute";
+import { computeEnvironment, useComputeSupported } from "./compute";
 import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
-export const useComputeProviders = (environmentId: EnvironmentId) =>
-  useEnvironmentQuery(computeEnvironment.providers(environmentId));
+export const useComputeProviders = (environmentId: EnvironmentId | null) =>
+  useEnvironmentQuery(environmentId && computeEnvironment.providers(environmentId));
+
+/** Whether new threads on a machine start in a sandbox, as far as its administrators can see. */
+export function useStartsInSandbox(environmentId: EnvironmentId | null): boolean {
+  const supported = useComputeSupported(environmentId);
+  const { data } = useComputeProviders(supported ? environmentId : null);
+  return data !== null && computeStartsInSandbox(data);
+}
 
 const quiet = { reportFailure: false } as const;
 

@@ -56,7 +56,7 @@ export const administrator = Effect.fn("ComputeController.administrator")(functi
 });
 
 /** Whether limits can count at all, now. */
-export const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
+const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
   policy: ComputeBudget["policy"],
 ) {
   if (
@@ -73,6 +73,33 @@ export const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* 
       policy.rates.length
   )
     return yield* failure("invalid_request", "policy");
+});
+
+/** The budget with another policy. A period that is over starts again without its spending. */
+export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
+  budget: ComputeBudget | undefined,
+  policy: ComputeBudget["policy"],
+) {
+  yield* checkPolicy(policy);
+  const { reservedMicros = 0, strategy, providers } = budget ?? {};
+  const rollover =
+    budget &&
+    policy.startsAtMs >= budget.policy.endsAtMs &&
+    (yield* Clock.currentTimeMillis) >= budget.policy.endsAtMs &&
+    reservedMicros === 0;
+  const committedMicros = rollover ? 0 : (budget?.committedMicros ?? 0);
+  if (policy.capMicros < reservedMicros + committedMicros)
+    return yield* failure("budget_exceeded", "cap");
+  const next: ComputeBudget = {
+    policy,
+    reservedMicros,
+    committedMicros,
+    ...(strategy && { strategy }),
+    ...(providers && {
+      providers: rollover ? providers.map((one) => ({ ...one, usedMicros: 0 })) : providers,
+    }),
+  };
+  return next;
 });
 
 export function administration(
@@ -194,26 +221,7 @@ export function administration(
           next.revision !== input.expectedRevision + 1
         )
           return yield* failure("request_conflict", "policy");
-        yield* checkPolicy(next);
-        const reservedMicros = row?.value.reservedMicros ?? 0;
-        const rollover =
-          row &&
-          next.startsAtMs >= row.value.policy.endsAtMs &&
-          (yield* Clock.currentTimeMillis) >= row.value.policy.endsAtMs &&
-          reservedMicros === 0;
-        const committedMicros = rollover ? 0 : (row?.value.committedMicros ?? 0);
-        if (next.capMicros < reservedMicros + committedMicros)
-          return yield* failure("budget_exceeded", "cap");
-        const { strategy, providers } = row?.value ?? {};
-        const budget: ComputeBudget = {
-          policy: next,
-          reservedMicros,
-          committedMicros,
-          ...(strategy && { strategy }),
-          ...(providers && {
-            providers: rollover ? providers.map((one) => ({ ...one, usedMicros: 0 })) : providers,
-          }),
-        };
+        const budget = yield* withPolicy(row?.value, next);
         yield* written(
           row
             ? yield* store.budget.replace(budget, row.version)

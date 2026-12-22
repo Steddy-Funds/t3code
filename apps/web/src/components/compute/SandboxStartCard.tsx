@@ -29,7 +29,6 @@ import {
   computeEnvironment,
   openSandboxDialog,
   useSandboxHostName,
-  useSandboxSettingsId,
   useThreadAgentName,
 } from "~/state/compute";
 import { useThreadShell } from "~/state/entities";
@@ -155,7 +154,6 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
   const m = useMessages();
   const machine = useSandboxHostName(environmentId)(environmentId);
   const admin = useAtomValue(computeAdminAtom(environmentId));
-  const settingsId = useSandboxSettingsId(environmentId);
   const threadRef: ScopedThreadRef = { environmentId, threadId: snapshot.threadId };
   const shell = useThreadShell(threadRef);
   const agent = useThreadAgentName(threadRef);
@@ -181,7 +179,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
               <Button
                 size="xs"
                 variant="ghost-muted"
-                render={<Link to="/settings/connections" hash={settingsId} />}
+                render={<Link to="/settings/compute" search={{ machine: environmentId }} />}
               >
                 {fix === "limits" ? gt`Change limits` : gt`Open settings`}
               </Button>

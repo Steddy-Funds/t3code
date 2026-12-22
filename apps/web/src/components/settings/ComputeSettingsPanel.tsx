@@ -17,6 +17,11 @@ import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
+  computeCreatesUnasked,
+  computeFirstSizes,
+  computeNewProvider,
+  computeProviderNewName,
+  computeStartsInSandbox,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
 import type {
@@ -30,6 +35,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useComputeSupported } from "~/state/compute";
 import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProviders";
 import {
   endOfDayMs,
@@ -71,8 +77,10 @@ export function ComputeSettingsPanel({
   readonly environmentId: EnvironmentId;
   readonly machine: string;
 }) {
-  const { data: compute, error, refresh } = useComputeProviders(environmentId);
+  const supported = useComputeSupported(environmentId);
+  const { data: compute, error, refresh } = useComputeProviders(supported ? environmentId : null);
   const budget = compute?.setup?.budget;
+  if (!supported) return <NotSupported machine={machine} />;
   return (
     <SettingsPageContainer className="gap-8">
       {compute === null ? (
@@ -94,6 +102,21 @@ export function ComputeSettingsPanel({
           ) : null}
         </>
       )}
+    </SettingsPageContainer>
+  );
+}
+
+function NotSupported({ machine }: { readonly machine: string }) {
+  const gt = useGT();
+  return (
+    <SettingsPageContainer>
+      <SettingsSection title={<T>Providers</T>}>
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyTitle>{gt`Update T3 Code on ${{ machine }} to use sandboxes`}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      </SettingsSection>
     </SettingsPageContainer>
   );
 }
@@ -176,13 +199,11 @@ function NewThreads({
 }) {
   const gt = useGT();
   const { pending, error, save } = useLimitChange(environmentId, policy);
-  const covered = compute.providers.some(
-    ({ enabled, setup }) => enabled && setup?.createWithoutAsking,
-  );
+  const covered = computeCreatesUnasked(compute);
   const control = (
     <Switch
       aria-label={gt`Start new threads in a sandbox`}
-      checked={covered && policy.startInSandbox !== false}
+      checked={computeStartsInSandbox(compute)}
       disabled={!covered || pending}
       onCheckedChange={(startInSandbox) => save({ startInSandbox })}
     />
@@ -219,8 +240,8 @@ function Providers({
   const gt = useGT();
   const m = useMessages();
   const searchable = useSearchableSetting()("sandboxes");
-  const { orderProviders } = useComputeProviderRequests(environmentId);
-  const { error, send } = useSandboxRequest();
+  const { orderProviders, saveProvider } = useComputeProviderRequests(environmentId);
+  const { pending, error, send } = useSandboxRequest();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const sensors = useSensors(
@@ -243,6 +264,8 @@ function Providers({
       orderProviders({ adapterIds: entries.map(({ adapterId }) => adapterId), strategy: next }),
     ).then(() => setArranged(null));
   };
+  const docker = setup?.kinds.find(({ provider }) => provider === "sbx");
+  const installed = docker !== undefined && docker.problem === undefined;
   return (
     <SettingsSection
       id={searchable.id}
@@ -290,11 +313,44 @@ function Providers({
             <EmptyTitle>
               <T>No compute yet</T>
             </EmptyTitle>
-            <EmptyDescription>{gt`Threads run on ${{ machine }}.`}</EmptyDescription>
+            <EmptyDescription>
+              {gt`Threads run on ${{ machine }}.`}
+              {installed ? <> {gt`Docker Sandboxes is installed.`}</> : null}
+            </EmptyDescription>
           </EmptyHeader>
           {setup ? (
-            <EmptyContent>
-              <Button size="sm" onClick={() => setAdding(true)}>
+            <EmptyContent className="flex-row justify-center">
+              {installed ? (
+                <Button
+                  size="sm"
+                  disabled={pending}
+                  onClick={() =>
+                    void send(
+                      saveProvider(
+                        computeNewProvider(
+                          docker,
+                          {
+                            name: computeProviderNewName("sbx", [], m),
+                            signIn: { by: "machine" },
+                            sizes: computeFirstSizes(docker.sizes),
+                            createWithoutAsking: true,
+                            capMicros: null,
+                          },
+                          setup.budget !== null,
+                          Date.now(),
+                        ),
+                      ),
+                    )
+                  }
+                >
+                  <T>Turn on</T>
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant={installed ? "outline" : "default"}
+                onClick={() => setAdding(true)}
+              >
                 <PlusIcon />
                 <T>Add provider</T>
               </Button>

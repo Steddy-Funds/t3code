@@ -1,6 +1,5 @@
 import type {
   ComputeAdapter,
-  ComputeAdapterId,
   ComputeBudgetPolicy,
   ComputeCommitProblem,
   ComputeCommits,
@@ -87,25 +86,7 @@ export function parseAmount(text: string, unit: number, min: 0 | 1 = 1): number 
   return Number.isSafeInteger(amount) && amount >= min ? amount : null;
 }
 
-const GIB = 1024 ** 3;
 const pad = (value: number) => String(value).padStart(2, "0");
-
-/** The spending limits as an administrator types them. */
-export interface BudgetDraft {
-  readonly cap: string;
-  /** The last day that counts, as a date input holds it. */
-  readonly lastDay: string;
-  readonly maxTtlSeconds: number;
-  readonly cpu: string;
-  readonly memory: string;
-  readonly disk: string;
-  readonly rates: ReadonlyArray<{
-    readonly key: string;
-    readonly adapterId: ComputeAdapterId;
-    readonly product: string;
-    readonly hourly: string;
-  }>;
-}
 
 /** The last day before an end, as a date input holds it. */
 export function lastDayOf(endsAtMs: number): string {
@@ -117,23 +98,6 @@ export function lastDayOf(endsAtMs: number): string {
 export function endOfDayMs(text: string): number | null {
   const [year, month, day] = text.split("-").map(Number);
   return year && month && day ? new Date(year, month - 1, day + 1).getTime() : null;
-}
-
-export function budgetDraft(policy: ComputeBudgetPolicy | undefined): BudgetDraft {
-  return {
-    cap: String((policy?.capMicros ?? 0) / 1_000_000),
-    lastDay: policy ? lastDayOf(policy.endsAtMs) : "",
-    maxTtlSeconds: policy?.maxTtlSeconds ?? 8 * HOUR_SECONDS,
-    cpu: String((policy?.quota.cpuMillicores ?? 4000) / 1000),
-    memory: String((policy?.quota.memoryBytes ?? 8 * GIB) / GIB),
-    disk: String((policy?.quota.diskBytes ?? 40 * GIB) / GIB),
-    rates: (policy?.rates ?? []).map(({ adapterId, product, hourlyMicros }) => ({
-      key: `${adapterId}:${product}`,
-      adapterId,
-      product,
-      hourly: String(hourlyMicros / 1_000_000),
-    })),
-  };
 }
 
 /** When the money counts from: a new period starts when the old one ended, and none in the future. */
@@ -149,49 +113,9 @@ export function periodStartMs(
     : Math.max(current?.endsAtMs ?? 0, hour);
 }
 
-/** The next version of the limits, or null while something typed is missing or not a number. */
-export function budgetPolicy(
-  draft: BudgetDraft,
-  current: ComputeBudgetPolicy | undefined,
-  nowMs: number,
-): ComputeBudgetPolicy | null {
-  const capMicros = parseAmount(draft.cap, 1_000_000, 0);
-  const cpuMillicores = parseAmount(draft.cpu, 1000);
-  const memoryBytes = parseAmount(draft.memory, GIB);
-  const diskBytes = parseAmount(draft.disk, GIB);
-  const endsAtMs = endOfDayMs(draft.lastDay) ?? 0;
-  const rates = draft.rates.flatMap(({ adapterId, product, hourly }) => {
-    const hourlyMicros = parseAmount(hourly, 1_000_000, 0);
-    return hourlyMicros === null || product.trim() === ""
-      ? []
-      : [{ adapterId, product: product.trim(), hourlyMicros }];
-  });
-  if (
-    capMicros === null ||
-    cpuMillicores === null ||
-    memoryBytes === null ||
-    diskBytes === null ||
-    endsAtMs <= nowMs ||
-    rates.length < draft.rates.length ||
-    new Set(rates.map((rate) => `${rate.adapterId}\n${rate.product}`)).size < rates.length
-  )
-    return null;
-  return {
-    revision: (current?.revision ?? 0) + 1,
-    capMicros,
-    startsAtMs: periodStartMs(current, nowMs),
-    endsAtMs,
-    maxTtlSeconds: draft.maxTtlSeconds,
-    quota: { cpuMillicores, memoryBytes, diskBytes },
-    rates,
-    ...(current?.createWithoutAsking ? { createWithoutAsking: current.createWithoutAsking } : {}),
-    ...(current?.startInSandbox === undefined ? {} : { startInSandbox: current.startInSandbox }),
-  };
-}
-
-/** Whether new sandboxes can be made at a provider: not at one that is being emptied. */
-export const takesNew = ({ enabled, draining, capabilities }: ComputeAdapter) =>
-  enabled && !draining && capabilities.includes("create");
+/** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
 
 /** A new sandbox at one provider, which T3 makes without a grant at the lowest price saved for it. */
 export interface NewSandbox {

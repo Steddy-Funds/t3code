@@ -1609,6 +1609,26 @@ it.effect("uses providers in the user's order, each within its own spending limi
       { adapterId: boat.adapterId, usedMicros: after.reservedMicros, capMicros: 500 },
       { adapterId: docker.adapterId, usedMicros: 0 },
     ]);
+
+    const raise = (expectedRevision: number) =>
+      save("boat", {
+        capMicros: 2000,
+        total: { expectedRevision, capMicros: 3000, endsAtMs: after.policy.endsAtMs + 1 },
+      });
+    assert.equal(
+      (yield* raise(after.policy.revision - 1).pipe(Effect.flip)).code,
+      "request_conflict",
+    );
+    assert.deepEqual((yield* store.budget.get(1))!.value, after);
+    yield* raise(after.policy.revision);
+    const raised = (yield* store.budget.get(1))!.value;
+    assert.equal(raised.committedMicros, after.committedMicros);
+    assert.deepInclude(raised.policy, {
+      capMicros: 3000,
+      startsAtMs: after.policy.startsAtMs,
+      endsAtMs: after.policy.endsAtMs + 1,
+    });
+    assert.equal(raised.providers?.[0]?.capMicros, 2000);
   }).pipe(Effect.provide(layer)),
 );
 

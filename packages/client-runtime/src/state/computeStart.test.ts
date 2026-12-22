@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   RunId,
@@ -116,6 +117,30 @@ it("says what all sandboxes together may use when there is no room", () => {
     canRetry: true,
   });
 });
+
+it.each([
+  ["signed_out", "A provider on Workshop is signed out"],
+  ["not_running", "A provider on Workshop isn’t running"],
+  ["needs_setting", "A provider on Workshop needs a setting"],
+  ["spending_cap", "Spending limit reached"],
+  ["not_lent", "Workshop lends nothing right now"],
+] as const)(
+  "sends nobody to this machine's settings for a linked one's problem: %s",
+  (reason, title) => {
+    const copy = sandboxStartCopy(
+      {
+        phase: "failed",
+        baseRef: "main",
+        error: null,
+        sandbox: { provider: COMPUTE_MACHINE, adapterName: "Workshop", problem: { reason } },
+      },
+      { machine: "laptop", agent: "Codex", runtimeMode: "full-access" },
+      mSource,
+    );
+    expect(copy).toMatchObject({ title, fix: null });
+    expect(copy.line).not.toContain("laptop");
+  },
+);
 
 it("counts how long a sandbox is idle in whole minutes", () => {
   const idle = (ms: number) => computeActivityLabel({ idleSinceMs: 1 }, 1 + ms, mSource);

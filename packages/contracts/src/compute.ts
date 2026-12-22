@@ -159,7 +159,10 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   operationId: Schema.optionalKey(ComputeOperationId),
   quota: Schema.optionalKey(ComputeQuotaUse),
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
-  /** With `running`: what only the machines that made it can stop, as their threads work there. */
+  /**
+   * With `running`: what only the machines that made it can stop, as their threads work there. With
+   * `unsaved`: the sandbox whose work only its machine can save.
+   */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
@@ -208,6 +211,7 @@ export const ComputeStartProblem = Schema.Struct({
     "no_answer",
     "needs_setting",
     "not_allowed",
+    "not_lent",
     "copy",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
@@ -834,6 +838,8 @@ export const ComputeInventoryItem = Schema.Struct({
   threadIds: Schema.Array(ThreadId),
   /** When the last run or job in it ended. Absent while one goes on. */
   idleSinceMs: Schema.optionalKey(NonNegativeInt),
+  /** The linked machine it was made for. Its threads and their work are only known there. */
+  usedBy: Schema.optionalKey(Id),
   holds: Schema.Array(ComputeHold),
 });
 export type ComputeInventoryItem = typeof ComputeInventoryItem.Type;
@@ -884,6 +890,8 @@ export const ComputeProviderState = Schema.Literals([
   "not_running",
   "needs_setting",
   "not_allowed",
+  /** The link to its machine has ended. */
+  "not_linked",
   "no_answer",
   // An app that doesn't know a later state still shows the provider.
 ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("no_answer" as const)));
@@ -973,7 +981,18 @@ export const ComputeProviders = Schema.Struct({
       budget: Schema.NullOr(ComputeBudget),
       inUse: ComputeResources,
       kinds: Schema.Array(ComputeProviderKind),
-      /** The linked machines that may use these providers, and those that asked to since it started. */
+      /** What removed providers spent that still counts here, and that a linked machine can count. */
+      removed: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            adapterId: ComputeAdapterId,
+            provider: ComputeProvider,
+            name: Id,
+            usedMicros: PositiveInt,
+          }),
+        ),
+      ),
+      /** The linked machines, once there is something to lend, and whether they may use it. */
       links: Schema.optionalKey(
         Schema.Array(
           Schema.Struct({
@@ -991,13 +1010,20 @@ export type ComputeProviders = typeof ComputeProviders.Type;
 
 /** A sandbox for whoever operates threads: nothing of prices, limits or reservations. */
 export const ComputeSandboxRow = Schema.Struct({
-  ...Struct.pick(ComputeInventoryItem.fields, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+  ...Struct.pick(ComputeInventoryItem.fields, [
+    "stale",
+    "activeJobs",
+    "threadIds",
+    "idleSinceMs",
+    "usedBy",
+  ]),
   target: Schema.Struct(
     Struct.pick(ComputeSandboxTarget.fields, [
       "targetId",
       "generation",
       "environmentId",
       "provider",
+      "via",
       "name",
       "status",
       "lastPingAtMs",

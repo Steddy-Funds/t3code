@@ -66,7 +66,7 @@ export function SandboxStartCard({
     m,
   );
   const { problem, continues = false } = sandbox;
-  const noRoom = problem?.reason === "no_room";
+  const noRoom = problem?.reason === "no_room" && fix !== null;
   const failed = snapshot.phase === "failed";
   const startAgain = (place?: ComputeStartPlace) => {
     setBusy(true);

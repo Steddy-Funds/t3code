@@ -156,7 +156,9 @@ export const make = Effect.gen(function* () {
 
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
-    input: ComputeThreadStartInput & Pick<ThreadLaunchInput, "linkOrigin">,
+    input: ComputeThreadStartInput & {
+      readonly linkOrigin?: ThreadLaunchInput["linkOrigin"] | undefined;
+    },
   ) {
     const place = yield* compute.startPlace(input.linkOrigin !== undefined);
     if (!place) return null;

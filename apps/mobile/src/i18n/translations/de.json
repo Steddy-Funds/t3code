@@ -15448,6 +15448,7 @@
   "e953b05bfec4827f": "Keine Skills in dieser Sandbox",
   "94eb25cf803e7007": "Nicht aus einer Sandbox",
   "14c421ee1606635d": "Dabei würden die Dateien auf dem Rechner des Threads verwendet, nicht die in seiner Sandbox. Hol den Thread zuerst dorthin zurück, um fortzufahren. In der Sandbox geänderte Dateien bleiben in der Sandbox.",
+  "7991c8bd11d405b6": ["Genutzt von ", ["machine"]],
   "e097e8fb5337e02d": [
     "Kein Platz dafür. Alle Sandboxes zusammen dürfen ",
     ["limit"],
@@ -15510,13 +15511,17 @@
   "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
   "54cb42617a374258": [["provider"], " ist abgemeldet"],
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
+  "91b896c30acb6b48": ["Ein Anbieter auf ", ["machine"], " läuft nicht"],
   "025a19ff3bac49c1": [["provider"], " läuft nicht"],
   "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " hat nicht geantwortet"],
+  "bc42e81a0a2431fb": ["Ein Anbieter auf ", ["machine"], " braucht eine Einstellung"],
   "01ae4bc2f6ea0a9e": [["provider"], " braucht eine Einstellung"],
   "58d3be25954cfaee": ["Führe dies auf ", ["machine"], " aus:"],
   "1191fe775916375f": [["provider"], " stellt ", ["machine"], " noch nichts bereit"],
   "021e9d848dd42574": ["Erlaube ", ["machine"], " dort unter Einstellungen → Rechenleistung."],
+  "1c2ba7605bde20c2": [["provider"], " stellt gerade nichts bereit"],
+  "0fff8c7fe6a2a1af": "Dort ist bei keinem Anbieter „Ohne Nachfrage erstellen“ eingeschaltet.",
   "0856f970c2ae4f87": "Dateien konnten nicht wiederhergestellt werden",
   "0d1d608237d15c25": "Projekt konnte nicht kopiert werden",
   "e000e7d0c7c1b778": [["branch"], " konnte nicht kopiert werden"],
@@ -15574,6 +15579,11 @@
       }
     ]
   ],
+  "6adf51568f767e0a": [
+    "Nur ",
+    ["machine"],
+    " kann die Arbeit darin speichern. Ist etwas noch nicht gespeichert, wird die Sandbox nicht gestoppt und du entscheidest."
+  ],
   "171154da713a0ed3": [["spent"], " von ", ["cap"], " ausgegeben oder reserviert"],
   "a37b291e95377c9a": ["Die Sandboxes konnten nicht gelesen werden: ", ["reason"]],
   "00aa2be94be95913": ["CPU ", ["used"], " von ", ["total"]],
@@ -15610,8 +15620,18 @@
   "1d943aa083cb9b14": "Der Anbieter wird geleert",
   "4f8dcb3b829c667c": [["provider"], " wird geleert"],
   "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
+  "7425f30a1ac0eafc": ["Ein Anbieter auf ", ["machine"], " ist abgemeldet"],
+  "c919c11e3c94ecb2": "Melde dich dort unter Einstellungen → Rechenleistung an.",
   "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
   "31510330c09c50fd": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher gespeichert, das kann bei einem großen Projekt 10 Minuten dauern. Lässt sich etwas nicht speichern, wird die Sandbox nicht gestoppt und du entscheidest.",
+  "720abaa5b5bd4795": [
+    "Nicht gestoppt: ",
+    ["machine"],
+    " hat in dieser Sandbox Arbeit, die nicht gespeichert ist, und nur ",
+    ["machine"],
+    " kann sie speichern. Beim Stoppen ohne Speichern kann sie verloren gehen."
+  ],
+  "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
   "940d60ca8f6eb023": "alles, was er dort gemacht hat",
   "ab2a77238dcb6be9": ["alles seit ", ["time"]],
   "2a783beac5eec439": "Ohne Speichern stoppen",
@@ -15695,6 +15715,7 @@
   "9da47f31bd1f0434": ["Neustart ", ["time"], " mit anderer Einrichtung"],
   "3aea645444f83b88": "Ausgeführt in",
   "b02f9542743cf457": [["provider"], " auf ", ["machine"]],
+  "3fe90907c73fcf26": [["provider"], " (entfernt)"],
   "0e41d5b23fff4d46": "Anweisungen",
   "c875c98e242876f6": "Deine und die des Projekts",
   "ba30007427030d21": "Keine",
@@ -15765,14 +15786,15 @@
   "dbc0086c962f29f7": "Nicht installiert",
   "bcf5d2b8ea0f4f9f": "Eine Einstellung fehlt",
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
+  "8e7d2778e922e4a0": "Nicht mehr verknüpft",
   "f8c04ba60d19c928": "Nichts geändert: Der andere Rechner hat diesen noch nicht erlaubt. Erlaube ihn dort unter Einstellungen → Rechenleistung, bei „Genutzt von“, und versuche es dann erneut.",
   "fc0e6bf75fecc019": "Nichts geändert: Was hier ausgegeben wurde, passt nicht unter das Limit des anderen Rechners. Senke das Limit hier auf den ausgegebenen Betrag, erhöhe das Limit dort um die Differenz und versuche es dann erneut.",
   "98136af50f89d07a": "Nichts geändert: Die Ausgabenlimits auf dem anderen Rechner sind abgelaufen.",
   "6c7acfe260732be7": "Aktualisiere zuerst T3 Code auf dem anderen Rechner.",
   "91af52bddebae9ef": "Nichts geändert: Der andere Rechner hat nicht geantwortet. Versuche es erneut.",
   "c39cf12adbdb25a9": ["eine, die gerade erstellt wird (", ["machine"], ")"],
-  "989bb7fc96132d63": [
-    "Stoppe diese zuerst auf dem Rechner, der sie erstellt hat: ",
+  "b673dea00adb5b7d": [
+    "Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ",
     ["sandboxes"]
   ],
   "5c28b49792e6fb96": [["provider"], " hat diesen Schlüssel nicht akzeptiert."],

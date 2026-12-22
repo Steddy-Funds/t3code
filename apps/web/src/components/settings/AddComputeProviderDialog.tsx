@@ -12,7 +12,6 @@ import {
   computeOwnLimits,
   computeProviderFailureCopy,
   computeProviderNewName,
-  computeProviderTitle,
   computeReplaceable,
 } from "@t3tools/client-runtime/state/compute-providers";
 import {
@@ -88,13 +87,13 @@ export function AddComputeProviderDialog({
                   entry.provider === COMPUTE_MACHINE && entry.environmentId === one.environmentId,
               ),
           );
-  const replaceable = computeReplaceable(compute, environmentId);
   /** A kind of provider, or the id of a linked machine. */
   const [choice, setChoice] = useState<string | undefined>(
     () => kinds.find(({ problem }) => problem === undefined)?.provider,
   );
   const kind = kinds.find((candidate) => candidate.provider === choice);
   const lender = machines.find((candidate) => candidate.environmentId === choice);
+  const replaceable = lender ? computeReplaceable(compute, environmentId, lender, m) : [];
   const [signIn, setSignIn] = useState<ComputeSignIn>(emptyKey);
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
     computeProviderFailureCopy(
@@ -371,7 +370,7 @@ export function AddComputeProviderDialog({
                             ])
                           }
                         />
-                        {computeProviderTitle(one, m)}
+                        {one.title}
                       </label>
                     ))}
                   </div>

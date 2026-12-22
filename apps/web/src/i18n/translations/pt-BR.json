@@ -17789,6 +17789,22 @@
   "193ef0f7d070bed2": [["via"], " não conseguiu obter um código de pareamento de ", ["target"]],
   "bd3cdefd7c725f7f": "Informe o endereço e um código de pareamento dessa máquina.",
   "0e731b3862330fb5": "Não foi possível vincular o ambiente",
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox de lá trabalha para threads daqui. Vincular de novo o interrompe, e o que ainda não foi salvo se perde."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes de lá trabalham para threads daqui. Vincular de novo os interrompe, e o que ainda não foi salvo se perde."
+        ]
+      }
+    ]
+  ],
   "97f7b4eb0cb13847": [["source"], " e ", ["target"], " vinculados nos dois sentidos"],
   "eb9b861bbe2728a8": [["label"], " vinculado"],
   "f9d267be945341da": ["Não foi possível vincular ", ["target"], " de volta a ", ["source"]],
@@ -17814,6 +17830,22 @@
     "? Os agentes daqui param de trabalhar lá, e a sessão deles em ",
     ["label"],
     " também termina se ele responder."
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox de lá trabalha para threads daqui. Ele para, e o que ainda não foi salvo se perde."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes de lá trabalham para threads daqui. Eles param, e o que ainda não foi salvo se perde."
+        ]
+      }
+    ]
   ],
   "0c2beb684fd0c722": [["label"], " não respondeu"],
   "17acf807aa38a29a": [
@@ -25283,6 +25315,11 @@
       }
     ]
   ],
+  "6adf51568f767e0a": [
+    "Só ",
+    ["machine"],
+    " pode salvar o trabalho que está nele. Se algo ainda não foi salvo, o sandbox não é parado e você decide."
+  ],
   "53ed0f6261917a93": "Nunca respondeu",
   "bb1d195de06bdbc8": ["Última resposta há ", ["age"]],
   "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
@@ -25324,6 +25361,7 @@
   "a58f34fd5523a6b8": "Voltar",
   "98c4241702fd8c7f": "Durante",
   "b02f9542743cf457": [["provider"], " em ", ["machine"]],
+  "3fe90907c73fcf26": [["provider"], " (removido)"],
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "O que este thread pode usar",
   "1ccaa54d7ccba326": ["Novos sandboxes: ", ["products"]],
@@ -25535,6 +25573,7 @@
   "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "94eb25cf803e7007": "Não a partir de um sandbox",
   "14c421ee1606635d": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, primeiro devolva a thread a essa máquina. Os arquivos alterados no sandbox ficam no sandbox.",
+  "7991c8bd11d405b6": ["Usado por ", ["machine"]],
   "e097e8fb5337e02d": [
     "Não há espaço para ele. Todos os sandboxes juntos podem usar ",
     ["limit"],
@@ -25595,13 +25634,16 @@
   "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
   "54cb42617a374258": [["provider"], " está desconectado"],
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
+  "91b896c30acb6b48": ["Um provedor em ", ["machine"], " não está em execução"],
   "025a19ff3bac49c1": [["provider"], " não está em execução"],
   "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " não respondeu"],
+  "bc42e81a0a2431fb": ["Um provedor em ", ["machine"], " precisa de uma configuração"],
   "01ae4bc2f6ea0a9e": [["provider"], " precisa de uma configuração"],
   "58d3be25954cfaee": ["Execute isto em ", ["machine"], ":"],
   "1191fe775916375f": [["provider"], " ainda não empresta nada para ", ["machine"]],
   "021e9d848dd42574": ["Permita ", ["machine"], " lá, em Configurações → Computação."],
+  "1c2ba7605bde20c2": [["provider"], " não empresta nada no momento"],
   "0856f970c2ae4f87": "Não foi possível restaurar os arquivos",
   "0d1d608237d15c25": "Não foi possível copiar o projeto",
   "e000e7d0c7c1b778": ["Não foi possível copiar ", ["branch"]],
@@ -25830,8 +25872,18 @@
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",
   "4f8dcb3b829c667c": [["provider"], ": esvaziamento em andamento"],
   "40850512b9d574cf": "Ele não aceita novos sandboxes.",
+  "7425f30a1ac0eafc": ["Um provedor em ", ["machine"], " está desconectado"],
+  "c919c11e3c94ecb2": "Entre na conta por lá, em Configurações → Computação.",
   "b2ad7ce8c6cf5aab": "Não foi parado: parte do trabalho desse sandbox não pôde ser salva.",
   "31510330c09c50fd": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, o que pode levar 10 minutos em um projeto grande. Se algo não puder ser salvo, o sandbox não é parado e você decide.",
+  "720abaa5b5bd4795": [
+    "Não foi parado: ",
+    ["machine"],
+    " tem trabalho não salvo neste sandbox, e só ",
+    ["machine"],
+    " pode salvá-lo. Parar sem salvar pode fazer com que ele se perca."
+  ],
+  "7d78550a67f82540": "Não foi parado: parte do trabalho deste sandbox não pôde ser salva. Parar sem salvar faz com que ela se perca.",
   "940d60ca8f6eb023": "tudo o que ele fez lá",
   "ab2a77238dcb6be9": ["tudo desde: ", ["time"]],
   "65fc0d85916969fc": "Parar sem salvar",
@@ -26091,6 +26143,7 @@
   "d253b9898166cedc": "Alterar",
   "f7d14c96c5d91e13": "Salvar",
   "40e725e1215be625": ["até ", ["day"]],
+  "8ef3aa554a1e2330": "junto com o total",
   "b9c3a5637be6f951": "Remover…",
   "7a9fa34d83e55726": "Salvar",
   "9afcb96d75abe0b7": ["Atualize o T3 Code em ", ["machine"], " para usar sandboxes"],
@@ -26137,13 +26190,14 @@
   "dbc0086c962f29f7": "Não instalado",
   "bcf5d2b8ea0f4f9f": "Precisa de uma configuração",
   "7c36d8e222819bc2": "Ainda não permitida lá",
+  "8e7d2778e922e4a0": "Não está mais vinculado",
   "f8c04ba60d19c928": "Nada mudou: aquela máquina ainda não permitiu esta. Permita lá em Configurações → Computação, em “Usado por”, e tente novamente.",
   "fc0e6bf75fecc019": "Nada mudou: o que foi gasto aqui não cabe no limite daquela máquina. Reduza o limite daqui ao que foi gasto, aumente o de lá pela diferença e tente novamente.",
   "98136af50f89d07a": "Nada mudou: os limites de gastos daquela máquina terminaram.",
   "6c7acfe260732be7": "Atualize primeiro o T3 Code naquela máquina.",
   "91af52bddebae9ef": "Nada mudou: aquela máquina não respondeu. Tente novamente.",
   "c39cf12adbdb25a9": ["um ainda em criação (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Primeiro pare estes na máquina que os criou: ", ["sandboxes"]],
+  "b673dea00adb5b7d": ["Pare estes primeiro, aqui ou na máquina que os criou: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " não aceitou esta chave."],
   "67dcd19023516c74": [["provider"], " não aceitou este login."],
   "750a5e2194c6d8f4": [["provider"], " já usa esta conta."],

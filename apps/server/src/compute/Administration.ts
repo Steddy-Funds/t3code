@@ -20,8 +20,9 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
-import { currentBudget, monthAt, observe, reconcileHolds } from "./Accounting.ts";
+import { currentBudget, monthAt, observe, reconcileHolds, reservedSince } from "./Accounting.ts";
 import { isSaved, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -80,58 +81,73 @@ const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
     return yield* failure("invalid_request", "policy");
 });
 
-/** Whether spending can start again every month from then. An older day would skip months. */
-export const checkMonth = Effect.fn("ComputeController.checkMonth")(function* (
-  monthlyFromMs: number | undefined,
+/** The clock of who asks may be up to an hour ahead of this one, and then means now. */
+const orNow = (atMs: number, now: number) => (atMs > now && atMs <= now + 3_600_000 ? now : atMs);
+
+/** From when spending starts again every month. An older day than this month's would skip months. */
+export const monthStart = Effect.fn("ComputeController.monthStart")(function* (
+  asked: number | undefined,
   before: number | undefined,
 ) {
+  if (asked === undefined || asked === before) return asked;
   const now = yield* Clock.currentTimeMillis;
-  if (
-    monthlyFromMs !== undefined &&
-    monthlyFromMs !== before &&
-    (monthlyFromMs > now || monthAt(monthlyFromMs, now).startsAtMs !== monthlyFromMs)
-  )
+  const from = orNow(asked, now);
+  if (from > now || monthAt(from, now).startsAtMs !== from)
     return yield* failure("invalid_request", "policy");
+  return from;
 });
 
 /**
- * The budget with another policy, and with or without a new start every month. A period that is over
- * starts again without its spending.
+ * The budget with another policy, and with or without a new start every month. Of a period that is
+ * over only what is reserved for the time since then still counts. A start that lies ahead comes from
+ * a clock that was wrong once, and is none.
  */
 export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
+  store: Store,
   budget: ComputeBudget | undefined,
   asked: ComputeBudget["policy"],
   month?: ComputeSetBudgetInput["monthlyFromMs"],
 ) {
   const now = yield* Clock.currentTimeMillis;
-  const monthlyFromMs = month === undefined ? budget?.monthlyFromMs : (month ?? undefined);
-  yield* checkMonth(monthlyFromMs, budget?.monthlyFromMs);
-  const { startsAtMs, endsAtMs } =
-    monthlyFromMs === undefined ? asked : monthAt(monthlyFromMs, now);
-  const policy = { ...asked, startsAtMs: Math.max(asked.startsAtMs, startsAtMs), endsAtMs };
-  yield* checkPolicy(policy);
   const before: Partial<ComputeBudget> = budget ?? {};
-  const { reservedMicros = 0, providers, moved, monthlyFromMs: _, ...rest } = before;
-  const rollover =
-    budget &&
-    policy.startsAtMs >= budget.policy.endsAtMs &&
-    now >= budget.policy.endsAtMs &&
-    reservedMicros === 0;
-  const committedMicros = rollover ? 0 : (rest.committedMicros ?? 0);
+  const { providers, moved, monthlyFromMs: had, ...rest } = before;
+  const isAhead = ({ countsFromMs = 0 }: Pick<ComputeBudget, "countsFromMs">) => countsFromMs > now;
+  const monthlyFromMs = yield* monthStart(month === undefined ? had : (month ?? undefined), had);
+  const from = isAhead(rest) ? Math.min(asked.startsAtMs, now) : orNow(asked.startsAtMs, now);
+  const { startsAtMs, endsAtMs } =
+    monthlyFromMs === undefined ? { ...asked, startsAtMs: from } : monthAt(monthlyFromMs, now);
+  const policy = { ...asked, startsAtMs: Math.max(from, startsAtMs), endsAtMs };
+  yield* checkPolicy(policy);
+  const endedAtMs = budget?.policy.endsAtMs ?? Infinity;
+  const isOver = now >= endedAtMs && policy.startsAtMs >= endedAtMs;
+  const reservedFrom = yield* reservedSince(store);
+  const counts = isOver || isAhead(rest);
+  const countsFrom = isOver ? { countsFromMs: endedAtMs } : {};
+  const reservedMicros = counts
+    ? reservedFrom(countsFrom.countsFromMs)
+    : (rest.reservedMicros ?? 0);
+  const committedMicros = isOver ? 0 : (rest.committedMicros ?? 0);
   if (policy.capMicros < reservedMicros + committedMicros)
     return yield* failure("budget_exceeded", "cap");
+  const movedStart = budget !== undefined && policy.startsAtMs !== budget.policy.startsAtMs;
   const next: ComputeBudget = {
-    ...rest,
+    ...(counts ? { ...Struct.omit(rest, ["countsFromMs"]), ...countsFrom } : rest),
     // What linked machines had spent counts in its own period only.
-    ...(moved && !rollover && { moved }),
+    ...(moved && !isOver && { moved }),
     policy,
     reservedMicros,
     committedMicros,
     ...(monthlyFromMs !== undefined && { monthlyFromMs }),
     ...(providers && {
-      providers: providers.map((one) =>
-        rollover && one.monthlyFromMs === undefined ? { ...one, usedMicros: 0 } : one,
-      ),
+      providers: providers.map((one) => {
+        const follows = isOver && one.monthlyFromMs === undefined;
+        if (!follows && !isAhead(one))
+          // Another start with the same spending isn't another period.
+          return movedStart ? { countsFromMs: budget.policy.startsAtMs, ...one } : one;
+        const own = follows ? { countsFromMs: endedAtMs } : {};
+        const usedMicros = reservedFrom(own.countsFromMs, one.adapterId);
+        return { ...Struct.omit(one, ["countsFromMs"]), ...own, usedMicros };
+      }),
     }),
   };
   return next;
@@ -175,7 +191,7 @@ export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
-  waitsFor: ReturnType<typeof hub>["waitsFor"],
+  { waitsFor, borrowerOf }: Pick<ReturnType<typeof hub>, "waitsFor" | "borrowerOf">,
 ) {
   const { store, policy } = ports;
   const authenticate = (actor: ComputeActor) => administrator(ports, actor);
@@ -199,7 +215,7 @@ export function administration(
     yield* allowed;
     yield* asked;
     yield* allowed;
-    return yield* store.transaction(
+    const view = yield* store.transaction(
       Effect.gen(function* () {
         yield* reconcileHolds(store);
         const view = inventoryView(yield* observe(store));
@@ -212,6 +228,12 @@ export function administration(
         return { ...view, items };
       }),
     );
+    const items = yield* Effect.forEach(view.items, (item) =>
+      item.target.status === "deleted"
+        ? Effect.succeed(item)
+        : Effect.map(borrowerOf(item.target), (usedBy) => ({ ...item, ...(usedBy && { usedBy }) })),
+    );
+    return { ...view, items };
   }, publicResult);
 
   const inventory = (actor: ComputeActor) => look(authenticate(actor), askProviders);
@@ -321,7 +343,7 @@ export function administration(
           next.revision !== input.expectedRevision + 1
         )
           return yield* failure("request_conflict", "policy");
-        const budget = yield* withPolicy(row?.value, next, input.monthlyFromMs);
+        const budget = yield* withPolicy(store, row?.value, next, input.monthlyFromMs);
         yield* written(
           row
             ? yield* store.budget.replace(budget, row.version)
@@ -429,12 +451,17 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
-      if (!input.withoutSaving && (yield* waitsFor(target)) !== null)
+      const machine = input.withoutSaving ? null : yield* waitsFor(target);
+      if (machine !== null) {
+        const { name } = (yield* required(yield* store.targets.get(target.targetId), "provider"))
+          .value;
         return yield* new ComputeFailure({
           code: "approval_required",
           reason: "unsaved",
           unsaved: [],
+          linked: [{ machine, name }],
         });
+      }
       const unsaved = yield* unsavedWork(store, capture, target, clientRequestId, withoutSaving);
       if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });

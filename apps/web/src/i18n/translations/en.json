@@ -17546,6 +17546,22 @@
   "193ef0f7d070bed2": [["via"], " could not get a pairing code from ", ["target"]],
   "bd3cdefd7c725f7f": "Enter its address and a pairing code from it instead.",
   "0e731b3862330fb5": "Could not link the environment",
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. Linking again stops it, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. Linking again stops them, and what isn't saved yet is lost."
+        ]
+      }
+    ]
+  ],
   "97f7b4eb0cb13847": ["Linked ", ["source"], " and ", ["target"], " both ways"],
   "eb9b861bbe2728a8": ["Linked ", ["label"]],
   "f9d267be945341da": ["Could not link ", ["target"], " back to ", ["source"]],
@@ -17565,6 +17581,22 @@
     "? Agents here stop working there, and their session on ",
     ["label"],
     " ends too if it answers."
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. It stops, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. They stop, and what isn't saved yet is lost."
+        ]
+      }
+    ]
   ],
   "0c2beb684fd0c722": [["label"], " did not answer"],
   "17acf807aa38a29a": [
@@ -24958,6 +24990,11 @@
       }
     ]
   ],
+  "6adf51568f767e0a": [
+    "Only ",
+    ["machine"],
+    " can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide."
+  ],
   "53ed0f6261917a93": "Never reported",
   "bb1d195de06bdbc8": ["Reported ", ["age"], " ago"],
   "36b9ee9c264e76c4": ["Reserved by one thread until ", ["until"], ", up to ", ["price"]],
@@ -24992,6 +25029,7 @@
   "a58f34fd5523a6b8": "Back",
   "98c4241702fd8c7f": "For",
   "b02f9542743cf457": [["provider"], " on ", ["machine"]],
+  "3fe90907c73fcf26": [["provider"], " (removed)"],
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "What this thread may use",
   "1ccaa54d7ccba326": ["New sandboxes: ", ["products"]],
@@ -25195,6 +25233,7 @@
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
   "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "7991c8bd11d405b6": ["Used by ", ["machine"]],
   "e097e8fb5337e02d": [
     "No room for it. All sandboxes together may use ",
     ["limit"],
@@ -25248,13 +25287,16 @@
   "fa579b66cc044a65": ["They ended on ", ["day"], "."],
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
+  "91b896c30acb6b48": ["A provider on ", ["machine"], " isn’t running"],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
   "7c9f325323cb5878": ["Start it on ", ["machine"], "."],
   "bddb7f75d22eff64": [["provider"], " didn’t answer"],
+  "bc42e81a0a2431fb": ["A provider on ", ["machine"], " needs a setting"],
   "01ae4bc2f6ea0a9e": [["provider"], " needs a setting"],
   "58d3be25954cfaee": ["Run this on ", ["machine"], ":"],
   "1191fe775916375f": [["provider"], " doesn’t lend to ", ["machine"], " yet"],
   "021e9d848dd42574": ["Allow ", ["machine"], " there, in Settings → Compute."],
+  "1c2ba7605bde20c2": [["provider"], " lends nothing right now"],
   "0856f970c2ae4f87": "Couldn’t restore the files",
   "0d1d608237d15c25": "Couldn’t copy the project",
   "e000e7d0c7c1b778": ["Couldn’t copy ", ["branch"]],
@@ -25475,8 +25517,18 @@
   "1d943aa083cb9b14": "The provider is being emptied",
   "4f8dcb3b829c667c": [["provider"], " is being emptied"],
   "40850512b9d574cf": "It takes no new sandboxes.",
+  "7425f30a1ac0eafc": ["A provider on ", ["machine"], " is signed out"],
+  "c919c11e3c94ecb2": "Sign in to it there, in Settings → Compute.",
   "b2ad7ce8c6cf5aab": "Not stopped: some of the work in that sandbox couldn’t be saved.",
   "31510330c09c50fd": "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
+  "720abaa5b5bd4795": [
+    "Not stopped: ",
+    ["machine"],
+    " has work in this sandbox that isn’t saved, and only ",
+    ["machine"],
+    " can save it. Stopping without saving may lose it."
+  ],
+  "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
   "940d60ca8f6eb023": "everything it did there",
   "ab2a77238dcb6be9": ["everything since ", ["time"]],
   "65fc0d85916969fc": "Stop without saving",
@@ -25736,6 +25788,7 @@
   "d253b9898166cedc": "Change",
   "f7d14c96c5d91e13": "Save",
   "40e725e1215be625": ["until ", ["day"]],
+  "8ef3aa554a1e2330": "with everything",
   "b9c3a5637be6f951": "Remove…",
   "7a9fa34d83e55726": "Save",
   "9afcb96d75abe0b7": ["Update T3 Code on ", ["machine"], " to use sandboxes"],
@@ -25782,13 +25835,14 @@
   "dbc0086c962f29f7": "Not installed",
   "bcf5d2b8ea0f4f9f": "Needs one setting",
   "7c36d8e222819bc2": "Not allowed there yet",
+  "8e7d2778e922e4a0": "Not linked any more",
   "f8c04ba60d19c928": "Nothing changed: that machine hasn’t allowed this one yet. Allow it there in Settings → Compute, under Used by, then try again.",
   "fc0e6bf75fecc019": "Nothing changed: what was spent here doesn’t fit under that machine’s limit. Lower the limit here to what is spent, raise the limit there by the difference, then try again.",
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
   "c39cf12adbdb25a9": ["one still being made (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Stop these on the machine that made them first: ", ["sandboxes"]],
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " didn’t accept this key."],
   "67dcd19023516c74": [["provider"], " didn’t accept this sign-in."],
   "750a5e2194c6d8f4": [["provider"], " already uses this account."],

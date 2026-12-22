@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import { goesOn } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import { madeByThread, sameTarget } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
@@ -20,7 +21,7 @@ const reasonOf = (
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
   const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
-    expiresAtMs <= now &&
+    expiresAtMs - STOP_AHEAD_MS <= now &&
     (lastPingAtMs ?? 0) >= expiresAtMs - answersWithin
     ? { reason: "time", atMs: expiresAtMs }
     : { reason: "gone" };

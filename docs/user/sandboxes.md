@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Compute**, choose **Add provider**. Docker Sandboxes is free and needs no account. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread until it ends. Its whole time limit is set aside from your spending limit at the start. Once it has stopped, only the time it ran counts, and the rest is free again. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too. Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread until it ends. Its whole time limit is set aside from your spending limit at the start. Once it has stopped, only the time it ran counts, and the rest is free again. T3 Code stops it shortly before its time limit ends. If it still runs after that, the extra time counts too, until your spending limit is full. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too. Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
 The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 4 hours for one sandbox. Change them on the same page. Prices come from the provider.
 
@@ -42,19 +42,23 @@ A machine can use the providers of one it is [linked](./remote-access.md) to, so
 1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
 2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. Only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it before you finish adding: until then **Add** is refused and changes nothing.
 
-If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
+If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving, and their threads go on in a new sandbox from their last save. Linking the machine again ends the old link too: save first, and allow the new link under **Used by** afterwards. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
+
+An administrator of the other machine can stop any sandbox there, under **Machines**. Only the machine whose thread works in it can save that work, so if some isn't saved, T3 Code says whose it is and offers **Stop without saving**.
+
+Providers of a linked machine that you turned on in an earlier version follow the same rules now: the other machine has to allow them under **Used by**, and what they spend counts under its limit. Sandboxes that already run there go on.
 
 **From a limit on each machine to one limit.** What a machine spent under its own limit moves along and counts under the other's. To never allow more than you do now, go one machine at a time:
 
-1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
+1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. Providers you removed are listed too while what they spent still counts. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
 2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
 3. Then switch the next machine.
 
 ### Let work from a linked machine use sandboxes
 
-Threads that a linked machine starts here follow the same switch under **Used by**. Once an administrator allows the machine, those threads and their tasks can start in a sandbox as yours do, if the link gives them **Full access**. They use only this machine's own providers, count toward your spending limit, and don't share a sandbox with other threads. The switch gives them no access to a machine. A machine that isn't in the list yet appears there after one of its threads was refused.
+Threads that a linked machine starts here follow the same switch under **Used by**. Once an administrator allows the machine, those threads and their tasks can start in a sandbox as yours do, if the link gives them **Full access**. They use only this machine's own providers, count toward your spending limit, and don't share a sandbox with other threads. The switch gives them no access to a machine.
 
-When you turn the switch off or remove the link, no new sandbox starts, and the ones those threads have are saved and stopped as soon as nothing runs in them.
+When you turn the switch off or remove the link, no new sandbox starts, and the ones those threads have are saved and stopped as soon as nothing runs in them. Linking the machine again ends the old link too: threads from before then get no sandbox any more, new ones do once you allow the new link.
 
 ## Start new threads in a sandbox
 

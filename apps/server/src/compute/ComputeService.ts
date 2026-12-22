@@ -212,10 +212,7 @@ export class ComputeService extends Context.Service<
     readonly startPlace: (
       ownOnly?: boolean,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
-    /**
-     * Whether threads that came over a link may start in a sandbox. One that may not is shown to
-     * administrators, who can allow it.
-     */
+    /** Whether threads that came over a link may start in a sandbox. */
     readonly linkMayStart: (link: string) => Effect.Effect<boolean, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null

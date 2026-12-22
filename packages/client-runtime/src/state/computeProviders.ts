@@ -177,19 +177,40 @@ export const computeOwnLimits = ({ setup }: Pick<ComputeProviders, "setup">) => 
   return budget && (budget.policy.rates.length > 0 || budget.policy.capMicros > 0) ? budget : null;
 };
 
-/** The own providers whose spending can move to a linked machine: those that cost money. */
+/**
+ * What a linked machine can take over: the own providers that cost money, those of that machine
+ * that an earlier version linked one by one, and removed ones whose spending still counts here.
+ */
 export const computeReplaceable = (
-  { providers }: Pick<ComputeProviders, "providers">,
+  { providers, setup: page }: Pick<ComputeProviders, "providers" | "setup">,
   own: EnvironmentId,
-) =>
-  providers.filter(
-    ({ environmentId, enabled, setup }) =>
-      environmentId === own &&
-      setup !== undefined &&
-      setup.capMicros !== 0 &&
-      (enabled || setup.usedMicros > 0) &&
-      setup.sizes.some(({ hourlyMicros }) => hourlyMicros > 0),
-  );
+  machine: { readonly environmentId: EnvironmentId; readonly name: string },
+  resolve: M,
+): readonly { readonly adapterId: ComputeAdapterId; readonly title: string }[] => [
+  ...providers.flatMap((entry) => {
+    const { adapterId, environmentId, provider, enabled, setup } = entry;
+    const isOwn = environmentId === own;
+    if (!isOwn && (environmentId !== machine.environmentId || provider === COMPUTE_MACHINE))
+      return [];
+    if (setup === undefined || setup.capMicros === 0) return [];
+    if (
+      setup.usedMicros === 0 &&
+      !(enabled && setup.sizes.some(({ hourlyMicros }) => hourlyMicros > 0))
+    )
+      return [];
+    const title = computeProviderTitle(entry, resolve);
+    return [
+      {
+        adapterId,
+        title: isOwn ? title : resolve(msg`${{ provider: title }} on ${{ machine: machine.name }}`),
+      },
+    ];
+  }),
+  ...(page?.removed ?? []).map((one) => ({
+    adapterId: one.adapterId,
+    title: resolve(msg`${{ provider: computeProviderTitle(one, resolve) }} (removed)`),
+  })),
+];
 
 /** A linked machine as a provider. Its sizes, prices and limits are its own. */
 export const computeNewMachine = (
@@ -356,6 +377,8 @@ export function computeProviderTrouble(
       return resolve(msg("Needs one setting"));
     case "not_allowed":
       return resolve(msg("Not allowed there yet"));
+    case "not_linked":
+      return resolve(msg("Not linked any more"));
   }
 }
 
@@ -403,7 +426,7 @@ export function computeProviderFailureCopy(
           : `${name} (${machine})`,
       )
       .join(", ");
-    return resolve(msg`Stop these on the machine that made them first: ${{ sandboxes }}`);
+    return resolve(msg`Stop these first, here or on the machine that made them: ${{ sandboxes }}`);
   }
   if (provider === COMPUTE_MACHINE) {
     const text = lentFailureCopy(failure, resolve);

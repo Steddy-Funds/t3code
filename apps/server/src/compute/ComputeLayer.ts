@@ -20,6 +20,7 @@ import { MachineStatus } from "../resourceTelemetry/MachineStatus.ts";
 import type { ComputePeerPort } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import * as Controller from "./Controller.ts";
+import { failure } from "./Core.ts";
 import * as Drivers from "./Drivers.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";

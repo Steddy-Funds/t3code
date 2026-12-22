@@ -4729,7 +4729,7 @@ it.effect.each(["right", "link"] as const)(
 
 it.effect("leaves no sandbox running when a link's right is taken back during a start", () =>
   Effect.gen(function* () {
-    const { hub, ports, allow, link } = yield* cameOver();
+    const { hub, ports, allow } = yield* cameOver();
     yield* overTime(
       { ports, state: hub.state },
       Effect.fnUntraced(function* (service, pass) {

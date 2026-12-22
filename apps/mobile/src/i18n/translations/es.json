@@ -2850,6 +2850,7 @@
   "3a062e698b951ddc": "Proyecto no disponible",
   "7f82a2bdd249e4f9": "Usar valores predeterminados",
   "8a0d63098b57730b": "Espacio de trabajo predeterminado",
+  "5b132854834064d3": "Sandboxes",
   "87116d3aa4641da2": "Permisos predeterminados",
   "6e01051c277edcf0": "Streaming de respuestas",
   "080216bcb7953282": "Navegador de vista previa",
@@ -7674,6 +7675,10 @@
     ["disk"],
     " GB de disco"
   ],
+  "5be9979a169c490f": "Docker en los sandboxes",
+  "0a37868469e2e5e8": "Los sandboxes nuevos pueden ejecutar Docker y Docker Compose. Cada uno lo usan solo un hilo y sus subagentes.",
+  "74633a9dd0d1c31d": "Tamaño del sandbox",
+  "19af69955c333564": "Lo que recibe el nuevo sandbox de un hilo. Uno más grande consume más de los límites y puede costar más.",
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Listo",
   "a1bd9d4d442fff07": "Bloqueado",
@@ -15445,6 +15450,7 @@
     ["memory"],
     " GB para todos los sandboxes juntos."
   ],
+  "9d6dacfb99f14a80": "Es más grande de lo que permiten los límites o los proveedores. Elige un tamaño menor en los ajustes del proyecto o aumenta los límites.",
   "e49d5d5a797e3149": [
     ["used"],
     " de ",
@@ -15537,6 +15543,7 @@
   "2de369b3318ad385": ["¿Detener ", ["sandbox"], "?"],
   "ecbe1d22c00cc6cf": "No con varios repositorios",
   "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
+  "44e48f2bee56fafc": "El tamaño de sandbox de este proyecto no cabe",
   "facb8dffcc1c485d": "Movido a otro sandbox",
   "99b09728cd0f4bc6": "Sus archivos se trasladaron. Los comandos y terminales del anterior terminaron.",
   "fec2c48214bc50ec": "El hilo no se movió",
@@ -15660,6 +15667,7 @@
   "5b19c7fd4d763759": [["path"], " (puede contener credenciales)"],
   "7188d9b0cf44d096": [["path"], " (enlace fuera del proyecto)"],
   "2ae0552a98ff6f63": [["path"], " (repositorio Git)"],
+  "fb92f9a8a382751e": [["path"], " (pertenece a otro usuario del sandbox)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
   "8399de6a2107ddae": ["Sin guardar: ", ["files"]],
   "28f8d4235d16305e": "Un archivo grande se guarda también cuando cambia más adelante. Cualquier otro se guarda solo tal como está ahora.",

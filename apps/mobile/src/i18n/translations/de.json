@@ -2820,6 +2820,7 @@
   "3a062e698b951ddc": "Projekt nicht verfügbar",
   "7f82a2bdd249e4f9": "Standards verwenden",
   "8a0d63098b57730b": "Standard-Arbeitsbereich",
+  "5b132854834064d3": "Sandboxes",
   "87116d3aa4641da2": "Standardberechtigungen",
   "6e01051c277edcf0": "Antwort-Streaming",
   "080216bcb7953282": "Vorschau-Browser",
@@ -7685,6 +7686,10 @@
     ["disk"],
     " GB Speicherplatz"
   ],
+  "5be9979a169c490f": "Docker in Sandboxes",
+  "0a37868469e2e5e8": "Neue Sandboxes können Docker und Docker Compose ausführen. Jede wird nur von einem Thread und seinen Subagenten verwendet.",
+  "74633a9dd0d1c31d": "Sandbox-Größe",
+  "19af69955c333564": "Was die neue Sandbox eines Threads bekommt. Eine größere verbraucht mehr von den Limits und kann mehr kosten.",
   "0fe5d3853d3ecbba": "Wird vorbereitet",
   "595d9869a41b4e95": "Bereit",
   "a1bd9d4d442fff07": "Blockiert",
@@ -15489,6 +15494,7 @@
     ["memory"],
     " GB für alle Sandboxes zusammen."
   ],
+  "9d6dacfb99f14a80": "Sie ist größer, als die Limits oder die Anbieter zulassen. Wähle in den Projekteinstellungen eine kleinere Größe oder erhöhe die Limits.",
   "e49d5d5a797e3149": [
     ["used"],
     " von ",
@@ -15581,6 +15587,7 @@
   "2de369b3318ad385": [["sandbox"], " stoppen?"],
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
   "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
+  "44e48f2bee56fafc": "Die Sandbox-Größe dieses Projekts passt nicht",
   "facb8dffcc1c485d": "In eine andere Sandbox umgezogen",
   "99b09728cd0f4bc6": "Die Dateien sind mitgekommen. Befehle und Terminals in der alten Sandbox wurden beendet.",
   "fec2c48214bc50ec": "Der Thread ist nicht umgezogen",
@@ -15704,6 +15711,7 @@
   "5b19c7fd4d763759": [["path"], " (enthält eventuell Zugangsdaten)"],
   "7188d9b0cf44d096": [["path"], " (Link aus dem Projekt heraus)"],
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
+  "fb92f9a8a382751e": [["path"], " (gehört einem anderen Benutzer in der Sandbox)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",

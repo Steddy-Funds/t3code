@@ -197,11 +197,14 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("unavailable", "storage")),
       );
 
-  const projectSandbox = Effect.fn("ComputePolicy.projectSandbox")(function* (threadId: ThreadId) {
-    const projectId = (yield* threads.findThread(threadId))?.projectId ?? null;
-    const { settings } = resolveProjectSettings(yield* getSettings, projectId);
-    return { docker: settings.sandboxDocker, size: settings.sandboxSize };
-  }, Effect.mapError(() => failure("unavailable", "storage")));
+  const projectSandbox = Effect.fn("ComputePolicy.projectSandbox")(
+    function* (threadId: ThreadId) {
+      const projectId = (yield* threads.findThread(threadId))?.projectId ?? null;
+      const { settings } = resolveProjectSettings(yield* getSettings, projectId);
+      return { docker: settings.sandboxDocker, size: settings.sandboxSize };
+    },
+    Effect.mapError(() => failure("unavailable", "storage")),
+  );
 
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,

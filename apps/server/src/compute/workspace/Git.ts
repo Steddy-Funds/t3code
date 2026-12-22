@@ -43,7 +43,10 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs" | "onWarning">;
+type RunOptions = Pick<
+  GitOptions,
+  "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs" | "onWarning"
+>;
 
 export async function runTo(
   command: string,

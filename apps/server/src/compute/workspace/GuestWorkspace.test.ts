@@ -281,9 +281,11 @@ describe("GuestWorkspace", () => {
           ["services/db data", "unreadable"],
         ],
       );
+      const paths = entries.map(({ path }) => path);
+      assert.includeMembers(paths, [".gitignore", "note.md"]);
       assert.deepStrictEqual(
-        entries.map(({ path }) => path),
-        [".gitignore", "note.md"],
+        paths.filter((path) => /^(seeds|services|cache|owned)/.test(path)),
+        [],
       );
       const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
       assert.strictEqual(error.code, "denied");

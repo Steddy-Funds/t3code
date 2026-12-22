@@ -318,6 +318,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         const { hourlyMicros } = state;
         const created: ComputeSandboxTarget = {
           ...target(state.createdName, provider),
+          product: input.product,
           expiresAtMs: validUntilMs,
           ...(input.docker && { docker: input.docker }),
           ...(hourlyMicros !== null && {

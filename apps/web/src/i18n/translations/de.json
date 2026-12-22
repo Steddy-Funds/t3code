@@ -18072,6 +18072,8 @@
   "af52f21d4bb04853": "Auf „Zuletzt ausgewählt“ zurücksetzen",
   "2d16a9e7dc76fa4f": "Standard-Merge-Methode für Pull Requests",
   "6654edf7c3238f59": "Zuletzt ausgewählt",
+  "c90e3962b7d3c9f6": "Docker in Sandboxes auf Standard zurücksetzen",
+  "806cff6e9746ae8e": "Sandbox-Größe auf Standard zurücksetzen",
   "79f4de2e5f7f5a95": "Wie neue Worktrees in diesem Projekt Git-Submodule befüllen.",
   "f57d3bd76279358a": "Wie neue Worktrees Git-Submodule befüllen. Projekte und ihre t3.json können das überschreiben.",
   "cd0d6666e9f8a577": "Worktree-Submodule auf Standard zurücksetzen",
@@ -21399,6 +21401,8 @@
   "613eaeb9848690c9": "caffeinate ruhezustand verhindern wach bleiben energie laptop deckel inhibit",
   "97da9f198299a802": "ausgewogen leistung akku sparen erweitert git fetch anbieter zustand aktualisieren host energie überwachen inaktiv richtlinie",
   "2daed4667c7dad3b": "standard arbeitsbereich modus entwurf lokal worktree",
+  "7b5106f9fe82c7cd": "sandbox docker compose container datenbank pod",
+  "cc37be0ab0955158": "sandbox cpu arbeitsspeicher festplatte ressourcen größer",
   "bc2c491bd598d957": "Submodule",
   "8eebb69fcd317398": "git submodule init rekursiv oberste ebene keine worktree t3.json",
   "1e665270ce85b8a5": "Vom Remote starten",
@@ -25237,6 +25241,10 @@
     ["disk"],
     " GB Speicherplatz"
   ],
+  "5be9979a169c490f": "Docker in Sandboxes",
+  "0a37868469e2e5e8": "Neue Sandboxes können Docker und Docker Compose ausführen. Jede wird nur von einem Thread und seinen Subagenten verwendet.",
+  "74633a9dd0d1c31d": "Sandbox-Größe",
+  "19af69955c333564": "Was die neue Sandbox eines Threads bekommt. Eine größere verbraucht mehr von den Limits und kann mehr kosten.",
   "0fe5d3853d3ecbba": "Wird vorbereitet",
   "595d9869a41b4e95": "Bereit",
   "a1bd9d4d442fff07": "Blockiert",
@@ -25658,6 +25666,7 @@
     ["memory"],
     " GB für alle Sandboxes zusammen."
   ],
+  "9d6dacfb99f14a80": "Sie ist größer, als die Limits oder die Anbieter zulassen. Wähle in den Projekteinstellungen eine kleinere Größe oder erhöhe die Limits.",
   "e49d5d5a797e3149": [
     ["used"],
     " von ",
@@ -25904,6 +25913,7 @@
   "16d131ad0de999e7": "Sandbox stoppen",
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
   "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
+  "44e48f2bee56fafc": "Die Sandbox-Größe dieses Projekts passt nicht",
   "77a11d7649e0ac84": "Er nimmt keine neuen Sandboxes an, während du ihn leerst.",
   "ce2a43e717404483": "Er nimmt keine neuen Sandboxes oder Threads an. Ruhige Sandboxes werden gespeichert und gestoppt, sobald ihre Threads bei einem anderen Anbieter weiterlaufen können.",
   "971bd450daa3c22e": [
@@ -26032,6 +26042,7 @@
   "5b19c7fd4d763759": [["path"], " (enthält eventuell Zugangsdaten)"],
   "7188d9b0cf44d096": [["path"], " (Link aus dem Projekt heraus)"],
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
+  "fb92f9a8a382751e": [["path"], " (gehört einem anderen Benutzer in der Sandbox)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",

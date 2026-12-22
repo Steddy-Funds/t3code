@@ -251,7 +251,9 @@ export function sandboxStartCopy(
       return copy(resolve(msg("This project’s sandbox size doesn’t fit")), {
         fix: "limits",
         line: resolve(
-          msg("It is larger than the limits or any provider allow. Choose a smaller size in the project’s settings, or raise the limits."),
+          msg(
+            "It is larger than the limits or any provider allow. Choose a smaller size in the project’s settings, or raise the limits.",
+          ),
         ),
       });
     case "spending_cap": {

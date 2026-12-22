@@ -30,13 +30,14 @@ const makeIdle = Effect.fn("ComputeLayer.makeIdle")(function* (own: EnvironmentI
     timeToLive: "30 seconds",
     lookup: (environmentId: EnvironmentId) =>
       (environmentId === own
-        ? machine.status
-        : linked
-            .subscribe({ environmentId })
-            .pipe(Stream.map((frame) => (frame.type === "status" ? frame.status : null)))
+        ? Stream.map(machine.status, isIdle)
+        : Stream.map(
+            linked.subscribe({ environmentId }),
+            (frame) => frame.type === "status" && isIdle(frame.status),
+          )
       ).pipe(
         Stream.runHead,
-        Effect.map(Option.exists((status) => status !== null && isIdle(status))),
+        Effect.map(Option.getOrElse(() => false)),
         Effect.timeout("5 seconds"),
         Effect.orElseSucceed(() => false),
       ),

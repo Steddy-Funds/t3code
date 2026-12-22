@@ -356,14 +356,17 @@ export const computeUncommittedDetail = (
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
 export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
-type SandboxStatus = Pick<ComputeBindingStatus, "connection" | "continues" | "stoppedByT3">;
+type SandboxStatus = Pick<
+  ComputeBindingStatus,
+  "connection" | "continues" | "cannotContinue" | "savedAtMs" | "changedSinceSave"
+>;
 
 /** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
 export function computeNeedsAttention(
   { state, failure }: Pick<ComputeBinding, "state" | "failure">,
-  { connection, stoppedByT3 }: SandboxStatus,
+  { connection, changedSinceSave }: SandboxStatus,
 ): boolean {
-  if (connection === "stopped") return stoppedByT3 === undefined;
+  if (connection === "stopped") return changedSinceSave === true;
   return state !== "bound" || failure !== undefined || connection === "unreachable";
 }
 
@@ -398,75 +401,126 @@ export function computeStateLabel(
 }
 
 /**
- * What happened to a sandbox that is not ready, and up to when its files are saved. `savedAt` is
- * the last snapshot's time in the reader's format, or null while it is unknown.
+ * What happened to a sandbox that is not ready, and up to when its files are saved. `formatTime`
+ * writes a time in the reader's format.
  */
 export function computeConnectionNote(
-  { state, snapshotDigest }: Pick<ComputeBinding, "state" | "snapshotDigest">,
-  { connection, continues = false, stoppedByT3 }: SandboxStatus,
-  savedAt: string | null,
+  { state }: Pick<ComputeBinding, "state">,
+  status: SandboxStatus,
+  formatTime: (atMs: number) => string,
   resolve: M,
 ): { readonly title: string; readonly detail: string } | null {
+  const { connection, savedAtMs } = status;
   if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
+  const time = savedAtMs === undefined ? null : formatTime(savedAtMs);
   switch (connection) {
     case "connecting":
       return {
         title: resolve(msg("Reconnecting to the sandbox")),
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
-    case "stopped": {
-      const title = resolve(msg("Sandbox ended"));
-      if (continues) {
-        const detail =
-          snapshotDigest === null
-            ? resolve(msg("Your next message starts a new one. None of its files were saved."))
-            : stoppedByT3 !== undefined
-              ? resolve(msg("Your next message starts a new one."))
-              : savedAt === null
-                ? resolve(msg("Your next message starts a new one with its last saved files."))
-                : resolve(
-                    msg`Your next message starts a new one with the files of ${{ time: savedAt }}.`,
-                  );
-        return { title, detail };
-      }
-      const detail =
-        snapshotDigest === null
-          ? resolve(msg("It has no snapshot, so the changes made there are lost."))
-          : stoppedByT3 !== undefined
-            ? resolve(msg("Its files are saved."))
-            : savedAt === null
-              ? resolve(msg("Its last snapshot has its files. Later changes are lost."))
-              : resolve(
-                  msg`Its files are saved up to ${{ time: savedAt }}. Later changes are lost.`,
-                );
-      return { title, detail };
-    }
+    case "stopped":
+      return { title: resolve(msg("Sandbox ended")), detail: endedDetail(status, time, resolve) };
     case "unreachable":
       return {
         title: resolve(msg("This sandbox doesn’t answer")),
         detail:
-          snapshotDigest === null
+          time === null
             ? resolve(msg("It may still be running. It has no snapshot of its files."))
-            : savedAt === null
-              ? resolve(msg("It may still be running. Its last snapshot has its files."))
-              : resolve(
-                  msg`It may still be running. Its files are saved up to ${{ time: savedAt }}.`,
-                ),
+            : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
       };
     default:
       return null;
   }
 }
 
-/** Why T3 Code ended a sandbox itself. */
-export function computeStopReason(
-  stopped: NonNullable<ComputeBindingStatus["stoppedByT3"]>,
-  time: string,
+function endedDetail(
+  { continues, cannotContinue, changedSinceSave }: SandboxStatus,
+  time: string | null,
   resolve: M,
 ): string {
-  return stopped.reason === "idle"
-    ? resolve(msg`Stopped ${{ time }} because nobody used it.`)
-    : resolve(msg`Stopped ${{ time }} when its threads were settled.`);
+  switch (cannotContinue?.reason) {
+    case undefined:
+      break;
+    case "limits_ended":
+      return resolve(msg("Spending limits ended"));
+    case "no_room":
+      return resolve(msg("No room for another sandbox"));
+    case "spending_cap":
+      return resolve(msg("Spending limit reached"));
+    default:
+      return resolve(msg("Not available for this thread"));
+  }
+  if (!changedSinceSave)
+    return continues
+      ? resolve(msg("Your next message starts a new one."))
+      : resolve(msg("Its files are saved."));
+  if (time === null)
+    return continues
+      ? resolve(msg("Your next message starts a new one. None of its files were saved."))
+      : resolve(msg("It has no snapshot, so the changes made there are lost."));
+  return continues
+    ? resolve(msg`Your next message starts a new one with the files of ${{ time }}.`)
+    : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
+}
+
+/** Why the sandbox ended, or null when that isn't known. */
+export function computeEndReason(
+  { reason, atMs }: NonNullable<ComputeBindingStatus["ended"]>,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  if (reason === "gone") return resolve(msg("T3 Code didn’t stop it."));
+  if (atMs === undefined) return null;
+  const time = formatTime(atMs);
+  switch (reason) {
+    case "time":
+      return resolve(msg`Stopped ${{ time }} at its time limit.`);
+    case "idle":
+      return resolve(msg`Stopped ${{ time }} because nobody used it.`);
+    case "stopped":
+      return resolve(msg`Stopped ${{ time }}.`);
+    case "settled":
+      return resolve(msg`Stopped ${{ time }} when its threads were settled.`);
+  }
+}
+
+const SOON_MS = 15 * 60_000;
+
+/** How long a running sandbox still has, and whether that is short. Null for one without an end. */
+export function computeTimeLeft(
+  { connection, expiresAtMs }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs">,
+  nowMs: number,
+  resolve: M,
+): { readonly label: string; readonly soon: boolean } | null {
+  if (connection !== "ready" || expiresAtMs === undefined) return null;
+  const left = expiresAtMs - nowMs;
+  const minutes = Math.max(1, Math.floor(left / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return {
+    label:
+      hours === 0
+        ? resolve(msg`${{ minutes }} min left`)
+        : resolve(msg`${{ hours }} h ${{ minutes: minutes % 60 }} min left`),
+    soon: left < SOON_MS,
+  };
+}
+
+/** Who else works in the sandbox. `title` names the first of them, where the client knows it. */
+export function computeSharedLabel(others: number, title: string | undefined, resolve: M): string {
+  if (title === undefined)
+    return resolve(
+      msg`${plural(
+        { others },
+        {
+          one: part`Shared with ${{ others }} other thread`,
+          other: part`Shared with ${{ others }} other threads`,
+        },
+      )}`,
+    );
+  return others === 1
+    ? resolve(msg`Shared with ${{ title }}`)
+    : resolve(msg`Shared with ${{ title }} and ${{ more: others - 1 }} more`);
 }
 
 /** For a thread whose sandbox got none of the machine's skills. */

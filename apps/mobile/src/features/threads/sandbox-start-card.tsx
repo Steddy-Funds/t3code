@@ -71,7 +71,7 @@ export function SandboxStartCard({
     },
     m,
   );
-  const { problem, restoredAtMs } = sandbox;
+  const { problem, continues = false } = sandbox;
   const noRoom = problem?.reason === "no_room";
   const failed = snapshot.phase === "failed";
   const startAgain = (place?: ComputeStartPlace) => {
@@ -82,11 +82,7 @@ export function SandboxStartCard({
     <View accessibilityLabel={gt`Sandbox setup`} className="py-1">
       <View className="min-h-11 flex-row items-center gap-2 border-b border-border px-1">
         <SetupHeaderLabel
-          label={
-            snapshot.phase === "done"
-              ? sandboxReadyLabel(restoredAtMs === undefined ? null : savedAtLabel(restoredAtMs), m)
-              : title
-          }
+          label={snapshot.phase === "done" ? sandboxReadyLabel(sandbox, savedAtLabel, m) : title}
           active={running}
           failed={failed}
         />
@@ -111,7 +107,7 @@ export function SandboxStartCard({
           ))}
           <View className="flex-row items-center justify-end gap-2 pt-1 pb-2">
             <Button label={gt`Cancel`} tone="text" size="compact" onPress={onCancel} />
-            {onStartAgain && restoredAtMs === undefined ? (
+            {onStartAgain && !continues ? (
               <Button
                 label={gt`Run on ${{ machine }}`}
                 size="compact"
@@ -160,7 +156,7 @@ export function SandboxStartCard({
               onPress={() => startAgain()}
             />
           ) : null}
-          {restoredAtMs !== undefined ? (
+          {continues ? (
             <Text className="text-xs text-foreground-secondary">
               {gt`Return to ${{ machine }} on the web or desktop.`}
             </Text>

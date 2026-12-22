@@ -1966,7 +1966,13 @@ function ThreadDetailBody(
                       maxHeight={pendingUserInputMaxHeight}
                     />
                     {props.draftMode || props.selectedThreadDetailRef === null ? null : (
-                      <ThreadSandboxBar threadRef={props.selectedThreadDetailRef} />
+                      <ThreadSandboxBar
+                        threadRef={props.selectedThreadDetailRef}
+                        startShown={
+                          props.worktreeSetup?.snapshot.sandbox !== undefined &&
+                          props.worktreeSetup.snapshot.phase !== "done"
+                        }
+                      />
                     )}
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}

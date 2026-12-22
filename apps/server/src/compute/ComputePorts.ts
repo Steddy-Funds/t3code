@@ -7,10 +7,13 @@ import type {
   ComputeBinding,
   ComputeBringCommitsInput,
   ComputeCaptureExceptions,
+  ComputeChanges,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -234,6 +237,18 @@ export interface ComputeWorkspacePort {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
   ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
+  /** A folder of the thread's, a file or all changes, from its sandbox or from what that had saved. */
+  readonly files: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    path: string,
+  ) => Result<ComputeFiles>;
+  readonly file: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    path: string,
+  ) => Result<ComputeFile>;
+  readonly changes: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+  ) => Result<ComputeChanges>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */

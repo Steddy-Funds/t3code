@@ -66,6 +66,7 @@ import {
 import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
+import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
@@ -276,6 +277,61 @@ const make = Effect.gen(function* () {
       ),
     );
     return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
+  });
+
+  const opened = Effect.fnUntraced(function* (snapshot: ComputeSnapshotManifest) {
+    const scratch = yield* storage(
+      fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }),
+    );
+    return yield* attempt(() => openSave(scratch, snapshot, blobs));
+  });
+  const fromSave = Effect.fn("ComputeWorkspaces.fromSave")(function* <A>(
+    snapshot: ComputeSnapshotManifest,
+    read: (save: Effect.Success<ReturnType<typeof opened>>) => Promise<A>,
+  ) {
+    return yield* Effect.scoped(
+      Effect.flatMap(opened(snapshot), (save) => attempt(() => read(save))),
+    );
+  });
+
+  const root = ({ roots: [root, ...others] }: ComputeWorkspaceAccess) =>
+    root && !others.length ? Effect.succeed(root) : failure("unsupported_surface", "roots");
+
+  const files = Effect.fn("ComputeWorkspaces.files")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    folder: string,
+  ) {
+    if (!("request" in from)) return yield* fromSave(from, (save) => savedFiles(save, folder));
+    const operation = { kind: "list", path: path.join(yield* root(from), folder) } as const;
+    const result = yield* from.request({ kind: "dispatch", operation });
+    if (result.kind !== "entries") return yield* failure("unavailable", "protocol");
+    const { entries, truncated } = result;
+    return {
+      entries: entries.map((entry) => ({ name: path.basename(entry.path), kind: entry.type })),
+      truncated,
+    };
+  });
+
+  const file = Effect.fn("ComputeWorkspaces.file")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    name: string,
+  ) {
+    if (!("request" in from)) return yield* fromSave(from, (save) => savedFile(save, name));
+    const operation = { kind: "read", path: path.join(yield* root(from), name) } as const;
+    const result = yield* from.request({ kind: "dispatch", operation });
+    if (result.kind !== "content") return yield* failure("unavailable", "protocol");
+    const { content, digest, truncated } = result;
+    return { content, digest, truncated };
+  });
+
+  const changes = Effect.fn("ComputeWorkspaces.changes")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+  ) {
+    const start = (yield* storage(store.workspaces.get(from.workspaceId)))?.value.startCommit;
+    if (!("request" in from)) return yield* fromSave(from, (save) => savedChanges(save, start));
+    const result = yield* from.request({ kind: "changes", ...(start && { start }) });
+    if (result.kind !== "changes") return yield* failure("unavailable", "protocol");
+    return result.changes;
   });
 
   const commits = Effect.fn("ComputeWorkspaces.commits")(function* (
@@ -586,6 +642,9 @@ const make = Effect.gen(function* () {
     prepare,
     capture,
     commits,
+    files,
+    file,
+    changes,
     projectFolder,
     receive,
     branchName,

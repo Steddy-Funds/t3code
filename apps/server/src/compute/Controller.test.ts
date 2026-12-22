@@ -480,6 +480,14 @@ const fixture = Effect.fn("compute.fixture")(function* (
             verifiedAtMs: now,
           },
         ),
+      files: () => Effect.succeed({ entries: [], truncated: false }),
+      file: (from, path) =>
+        Effect.as("request" in from ? from.request(readFile) : Effect.void, {
+          content: path,
+          digest: "a".repeat(64),
+          truncated: false,
+        }),
+      changes: () => Effect.succeed({ files: [], patch: "", truncated: false, withheld: 0 }),
       projectFolder: () => Effect.succeed("/src"),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
@@ -2370,7 +2378,11 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     const main = { ...work, branch: "main" };
     assert.equal((yield* service.bringCommits(owner, main).pipe(Effect.flip)).code, "denied");
     assert.notProperty(yield* service.bringCommits(admin, main), "savedAtMs");
+    const shown = service.file(admin, { threadId, bindingRevision, path: "/src/a/b.ts" });
+    assert.deepInclude(yield* shown, { content: "a/b.ts" });
+    assert.notProperty(yield* shown, "savedAtMs");
     state.unknown = true;
+    assert.deepInclude(yield* shown, { content: "a/b.ts", savedAtMs: now });
     assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     // Whoever reads an ended child's work is content with what was saved.
@@ -2385,6 +2397,7 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
       if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
         yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
+    assert.equal((yield* shown).savedAtMs, now);
     state.fail = true;
     assert.equal((yield* go("lost").pipe(Effect.flip)).code, "unavailable");
     const kept = yield* service.binding(owner, { threadId });

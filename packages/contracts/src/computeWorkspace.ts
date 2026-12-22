@@ -194,6 +194,54 @@ export const ComputeCommits = Schema.Struct({
 });
 export type ComputeCommits = typeof ComputeCommits.Type;
 
+/** A listing or a file of a sandbox. */
+const Seen = {
+  /** Only when it comes from the last save, because the sandbox ended or does not answer. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+};
+
+/** One folder. Names that can hold credentials are never in it. */
+export const ComputeFiles = Schema.Struct({
+  entries: Schema.Array(
+    Schema.Struct({ name: Schema.String, kind: Schema.Literals(["file", "directory", "symlink"]) }),
+  ),
+  truncated: Schema.Boolean,
+  ...Seen,
+});
+export type ComputeFiles = typeof ComputeFiles.Type;
+
+export const ComputeFile = Schema.Struct({
+  /** Text, up to its first megabyte. */
+  content: Schema.String,
+  digest: ComputeDigest,
+  truncated: Schema.Boolean,
+  ...Seen,
+});
+export type ComputeFile = typeof ComputeFile.Type;
+
+export const ComputeChangedFile = Schema.Struct({
+  path: Schema.String,
+  previousPath: Schema.optionalKey(Schema.String),
+  change: Schema.Literals(["added", "modified", "deleted", "renamed"]),
+  /** Null for a binary file. */
+  additions: Schema.NullOr(NonNegativeInt),
+  deletions: Schema.NullOr(NonNegativeInt),
+});
+export type ComputeChangedFile = typeof ComputeChangedFile.Type;
+
+/** All that differs from the commit a sandbox started from, committed or not. */
+export const ComputeChanges = Schema.Struct({
+  files: Schema.Array(ComputeChangedFile),
+  /** Lacks files whose part is too large, and ends early when all of them are. */
+  patch: Schema.String,
+  /** `files` or `patch` is not all. */
+  truncated: Schema.Boolean,
+  /** Changed files whose names can hold credentials. They stay in the sandbox. */
+  withheld: NonNegativeInt,
+  ...Seen,
+});
+export type ComputeChanges = typeof ComputeChanges.Type;
+
 export const ComputeSkillBundle = Schema.Struct({
   ...ComputeSkillSource.fields,
   digest: ComputeDigest,

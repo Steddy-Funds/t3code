@@ -21,6 +21,7 @@ import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
+import { workspaceChanges } from "./Changes.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { indexOf, type JobUser } from "./Git.ts";
@@ -344,6 +345,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
+      case "changes": {
+        const [root, ...others] = context.roots;
+        if (!root || others.length) throw failure("unsupported_surface", "roots");
+        await rootDirectory([root], root);
+        await loadState(context);
+        // Not exclusive: a save can take minutes, and this only reads.
+        const changes = await workspaceChanges({ cwd: root, user }, command.start);
+        return { kind: "changes", changes };
+      }
       case "restore":
         return exclusive(() => restore(context, command));
       case "installSkills":

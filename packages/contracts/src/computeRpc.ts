@@ -51,7 +51,10 @@ import {
 import {
   ComputeCaptureExceptions,
   ComputeCaptureResult,
+  ComputeChanges,
   ComputeCommits,
+  ComputeFile,
+  ComputeFiles,
   ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
@@ -261,6 +264,19 @@ export const ComputeCommitsInput = Schema.Struct({
 });
 export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
 
+/** The thread's own files: from its sandbox, or from the last save when that can't be asked. */
+export const ComputeChangesInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+});
+export type ComputeChangesInput = typeof ComputeChangesInput.Type;
+export const ComputeFilesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** In the thread's folder. Empty for that folder. */
+  path: Schema.String.check(Schema.isMaxLength(4096)),
+});
+export type ComputeFilesInput = typeof ComputeFilesInput.Type;
+
 /** A repeated call only pushes: commits that already came out stay as they are. */
 export const ComputeBringCommitsInput = Schema.Struct({
   ...BoundRequest,
@@ -303,6 +319,9 @@ export const COMPUTE_WS_METHODS = {
   computeCommits: "compute.commits",
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
+  computeFiles: "compute.files",
+  computeFile: "compute.file",
+  computeChanges: "compute.changes",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
@@ -380,6 +399,9 @@ export const WsComputeRpcs = [
     success: ComputeSnapshotPage,
     error,
   }),
+  Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
+  Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
+  Rpc.make(M.computeChanges, { payload: ComputeChangesInput, success: ComputeChanges, error }),
   Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),
   Rpc.make(M.computeReplace, {
     payload: ComputeReplaceInput,

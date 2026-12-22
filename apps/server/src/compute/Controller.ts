@@ -20,6 +20,7 @@ import { refresh, type ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { threadFiles } from "./ThreadFiles.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
@@ -57,6 +58,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     settled,
     turnStopped,
     ...saved,
+    ...threadFiles(ports),
     ...runs(ports),
     job,
     cancel,

@@ -122,8 +122,8 @@ export function workspaceAccess(
     const scope = sandboxScope(live, target, permission);
     if (!scope || !roots.every((root) => scope.roots.includes(root)))
       return yield* failure("denied", "grant");
-    // Settling a thread ends its work, not the saving of it.
-    if (permission !== "capture") yield* openThread(ports.store, threadId);
+    // Settling a thread ends its work, not the saving of it or a look at it.
+    if (permission !== "capture" && permission !== "read") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
     if (!status.binding) return yield* failure("stale_binding", "workspace");
     if (

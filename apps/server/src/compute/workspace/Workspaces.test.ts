@@ -634,6 +634,70 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
   }).pipe(Effect.scoped),
 );
 
+it.effect("shows the files and changes of a sandbox, and the same from its last save", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, root } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      write(root, "same.txt", "changed\r\n");
+      git(root, "mv", "both.txt", "renamed.txt");
+      commitAll(root, "the agent's own commit");
+      NodeFS.rmSync(NodePath.join(root, "folder/only.md"));
+      write(root, "new/änderung.md", "one\ntwo\n");
+      write(root, "new/.env.local", "TOKEN=stays\n");
+      write(root, "new/keys/id_rsa", "stays\n");
+      write(root, "generated.txt", "a line of a generated file\n".repeat(20_000));
+      write(root, "ignored/cache", "not listed as a change\n");
+      NodeFS.symlinkSync("new/änderung.md", NodePath.join(root, "link.md"));
+      NodeFS.symlinkSync("new/.env.local", NodePath.join(root, "trick.md"));
+      const before = status(root);
+      const saved = snapshotOf(yield* workspaces.capture(access, {}));
+
+      for (const from of [access, saved]) {
+        const { files, patch, truncated } = yield* workspaces.changes(from);
+        assert.sameDeepMembers(files, [
+          { path: "folder/only.md", change: "deleted", additions: 0, deletions: 1 },
+          { path: "generated.txt", change: "added", additions: 20_000, deletions: 0 },
+          { path: "link.md", change: "added", additions: 1, deletions: 0 },
+          { path: "new/änderung.md", change: "added", additions: 2, deletions: 0 },
+          {
+            path: "renamed.txt",
+            previousPath: "both.txt",
+            change: "renamed",
+            additions: 0,
+            deletions: 0,
+          },
+          { path: "same.txt", change: "modified", additions: 1, deletions: 1 },
+          { path: "trick.md", change: "added", additions: 1, deletions: 0 },
+        ]);
+        assert.include(patch, "+++ b/new/änderung.md\n@@ -0,0 +1,2 @@\n+one\n+two\n");
+        assert.notInclude(patch, "stays");
+        assert.notInclude(patch, "generated file");
+        assert.isTrue(truncated);
+
+        const names = (folder: string) =>
+          Effect.map(workspaces.files(from, folder), ({ entries }) =>
+            entries.map(({ name, kind }) => `${kind} ${name}`),
+          );
+        const top = yield* names("");
+        assert.includeMembers(top, ["directory new", "file same.txt", "symlink link.md"]);
+        assert.notIncludeMembers(top, ["directory folder", "file both.txt", "file .env"]);
+        assert.deepStrictEqual(yield* names("new"), ["file änderung.md"]);
+
+        const read = (path: string) => workspaces.file(from, path);
+        for (const path of ["new/änderung.md", "link.md"])
+          assert.deepInclude(yield* read(path), { content: "one\ntwo\n", truncated: false });
+        for (const path of ["new/.env.local", "trick.md", ".env", "../outside"])
+          assert.strictEqual((yield* read(path).pipe(Effect.flip)).code, "denied");
+        assert.strictEqual((yield* read("both.txt").pipe(Effect.flip)).code, "not_found");
+      }
+      assert.strictEqual((yield* workspaces.changes(access)).withheld, 2);
+      assert.strictEqual(status(root), before);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("takes other branches and stashes along to a new sandbox, but not to the project", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

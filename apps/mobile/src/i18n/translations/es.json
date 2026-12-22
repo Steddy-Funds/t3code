@@ -15549,5 +15549,10 @@
   "2dd31b0924611fc5": "Sus otras ramas y stashes no caben todos en una instantánea.",
   "d94913d1e4836ce3": "No se pudieron copiar sus archivos.",
   "5786ad7efb5cfbb9": "Un sandbox no respondió.",
-  "36431974d70e16ab": "Sigue en este sandbox."
+  "36431974d70e16ab": "Sigue en este sandbox.",
+  "09f8b9ac3c89668c": "El proveedor se está vaciando y no acepta sandboxes nuevos.",
+  "41b8518bb202867b": "Vaciando",
+  "1d943aa083cb9b14": "El proveedor se está vaciando",
+  "4f8dcb3b829c667c": [["provider"], " se está vaciando"],
+  "40850512b9d574cf": "No acepta sandboxes nuevos."
 }

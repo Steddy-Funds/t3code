@@ -458,14 +458,14 @@ function CreateWithoutAsking({
   if (creating.length === 0) return null;
   const allowed = policy?.createWithoutAsking ?? [];
   const ended = policy !== null && policy.endsAtMs <= now;
-  const covered =
-    !ended &&
-    creating.some(
-      (adapter) =>
-        takesNew(adapter) &&
-        allowed.includes(adapter.adapterId) &&
-        policy?.rates.some((rate) => rate.adapterId === adapter.adapterId),
-    );
+  const usable = ended
+    ? []
+    : creating.filter(
+        ({ adapterId }) =>
+          allowed.includes(adapterId) && policy?.rates.some((rate) => rate.adapterId === adapterId),
+      );
+  const covered = usable.length > 0;
+  const starts = covered && policy?.startInSandbox !== false;
   const change = (next: Pick<ComputeBudgetPolicy, "createWithoutAsking" | "startInSandbox">) => {
     if (policy === null) return;
     void send(
@@ -529,14 +529,16 @@ function CreateWithoutAsking({
             <T>Start new threads in a sandbox</T>
           </span>
           <span className="text-muted-foreground text-xs">
-            {covered
-              ? gt`Each thread you start gets its own, and you can pick another workspace for it.`
-              : gt`Turn on a provider above first.`}
+            {!covered
+              ? gt`Turn on a provider above first.`
+              : starts && !usable.some(takesNew)
+                ? gt`New threads start on the machine while you empty the provider above.`
+                : gt`Each thread you start gets its own, and you can pick another workspace for it.`}
           </span>
         </span>
         <Switch
           size="sm"
-          checked={covered && policy?.startInSandbox !== false}
+          checked={starts}
           disabled={!covered || pending}
           onCheckedChange={(startInSandbox) => change({ startInSandbox })}
         />

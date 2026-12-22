@@ -27586,7 +27586,6 @@
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
   "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
   "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
-  "a96f70d6f48b4cd3": "Opróżnianie",
   "77a11d7649e0ac84": "Nie przyjmuje nowych piaskownic, gdy go opróżniasz.",
   "ce2a43e717404483": "Nie przyjmuje nowych piaskownic ani wątków. Nieużywane piaskownice są zapisywane i zatrzymywane, gdy ich wątki mogą działać dalej u innego dostawcy.",
   "971bd450daa3c22e": [
@@ -27613,5 +27612,11 @@
   "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
   "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
-  "af52d5611c054c96": "Utwórz migawkę…"
+  "af52d5611c054c96": "Utwórz migawkę…",
+  "09f8b9ac3c89668c": "Dostawca jest opróżniany i nie przyjmuje nowych piaskownic.",
+  "41b8518bb202867b": "Opróżnianie",
+  "1d943aa083cb9b14": "Dostawca jest opróżniany",
+  "4f8dcb3b829c667c": [["provider"], ": trwa opróżnianie"],
+  "40850512b9d574cf": "Nie przyjmuje nowych piaskownic.",
+  "bb4d0c3327ec1af6": "Nowe wątki uruchamiają się na komputerze, gdy opróżniasz dostawcę powyżej."
 }

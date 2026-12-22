@@ -15532,5 +15532,10 @@
   "2dd31b0924611fc5": "As outras branches e stashes não cabem todas em um snapshot.",
   "d94913d1e4836ce3": "Não foi possível copiar os arquivos.",
   "5786ad7efb5cfbb9": "Um sandbox não respondeu.",
-  "36431974d70e16ab": "Ele continua neste sandbox."
+  "36431974d70e16ab": "Ele continua neste sandbox.",
+  "09f8b9ac3c89668c": "O provedor está sendo esvaziado e não aceita novos sandboxes.",
+  "41b8518bb202867b": "Esvaziando",
+  "1d943aa083cb9b14": "O provedor está sendo esvaziado",
+  "4f8dcb3b829c667c": [["provider"], ": esvaziamento em andamento"],
+  "40850512b9d574cf": "Ele não aceita novos sandboxes."
 }

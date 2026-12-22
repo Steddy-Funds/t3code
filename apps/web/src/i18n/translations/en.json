@@ -25491,7 +25491,6 @@
   "16d131ad0de999e7": "Stop sandbox",
   "ecbe1d22c00cc6cf": "Not with several repositories",
   "655716f840c37b98": "There is no room right now. T3 Code tries to make some when you send a message.",
-  "a96f70d6f48b4cd3": "Emptying",
   "77a11d7649e0ac84": "It takes no new sandboxes while you empty it.",
   "ce2a43e717404483": "It takes no new sandboxes or threads. Quiet sandboxes are saved and stopped once their threads can go on at another provider.",
   "971bd450daa3c22e": [
@@ -25518,5 +25517,11 @@
   "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "af52d5611c054c96": "Take snapshot…"
+  "af52d5611c054c96": "Take snapshot…",
+  "09f8b9ac3c89668c": "The provider is being emptied and takes no new sandboxes.",
+  "41b8518bb202867b": "Emptying",
+  "1d943aa083cb9b14": "The provider is being emptied",
+  "4f8dcb3b829c667c": [["provider"], " is being emptied"],
+  "40850512b9d574cf": "It takes no new sandboxes.",
+  "bb4d0c3327ec1af6": "New threads start on the machine while you empty the provider above."
 }

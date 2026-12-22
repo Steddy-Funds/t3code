@@ -465,6 +465,8 @@ function endedDetail(
       );
     case "spending_cap":
       return resolve(msg("Spending limit reached"));
+    case "emptying":
+      return resolve(msg("The provider is being emptied and takes no new sandboxes."));
     default:
       return resolve(msg("Not available for this thread"));
   }
@@ -732,15 +734,18 @@ export const RETURN_FROM_SANDBOX_FIRST = msg(
   "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
 );
 
+/** The providers that take nothing new because an administrator is emptying them. */
+export const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
+  new Set(adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])));
+
 /** Sandboxes an administrator could still approve: running and reporting. */
 export function grantableTargets(
   inventory: ComputeInventory | null,
   granted: readonly ComputeTargetRef[],
 ) {
-  const emptied = new Set(
-    inventory?.adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])),
-  );
-  return (inventory?.items ?? []).filter(
+  if (inventory === null) return [];
+  const emptied = emptiedAdapters(inventory);
+  return inventory.items.filter(
     ({ target, stale }) =>
       !stale &&
       target.status === "running" &&

@@ -25961,7 +25961,6 @@
   "16d131ad0de999e7": "Arrêter le bac à sable",
   "ecbe1d22c00cc6cf": "Pas avec plusieurs dépôts",
   "655716f840c37b98": "Il n’y a pas de place pour l’instant. T3 Code essaie d’en libérer quand vous envoyez un message.",
-  "a96f70d6f48b4cd3": "En cours de vidage",
   "77a11d7649e0ac84": "Il n’accepte pas de nouveaux bacs à sable pendant que vous le videz.",
   "ce2a43e717404483": "Il n’accepte ni nouveaux bacs à sable ni nouveaux fils. Les bacs à sable inactifs sont enregistrés et arrêtés dès que leurs fils peuvent continuer chez un autre fournisseur.",
   "971bd450daa3c22e": [
@@ -25988,5 +25987,11 @@
   "163a524159ca36fa": "Le fil est déplacé dès qu’aucun tour n’est en cours, avec ses fichiers, commits, branches et stashs. Les commandes et terminaux en cours s’arrêtent.",
   "3f569994b3adf505": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ce bac à sable continue tant que d’autres fils l’utilisent.",
   "334c7e4f8021db21": "Les fichiers ignorés par Git et ceux qui contiennent des identifiants ne sont pas transférés. Ils sont perdus quand ce bac à sable s’arrête après le déplacement.",
-  "af52d5611c054c96": "Prendre un instantané…"
+  "af52d5611c054c96": "Prendre un instantané…",
+  "09f8b9ac3c89668c": "Le fournisseur est en cours de vidage et n’accepte pas de nouveaux bacs à sable.",
+  "41b8518bb202867b": "En cours de vidage",
+  "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
+  "4f8dcb3b829c667c": [["provider"], " : vidage en cours"],
+  "40850512b9d574cf": "Il n’accepte pas de nouveaux bacs à sable.",
+  "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus."
 }

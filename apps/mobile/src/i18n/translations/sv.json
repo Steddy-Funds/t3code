@@ -15395,5 +15395,10 @@
   "2dd31b0924611fc5": "De andra grenarna och stasharna får inte alla plats i en ögonblicksbild.",
   "d94913d1e4836ce3": "Filerna kunde inte kopieras.",
   "5786ad7efb5cfbb9": "En sandlåda svarade inte.",
-  "36431974d70e16ab": "Den fortsätter i den här sandlådan."
+  "36431974d70e16ab": "Den fortsätter i den här sandlådan.",
+  "09f8b9ac3c89668c": "Leverantören töms och tar inte emot nya sandlådor.",
+  "41b8518bb202867b": "Töms",
+  "1d943aa083cb9b14": "Leverantören töms",
+  "4f8dcb3b829c667c": [["provider"], " töms"],
+  "40850512b9d574cf": "Den tar inte emot nya sandlådor."
 }

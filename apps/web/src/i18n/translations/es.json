@@ -25849,7 +25849,6 @@
   "16d131ad0de999e7": "Detener sandbox",
   "ecbe1d22c00cc6cf": "No con varios repositorios",
   "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
-  "a96f70d6f48b4cd3": "Vaciando",
   "77a11d7649e0ac84": "No acepta sandboxes nuevos mientras lo vacías.",
   "ce2a43e717404483": "No acepta sandboxes ni hilos nuevos. Los sandboxes sin actividad se guardan y se detienen en cuanto sus hilos pueden seguir en otro proveedor.",
   "971bd450daa3c22e": [
@@ -25876,5 +25875,11 @@
   "163a524159ca36fa": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
-  "af52d5611c054c96": "Crear instantánea…"
+  "af52d5611c054c96": "Crear instantánea…",
+  "09f8b9ac3c89668c": "El proveedor se está vaciando y no acepta sandboxes nuevos.",
+  "41b8518bb202867b": "Vaciando",
+  "1d943aa083cb9b14": "El proveedor se está vaciando",
+  "4f8dcb3b829c667c": [["provider"], " se está vaciando"],
+  "40850512b9d574cf": "No acepta sandboxes nuevos.",
+  "bb4d0c3327ec1af6": "Los hilos nuevos se inician en la máquina mientras vacías el proveedor de arriba."
 }

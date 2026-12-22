@@ -15281,5 +15281,10 @@
   "2dd31b0924611fc5": "Its other branches and stashes don’t all fit in a snapshot.",
   "d94913d1e4836ce3": "Its files couldn’t be copied.",
   "5786ad7efb5cfbb9": "A sandbox didn’t answer.",
-  "36431974d70e16ab": "It goes on in this sandbox."
+  "36431974d70e16ab": "It goes on in this sandbox.",
+  "09f8b9ac3c89668c": "The provider is being emptied and takes no new sandboxes.",
+  "41b8518bb202867b": "Emptying",
+  "1d943aa083cb9b14": "The provider is being emptied",
+  "4f8dcb3b829c667c": [["provider"], " is being emptied"],
+  "40850512b9d574cf": "It takes no new sandboxes."
 }

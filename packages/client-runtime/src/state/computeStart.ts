@@ -100,6 +100,8 @@ export function computePlaceReason(
       return resolve(msg("Not with several repositories"));
     case "subfolder":
       return resolve(msg("Only a repository’s top folder"));
+    case "emptying":
+      return resolve(msg("The provider is being emptied"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -262,6 +264,11 @@ export function sandboxStartCopy(
           problem.limitsEndAtMs === undefined
             ? null
             : resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
+      });
+    case "emptying":
+      return copy(resolve(msg`${{ provider }} is being emptied`), {
+        fix: "settings",
+        line: resolve(msg("It takes no new sandboxes.")),
       });
     case "signed_out":
       return copy(resolve(msg`${{ provider }} is signed out`), {

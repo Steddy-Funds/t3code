@@ -15593,5 +15593,10 @@
   "2dd31b0924611fc5": "Die anderen Branches und Stashes passen nicht alle in einen Snapshot.",
   "d94913d1e4836ce3": "Die Dateien konnten nicht kopiert werden.",
   "5786ad7efb5cfbb9": "Eine Sandbox hat nicht geantwortet.",
-  "36431974d70e16ab": "Er läuft in dieser Sandbox weiter."
+  "36431974d70e16ab": "Er läuft in dieser Sandbox weiter.",
+  "09f8b9ac3c89668c": "Der Anbieter wird geleert und nimmt keine neuen Sandboxes an.",
+  "41b8518bb202867b": "Wird geleert",
+  "1d943aa083cb9b14": "Der Anbieter wird geleert",
+  "4f8dcb3b829c667c": [["provider"], " wird geleert"],
+  "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen."
 }

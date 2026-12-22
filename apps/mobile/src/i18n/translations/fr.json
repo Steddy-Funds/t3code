@@ -15606,5 +15606,10 @@
   "2dd31b0924611fc5": "Ses autres branches et stashs ne tiennent pas tous dans un instantané.",
   "d94913d1e4836ce3": "Ses fichiers n’ont pas pu être copiés.",
   "5786ad7efb5cfbb9": "Un bac à sable n’a pas répondu.",
-  "36431974d70e16ab": "Il continue dans ce bac à sable."
+  "36431974d70e16ab": "Il continue dans ce bac à sable.",
+  "09f8b9ac3c89668c": "Le fournisseur est en cours de vidage et n’accepte pas de nouveaux bacs à sable.",
+  "41b8518bb202867b": "En cours de vidage",
+  "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
+  "4f8dcb3b829c667c": [["provider"], " : vidage en cours"],
+  "40850512b9d574cf": "Il n’accepte pas de nouveaux bacs à sable."
 }

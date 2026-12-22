@@ -16689,5 +16689,10 @@
   "2dd31b0924611fc5": "Pozostałe gałęzie i stashe nie mieszczą się w całości w migawce.",
   "d94913d1e4836ce3": "Nie udało się skopiować plików.",
   "5786ad7efb5cfbb9": "Piaskownica nie odpowiedziała.",
-  "36431974d70e16ab": "Działa dalej w tej piaskownicy."
+  "36431974d70e16ab": "Działa dalej w tej piaskownicy.",
+  "09f8b9ac3c89668c": "Dostawca jest opróżniany i nie przyjmuje nowych piaskownic.",
+  "41b8518bb202867b": "Opróżnianie",
+  "1d943aa083cb9b14": "Dostawca jest opróżniany",
+  "4f8dcb3b829c667c": [["provider"], ": trwa opróżnianie"],
+  "40850512b9d574cf": "Nie przyjmuje nowych piaskownic."
 }

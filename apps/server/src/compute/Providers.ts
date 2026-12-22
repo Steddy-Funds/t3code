@@ -45,6 +45,7 @@ import {
   sameTarget,
   written,
 } from "./Core.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { providerBudgets } from "./Placement.ts";
 import { refreshAdapter, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
@@ -66,6 +67,7 @@ export function providers(
   ports: ControllerPorts,
   stopSandbox: ComputeService["Service"]["stopSandbox"],
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
 ) {
   const { store, providers: local, environmentId } = ports;
   const isOwn = (adapter: ComputeAdapter) => adapter.environmentId === environmentId;
@@ -565,7 +567,8 @@ export function providers(
     // All are asked about before anything changes, so that a person can still leave it as it is.
     const unsaved = yield* Effect.forEach(
       targets.filter(({ status }) => status !== "stopping"),
-      (target) => unsavedWork(store, capture, ref(target), idFor(target, "ask"), withoutSaving),
+      (target) =>
+        unsavedWork(store, capture, keepAll, ref(target), idFor(target, "ask"), withoutSaving),
       { concurrency: 4 },
     ).pipe(Effect.map((all) => all.flat()));
     if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))

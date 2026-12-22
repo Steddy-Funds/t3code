@@ -15321,6 +15321,14 @@
   "1a92f659204eb689": ["Dateien gesichert: ", ["time"]],
   "57b19d739297b46b": ["Auf ", ["machine"], " erlaubt"],
   "a32f5dc685d8f177": ["Auf ", ["machine"], " erlaubt bis ", ["time"]],
+  "d57f8737cd361636": [["agent"], " möchte Dateien auf ", ["machine"], " ablegen"],
+  "072a6bf82104ea84": "Er kann den Inhalt dieses Ordners ersetzen, sooft er es braucht:",
+  "7878de104e72eb90": "Er kann dort nichts ausführen.",
+  "deb83e7513bc9645": [
+    "Danach läuft jedes Mal dieser Befehl in dem Ordner. Er läuft als der Benutzer, unter dem T3 Code auf ",
+    ["machine"],
+    " läuft, und er und alles, was er startet, erreichen alles, was dieser Benutzer erreicht:"
+  ],
   "d33e80c428053b38": [["agent"], " möchte Befehle auf ", ["machine"], " ausführen"],
   "21889300c6d5d2bd": [
     "Befehle laufen als der Benutzer, unter dem T3 Code auf ",
@@ -15361,6 +15369,7 @@
   ],
   "c7226e5e0f36916e": ["Das kann nur ein Administrator von ", ["machine"], " erlauben."],
   "150096d4e4d9e941": "Diese Anfrage ist nicht mehr offen.",
+  "8691d06d110dedf3": "Der Modus dieses Threads erlaubt das nicht mehr. Stelle ihn wieder um und versuche es erneut.",
   "2df8816af84c97ae": "Dieser Thread ist nicht mehr im Vollzugriff. Stelle ihn wieder um und versuche es erneut.",
   "a6015569ea3c515b": [
     [
@@ -15662,6 +15671,7 @@
   "b066d67b87703dff": "läuft noch",
   "108bcb413c1b129a": "Sandboxes erstellen",
   "2e996df5ebce8e2b": "Eine andere Sandbox verwenden",
+  "43449437575e80d2": ["Dateien auf ", ["machine"], " ablegen"],
   "7eb938ecdb5dee8c": ["Befehle auf ", ["machine"], " ausführen"],
   "33e48e039832e607": ["Dateien auf ", ["machine"], " lesen und ändern"],
   "8b49f164b0d03301": ["Dateien auf ", ["machine"], " lesen"],

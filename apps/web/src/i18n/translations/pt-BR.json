@@ -25346,6 +25346,8 @@
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "O que este thread pode usar",
   "1ccaa54d7ccba326": ["Novos sandboxes: ", ["products"]],
+  "4db60111b64b0c98": "Coloca arquivos em uma pasta, não executa nada",
+  "65e7a4498d58627c": "Coloca arquivos em uma pasta e executa um comando nela",
   "d80f51442a078aa8": "Executa comandos na máquina inteira",
   "43041d776fb50b9e": "Lê e altera arquivos, não executa nada",
   "fb6e551e3e821845": "Lê arquivos, não executa nada",
@@ -25442,6 +25444,14 @@
   "98b33cb86baa13d8": "Perder as alterações feitas desde esse snapshot",
   "57b19d739297b46b": ["Permitido em ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido em ", ["machine"], " até ", ["time"]],
+  "d57f8737cd361636": [["agent"], " pede para colocar arquivos em ", ["machine"]],
+  "072a6bf82104ea84": "Ele pode substituir o conteúdo desta pasta quantas vezes precisar:",
+  "7878de104e72eb90": "Ele não pode executar nada lá.",
+  "deb83e7513bc9645": [
+    "A cada vez, este comando é executado em seguida nessa pasta. Ele é executado como o usuário do T3 Code em ",
+    ["machine"],
+    ", e ele e tudo o que ele iniciar alcançam tudo o que esse usuário alcança:"
+  ],
   "d33e80c428053b38": [["agent"], " pede para executar comandos em ", ["machine"]],
   "21889300c6d5d2bd": [
     "Os comandos são executados como o usuário do T3 Code em ",
@@ -25482,6 +25492,7 @@
   ],
   "c7226e5e0f36916e": ["Somente um administrador de ", ["machine"], " pode permitir isso."],
   "150096d4e4d9e941": "Esta solicitação não está mais aberta.",
+  "8691d06d110dedf3": "O modo desta thread não permite mais isso. Volte ao modo anterior e tente de novo.",
   "2df8816af84c97ae": "Esta thread não está mais em Acesso total. Volte para ele e tente de novo.",
   "a6015569ea3c515b": [
     [
@@ -25938,6 +25949,7 @@
   "b066d67b87703dff": "ainda em execução",
   "108bcb413c1b129a": "Criar sandboxes",
   "2e996df5ebce8e2b": "Usar outro sandbox",
+  "43449437575e80d2": ["Colocar arquivos em ", ["machine"]],
   "7eb938ecdb5dee8c": ["Executar comandos em ", ["machine"]],
   "33e48e039832e607": ["Ler e alterar arquivos em ", ["machine"]],
   "8b49f164b0d03301": ["Ler arquivos em ", ["machine"]],

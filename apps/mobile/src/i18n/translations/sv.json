@@ -15127,6 +15127,14 @@
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
   "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
+  "d57f8737cd361636": [["agent"], " ber om att få lägga filer på ", ["machine"]],
+  "072a6bf82104ea84": "Den kan ersätta innehållet i den här mappen så ofta den behöver:",
+  "7878de104e72eb90": "Den kan inte köra något där.",
+  "deb83e7513bc9645": [
+    "Varje gång körs sedan det här kommandot i mappen. Det körs som användaren som T3 Code körs som på ",
+    ["machine"],
+    ", och det och allt det startar når allt den användaren når:"
+  ],
   "d33e80c428053b38": [["agent"], " ber om att få köra kommandon på ", ["machine"]],
   "21889300c6d5d2bd": [
     "Kommandon körs som användaren som T3 Code körs som på ",
@@ -15167,6 +15175,7 @@
   ],
   "c7226e5e0f36916e": ["Bara en administratör för ", ["machine"], " kan tillåta detta."],
   "150096d4e4d9e941": "Den här förfrågan är inte längre öppen.",
+  "8691d06d110dedf3": "Trådens läge tillåter inte längre det här. Växla tillbaka och försök igen.",
   "2df8816af84c97ae": "Den här tråden har inte längre Full åtkomst. Växla tillbaka och försök igen.",
   "a6015569ea3c515b": [
     [
@@ -15464,6 +15473,7 @@
   "b066d67b87703dff": "körs fortfarande",
   "108bcb413c1b129a": "Skapa sandlådor",
   "2e996df5ebce8e2b": "Använda en annan sandlåda",
+  "43449437575e80d2": ["Lägga filer på ", ["machine"]],
   "7eb938ecdb5dee8c": ["Köra kommandon på ", ["machine"]],
   "33e48e039832e607": ["Läsa och ändra filer på ", ["machine"]],
   "8b49f164b0d03301": ["Läsa filer på ", ["machine"]],

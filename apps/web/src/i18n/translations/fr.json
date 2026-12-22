@@ -25451,6 +25451,8 @@
   "e5af8050272decd4": "Bac à sable…",
   "9ea20e3d3433f19a": "Ce que ce fil peut utiliser",
   "1ccaa54d7ccba326": ["Nouveaux bacs à sable : ", ["products"]],
+  "4db60111b64b0c98": "Dépose des fichiers dans un dossier, n’exécute rien",
+  "65e7a4498d58627c": "Dépose des fichiers dans un dossier et y exécute une commande",
   "d80f51442a078aa8": "Exécute des commandes sur toute la machine",
   "43041d776fb50b9e": "Lit et modifie des fichiers, n’exécute rien",
   "fb6e551e3e821845": "Lit des fichiers, n’exécute rien",
@@ -25547,6 +25549,14 @@
   "98b33cb86baa13d8": "Perdre les modifications faites depuis cet instantané",
   "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
   "a32f5dc685d8f177": ["Autorisé sur ", ["machine"], " jusqu’à ", ["time"]],
+  "d57f8737cd361636": [["agent"], " demande à déposer des fichiers sur ", ["machine"]],
+  "072a6bf82104ea84": "Il peut remplacer le contenu de ce dossier autant de fois que nécessaire :",
+  "7878de104e72eb90": "Il ne peut rien y exécuter.",
+  "deb83e7513bc9645": [
+    "À chaque fois, cette commande s’exécute ensuite dans ce dossier. Elle s’exécute avec l’utilisateur de T3 Code sur ",
+    ["machine"],
+    ", et elle et ce qu’elle lance accèdent à tout ce à quoi il a accès :"
+  ],
   "d33e80c428053b38": [["agent"], " demande à exécuter des commandes sur ", ["machine"]],
   "21889300c6d5d2bd": [
     "Les commandes s’exécutent avec l’utilisateur de T3 Code sur ",
@@ -25587,6 +25597,7 @@
   ],
   "c7226e5e0f36916e": ["Seul un administrateur de ", ["machine"], " peut l’autoriser."],
   "150096d4e4d9e941": "Cette demande n’est plus ouverte.",
+  "8691d06d110dedf3": "Le mode de ce fil ne le permet plus. Rétablissez-le et réessayez.",
   "2df8816af84c97ae": "Ce fil n’est plus en Accès complet. Réactivez-le et réessayez.",
   "a6015569ea3c515b": [
     [
@@ -26047,6 +26058,7 @@
   "b066d67b87703dff": "toujours en cours",
   "108bcb413c1b129a": "Créer des bacs à sable",
   "2e996df5ebce8e2b": "Utiliser un autre bac à sable",
+  "43449437575e80d2": ["Déposer des fichiers sur ", ["machine"]],
   "7eb938ecdb5dee8c": ["Exécuter des commandes sur ", ["machine"]],
   "33e48e039832e607": ["Lire et modifier des fichiers sur ", ["machine"]],
   "8b49f164b0d03301": ["Lire des fichiers sur ", ["machine"]],

@@ -245,14 +245,17 @@ function allowedText({ request }: Card, { scope, expiresAtMs }: ComputeGrant) {
   const { targetId, generation } = scope.target;
   const until = DateTime.formatIso(DateTime.makeUnsafe(expiresAtMs));
   const { deploy, folders, machineName } = request;
-  if (deploy)
+  if (deploy) {
+    const { command } = deploy;
+    const rest =
+      "You can do nothing else on that machine. For another folder or command, ask again.";
     return [
       `The user lets you put files in ${folders[0]} on ${machineName} until ${until}, as often as you need. Call compute_deploy with that machine and folder.`,
-      deploy.command === undefined
-        ? "It starts nothing there."
-        : `Each time, this command then runs in that folder, and you get its output: ${deploy.command}`,
-      "You can do nothing else on that machine. For another folder or command, ask again.",
-    ].join(" ");
+      ...(command === undefined
+        ? [`It starts nothing there. ${rest}`]
+        : [`Each time, this command then runs in that folder, and you get its output:`, command, rest]),
+    ].join("\n\n");
+  }
   const what =
     request.access === "run"
       ? `run commands on ${request.machineName} until ${until}. They run as the user, with the user's own tools and logins, and start in ${request.folders[0]} unless you give another cwd`

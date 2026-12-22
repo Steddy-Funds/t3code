@@ -3020,7 +3020,7 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = withRunDetailRows(
+  const result = withRunDetailRows<MessagesTimelineRow>(
     attachTrailingToolGroupsToAssistant(
       attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
     ),

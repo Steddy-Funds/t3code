@@ -15286,5 +15286,98 @@
   "41b8518bb202867b": "Emptying",
   "1d943aa083cb9b14": "The provider is being emptied",
   "4f8dcb3b829c667c": [["provider"], " is being emptied"],
-  "40850512b9d574cf": "It takes no new sandboxes."
+  "40850512b9d574cf": "It takes no new sandboxes.",
+  "c514b8f9d01cc139": "Run details",
+  "b3244829b8a473a6": "Could not load the run.",
+  "c305fe6dafba7973": "Nothing was recorded for this run.",
+  "673d55913b71fbaf": "Can’t run again: its files were removed.",
+  "2cbf61ed8ee0a398": "Run it again on the web or desktop.",
+  "151a025ec193075e": ["Earlier attempt, ", ["time"]],
+  "bf8a7a623a901bfd": "Didn’t start",
+  "8e87a705b94895b2": "Running",
+  "abf353ad9fc0ef97": "Unknown",
+  "41094461f2e04ec7": ["Run at ", ["time"]],
+  "d97cf755e1188f77": "It never reached the agent.",
+  "65bb534a369f071c": ["New sandbox · commit ", ["commit"]],
+  "a723d253ecdbc387": ["New sandbox · files of ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " test"],
+        "other": [["count"], " tests"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Git command"],
+        "other": [["count"], " Git commands"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "other": [["count"], " terminals"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " service"],
+        "other": [["count"], " services"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "failed",
+  "75d66e48cfb790de": "stopped",
+  "d90e970d0ca6e834": "didn’t start",
+  "a6ba5e8a79c2d6a2": "end unknown",
+  "b066d67b87703dff": "still running",
+  "108bcb413c1b129a": "Create sandboxes",
+  "2e996df5ebce8e2b": "Use another sandbox",
+  "7eb938ecdb5dee8c": ["Run commands on ", ["machine"]],
+  "33e48e039832e607": ["Read and change files on ", ["machine"]],
+  "8b49f164b0d03301": ["Read files on ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Saved ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved ", ["time"], ", ", ["count"], " uncommitted file"],
+        "other": ["Saved ", ["time"], ", ", ["count"], " uncommitted files"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Removed",
+  "f5a25b147001c5ef": "Took",
+  "9da47f31bd1f0434": ["Restarted ", ["time"], " with a different setup"],
+  "3aea645444f83b88": "Ran in",
+  "b02f9542743cf457": [["provider"], " on ", ["machine"]],
+  "0e41d5b23fff4d46": "Instructions",
+  "c875c98e242876f6": "Yours and the project’s",
+  "ba30007427030d21": "None",
+  "3e8b6e548f2f31b2": [["count"], " from ", ["repository"], " at ", ["commit"]],
+  "f9b2b1de6e5fba04": "Allowed",
+  "d9e1765307098ba6": "Started",
+  "d57eef71f53204b9": "Cost",
+  "e5cb24b0dea0bdb7": "Nothing extra",
+  "c56e785c4113d6ed": [["cost"], " for the sandbox"],
+  "7a2f3c01c674b630": "Agent’s log",
+  "4e980b06dcd81539": "Nothing was recorded for this run.",
+  "f109cc3aef13d280": "Can’t run again: its files were removed.",
+  "eef178581e5989d8": "Run it again on the web or desktop."
 }

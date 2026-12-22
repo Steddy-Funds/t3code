@@ -25993,5 +25993,92 @@
   "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
   "4f8dcb3b829c667c": [["provider"], " : vidage en cours"],
   "40850512b9d574cf": "Il n’accepte pas de nouveaux bacs à sable.",
-  "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus."
+  "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus.",
+  "bf8a7a623a901bfd": "Pas démarré",
+  "41094461f2e04ec7": ["Exécution : ", ["time"]],
+  "d97cf755e1188f77": "Elle n’a jamais atteint l’agent.",
+  "65bb534a369f071c": ["Nouveau bac à sable · commit ", ["commit"]],
+  "a723d253ecdbc387": ["Nouveau bac à sable · fichiers de ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " test"],
+        "other": [["count"], " tests"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commande Git"],
+        "other": [["count"], " commandes Git"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "other": [["count"], " terminaux"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " service"],
+        "other": [["count"], " services"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "échec",
+  "75d66e48cfb790de": "arrêt",
+  "d90e970d0ca6e834": "pas démarré",
+  "a6ba5e8a79c2d6a2": "fin inconnue",
+  "b066d67b87703dff": "toujours en cours",
+  "108bcb413c1b129a": "Créer des bacs à sable",
+  "2e996df5ebce8e2b": "Utiliser un autre bac à sable",
+  "7eb938ecdb5dee8c": ["Exécuter des commandes sur ", ["machine"]],
+  "33e48e039832e607": ["Lire et modifier des fichiers sur ", ["machine"]],
+  "8b49f164b0d03301": ["Lire des fichiers sur ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Enregistrés : ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Enregistrés : ", ["time"], ", ", ["count"], " fichier non commité"],
+        "other": ["Enregistrés : ", ["time"], ", ", ["count"], " fichiers non commités"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Supprimé",
+  "f5a25b147001c5ef": "Durée",
+  "9da47f31bd1f0434": ["Redémarrage : ", ["time"], ", avec une autre configuration"],
+  "3aea645444f83b88": "Exécuté dans",
+  "c875c98e242876f6": "Les vôtres et celles du projet",
+  "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " à ", ["commit"]],
+  "f9b2b1de6e5fba04": "Autorisé",
+  "d9e1765307098ba6": "Lancé",
+  "e5cb24b0dea0bdb7": "Rien de plus",
+  "c56e785c4113d6ed": [["cost"], " pour le bac à sable"],
+  "7a2f3c01c674b630": "Journal de l’agent",
+  "c514b8f9d01cc139": "Détails de l’exécution",
+  "187a7f9a0da81eeb": "Détails de l’exécution",
+  "151a025ec193075e": ["Tentative précédente, ", ["time"]],
+  "4e980b06dcd81539": "Rien n’a été enregistré pour cette exécution.",
+  "f2bb338e7a1255d5": "Enregistrer",
+  "1abc8b7511c11260": "Afficher",
+  "48ef92be50724f15": "Masquer",
+  "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
+  "9fa2c77d640bbcc3": "Relancer dans un nouveau bac à sable…"
 }

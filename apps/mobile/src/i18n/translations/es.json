@@ -15554,5 +15554,98 @@
   "41b8518bb202867b": "Vaciando",
   "1d943aa083cb9b14": "El proveedor se está vaciando",
   "4f8dcb3b829c667c": [["provider"], " se está vaciando"],
-  "40850512b9d574cf": "No acepta sandboxes nuevos."
+  "40850512b9d574cf": "No acepta sandboxes nuevos.",
+  "c514b8f9d01cc139": "Detalles de la ejecución",
+  "b3244829b8a473a6": "No se pudo cargar la ejecución.",
+  "c305fe6dafba7973": "No se registró nada de esta ejecución.",
+  "673d55913b71fbaf": "No se puede volver a ejecutar: se eliminaron sus archivos.",
+  "2cbf61ed8ee0a398": "Vuelve a ejecutarla en la web o el escritorio.",
+  "151a025ec193075e": ["Intento anterior, ", ["time"]],
+  "bf8a7a623a901bfd": "No se inició",
+  "8e87a705b94895b2": "En ejecución",
+  "abf353ad9fc0ef97": "Desconocido",
+  "41094461f2e04ec7": ["Ejecución: ", ["time"]],
+  "d97cf755e1188f77": "Nunca llegó al agente.",
+  "65bb534a369f071c": ["Nuevo sandbox · commit ", ["commit"]],
+  "a723d253ecdbc387": ["Nuevo sandbox · archivos de ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " prueba"],
+        "other": [["count"], " pruebas"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comando de Git"],
+        "other": [["count"], " comandos de Git"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "other": [["count"], " terminales"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servicio"],
+        "other": [["count"], " servicios"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "con error",
+  "75d66e48cfb790de": "detenido",
+  "d90e970d0ca6e834": "no se inició",
+  "a6ba5e8a79c2d6a2": "final desconocido",
+  "b066d67b87703dff": "sigue en ejecución",
+  "108bcb413c1b129a": "Crear sandboxes",
+  "2e996df5ebce8e2b": "Usar otro sandbox",
+  "7eb938ecdb5dee8c": ["Ejecutar comandos en ", ["machine"]],
+  "33e48e039832e607": ["Leer y cambiar archivos en ", ["machine"]],
+  "8b49f164b0d03301": ["Leer archivos en ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Guardado: ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Guardado: ", ["time"], ", ", ["count"], " archivo sin commit"],
+        "other": ["Guardado: ", ["time"], ", ", ["count"], " archivos sin commit"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Eliminado",
+  "f5a25b147001c5ef": "Duración",
+  "9da47f31bd1f0434": ["Reinicio: ", ["time"], ", con otra configuración"],
+  "3aea645444f83b88": "Se ejecutó en",
+  "b02f9542743cf457": [["provider"], " en ", ["machine"]],
+  "0e41d5b23fff4d46": "Instrucciones",
+  "c875c98e242876f6": "Las tuyas y las del proyecto",
+  "ba30007427030d21": "Ninguna",
+  "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " en ", ["commit"]],
+  "f9b2b1de6e5fba04": "Permitido",
+  "d9e1765307098ba6": "Iniciado",
+  "d57eef71f53204b9": "Coste",
+  "e5cb24b0dea0bdb7": "Nada adicional",
+  "c56e785c4113d6ed": [["cost"], " por el sandbox"],
+  "7a2f3c01c674b630": "Registro del agente",
+  "4e980b06dcd81539": "No se registró nada de esta ejecución.",
+  "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
+  "eef178581e5989d8": "Vuelve a ejecutarla en la web o el escritorio."
 }

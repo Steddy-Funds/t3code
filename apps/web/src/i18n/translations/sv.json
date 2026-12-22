@@ -25683,5 +25683,92 @@
   "1d943aa083cb9b14": "Leverantören töms",
   "4f8dcb3b829c667c": [["provider"], " töms"],
   "40850512b9d574cf": "Den tar inte emot nya sandlådor.",
-  "bb4d0c3327ec1af6": "Nya trådar startar på datorn medan du tömmer leverantören ovan."
+  "bb4d0c3327ec1af6": "Nya trådar startar på datorn medan du tömmer leverantören ovan.",
+  "bf8a7a623a901bfd": "Startade inte",
+  "41094461f2e04ec7": ["Körning ", ["time"]],
+  "d97cf755e1188f77": "Den nådde aldrig agenten.",
+  "65bb534a369f071c": ["Ny sandlåda · commit ", ["commit"]],
+  "a723d253ecdbc387": ["Ny sandlåda · filer från ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " test"],
+        "other": [["count"], " tester"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Git-kommando"],
+        "other": [["count"], " Git-kommandon"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "other": [["count"], " terminaler"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tjänst"],
+        "other": [["count"], " tjänster"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "misslyckades",
+  "75d66e48cfb790de": "stoppades",
+  "d90e970d0ca6e834": "startade inte",
+  "a6ba5e8a79c2d6a2": "okänt slut",
+  "b066d67b87703dff": "körs fortfarande",
+  "108bcb413c1b129a": "Skapa sandlådor",
+  "2e996df5ebce8e2b": "Använda en annan sandlåda",
+  "7eb938ecdb5dee8c": ["Köra kommandon på ", ["machine"]],
+  "33e48e039832e607": ["Läsa och ändra filer på ", ["machine"]],
+  "8b49f164b0d03301": ["Läsa filer på ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Sparades ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sparades ", ["time"], ", ", ["count"], " fil utan commit"],
+        "other": ["Sparades ", ["time"], ", ", ["count"], " filer utan commit"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Borttagen",
+  "f5a25b147001c5ef": "Tog",
+  "9da47f31bd1f0434": ["Startades om ", ["time"], " med en annan konfiguration"],
+  "3aea645444f83b88": "Kördes i",
+  "c875c98e242876f6": "Dina och projektets",
+  "3e8b6e548f2f31b2": [["count"], " från ", ["repository"], " vid ", ["commit"]],
+  "f9b2b1de6e5fba04": "Tillåtet",
+  "d9e1765307098ba6": "Startade",
+  "e5cb24b0dea0bdb7": "Inget extra",
+  "c56e785c4113d6ed": [["cost"], " för sandlådan"],
+  "7a2f3c01c674b630": "Agentens logg",
+  "c514b8f9d01cc139": "Körningsdetaljer",
+  "187a7f9a0da81eeb": "Körningsdetaljer",
+  "151a025ec193075e": ["Tidigare försök, ", ["time"]],
+  "4e980b06dcd81539": "Inget registrerades för den här körningen.",
+  "f2bb338e7a1255d5": "Spara",
+  "1abc8b7511c11260": "Visa",
+  "48ef92be50724f15": "Dölj",
+  "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
+  "9fa2c77d640bbcc3": "Kör igen i en ny sandlåda…"
 }

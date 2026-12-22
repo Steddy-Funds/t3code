@@ -288,7 +288,6 @@ function AssistantMessageMeta({
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
-  const m = useMessages();
 
   return (
     <div

@@ -25884,5 +25884,92 @@
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",
   "4f8dcb3b829c667c": [["provider"], ": esvaziamento em andamento"],
   "40850512b9d574cf": "Ele não aceita novos sandboxes.",
-  "bb4d0c3327ec1af6": "Novas threads começam na máquina enquanto você esvazia o provedor acima."
+  "bb4d0c3327ec1af6": "Novas threads começam na máquina enquanto você esvazia o provedor acima.",
+  "bf8a7a623a901bfd": "Não iniciou",
+  "41094461f2e04ec7": ["Execução: ", ["time"]],
+  "d97cf755e1188f77": "Nunca chegou ao agente.",
+  "65bb534a369f071c": ["Novo sandbox · commit ", ["commit"]],
+  "a723d253ecdbc387": ["Novo sandbox · arquivos de ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " teste"],
+        "other": [["count"], " testes"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comando do Git"],
+        "other": [["count"], " comandos do Git"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "other": [["count"], " terminais"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " serviço"],
+        "other": [["count"], " serviços"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "falhou",
+  "75d66e48cfb790de": "interrompido",
+  "d90e970d0ca6e834": "não iniciou",
+  "a6ba5e8a79c2d6a2": "fim desconhecido",
+  "b066d67b87703dff": "ainda em execução",
+  "108bcb413c1b129a": "Criar sandboxes",
+  "2e996df5ebce8e2b": "Usar outro sandbox",
+  "7eb938ecdb5dee8c": ["Executar comandos em ", ["machine"]],
+  "33e48e039832e607": ["Ler e alterar arquivos em ", ["machine"]],
+  "8b49f164b0d03301": ["Ler arquivos em ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Salvos: ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Salvos: ", ["time"], ", ", ["count"], " arquivo sem commit"],
+        "other": ["Salvos: ", ["time"], ", ", ["count"], " arquivos sem commit"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Removido",
+  "f5a25b147001c5ef": "Duração",
+  "9da47f31bd1f0434": ["Reinício: ", ["time"], ", com outra configuração"],
+  "3aea645444f83b88": "Executado em",
+  "c875c98e242876f6": "As suas e as do projeto",
+  "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " em ", ["commit"]],
+  "f9b2b1de6e5fba04": "Permitido",
+  "d9e1765307098ba6": "Iniciado",
+  "e5cb24b0dea0bdb7": "Nada extra",
+  "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
+  "7a2f3c01c674b630": "Log do agente",
+  "c514b8f9d01cc139": "Detalhes da execução",
+  "187a7f9a0da81eeb": "Detalhes da execução",
+  "151a025ec193075e": ["Tentativa anterior, ", ["time"]],
+  "4e980b06dcd81539": "Nada foi registrado para esta execução.",
+  "f2bb338e7a1255d5": "Salvar",
+  "1abc8b7511c11260": "Mostrar",
+  "48ef92be50724f15": "Ocultar",
+  "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
+  "9fa2c77d640bbcc3": "Executar de novo em um novo sandbox…"
 }

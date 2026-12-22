@@ -1828,7 +1828,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       }
     }
     const listed = [
-      ...withRunDetailRows(entries, detailRuns, {
+      ...withRunDetailRows<ListItem<Rows>>(entries, detailRuns, {
         startOf: ({ data }) =>
           "entry" in data && data.entry.type === "message" && data.entry.message.role === "user"
             ? data.entry.message.runId

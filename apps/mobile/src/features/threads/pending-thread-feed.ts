@@ -133,7 +133,7 @@ export const addRunDetailRows = (
   feed: ReadonlyArray<ThreadFeedRow>,
   detailRuns: ReadonlyMap<RunId, string>,
 ) =>
-  withRunDetailRows(feed, detailRuns, {
+  withRunDetailRows<ThreadFeedRow>(feed, detailRuns, {
     startOf: (row) =>
       row.type === "message" && row.message.role === "user" ? row.message.runId : undefined,
     footerOf: (row) =>

@@ -5414,6 +5414,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           props.syncing === true &&
           info.item.type !== "guest-pending" &&
           info.item.type !== "pending-fold" &&
+          info.item.type !== "run-details" &&
           info.item.pendingMessage === undefined
         }
       >

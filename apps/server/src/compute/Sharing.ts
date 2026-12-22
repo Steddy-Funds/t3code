@@ -165,7 +165,9 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = looks ? yield* findRoom(threadId, project, copyBytes, failed, onTailnet) : null;
+          const target = looks
+            ? yield* findRoom(threadId, project, copyBytes, failed, onTailnet)
+            : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };

@@ -1368,12 +1368,13 @@ it.effect.each([
     } else state.runtimeMode = why;
     const next = Effect.asVoid<unknown, ComputeFailure, never>(
       task
-      ? service.setTailnet(admin, {
-          threadId: otherId,
-          clientRequestId: "less",
-          choice: "limited",
-        })
-      : service.session(owner, { threadId }));
+        ? service.setTailnet(admin, {
+            threadId: otherId,
+            clientRequestId: "less",
+            choice: "limited",
+          })
+        : service.session(owner, { threadId }),
+    );
     calls.length = 0;
     state.whileLeaving = Effect.fail(failure("unavailable", "provider"));
     assert.equal((yield* Effect.flip(next)).code, "unavailable");

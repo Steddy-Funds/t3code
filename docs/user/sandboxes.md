@@ -155,11 +155,13 @@ Under **Access** you choose what each thread may use and until when, and can rev
 
 When an agent in a sandbox needs something only a machine has, such as a tool, a login or a file, it can ask for that machine. The request appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 
-A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads started by a thread with full access get the same access.
+A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads it starts in **Full access** get the same access.
 
 ## Watch use and cost
 
-Administrators see every sandbox in **Machines**, listed with the machines, with its load, threads, running jobs, reservations, and when it last responded. This includes idle sandboxes and ones that stopped responding. Select one to see its threads, or choose **Stop sandbox** there to end it for all of them. Their files are saved first, which can take 10 minutes for a large project. If something can't be saved, the sandbox isn't stopped, and you see which threads would lose work and since when. Try again, or choose **Stop without saving**.
+**Machines** lists every sandbox with the machines: its load, the threads in it, running jobs, and when it last responded. This includes idle sandboxes and ones that stopped responding. Everyone who can work in threads there sees them. Select one to see all of its threads.
+
+Administrators also see prices, limits, and reservations, and can choose **Stop sandbox** to end a sandbox for all of its threads. Their files are saved first, which can take 10 minutes for a large project. If something can't be saved, the sandbox isn't stopped, and you see which threads would lose work and since when. Try again, or choose **Stop without saving**.
 
 Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
 

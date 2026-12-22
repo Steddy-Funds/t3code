@@ -4,6 +4,7 @@ import {
   type ComputeDelegation,
   type ComputeGrant,
   type ComputeSandboxPermission,
+  type ComputeTargetRef,
   type OrchestrationV2AppThread,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -112,11 +113,12 @@ function scopeGrants(
   grants: readonly ComputeGrant[],
   mode: RuntimeMode,
   interaction: ProviderInteractionMode,
+  worksIn: ComputeTargetRef | null | undefined,
 ): ComputeGrant[] {
   const full = mode === "full-access" && interaction === "default";
   if (full) return [...grants];
   if (mayRunInSandbox({ runtimeMode: mode, interactionMode: interaction }))
-    return grants.filter((grant) => grant.scope.kind !== "raw" && !isShared(grant));
+    return ownGrants(grants, worksIn).filter((grant) => grant.scope.kind !== "raw");
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
   if (interaction !== "plan" && mode !== "approval-required") {
     allowed.add("write");
@@ -169,8 +171,9 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  const worksIn = (yield* store.bindings.get(threadId))?.value.binding?.target;
   const inMode = (all: readonly ComputeGrant[]) =>
-    actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
+    actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode, worksIn);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
   for (const { thread, edge } of chain.reverse()) {

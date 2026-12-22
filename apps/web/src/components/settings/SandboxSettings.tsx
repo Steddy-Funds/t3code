@@ -436,7 +436,7 @@ function BudgetForm({
   );
 }
 
-/** Lets full-access threads create sandboxes and use them, for each provider that can create. */
+/** Lets threads in Auto and Full access create sandboxes and use them, for each provider that can create. */
 function CreateWithoutAsking({
   environmentId,
   adapters,
@@ -485,8 +485,8 @@ function CreateWithoutAsking({
       </legend>
       <p className="text-muted-foreground text-xs">
         <T>
-          Threads with full access, and the threads they start, can create sandboxes and work in
-          them on their own, within the limits above.
+          Threads in Auto or Full access, and the threads they start, can create sandboxes and work
+          in them on their own, within the limits above.
         </T>
       </p>
       {creating.map(({ adapterId, provider, environmentId: host, draining }) => {

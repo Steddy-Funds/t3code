@@ -460,6 +460,28 @@ it.effect("in Auto a thread has all of its own sandbox, and no machine or other 
     yield* store.delegations.insert(delegation(parent, yield* create(below, auto), 1_000));
     const { grants, runtimeMode } = yield* resolve(below);
     assert.deepEqual({ grants, runtimeMode }, { grants: [sandbox], runtimeMode: "auto" });
+    // One that joined another's sandbox in Full access goes on there once it is in Auto.
+    const joined = ThreadId.make("joined");
+    yield* create(joined, null, true, { runtimeMode: "auto" });
+    assert.deepEqual((yield* resolve(joined)).grants, []);
+    const binding = {
+      threadId: joined,
+      revision: 1,
+      state: "bound" as const,
+      target: ref(target),
+      provider: "sbx" as const,
+      environmentId,
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: ["/work-joined"],
+      policyRevision: 1,
+      snapshotDigest: null,
+      skillDigest: null,
+    };
+    yield* store.bindings.insert({ threadId: joined, revision: 1, binding });
+    assert.deepEqual(
+      (yield* resolve(joined)).grants.map(({ scope }) => scope),
+      [{ ...sandbox.scope, roots: ["/work-joined"] }],
+    );
   }).pipe(Effect.provide(layer)),
 );
 

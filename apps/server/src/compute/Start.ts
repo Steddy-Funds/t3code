@@ -585,18 +585,22 @@ export function starts(
         ).pipe(Effect.onError(() => endLater(threadId, target)));
       }),
     ).pipe(
-      Effect.catchTag("ComputeStartFailure", (error) =>
-        Effect.gen(function* () {
-          // Elsewhere its files would be just as impossible to copy.
-          if (!only || error.start.problem?.reason === "copy") return yield* error;
-          const others = yield* otherChoices(ports, threadId, only).pipe(
-            Effect.orElseSucceed(() => []),
-          );
-          return yield* others.length
-            ? new ComputeStartFailure({ ...error, start: { ...error.start, otherChoices: others } })
-            : error;
-        }),
-      ),
+      Effect.catchTags({
+        ComputeStartFailure: (error) =>
+          Effect.gen(function* () {
+            // Elsewhere its files would be just as impossible to copy.
+            if (!only || error.start.problem?.reason === "copy") return yield* error;
+            const others = yield* otherChoices(ports, threadId, only).pipe(
+              Effect.orElseSucceed(() => []),
+            );
+            return yield* others.length
+              ? new ComputeStartFailure({
+                  ...error,
+                  start: { ...error.start, otherChoices: others },
+                })
+              : error;
+          }),
+      }),
     );
   });
 

@@ -70,6 +70,7 @@ import {
   recoverPreparations,
 } from "./Controller.ts";
 import { failure, fingerprint, publicResult, ref, threadRoot } from "./Core.ts";
+import type { Refusals } from "./Extension.ts";
 import { emptying } from "./Emptying.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
@@ -2314,9 +2315,15 @@ it.effect.each(["paid", "over the cap", "refused", "without an answer", "quiet"]
         assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + 24 * hour });
       });
       if (how !== "quiet") yield* work("first");
-      yield* reclaim(ports, new Map(), new Map(), () =>
-        Effect.fail(failure("unavailable", "channel")),
+      const refusals: Refusals = new Map();
+      yield* reclaim(
+        ports,
+        new Map(),
+        new Map(),
+        () => Effect.fail(failure("unavailable", "channel")),
+        refusals,
       ).stopUnused.pipe(Effect.forkScoped);
+      const told = makeController(ports, undefined, refusals).binding(owner, { threadId });
       const asked = () => calls.filter((call) => call.startsWith("extend"));
 
       assert.deepEqual(yield* at(1.9), [4, 8, 0]);
@@ -2324,6 +2331,9 @@ it.effect.each(["paid", "over the cap", "refused", "without an answer", "quiet"]
       if (how === "refused") state.providerRefuses = failure("unavailable", "quota");
       if (how === "without an answer") state.unknown = true;
       const after = yield* at(2.05);
+      const { cannotExtend } = yield* told;
+      if (how === "quiet" || how === "paid") assert.isUndefined(cannotExtend);
+      else assert.equal(cannotExtend?.reason, how === "over the cap" ? "spending_cap" : "other");
       if (how === "quiet" || how === "over the cap") {
         assert.deepEqual(after, [4, 8, 0]);
         assert.deepEqual(yield* at(3.5), [4, 8, 0]);
@@ -2341,6 +2351,7 @@ it.effect.each(["paid", "over the cap", "refused", "without an answer", "quiet"]
       }
       assert.deepEqual(yield* at(2.2), [5, 10, 0]);
       assert.lengthOf(asked(), how === "paid" ? 1 : 2);
+      assert.notProperty(yield* told, "cannotExtend");
       if (how !== "paid") return;
       assert.deepEqual(yield* at(4.5), [7, 14, 0]);
       yield* work("after its first end");

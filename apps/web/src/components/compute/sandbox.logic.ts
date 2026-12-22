@@ -114,7 +114,7 @@ export function budgetDraft(policy: ComputeBudgetPolicy | undefined): BudgetDraf
     lastDay: lastDay
       ? `${lastDay.getFullYear()}-${pad(lastDay.getMonth() + 1)}-${pad(lastDay.getDate())}`
       : "",
-    maxTtlSeconds: policy?.maxTtlSeconds ?? 8 * HOUR_SECONDS,
+    maxTtlSeconds: policy?.maxTtlSeconds ?? 24 * HOUR_SECONDS,
     cpu: String((policy?.quota.cpuMillicores ?? 4000) / 1000),
     memory: String((policy?.quota.memoryBytes ?? 8 * GIB) / GIB),
     disk: String((policy?.quota.diskBytes ?? 40 * GIB) / GIB),

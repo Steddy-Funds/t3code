@@ -9,6 +9,7 @@ import {
   ComputeFailure,
   type ComputeInventory,
   ComputeProviderInstanceId,
+  type ComputeStartProblem,
   EnvironmentId,
   type OrchestrationV2Run,
   RunId,
@@ -39,6 +40,7 @@ import {
   computeErrorCopy,
   computeLeaseSeconds,
   computeStateLabel,
+  computeTimeLeft,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   createThreadSandboxAtoms,
@@ -121,6 +123,27 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toContain(
     "tries to make some",
   );
+});
+
+it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
+  const minutes = 60_000;
+  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+    computeTimeLeft(
+      {
+        connection: "ready",
+        expiresAtMs: min * minutes,
+        ...(reason && { cannotExtend: { reason } }),
+      },
+      0,
+      mSource,
+    );
+  expect(left(50)).toEqual({ label: "50 min left", soon: false, reason: null });
+  expect(left(50, "spending_cap")).toEqual({
+    label: "50 min left",
+    soon: true,
+    reason: "It can’t run longer because the spending limit is reached.",
+  });
+  expect(left(90, "other")?.soon).toBe(false);
 });
 
 it("never calls a sandbox ready from its binding alone", () => {

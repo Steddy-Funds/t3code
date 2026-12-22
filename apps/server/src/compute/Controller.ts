@@ -25,14 +25,17 @@ import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
-function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
+function makeAll(
+  ports: ControllerPorts,
+  previews: Previews = new Map(),
+  refusals: Refusals = new Map(),
+) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const arrivals: Arrivals = new Map();
-  const refusals: Refusals = new Map();
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, refusals);
   const saved = snapshots(ports);
   const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture, refusals);
   const started = starts(
@@ -83,8 +86,8 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
 
-export const makeController = (ports: ControllerPorts, previews?: Previews) =>
-  makeAll(ports, previews).controller;
+export const makeController = (ports: ControllerPorts, previews?: Previews, refusals?: Refusals) =>
+  makeAll(ports, previews, refusals).controller;
 
 // A crash can leave a preparation without its publication transaction. It ends as a failure would.
 // Nothing sent before it is still under way, so it no longer counts as running.

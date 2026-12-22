@@ -38,6 +38,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
@@ -177,6 +178,7 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
 export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  refusals: Refusals = new Map(),
 ) {
   const { store, policy } = ports;
   const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
@@ -236,6 +238,8 @@ export function bindings(
       value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
+    const cannotExtend =
+      target && connection !== "stopped" ? refusals.get(refusalKey(target)) : undefined;
     const { continued: _, saveProblem, ...current } = status;
     const lasts =
       saveProblem &&
@@ -254,6 +258,7 @@ export function bindings(
       ...(target && { targetName: target.name }),
       ...(adapter && { adapterName: adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
+      ...(cannotExtend && { cannotExtend }),
       ...(holds.length && { holds }),
     };
   }, publicResult);

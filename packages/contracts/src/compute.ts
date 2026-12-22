@@ -640,6 +640,8 @@ export const ComputeBindingStatus = Schema.Struct({
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
+  /** T3 would let it run on while it is in use, but for this. It ends at `expiresAtMs`. */
+  cannotExtend: Schema.optionalKey(ComputeStartProblem),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
   /** Why the sandbox is `stopped`: its time was over, T3 or a person stopped it, or T3 can't tell. */
   ended: Schema.optionalKey(

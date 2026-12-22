@@ -197,7 +197,9 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
           ? note.title
           : binding.failure
             ? computeFailureCopy(binding.failure, m)
-            : (problem ?? (name ? `${place} · ${name}` : place))
+            : (problem ??
+              (left?.soon ? left.reason : null) ??
+              (name ? `${place} · ${name}` : place))
       }
     >
       <BoxIcon aria-hidden className="size-3" />
@@ -366,6 +368,7 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
             <span className="shrink-0 text-muted-foreground tabular-nums">{left.label}</span>
           ) : null}
         </span>
+        {left?.reason ? <span className="text-warning-foreground">{left.reason}</span> : null}
         <span className="text-muted-foreground wrap-anywhere">
           {computeProviderName(binding.provider, m, status.adapterName)} · {host}
         </span>

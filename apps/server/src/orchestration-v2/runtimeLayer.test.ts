@@ -4049,6 +4049,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         }),
       );
       assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("user")).id);
+      yield* send("later wake", "agent", false);
+      assert.deepEqual(yield* holdOf("later wake"), ["queued", false, false]);
 
       // Its turn ended before the agent read this one.
       const { messages } = yield* orchestrator.getThreadProjection(threadId);
@@ -4073,9 +4075,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 
       yield* end("user", "completed");
       assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("wake")).id);
+      yield* end("wake", "completed");
+      assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("later wake")).id);
       yield* witness.send("active", "agent", true);
       yield* witness.send("queued", "agent", false);
-      yield* end("wake", "completed");
+      yield* end("later wake", "completed");
       yield* witness.end("active", "completed");
       yield* Queue.take(witness.startedRunIds);
       assert.deepEqual(yield* holdOf("agent"), held);

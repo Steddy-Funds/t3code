@@ -1958,7 +1958,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null && readCanRunElsewhere(activeThread.environmentId)) {
+  if (activeThread && readCanRunElsewhere(activeThread.environmentId)) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",

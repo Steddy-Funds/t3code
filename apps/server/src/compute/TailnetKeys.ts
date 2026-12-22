@@ -37,7 +37,10 @@ export const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore;
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
 
-  const signIn = Effect.fn("ComputeTailnetKeys.signIn")(function* ({ id, secret }: ComputeTailnetCredentials) {
+  const signIn = Effect.fn("ComputeTailnetKeys.signIn")(function* ({
+    id,
+    secret,
+  }: ComputeTailnetCredentials) {
     const { access_token } = yield* HttpClientRequest.post(`${API}/oauth/token`).pipe(
       HttpClientRequest.bodyUrlParams({
         client_id: id,
@@ -97,9 +100,9 @@ export const make = Effect.gen(function* () {
     makeKey: Effect.fn("ComputeTailnetKeys.makeKey")(function* (level) {
       const stored = yield* read;
       if (Option.isNone(stored)) return yield* failure("not_found", "policy");
-      const client = yield* decodeStored(
-        new TextDecoder().decode(stored.value),
-      ).pipe(Effect.mapError(notKept));
+      const client = yield* decodeStored(new TextDecoder().decode(stored.value)).pipe(
+        Effect.mapError(notKept),
+      );
       const { key } = yield* signIn(client).pipe(
         Effect.flatMap((send) => make(send, level)),
         Effect.timeout("15 seconds"),

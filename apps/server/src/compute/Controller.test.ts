@@ -377,13 +377,14 @@ const fixture = Effect.fn("compute.fixture")(function* (
       }),
     join: (_, { target, level, name, key }) =>
       Effect.gen(function* () {
-        calls.push(`join ${target.targetId} ${name} ${level} ${Redacted.value(key)}`);
+        assert.equal(Redacted.value(key), `a ${level} key`);
+        calls.push(`join ${level}`);
         yield* state.whileJoining;
         onTailnet(target, { level, name, state: "joined" });
       }),
     leave: (_, { targetId }) =>
       Effect.gen(function* () {
-        calls.push(`leave ${targetId}`);
+        calls.push("leave");
         yield* state.whileLeaving;
         onTailnet({ targetId }, null);
       }),
@@ -1310,11 +1311,7 @@ const onTailnet = Effect.gen(function* () {
   const made = yield* roomy;
   const choose = (choice: ComputeTailnetChoice) =>
     made.service.setTailnet(admin, { threadId, clientRequestId: `tailnet ${choice}`, choice });
-  const tailnetCalls = () =>
-    made.calls.flatMap((call) => {
-      const [verb, , , level] = call.split(" ");
-      return verb === "join" ? [`join ${level}`] : verb === "leave" ? ["leave"] : [];
-    });
+  const tailnetCalls = () => made.calls.filter((call) => /^(join|leave)/.test(call));
   return { ...made, choose, tailnetCalls };
 });
 
@@ -1348,38 +1345,41 @@ it.effect("makes no key for a sandbox that unrelated threads work in", () =>
 );
 
 it.effect.each([
-  ["its own mode", "auto", ["leave", "join limited"]],
-  ["its own mode", "approval-required", ["leave"]],
-  ["the mode of a thread that does a task there", "auto", ["leave", "join limited"]],
-] as const)("gives a sandbox no more of the tailnet than %s allows: %s", ([who, mode, expected]) =>
+  ["auto", ["leave", "join limited"]],
+  ["approval-required", ["leave"]],
+  // It lowers what the sandbox of the thread above it gets.
+  ["a task's own choice", ["leave", "join limited"]],
+] as const)("takes a sandbox off a higher level before anything goes on: %s", ([why, expected]) =>
   Effect.gen(function* () {
     const { service, start, choose, state, store, calls, tailnetCalls } = yield* onTailnet;
     yield* start(threadId);
     yield* choose("full");
-    const own = who === "its own mode";
-    if (own) state.runtimeMode = mode;
-    else {
+    const task = why === "a task's own choice";
+    if (task) {
       yield* store.delegations.insert({
         threadId: otherId,
         parentThreadId: threadId,
-        runtimeMode: mode,
+        runtimeMode: "full-access",
         interactionMode: "default",
         inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
         createdAtMs: now,
       });
       yield* start(otherId);
-    }
+    } else state.runtimeMode = why;
+    const next = task
+      ? service.setTailnet(admin, {
+          threadId: otherId,
+          clientRequestId: "less",
+          choice: "limited",
+        })
+      : service.session(owner, { threadId });
     calls.length = 0;
-    const turn = own
-      ? service.session(owner, { threadId })
-      : service.session(other, { threadId: otherId });
-    // It has to be off the higher level before the thread can do anything there.
     state.whileLeaving = Effect.fail(failure("unavailable", "provider"));
-    assert.equal((yield* Effect.flip(turn)).code, "unavailable");
+    assert.equal((yield* Effect.flip(next)).code, "unavailable");
     assert.deepEqual(tailnetCalls(), ["leave"]);
     state.whileLeaving = Effect.void;
     calls.length = 0;
-    yield* turn;
+    yield* next;
     assert.deepEqual(tailnetCalls(), [...expected]);
   }).pipe(Effect.provide(layer)),
 );

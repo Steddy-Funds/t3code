@@ -1,21 +1,19 @@
-// Boat, through its documented HTTP API when this host has a key, else through a signed-in CLI.
-// The CLI alone can only list: it has no idempotency key, so a create could be charged twice.
-import { ComputeFailure, type ComputeSandboxTarget } from "@t3tools/contracts";
+// Boat, through its signed-in CLI. `boat new` sends its request once, without an idempotency key, so
+// a create carries our operation ID as a label: a lost answer is looked up by it, never sent again.
+import type { ComputeSandboxTarget } from "@t3tools/contracts";
 import { isCommandAvailable } from "@t3tools/shared/shell";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
 import { runCli, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
 
-const API = "https://boat.dev/api/v1";
-const MAX_PAGES = 50;
+const LABEL = "t3Operation";
 const GIB = 1024 ** 3;
 
 // docs.boat.dev/pricing. An unlisted type has no known price and can't be created.
@@ -33,6 +31,7 @@ const Sandbox = Schema.Struct({
   state: Schema.String,
   type: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  labels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 const Listing = Schema.Struct({
   sandboxes: Schema.Array(Sandbox),
@@ -40,13 +39,12 @@ const Listing = Schema.Struct({
     Schema.Struct({ nextCursor: Schema.NullOr(Schema.String), hasMore: Schema.Boolean }),
   ),
 });
-const Created = Schema.Struct({ type: Schema.Literal("sandbox.created"), sandbox: Sandbox });
-const ApiError = Schema.Struct({ code: Schema.String });
+const Limits = Schema.Struct({ nextStartDollars: Schema.Number });
+const Refusal = Schema.Struct({ event: Schema.Literal("error"), status: Schema.Number });
 
-const readListing = Schema.decodeUnknownEffect(Listing);
-const readCliListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
-const readCreated = Schema.decodeUnknownEffect(Created);
-const readError = Schema.decodeUnknownEffect(ApiError);
+const readListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
+const readLimits = Schema.decodeEffect(Schema.fromJsonString(Limits));
+const readRefusal = Schema.decodeEffect(Schema.fromJsonString(Refusal));
 
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   init: "starting",
@@ -56,94 +54,43 @@ const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   ready: "running",
   idle: "running",
   running: "running",
-  archiving: "stopping",
-  archived: "stopped",
+  stopping: "stopping",
   stopped: "stopped",
   cancelled: "stopped",
   error: "failed",
 };
 
-const rowOf = ({ id, name, state, type, createdAt }: typeof Sandbox.Type): SandboxRow => ({
+const rowOf = ({ id, name, state, type, createdAt, labels }: typeof Sandbox.Type): SandboxRow => ({
   resourceId: id,
   name: name ?? id,
   status: STATUS[state.toLowerCase()] ?? "unknown",
   createdAt: createdAt ?? null,
   product: type ?? "unknown",
+  claim: labels?.[LABEL] ?? null,
 });
 
 const protocol = () => failure("unavailable", "protocol");
 
 export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string) {
   const runner = yield* ProcessRunner.ProcessRunner;
-  const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const key = Option.getOrUndefined(
-    yield* Config.option(Config.Redacted("BOAT_API_KEY")).pipe(
-      Effect.orElseSucceed(() => Option.none()),
-    ),
-  );
-  const installed = isCommandAvailable(command).pipe(Effect.provideContext(services));
+  const boat = (args: ReadonlyArray<string>, timeout?: "2 minutes") =>
+    runCli(runner, command, ["--no-update", "--json", ...args], timeout);
 
-  /** `lost` is the failure when a request may have reached Boat but its answer didn't arrive. */
-  const call = Effect.fn("BoatDriver.call")(function* (
-    request: HttpClientRequest.HttpClientRequest,
-    lost: ComputeFailure,
-  ) {
-    if (!key) return yield* failure("unsupported_surface", "provider");
-    return yield* Effect.gen(function* () {
-      const response = yield* http.execute(HttpClientRequest.bearerToken(request, key));
-      const body = yield* response.json.pipe(Effect.option);
-      const { status } = response;
-      if (status >= 200 && status < 300) return Option.getOrElse(body, () => null);
-      const { code } = yield* readError(Option.getOrElse(body, () => null)).pipe(
-        Effect.orElseSucceed(() => ({ code: "" })),
-      );
-      if (status === 409 && code === "idempotency_key_reused")
-        return yield* failure("request_conflict", "idempotency");
-      if (status === 429) return yield* failure("busy", "rate");
-      if (status >= 500 || status === 408 || status === 409) return yield* lost;
-      return yield* failure("unavailable", "provider");
-    }).pipe(
-      Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.fail(lost) }),
-      Effect.mapError((error) => (error._tag === "ComputeFailure" ? error : lost)),
-    );
-  });
-
-  const listHttp = Effect.gen(function* () {
-    const rows: SandboxRow[] = [];
-    const seen = new Set<string>();
-    let cursor: string | null = null;
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const body: unknown = yield* call(
-        HttpClientRequest.get(`${API}/sandboxes`).pipe(
-          HttpClientRequest.setUrlParams({ limit: "200", ...(cursor ? { cursor } : {}) }),
-        ),
-        failure("unavailable", "provider"),
-      );
-      const listing: typeof Listing.Type = yield* readListing(body).pipe(Effect.mapError(protocol));
-      rows.push(...listing.sandboxes.map(rowOf));
-      if (!listing.pageInfo) return yield* protocol();
-      cursor = listing.pageInfo.nextCursor;
-      if (!listing.pageInfo.hasMore) return rows;
-      if (!cursor || seen.has(cursor)) return yield* protocol();
-      seen.add(cursor);
-    }
-    return yield* protocol();
-  });
-
-  const listCli = Effect.gen(function* () {
-    const text = yield* runCli(runner, command, ["--no-update", "--json", "list", "--all"]);
-    const listing = yield* readCliListing(text).pipe(Effect.mapError(protocol));
+  const list = Effect.gen(function* () {
+    const text = yield* boat(["list", "--all"]);
+    const listing = yield* readListing(text).pipe(Effect.mapError(protocol));
     if (listing.pageInfo?.hasMore) return yield* protocol();
     return listing.sandboxes.map(rowOf);
   });
 
   const provider: SandboxProvider = {
     label: "Boat",
-    supports: installed.pipe(
-      Effect.map((cli) => ({ inventory: cli || key !== undefined, create: cli && !!key })),
+    supports: isCommandAvailable(command).pipe(
+      Effect.provideContext(services),
+      Effect.map((found) => ({ inventory: found, create: found })),
     ),
-    list: key ? listHttp : listCli,
+    list,
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, ttlSeconds, maxCostMicros, policyRevision } = input;
       if (!isType(product)) return yield* failure("unsupported_surface", "provider");
@@ -159,29 +106,61 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         validUntilMs: expiresAtMs,
       };
     }),
-    create: Effect.fn("BoatDriver.create")(function* ({ operationId, product }, ttlSeconds) {
-      const lost = failure("outcome_unknown", "provider");
-      const request = yield* HttpClientRequest.post(`${API}/sandboxes`).pipe(
-        HttpClientRequest.setHeader("Idempotency-Key", operationId),
-        HttpClientRequest.bodyJson({
-          type: product,
-          ttlSeconds,
-          noEnv: true,
-          visibility: "private",
-          labels: { t3Operation: operationId },
-        }),
-        Effect.mapError(() => failure("invalid_request", "provider")),
+    create: Effect.fn("BoatDriver.create")(function* ({ operationId, product }, ttlSeconds, claim) {
+      const claimed = list.pipe(
+        Effect.map((rows) => rows.filter((row) => row.claim === operationId)),
       );
-      const body = yield* call(request, lost);
-      const created = yield* readCreated(body).pipe(Effect.mapError(() => lost));
-      const row = rowOf(created.sandbox);
-      return row.product === product ? row : yield* lost;
+      if ((yield* claimed).length) return yield* failure("request_conflict", "idempotency");
+      const limits = yield* readLimits(yield* boat(["limits", "--all"])).pipe(
+        Effect.mapError(protocol),
+      );
+      // Past the plan's included starts, Boat charges for the start itself. No quote covers that.
+      if (limits.nextStartDollars > 0) return yield* failure("budget_exceeded", "cap");
+      yield* claim(operationId);
+      const answer = yield* runner
+        .run({
+          command,
+          args: [
+            "--no-update",
+            "--json",
+            "new",
+            "--type",
+            product,
+            "--ttl",
+            String(ttlSeconds),
+            "--no-env",
+            "--visibility",
+            "private",
+            "--label",
+            `${LABEL}=${operationId}`,
+          ],
+          timeout: "5 minutes",
+        })
+        .pipe(Effect.option);
+      const refusal = Option.isSome(answer)
+        ? yield* readRefusal(answer.value.stdout.trim()).pipe(Effect.option)
+        : Option.none();
+      if (Option.isSome(refusal)) {
+        const { status } = refusal.value;
+        if (status === 429) return yield* failure("busy", "rate");
+        if (status >= 400 && status < 500 && status !== 408 && status !== 409)
+          return yield* failure("unavailable", "quota");
+      }
+      // Nobody else knows the label, no sandbox had it before, and a fork doesn't inherit it. So the
+      // only one that has it is the one asked for, whatever became of the answer.
+      const lost = failure("outcome_unknown", "provider");
+      const rows = yield* claimed.pipe(
+        Effect.filterOrFail(
+          (found) => found.length > 0,
+          () => lost,
+        ),
+        Effect.retry({ times: 5, schedule: Schedule.spaced("1 second") }),
+        Effect.mapError(() => lost),
+      );
+      const [row] = rows;
+      return row && rows.length === 1 && row.product === product ? row : yield* lost;
     }),
-    stop: ({ resourceId }) =>
-      call(
-        HttpClientRequest.post(`${API}/sandboxes/${resourceId}/stop`),
-        failure("outcome_unknown", "provider"),
-      ).pipe(Effect.asVoid),
+    stop: ({ resourceId }) => boat(["stop", resourceId], "2 minutes").pipe(Effect.asVoid),
     // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
     shell: ({ resourceId }, script) => ({
       command,

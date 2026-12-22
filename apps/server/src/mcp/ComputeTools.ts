@@ -80,8 +80,9 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     const machines = yield* service
       .machines(caller, { threadId })
       .pipe(Effect.orElseSucceed(() => []));
+    const maySwitch = yield* service.maySwitch(threadId).pipe(Effect.orElseSucceed(() => false));
     return {
-      compute: "bound_root",
+      compute: maySwitch ? "bound_root" : "bound_ask",
       machines: machines.map(({ environmentId }) => environmentId),
     };
   }
@@ -141,7 +142,7 @@ export const permitted = (access: Access, method: string, name: string) => {
   if (!Invocation.isComputeConfined(access)) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
   if (access === "restricted") return isDelegationTool(name);
-  if (access !== "granted") return isBoundTool(name, access === "bound_root");
+  if (access !== "granted") return isBoundTool(name, access !== "bound");
   // Remote forwarding and indirect launches do not carry the compute delegation edge.
   return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
     name,

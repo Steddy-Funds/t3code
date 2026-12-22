@@ -421,10 +421,19 @@ export const McpToolUseCase = Schema.Struct({
      * `offered` by the setting or `open` by access given, the thread may create sandboxes. With
      * access to a machine itself, and no sandbox, it is `granted`. It works in a sandbox as
      * `bound`, or as `bound_root` if it is the user's own with full access: then it has only T3's
-     * tools, and only on Claude. `switched` left its sandbox for the machine.
+     * tools, and only on Claude. `bound_ask` is one that an agent started, which asks for a
+     * machine. `switched` left its sandbox for the machine.
      */
     sandboxes: Schema.optional(
-      Schema.Literals(["offered", "open", "granted", "bound", "bound_root", "switched"]),
+      Schema.Literals([
+        "offered",
+        "open",
+        "granted",
+        "bound",
+        "bound_root",
+        "bound_ask",
+        "switched",
+      ]),
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -509,7 +518,7 @@ export const McpToolUseCase = Schema.Struct({
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
-const inSandbox = ({ sandboxes }: CaseSetup) => sandboxes === "bound" || sandboxes === "bound_root";
+const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
 const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
 const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
@@ -1043,6 +1052,7 @@ const buildSandboxBase = (
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
+    ...(sandboxes === "bound_root" && { maySwitch: true }),
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
     ...sandbox,
   });

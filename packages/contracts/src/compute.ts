@@ -989,6 +989,8 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** It goes to one of them without asking. */
+  maySwitch: Schema.optionalKey(Schema.Literal(true)),
   /** The Node the sandbox came with, and what the projects in it ask for. */
   tools: Schema.optionalKey(
     Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),

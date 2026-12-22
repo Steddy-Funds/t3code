@@ -363,7 +363,7 @@ export function bindings(
     const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
-    const { mayAsk, machines } = yield* policy.machines(live);
+    const { mayAsk, maySwitch, machines } = yield* policy.machines(live);
     const names = yield* usableValues(live);
     const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
     const news = yield* continuedNews(store, status);
@@ -375,6 +375,7 @@ export function bindings(
       ...(host && { hostName: host.name }),
       ...(names.length && { savedValues: names }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      ...(maySwitch && { maySwitch: true as const }),
       ...(sandbox?.sample?.node &&
         context.projects?.length && {
           tools: { node: sandbox.sample.node, projects: context.projects },
@@ -666,8 +667,10 @@ export function bindings(
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
-        const { parentSnapshot } = "parentSnapshot" in input && !input.own ? input : workspace;
-        const filled = { ...workspace, ...(parentSnapshot && { parentSnapshot }) };
+        const { changesFrom: _, ...rest } = workspace;
+        const parentSnapshot =
+          "parentSnapshot" in input && !input.own ? input.parentSnapshot : undefined;
+        const filled = parentSnapshot ? { ...rest, parentSnapshot } : workspace;
         return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
       }, publicResult),
       (result, exit) => {

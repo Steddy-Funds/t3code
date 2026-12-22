@@ -193,11 +193,15 @@ const family = Effect.gen(function* () {
       ],
     });
   });
+  /** The user limits agents' tasks on the machine, and an agent started these threads. */
+  let limited = false;
+  const limit = () => (limited = true);
   const boundary = yield* makeBoundary.pipe(
     Effect.provide(
       layerStub({
         authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
         machines: () => Effect.succeed([{ environmentId, name: "Workshop", access: null }]),
+        maySwitch: () => Effect.sync(() => !limited),
       }),
     ),
   );
@@ -210,7 +214,7 @@ const family = Effect.gen(function* () {
     });
   const access = (threadId: ThreadId) =>
     boundaryOf(threadId).pipe(Effect.map(({ compute }) => compute));
-  return { access, begin, boundaryOf, create, remove, resolve, store, threads };
+  return { access, begin, boundaryOf, create, limit, remove, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -256,7 +260,7 @@ it.effect(
 
 it.effect("a subagent, fork or side chat starts in its source's sandbox at its revision", () =>
   Effect.gen(function* () {
-    const { boundaryOf, create, remove, resolve, store } = yield* family;
+    const { boundaryOf, create, limit, remove, resolve, store } = yield* family;
     const scope = {
       kind: "sandbox" as const,
       target: ref(target),
@@ -325,6 +329,11 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
     // The user's own thread may start others, on the machines it may switch to. Its helpers may not.
     assert.deepEqual(yield* boundaryOf(owner, 3), {
       compute: "bound_root",
+      machines: [environmentId],
+    });
+    limit();
+    assert.deepEqual(yield* boundaryOf(owner, 3), {
+      compute: "bound_ask",
       machines: [environmentId],
     });
     assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
@@ -954,10 +963,13 @@ it.effect(
         }
         for (const access of [undefined, "open", "offered"] as const)
           assert.isTrue(permitted(access, "tools/call", name));
-        assert.equal(
-          permitted("bound_root", "tools/call", name),
-          ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(name),
-        );
+        for (const access of ["bound_root", "bound_ask"] as const)
+          assert.equal(
+            permitted(access, "tools/call", name),
+            ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(
+              name,
+            ),
+          );
       }
       for (const name of [
         "pull_request_create",
@@ -983,10 +995,11 @@ it.effect(
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
       const listed = (name: string) =>
-        (["bound", "bound_root", "switched", "open", "offered"] as const).filter((access) =>
-          permitted(access, "tools/list", name),
+        (["bound", "bound_root", "bound_ask", "switched", "open", "offered"] as const).filter(
+          (access) => permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
+      assert.include(listed("request_machine_access"), "bound_ask");
       assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));

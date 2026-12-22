@@ -235,7 +235,7 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
       updateReceipt(
         store,
         receipt.operationId,
-        request && refused(error) ? { state: "failed", failure: error } : { state: "unknown" },
+        refused(error) ? { state: "failed", failure: error } : { state: "unknown" },
       ),
     ),
   );

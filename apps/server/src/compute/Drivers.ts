@@ -114,8 +114,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     Effect.option,
   );
   const saved = Option.getOrElse(read, () => empty);
+  // `unavailable` would read as a lost answer. This one says that nothing was done.
+  const noStorage = failure("unsupported_surface", "storage");
   // The unread file may hold deadlines of running sandboxes, so nothing may replace it.
-  const stored = Option.isSome(read) ? Effect.void : Effect.fail(failure("unavailable", "storage"));
+  const stored = Option.isSome(read) ? Effect.void : Effect.fail(noStorage);
   const kept = (row: { readonly expiresAtMs: number }) =>
     row.expiresAtMs > startedAt - KEEP_ENDED_MS;
   const managed = new Map(saved.sandboxes.filter(kept).map((row) => [row.targetId, row]));
@@ -395,7 +397,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           claims.set(name, claim);
           yield* save.pipe(
             Effect.tapError(() => Effect.sync(() => claims.delete(name))),
-            Effect.mapError(() => failure("unavailable", "storage")),
+            Effect.mapError(() => noStorage),
           );
           yield* expireClaim(claim);
         }),

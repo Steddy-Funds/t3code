@@ -26,7 +26,7 @@ export class SkillBundleRefused extends Schema.TaggedError<SkillBundleRefused>()
 const refuse = (detail: string) => new SkillBundleRefused({ detail });
 
 /** Reads the vendor mapping as data. An unfamiliar shape is refused, never guessed at. */
-export function readSkillHomes(source: string): Homes {
+function readSkillHomes(source: string): Homes {
   const constants = new Map<string, string>();
   for (const [, name, formatted, value] of source.matchAll(
     /^([A-Z_]+) = (f?)"([^"\\]*)"[ \t]*(?:#.*)?$/gm,

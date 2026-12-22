@@ -1,8 +1,10 @@
 import {
   type ComputeCreateInput,
+  type ComputeFailure,
   type ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
+  type ComputeOperationId,
   type ComputePlaceInput,
   type ComputeReleaseInput,
   type ComputeStopInput,
@@ -20,9 +22,11 @@ import {
   publicResult,
   readBinding,
   ref,
+  refused,
   replay,
   required,
   sandboxScope,
+  type Store,
   unknownOutcome,
   updateReceipt,
   written,
@@ -37,6 +41,20 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
+
+/** Keeps a provider's refusal and undoes what was reserved for it. Anything else may have run. */
+const providerFailed =
+  <E, R>(store: Store, id: ComputeOperationId, undo: Effect.Effect<void, E, R>) =>
+  (error: ComputeFailure) =>
+    refused(error)
+      ? store
+          .transaction(
+            undo.pipe(
+              Effect.andThen(updateReceipt(store, id, { state: "failed", failure: error })),
+            ),
+          )
+          .pipe(Effect.andThen(Effect.fail(error)))
+      : unknownOutcome(store, id);
 
 export function capacity(ports: ControllerPorts) {
   const { store, policy } = ports;
@@ -207,7 +225,11 @@ export function capacity(ports: ControllerPorts) {
         validUntilMs: quote.validUntilMs,
         policyRevision: quote.policyRevision,
       })
-      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
+      .pipe(
+        Effect.catch(
+          providerFailed(store, operationId, charge(store, quote.reservedMicros, "release")),
+        ),
+      );
     if (
       target.product !== product ||
       target.adapterId !== adapterId ||
@@ -254,21 +276,25 @@ export function capacity(ports: ControllerPorts) {
           (yield* store.bindings.forTarget(target.targetId)).length
         )
           return yield* failure("busy", "lease");
-        yield* written(
-          yield* store.targets.replace(
-            { ...value, status: "stopping", channelReady: false },
-            version,
-          ),
-        );
+        const stopping = { ...value, status: "stopping" as const, channelReady: false };
+        yield* written(yield* store.targets.replace(stopping, version));
         yield* written(yield* store.operations.insert({ ...receipt, state: "dispatched", target }));
         return { adapter, authority, operationId: receipt.operationId };
       }),
     );
     if (!state) return;
     const { adapter, authority, operationId } = state;
+    // The next listing says again whether its worker answers.
+    const undo = Effect.gen(function* () {
+      const row = yield* store.targets.get(target.targetId);
+      if (row?.value.status === "stopping" && row.value.generation === target.generation)
+        yield* written(
+          yield* store.targets.replace({ ...row.value, status: "running" }, row.version),
+        );
+    });
     yield* transport(ports, adapter.environmentId)
       .stop(route(adapter, authority, operationId), target)
-      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
+      .pipe(Effect.catch(providerFailed(store, operationId, undo)));
     yield* updateReceipt(store, operationId, { state: "succeeded" });
   }, publicResult);
 

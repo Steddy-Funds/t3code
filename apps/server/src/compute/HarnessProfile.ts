@@ -123,7 +123,7 @@ const decodeExpiry = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ exp: Schema.Number })),
 );
 
-export function accessOnlyLogin(provider: Harness, raw: string) {
+function accessOnlyLogin(provider: Harness, raw: string) {
   if (provider === "claude") {
     const login = Option.getOrUndefined(decodeClaudeLogin(raw));
     return (

@@ -34,7 +34,7 @@ import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
-import { toolDefinitions } from "./Tools.ts";
+import { computeTools } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(
@@ -188,7 +188,7 @@ it.effect(
   "isolates thread tools on discovery and direct calls including indirect host routes",
   () =>
     Effect.sync(() => {
-      const names = new Set(toolDefinitions.map((t) => t.name));
+      const names = new Set(computeTools.map((t) => t.name));
       for (const name of [
         "compute_read",
         "compute_list",

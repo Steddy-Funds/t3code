@@ -48,7 +48,7 @@ const carriesComputeFailure = Schema.is(
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
-export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
+function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
   if (isLostTransportCause(cause)) return true;
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   return (
@@ -307,6 +307,8 @@ export function computeFailureCopy(
   { code, reason }: Pick<ComputeFailure, "code" | "reason">,
   resolve: M,
 ): string {
+  if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
+    return resolve(msg("The server couldn’t read its sandbox records."));
   switch (code) {
     case "denied":
       switch (reason) {
@@ -358,9 +360,7 @@ export function computeFailureCopy(
           return resolve(msg("No running sandbox has room."));
       }
     case "unavailable":
-      return reason === "storage"
-        ? resolve(msg("The server couldn’t read its sandbox records."))
-        : resolve(msg("The sandbox can’t be reached."));
+      return resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       return reason === "unsupported_harness" ||
         reason === "native_tools" ||

@@ -36,7 +36,7 @@ import { channel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
-export const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
+const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
 
 export const recordStatus = Effect.fn("ComputeController.recordStatus")(function* (
   store: Store,
@@ -236,7 +236,12 @@ export function jobs(ports: ControllerPorts) {
       )
         return yield* failure("denied", "grant");
       const { status } = yield* readBinding(store, job.threadId, job.bindingRevision);
-      if (scope.kind === "sandbox" && status.binding?.state !== "bound")
+      // A thread that is moving still has its jobs here until the move is published.
+      if (
+        scope.kind === "sandbox" &&
+        status.binding?.state !== "bound" &&
+        status.binding?.state !== "replacing"
+      )
         return yield* failure("stale_binding", "workspace");
     }, publicResult);
     yield* recheck();

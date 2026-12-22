@@ -16,7 +16,7 @@ import * as NodePath from "node:path";
 
 import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../ComputePorts.ts";
 import { digest, failure, fingerprint } from "../Core.ts";
-import { installSkills, skillFolder, skillsDirectory } from "../skills/Install.ts";
+import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { exportBase } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
@@ -328,10 +328,3 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
 
   return { workspace, skill };
 }
-
-const guest = makeGuestWorkspace({
-  stateDir: "/var/lib/t3-compute",
-  skillsDir: skillsDirectory,
-});
-export const dispatchWorkspace = guest.workspace;
-export const dispatchSkill = guest.skill;

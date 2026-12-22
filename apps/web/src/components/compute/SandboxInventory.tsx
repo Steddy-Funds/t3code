@@ -35,7 +35,7 @@ function Inventory({ environmentId }: { readonly environmentId: EnvironmentId })
 }
 
 /** One section a host, apart from the host's own totals, which already hold what guests use. */
-export function SandboxInventoryRows({
+function SandboxInventoryRows({
   inventory,
   hostName,
 }: {

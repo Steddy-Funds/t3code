@@ -3,6 +3,7 @@ import type {
   ComputeBindingStatus,
   ComputeBindInput,
   ComputeFailure,
+  ComputeOperationId,
   ComputeReplaceInput,
   ComputeSnapshotManifest,
   ComputeThreadInput,
@@ -11,6 +12,8 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 
 import { releaseAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
@@ -26,6 +29,7 @@ import {
   required,
   sameTarget,
   sandboxScope,
+  type Store,
   updateReceipt,
   written,
 } from "./Core.ts";
@@ -40,10 +44,39 @@ import {
 
 type Preparing = {
   readonly next: ComputeBinding;
+  /** The revision the thread keeps until `next` is published. */
+  readonly revision: number;
   readonly authority: ComputeAuthority;
   readonly receipt: ComputeReceipt;
   readonly snapshot: ComputeSnapshotManifest | null;
 };
+
+/**
+ * Ends a bind or move that was never published. A move goes back to the binding it started from,
+ * at the same revision, so the jobs, terminals and previews there still belong to it.
+ */
+export const abandon = Effect.fn("ComputeController.abandon")(function* (
+  store: Store,
+  id: ComputeOperationId,
+  error: ComputeFailure,
+) {
+  const receipt = (yield* required(yield* store.operations.get(id), "idempotency")).value;
+  if (receipt.state !== "reserved" || !receipt.binding || !receipt.threadId) return;
+  const { row, status } = yield* readBinding(store, receipt.threadId);
+  const { binding } = status;
+  if (row && binding && status.revision === receipt.binding.revision) {
+    if (binding.state === "replacing")
+      yield* written(yield* store.bindings.replace(receipt.binding, row.version));
+    if (binding.state === "preparing")
+      yield* written(
+        yield* store.bindings.replace(
+          { ...status, binding: { ...binding, state: "blocked", failure: error } },
+          row.version,
+        ),
+      );
+  }
+  yield* updateReceipt(store, id, { state: "failed", failure: error });
+});
 
 export function bindings(ports: ControllerPorts) {
   const { store, policy } = ports;
@@ -182,38 +215,21 @@ export function bindings(ports: ControllerPorts) {
       snapshotDigest: snapshot?.digest ?? null,
       skillDigest: null,
     };
-    const pending: ComputeBindingStatus = {
-      threadId,
-      revision,
-      binding: replace && prior ? { ...prior, revision, state: "replacing" } : next,
-    };
+    const pending: ComputeBindingStatus =
+      replace && prior
+        ? { ...status, binding: { ...prior, state: "replacing" } }
+        : { threadId, revision, binding: next };
     yield* written(
       row
         ? yield* store.bindings.replace(pending, row.version)
         : yield* store.bindings.insert(pending),
     );
-    yield* written(yield* store.operations.insert({ ...receipt, target, binding: pending }));
-    return { preparing: { next, authority, receipt, snapshot } satisfies Preparing } as const;
-  });
-
-  const block = Effect.fn("ComputeController.block")(function* (
-    state: Preparing,
-    error: ComputeFailure,
-  ) {
-    const { next, receipt } = state;
-    const { row, status } = yield* readBinding(store, next.threadId, next.revision);
-    if (
-      row &&
-      status.binding &&
-      (status.binding.state === "preparing" || status.binding.state === "replacing")
-    )
-      yield* written(
-        yield* store.bindings.replace(
-          { ...status, binding: { ...status.binding, state: "blocked", failure: error } },
-          row.version,
-        ),
-      );
-    yield* updateReceipt(store, receipt.operationId, { state: "failed", failure: error });
+    yield* written(
+      yield* store.operations.insert({ ...receipt, target, binding: replace ? status : pending }),
+    );
+    return {
+      preparing: { next, revision: pending.revision, authority, receipt, snapshot },
+    } satisfies { preparing: Preparing };
   });
 
   const publish = Effect.fn("ComputeController.publish")(function* (
@@ -222,10 +238,10 @@ export function bindings(ports: ControllerPorts) {
     workspace: ComputeWorkspace,
     skillDigest: string | null,
   ) {
-    const { next, authority, receipt } = state;
+    const { next, revision, authority, receipt } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
-    const { row, status } = yield* readBinding(store, next.threadId, next.revision);
+    const { row, status } = yield* readBinding(store, next.threadId, revision);
     if (
       !row ||
       !status.binding ||
@@ -239,7 +255,8 @@ export function bindings(ports: ControllerPorts) {
       return yield* failure("denied", "grant");
     yield* verifyAccess(ports, live, next.target);
     const result: ComputeBindingStatus = {
-      ...status,
+      threadId: next.threadId,
+      revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },
     };
     yield* written(yield* store.workspaces.insert(workspace));
@@ -259,30 +276,36 @@ export function bindings(ports: ControllerPorts) {
       input,
     );
     if (!(yield* replay(store, receipt))) yield* refresh(ports, initial);
-    const result = yield* store
-      .transaction(prepare(actor, input, receipt))
-      .pipe(announce(input.threadId));
-    if (result.replayed) return result.replayed;
-    const state = result.preparing;
-    const { authority, next, snapshot } = state;
-    const access = workspaceAccess(ports, actor, authority, next, "bind");
-    return yield* Effect.gen(function* () {
-      const workspace =
-        "source" in input
-          ? yield* ports.workspaces.prepare(access, input.source)
-          : snapshot
-            ? yield* ports.workspaces.restore(access, snapshot)
-            : yield* failure("snapshot_mismatch", "digest");
-      if (
-        !matchesWorkspace(next, workspace) ||
-        (snapshot && snapshot.digest !== workspace.snapshotDigest)
-      )
-        return yield* failure("snapshot_mismatch", "workspace");
-      const context = yield* ports.workspaces.context(access, next);
-      return yield* store.transaction(publish(actor, state, workspace, context.skillDigest));
-    }).pipe(
-      publicResult,
-      Effect.tapError((error) => store.transaction(block(state, error))),
+    return yield* Effect.acquireUseRelease(
+      store.transaction(prepare(actor, input, receipt)).pipe(announce(input.threadId)),
+      Effect.fnUntraced(function* (result) {
+        if ("replayed" in result) return result.replayed;
+        const state = result.preparing;
+        const { authority, next, revision, snapshot } = state;
+        // The worker hears of the new revision only once it is published. It refuses older ones
+        // from then on, and after a failed move the thread is still at the old one.
+        const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
+        const workspace =
+          "source" in input
+            ? yield* ports.workspaces.prepare(access, input.source)
+            : snapshot
+              ? yield* ports.workspaces.restore(access, snapshot)
+              : yield* failure("snapshot_mismatch", "digest");
+        if (
+          !matchesWorkspace(next, workspace) ||
+          (snapshot && snapshot.digest !== workspace.snapshotDigest)
+        )
+          return yield* failure("snapshot_mismatch", "workspace");
+        const context = yield* ports.workspaces.context(access, next);
+        return yield* store.transaction(publish(actor, state, workspace, context.skillDigest));
+      }, publicResult),
+      (result, exit) => {
+        if ("replayed" in result || Exit.isSuccess(exit)) return Effect.void;
+        const error = Option.getOrElse(Exit.findErrorOption(exit), () =>
+          failure("unavailable", "workspace"),
+        );
+        return store.transaction(abandon(store, receipt.operationId, error));
+      },
     );
   }, publicResult);
 

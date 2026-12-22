@@ -255,20 +255,28 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
   it.effect("ends a job at its deadline and at its memory limit", () =>
     Effect.gen(function* () {
       const { exec, run, root } = yield* worker;
-      const [late, large] = yield* Effect.all(
+      const share =
+        "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(2)";
+      const [late, large, shared] = yield* Effect.all(
         [
           exec("sleep 60", { ttlMs: 500 }),
           run(
             { kind: "exec", command: "head -c 300m /dev/zero | tail | sleep 60", cwd: root },
             { memoryBytes: 64 * 1024 * 1024 },
           ),
+          run(
+            { kind: "exec", command: `python3 -c '${share}'; sleep 1`, cwd: root },
+            { memoryBytes: 256 * 1024 * 1024 },
+          ),
         ],
-        { concurrency: 2 },
+        { concurrency: 3 },
       );
       assert(late.status.state === "exited" && large.status.state === "exited");
+      assert(shared.status.state === "exited");
+      assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
       assert.equal(late.status.exit.kind, "terminated");
       assert.equal(large.status.exit.kind, "terminated");
-      assert.include(large.status.output?.stderr, "more memory than it reserved");
+      assert.include(large.status.output?.stderr, "more memory than it is allowed");
     }),
   );
 
@@ -435,6 +443,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         yield* output("stat -c %u:%g made.txt; id -u; id -G; echo $HOME"),
         `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
       );
+      assert.equal(yield* output("cat /proc/self/oom_score_adj"), "1000\n");
       assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
       assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
 

@@ -4,10 +4,10 @@ import * as Schedule from "effect/Schedule";
 
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
-import { bindings } from "./Bindings.ts";
+import { abandon, bindings } from "./Bindings.ts";
 import { capacity } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
-import { failure, fingerprint, publicResult, updateReceipt, written, type Store } from "./Core.ts";
+import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { jobs } from "./Jobs.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
@@ -30,46 +30,16 @@ export function makeController(ports: ControllerPorts) {
   });
 }
 
-// A crash can leave a preparation without its publication transaction. The old verified
-// workspace stays attached during replacement, and an incomplete first bind stays sealed.
+// A crash can leave a preparation without its publication transaction. It ends as a failure would.
 export const recoverPreparations = Effect.fn("ComputeController.recoverPreparations")(function* (
   store: Store,
 ) {
   for (const { value: receipt } of yield* store.operations.pending()) {
-    if (receipt.state === "reserved" && receipt.verb === "offload") {
-      yield* updateReceipt(store, receipt.operationId, {
-        state: "failed",
-        failure: failure("unavailable", "workspace"),
-      });
-      continue;
-    }
-    if (
-      receipt.state !== "reserved" ||
-      !receipt.binding ||
-      !receipt.threadId ||
-      (receipt.verb !== "bind" && receipt.verb !== "replace")
-    )
-      continue;
-    const row = yield* store.bindings.get(receipt.threadId);
-    const binding = row?.value.binding;
     const error = failure("unavailable", "workspace");
-    if (
-      row &&
-      binding &&
-      binding.revision === receipt.binding.revision &&
-      (binding.state === "preparing" || binding.state === "replacing")
-    ) {
-      yield* written(
-        yield* store.bindings.replace(
-          {
-            ...row.value,
-            binding: { ...binding, state: "blocked", failure: error },
-          },
-          row.version,
-        ),
-      );
-    }
-    yield* updateReceipt(store, receipt.operationId, { state: "failed", failure: error });
+    if (receipt.state === "reserved" && receipt.verb === "offload")
+      yield* updateReceipt(store, receipt.operationId, { state: "failed", failure: error });
+    if (receipt.verb === "bind" || receipt.verb === "replace")
+      yield* abandon(store, receipt.operationId, error);
   }
 }, publicResult);
 

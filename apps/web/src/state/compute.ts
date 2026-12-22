@@ -21,7 +21,7 @@ export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRu
 });
 
 /** Whether `environmentId` runs threads in sandboxes. No server without it is ever asked. */
-export const computeSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
+const computeSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(
     (get) =>
       get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.computeV1 ===

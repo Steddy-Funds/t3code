@@ -11,6 +11,7 @@ import {
   EnvironmentId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeFailure,
   type ComputeSandboxTarget,
   type ComputeWorkerFrame,
 } from "@t3tools/contracts";
@@ -22,7 +23,12 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
-import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
+import type {
+  ComputeActor,
+  ComputeTransport,
+  ComputeWorkerChannel,
+  ComputeWorkspaceAccess,
+} from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController } from "./Controller.ts";
 import { failure, fingerprint, ref, sameTarget } from "./Core.ts";
@@ -96,7 +102,12 @@ export const makeWorkers = Effect.gen(function* () {
   const threadId = ThreadId.make("bound");
   const startedAtMs = yield* Clock.currentTimeMillis;
   const commands: string[] = [];
-  const state = { revoked: false, down: new Set<string>() };
+  const state = {
+    revoked: false,
+    down: new Set<string>(),
+    /** Runs while the second worker restores a moved workspace. */
+    restoring: (_: ComputeWorkspaceAccess): Effect.Effect<void, ComputeFailure> => Effect.void,
+  };
 
   const grants = workers.map(({ target }) => ({
     threadId,
@@ -213,8 +224,14 @@ export const makeWorkers = Effect.gen(function* () {
           withheldCount: 0,
           verifiedAtMs: startedAtMs,
         }),
-      restore: ({ workspaceId, target }, { revision, digest }) =>
-        Effect.succeed({ workspaceId, target, roots: [root], revision, snapshotDigest: digest }),
+      restore: (access, { revision, digest }) => {
+        const { workspaceId, target } = access;
+        return state
+          .restoring(access)
+          .pipe(
+            Effect.as({ workspaceId, target, roots: [root], revision, snapshotDigest: digest }),
+          );
+      },
     },
   };
   const service = makeController(ports);
@@ -241,17 +258,31 @@ export const makeWorkers = Effect.gen(function* () {
       clientRequestId: "revoke",
     });
   });
-  const moveToSecond = Effect.gen(function* () {
+  const move = Effect.fnUntraced(function* (clientRequestId: string) {
     const bound = { threadId, bindingRevision: revision };
     const captured = yield* service.capture(client, { ...bound, clientRequestId: "capture" });
     if (captured.kind !== "captured") return yield* Effect.die("the capture needs an approval");
     return yield* service.replace(client, {
       ...bound,
-      clientRequestId: "replace",
+      clientRequestId,
       snapshotDigest: captured.snapshot.digest,
       target: ref(b.target),
       acceptRecoveryGap: true,
     });
   });
-  return { service, client, threadId, root, revision, state, commands, bind, revoke, moveToSecond };
+  return {
+    ports,
+    service,
+    client,
+    threadId,
+    root,
+    revision,
+    state,
+    commands,
+    bind,
+    revoke,
+    move,
+    moveToSecond: move("replace"),
+    second: ref(b.target),
+  };
 });

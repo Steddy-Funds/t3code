@@ -369,7 +369,15 @@ export async function importCommits(
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
   const { cwd, scratch, start, branch, tip, apply, forCheckout, brought, packed, received } = input;
-  const { uncommitted, uncommittedFiles, ahead, packs, cut, changes, message = "Uncommitted changes" } = received;
+  const {
+    uncommitted,
+    uncommittedFiles,
+    ahead,
+    packs,
+    cut,
+    changes,
+    message = "Uncommitted changes",
+  } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -485,7 +493,9 @@ export async function importCommits(
         if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
       } else if (text.startsWith(lfsPointer)) {
         // The file behind a new pointer is only in the sandbox. A moved pointer's is not.
-        pointers ??= new Set([...(await headEntries(start, project)).values()].map((e) => e.object));
+        pointers ??= new Set(
+          [...(await headEntries(start, project)).values()].map((e) => e.object),
+        );
         if (!pointers.has(id)) report("lfs_pointer", file);
       }
     }

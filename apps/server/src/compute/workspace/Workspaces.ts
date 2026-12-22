@@ -68,6 +68,7 @@ import {
   baseBytes,
   checkSize,
   entryBlobs,
+  leftOutFields,
   manifestBytes,
   packsOf,
   readBase,
@@ -182,7 +183,13 @@ const make = Effect.gen(function* () {
     const lost = result.refsLost && { refsLost: result.refsLost };
     const machineFolder = yield* folderBefore(access.threadId);
     return {
-      ...{ workspaceId, target, roots, revision, snapshotDigest, ...origin, ...lost },
+      workspaceId,
+      target,
+      roots,
+      revision,
+      snapshotDigest,
+      ...origin,
+      ...lost,
       ...(machineFolder && { machineFolder }),
     };
   });
@@ -385,9 +392,7 @@ const make = Effect.gen(function* () {
     const first = parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)));
     const entries = changes ? snapshot.entries : [];
     const started = first ? first.value.entries : [];
-    const files = yield* inFolder(
-      attempt(() => arrive({ folder, head, entries, started }, blobs)),
-    );
+    const files = yield* inFolder(attempt(() => arrive({ folder, head, entries, started }, blobs)));
     if (files === null) return { ...clash, diverged: true };
     if (files.length) return { ...clash, files };
     const uncommitted = new Set(entries.map((entry) => entry.path)).size;

@@ -96,7 +96,11 @@ export interface ComputePolicyPort {
   readonly atWorkIn: (
     threadId: ThreadId,
     folder: string,
-  ) => Result<{ readonly threadId: ThreadId; readonly title: string; readonly own: boolean } | null>;
+  ) => Result<{
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly own: boolean;
+  } | null>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,

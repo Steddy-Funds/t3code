@@ -159,7 +159,10 @@ export function computeReturnLoss(
   const count = counted ?? commits.length;
   const unknown = count === 0 && problems.length > 0;
   if (!unknown && count === 0 && uncommitted === 0)
-    return { title: resolve(msg("The sandbox has no commits or changed files to lose")), lines: [] };
+    return {
+      title: resolve(msg("The sandbox has no commits or changed files to lose")),
+      lines: [],
+    };
   return {
     title: resolve(msg("If you return without them, these are lost when the sandbox stops")),
     lines: [

@@ -721,11 +721,23 @@ export const ComputeSessionContext = Schema.Struct({
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
+/** Why the kernel ended a job for lack of memory. What it did not say is left out. */
+export const ComputeOutOfMemory = Schema.Struct({
+  /** What was used up: the job's own share, that of all jobs together, or the whole sandbox. */
+  limit: Schema.optionalKey(
+    Schema.Struct({ of: Schema.Literals(["job", "jobs", "sandbox"]), bytes: NonNegativeInt }),
+  ),
+  /** The process it picked. The rest of the job ended with it. */
+  process: Schema.optionalKey(Id),
+});
+export type ComputeOutOfMemory = typeof ComputeOutOfMemory.Type;
+
 export const ComputeExitProof = Schema.Struct({
   kind: Schema.Literals(["exited", "terminated"]),
   confirmedAtMs: NonNegativeInt,
   exitCode: Schema.NullOr(Schema.Int),
   signal: Schema.NullOr(Id),
+  outOfMemory: Schema.optionalKey(ComputeOutOfMemory),
 });
 export type ComputeExitProof = typeof ComputeExitProof.Type;
 

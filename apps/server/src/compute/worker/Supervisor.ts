@@ -33,7 +33,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
-import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
+import { failure, fingerprint, isFailure, outOfMemoryText, sameTarget } from "../Core.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
@@ -289,19 +289,20 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     }
     const channel = job.kind === "terminal" ? "pty" : "stderr";
     if (!gone) push(job, channel, "\nSomething this command started may still be running.\n");
-    if (group) {
-      if (yield* Effect.promise(() => group.ranOutOfMemory().catch(() => false))) {
-        job.stopping = true;
-        push(job, channel, "\nStopped: this job used more memory than it is allowed.\n");
-      }
-      yield* Effect.promise(() => group.remove().catch(() => undefined));
+    const outOfMemory =
+      group && (yield* Effect.promise(() => group.outOfMemory().catch(() => null)));
+    if (outOfMemory) {
+      job.stopping = true;
+      push(job, channel, `\nStopped: ${outOfMemoryText(outOfMemory)}\n`);
     }
+    if (group) yield* Effect.promise(() => group.remove().catch(() => undefined));
     const { exitCode, signal } = job.leader ?? { exitCode: null, signal: null };
     job.exit = {
       kind: job.stopping ? "terminated" : "exited",
       confirmedAtMs: yield* Clock.currentTimeMillis,
       exitCode: job.stopping ? null : exitCode,
       signal: job.stopping ? (signal ?? "SIGTERM") : signal,
+      ...(outOfMemory && { outOfMemory }),
     };
     job.events.push({ kind: "exit", sequence: ++job.sequence, exit: job.exit });
     // What goes on after a normal end may still write, so only a stop takes its output away.

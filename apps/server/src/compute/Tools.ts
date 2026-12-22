@@ -35,7 +35,7 @@ import * as Struct from "effect/Struct";
 
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { failure } from "./Core.ts";
+import { failure, outOfMemoryText } from "./Core.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { RUNS_AT_A_TIME } from "./Runs.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -122,6 +122,7 @@ function outcome({ state, exit }: ComputeJob) {
     case "succeeded":
       return "It succeeded.";
     case "failed":
+      if (exit?.outOfMemory) return `It failed: ${outOfMemoryText(exit.outOfMemory)}`;
       return exit?.exitCode == null
         ? `It failed: it was ended${exit?.signal ? ` by ${exit.signal}` : ""} before it was done.`
         : `It failed with exit code ${exit.exitCode}.`;

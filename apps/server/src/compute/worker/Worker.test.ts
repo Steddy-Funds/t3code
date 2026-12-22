@@ -667,7 +667,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
       assert.equal(late.status.exit.kind, "terminated");
       assert.equal(large.status.exit.kind, "terminated");
-      assert.include(large.status.output?.stderr, "more memory than it is allowed");
+      assert.deepEqual(large.status.exit.outOfMemory?.limit, { of: "job", bytes: 64 * 1024 * 1024 });
+      assert.include(large.status.output?.stderr, "more than the 0.1 GB of memory it may use");
+      assert.isUndefined(late.status.exit.outOfMemory);
       assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {

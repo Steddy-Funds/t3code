@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { ComputeSample } from "@t3tools/contracts";
+import type { ComputeOutOfMemory, ComputeSample } from "@t3tools/contracts";
 
 // Inherited by every descendant, so one that leaves the process group is still found.
 export const JOB_MARKER = "T3_COMPUTE_JOB";
@@ -85,7 +85,8 @@ export interface JobGroup {
   readonly processes: () => Promise<number[]>;
   /** Kills every process at once, so none can fork its way out. */
   readonly kill: () => Promise<void>;
-  readonly ranOutOfMemory: () => Promise<boolean>;
+  /** Null unless the kernel ended something in it for lack of memory. */
+  readonly outOfMemory: () => Promise<ComputeOutOfMemory | null>;
   readonly remove: () => Promise<void>;
 }
 
@@ -96,6 +97,24 @@ export async function prepareJobGroups() {
   await NodeFSP.mkdir(JOB_GROUPS);
   await NodeFSP.writeFile(`${JOB_GROUPS}/cgroup.subtree_control`, "+memory");
   await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(spare)));
+}
+
+/** What the kernel's log says of the job it ended. Its line names the limit and the process. */
+async function killedFor(name: string) {
+  const { stdout } = await exec("dmesg", [], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+  const said = stdout.split("\n").findLast((line) => line.includes(`/${name},task=`)) ?? "";
+  const [, group, picked] =
+    /,(?:oom_memcg=([^,]+)|global_oom),task_memcg=[^,]+,task=(.*),pid=\d+,uid=\d+$/.exec(said) ?? [];
+  if (picked === undefined) return null;
+  const of =
+    group === undefined
+      ? ("sandbox" as const)
+      : group.endsWith(`/${name}`)
+        ? ("job" as const)
+        : group.endsWith(`/${NodePath.basename(JOB_GROUPS)}`)
+          ? ("jobs" as const)
+          : undefined;
+  return { of, process: picked.trim() };
 }
 
 export async function makeJobGroup(name: string, memoryBytes: number): Promise<JobGroup> {
@@ -122,8 +141,23 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
     processes: async () =>
       lines(await NodeFSP.readFile(`${path}/cgroup.procs`, "utf8")).map(Number),
     kill: () => set("cgroup.kill", "1"),
-    ranOutOfMemory: async () =>
-      /^oom_kill [1-9]/m.test(await NodeFSP.readFile(`${path}/memory.events`, "utf8")),
+    outOfMemory: async () => {
+      const events = await NodeFSP.readFile(`${path}/memory.events`, "utf8");
+      if (!/^oom_kill [1-9]/m.test(events)) return null;
+      const said = await killedFor(name).catch(() => null);
+      // The group counts only its own limit here, so this much is known without the log.
+      const of = said?.of ?? (/^oom [1-9]/m.test(events) ? "job" : undefined);
+      const bytes =
+        of === "jobs"
+          ? Number(await read(`${JOB_GROUPS}/memory.max`))
+          : of === "job"
+            ? memoryBytes
+            : NodeOS.totalmem();
+      return {
+        ...(of && bytes > 0 && { limit: { of, bytes } }),
+        ...(said?.process && { process: said.process }),
+      };
+    },
     remove,
   };
 }

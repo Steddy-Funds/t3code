@@ -3,6 +3,7 @@ import {
   computeReuseIsIncluded,
   type ComputeBinding,
   type ComputeHoldId,
+  type ComputeOperationId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
   type ComputeWorkspace,
@@ -103,6 +104,8 @@ export const isGone = Effect.fn("ComputeController.isGone")(function* (
 
 export const workspaceId = () => ComputeWorkspaceId.make(operationId());
 
+type WorkspaceCommand = Parameters<ComputeWorkspaceAccess["request"]>[0];
+
 export function workspaceAccess(
   ports: ControllerPorts,
   actor: ComputeActor,
@@ -113,6 +116,33 @@ export function workspaceAccess(
   const { threadId, workspaceId, target, roots, revision } = binding;
   const skills = sandboxScope(authority, target, "skills");
   const source = skills?.skills ?? null;
+  const admit = Effect.fnUntraced(function* (command: WorkspaceCommand, id: ComputeOperationId) {
+    const connection = yield* channel(ports, authority, target, id);
+    const live = yield* ports.policy.resolve(actor, threadId);
+    const scope = sandboxScope(live, target, permission);
+    if (!scope || !roots.every((root) => scope.roots.includes(root)))
+      return yield* failure("denied", "grant");
+    // Settling a thread ends its work, not the saving of it.
+    if (permission !== "capture") yield* openThread(ports.store, threadId);
+    const { status } = yield* readBinding(ports.store, threadId, revision);
+    if (!status.binding) return yield* failure("stale_binding", "workspace");
+    if (
+      command.kind === "installSkills" &&
+      (!source ||
+        fingerprint(sandboxScope(live, target, "skills")?.skills ?? null) !== fingerprint(source))
+    )
+      return yield* failure("denied", "skill_bundle");
+    if (command.kind === "dispatch") {
+      const allowed = yield* authorizeOperation(live, target, command.operation);
+      if (allowed.raw || !roots.every((root) => allowed.roots.includes(root)))
+        return yield* failure("denied", "roots");
+    }
+    yield* verifyAccess(ports, live, target);
+    return { connection, atMs: yield* Clock.currentTimeMillis };
+  });
+  // A copy can be a thousand requests, and to check each took as long as sending them. Publishing
+  // what was copied checks again.
+  let admitted: Effect.Success<ReturnType<typeof admit>> | null = null;
   return {
     threadId,
     workspaceId,
@@ -120,36 +150,12 @@ export function workspaceAccess(
     roots,
     policyRevision: authority.policyRevision,
     skills: source,
-    request: Effect.fn("ComputeWorkspaceAccess.request")(function* (
-      command: Parameters<ComputeWorkspaceAccess["request"]>[0],
-    ) {
+    request: Effect.fn("ComputeWorkspaceAccess.request")(function* (command: WorkspaceCommand) {
       const id = operationId();
-      const connection = yield* channel(ports, authority, target, id);
-      const live = yield* ports.policy.resolve(actor, threadId);
-      const scope = sandboxScope(live, target, permission);
-      if (
-        authority.policyRevision !== live.policyRevision ||
-        !scope ||
-        !roots.every((root) => scope.roots.includes(root))
-      )
-        return yield* failure("denied", "grant");
-      // Settling a thread ends its work, not the saving of it.
-      if (permission !== "capture") yield* openThread(ports.store, threadId);
-      const { status } = yield* readBinding(ports.store, threadId, revision);
-      if (!status.binding) return yield* failure("stale_binding", "workspace");
-      if (
-        command.kind === "installSkills" &&
-        (!source ||
-          fingerprint(sandboxScope(live, target, "skills")?.skills ?? null) !== fingerprint(source))
-      )
-        return yield* failure("denied", "skill_bundle");
-      if (command.kind === "dispatch") {
-        const allowed = yield* authorizeOperation(live, target, command.operation);
-        if (allowed.raw || !roots.every((root) => allowed.roots.includes(root)))
-          return yield* failure("denied", "roots");
-      }
-      yield* verifyAccess(ports, live, target);
-      return yield* connection.request({
+      const copies = command.kind === "stageBlob" || command.kind === "fetchBlob";
+      if (!copies || !admitted || (yield* Clock.currentTimeMillis) - admitted.atMs >= 1000)
+        admitted = yield* admit(command, id);
+      return yield* admitted.connection.request({
         version: 1,
         operationId: id,
         target,
@@ -159,7 +165,7 @@ export function workspaceAccess(
           bindingRevision: revision,
           workspaceId,
           roots,
-          policyRevision: live.policyRevision,
+          policyRevision: authority.policyRevision,
         },
       });
     }, publicResult),

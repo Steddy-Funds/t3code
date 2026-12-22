@@ -1,6 +1,7 @@
 // Shell run as root in a running sandbox. Any failing line fails the attempt to reach it.
-import type { ComputeTargetRef } from "@t3tools/contracts";
+import type { ComputeDigest, ComputeTargetRef, ComputeWorkspaceId } from "@t3tools/contracts";
 
+import { partialPath } from "../workspace/Blobs.ts";
 import { JOB_GROUPS } from "./Processes.ts";
 
 // Node 26 builds need libatomic, which the sbx image lacks.
@@ -17,6 +18,23 @@ const ROOT = "/opt/t3-compute";
 const NODE_BIN = `${ROOT}/node/bin`;
 const STATE = "/var/lib/t3-compute";
 const WORKER_GROUP = `${JOB_GROUPS}-worker`;
+
+/** Parts of large files on their way in. The home folder of Boat's user is closed to jobs. */
+const PARTS = "/home/user/.t3-part-";
+export const partPath = (name: string, index: number) => `${PARTS}${name}-${index}`;
+
+/** Makes the parts the start of a blob, as the worker keeps it until its final chunk comes. */
+export const joinParts = (
+  id: ComputeWorkspaceId,
+  blob: ComputeDigest,
+  name: string,
+  count: number,
+) => {
+  const parts = Array.from({ length: count }, (_, index) => partPath(name, index)).join(" ");
+  return `umask 077
+trap 'rm -f ${parts}' EXIT
+cat ${parts} > ${STATE}/${partialPath(id, blob)}`;
+};
 
 /** Reports this guest, then waits: a script the host hasn't released must change nothing. */
 export const BOOT_GUARD = `set -eu
@@ -57,6 +75,7 @@ echo 1 > /proc/sys/fs/protected_symlinks
 id t3-job > /dev/null 2>&1 ||
   useradd --create-home --home-dir /home/t3-job --user-group --shell /bin/bash t3-job
 rm -rf ${ROOT}/worker ${ROOT}/node.part
+rm -f ${PARTS}*
 mkdir -p ${ROOT}/skills ${ROOT}/worker/node_modules ${ROOT}/node.part
 # Its headers are a third of the files' size, and node-gyp downloads its own.
 unpack_node() {

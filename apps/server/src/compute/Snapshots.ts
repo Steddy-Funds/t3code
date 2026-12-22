@@ -222,8 +222,8 @@ export function snapshots(ports: ControllerPorts) {
     yield* store.transaction(
       Effect.gen(function* () {
         const live = yield* policy.resolve(actor, threadId);
-        if (live.policyRevision !== authority.policyRevision)
-          return yield* failure("denied", "policy");
+        if (!sandboxScope(live, binding.target, "capture"))
+          return yield* failure("denied", "grant");
         const { row, status } = yield* readBinding(store, threadId, bindingRevision);
         if (
           !row ||

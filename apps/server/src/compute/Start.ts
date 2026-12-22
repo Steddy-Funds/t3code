@@ -191,8 +191,8 @@ export function starts(
   {
     create,
     recoverCreate,
-    stop,
-  }: Pick<ReturnType<typeof capacity>, "create" | "recoverCreate" | "stop">,
+    discard: stop,
+  }: Pick<ReturnType<typeof capacity>, "create" | "recoverCreate" | "discard">,
   {
     bind,
     startFromParent,
@@ -268,11 +268,7 @@ export function starts(
 
   /** One that can't be stopped now ends at its deadline, or is used by the next try. */
   const discard = (threadId: ThreadId, target: ComputeSandboxTarget) =>
-    stop(actorOf(threadId), {
-      threadId,
-      target: ref(target),
-      clientRequestId: operationId(),
-    }).pipe(Effect.ignore);
+    stop(threadId, ref(target)).pipe(Effect.ignore);
 
   /** The thread works elsewhere now, so what an unanswered create made is stopped once it turns up. */
   const giveUp = (threadId: ThreadId) =>

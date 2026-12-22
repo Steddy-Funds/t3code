@@ -43,6 +43,7 @@ import { failure, fingerprint, newAdapterId, operationId, sameTarget } from "./C
 import type { SandboxProvider, SandboxRow } from "./SandboxProvider.ts";
 import { makeSbx } from "./sbx/SbxDriver.ts";
 import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
+import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
 import { connectWorker, frameStream } from "./worker/Host.ts";
 import { makeNodeCopy, type NodeCopy } from "./worker/NodeCopy.ts";
@@ -157,6 +158,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const sessions = new Map<string, Session>();
   const filePath = path.join(stateDir, "compute-sandboxes.json");
   const saving = yield* Semaphore.make(1);
+  const upload = yield* makeUpload;
+  const uploads = path.join(stateDir, "compute-uploads");
+  /** Removes what never got its final chunk, of one sandbox or of an earlier server. */
+  const clearUploads = (folder: string) =>
+    fs.remove(folder, { recursive: true, force: true }).pipe(Effect.ignore);
+  yield* clearUploads(uploads);
 
   const startedAt = yield* Clock.currentTimeMillis;
   const empty: typeof Saved.Type = { sandboxes: [], claims: [] };
@@ -304,6 +311,18 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     return { child, guest, answer };
   });
 
+  /** Runs a root script to its end, and fails if that does. */
+  const runIn = Effect.fn("ComputeDrivers.runIn")(
+    function* (sandbox: Managed, script: string) {
+      const { child, answer } = yield* enter(sandbox, script);
+      yield* answer(Stream.make(go()));
+      if ((yield* child.exitCode) !== 0) return yield* failure("unavailable", "provider");
+    },
+    Effect.scoped,
+    Effect.timeout("2 minutes"),
+    Effect.mapError(() => failure("unavailable", "provider")),
+  );
+
   /**
    * Returns once the worker is silent although a new connection to its sandbox works. While that
    * fails too, the old connection may come back, and replacing the worker would end its jobs.
@@ -380,15 +399,23 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       send,
       within: "6 minutes",
     });
+    const { put } = (yield* instanceOf(sandbox)).driver;
+    const request = !put
+      ? channel.request
+      : upload(path.join(uploads, targetId), {
+          put: (from, to) => put(sandbox.resourceId, from, to),
+          request: channel.request,
+          run: (script) => runIn(known, script),
+        });
     line = {
-      channel,
+      channel: { ...channel, request },
       scope: yield* Effect.scope,
       heardAtMs: yield* Clock.currentTimeMillis,
       sample: null,
       asking: null,
     };
     session.line = line;
-    yield* Deferred.succeed(session.next, channel);
+    yield* Deferred.succeed(session.next, line.channel);
     yield* Effect.raceFirst(closed, silence(known, line));
   }, Effect.scoped);
 
@@ -447,7 +474,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         Effect.suspend(() => {
           sessions.delete(targetId);
           return Deferred.fail(session.next, lost);
-        }),
+        }).pipe(Effect.andThen(clearUploads(path.join(uploads, targetId)))),
       ),
       Effect.forkIn(scope, { startImmediately: false }),
     );

@@ -20,7 +20,7 @@ import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
-import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
+import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { indexOf, type JobUser } from "./Git.ts";
@@ -109,7 +109,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return next;
   };
   const folder = (context: ComputeWorkerContext) =>
-    NodePath.join(stateDir, "workspaces", digest(context.workspaceId));
+    NodePath.join(stateDir, workspaceFolder(context.workspaceId));
   const statePath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "state.json");
   const claimPath = (root: string) => NodePath.join(stateDir, "roots", `${digest(root)}.json`);
 

@@ -23,8 +23,8 @@ import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const running = jobs(ports);
-  const { access, deliverCancel, notRunning, job, cancel, terminal, jobEvents, tunnel, service } =
-    running;
+  const { access, deliverCancel, notRunning, turnStopped } = running;
+  const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const { recoverCreate, ...sandboxes } = capacity(ports, notRunning);
   const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
   const saved = snapshots(ports);
@@ -54,6 +54,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     dropSandbox,
     move,
     settled,
+    turnStopped,
     ...saved,
     job,
     cancel,

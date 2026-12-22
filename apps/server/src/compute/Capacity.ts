@@ -1,6 +1,6 @@
 import {
   type ComputeCreateInput,
-  type ComputeFailure,
+  ComputeFailure,
   type ComputeGrant,
   ComputeGrantId,
   type ComputeHold,
@@ -18,7 +18,14 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { charge, observe, reconcileHolds, releaseAllocation, reserve } from "./Accounting.ts";
+import {
+  charge,
+  observe,
+  quotaUse,
+  reconcileHolds,
+  releaseAllocation,
+  reserve,
+} from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
@@ -41,7 +48,7 @@ import {
   written,
 } from "./Core.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
-import { budgetQuote, placements } from "./Placement.ts";
+import { budgetQuote, dimensions, placements } from "./Placement.ts";
 import {
   getAdapter,
   getTarget,
@@ -255,24 +262,18 @@ export function capacity(
         yield* openThread(store, threadId);
         const adapter = yield* getAdapter(store, adapterId, "create");
         const budget = (yield* store.budget.get(1))?.value ?? null;
+        if (budget) {
+          const { quota: limit } = budget.policy;
+          const { inUse, sandboxes } = yield* quotaUse(store, receipt.createdAtMs);
+          if (dimensions.some((key) => inUse[key] + resources[key] > limit[key]))
+            return yield* new ComputeFailure({
+              code: "budget_exceeded",
+              reason: "quota",
+              quota: { asked: resources, inUse, limit, sandboxes },
+            });
+        }
         const quote = budgetQuote(budget, input, receipt.createdAtMs);
         if (isFailure(quote)) return yield* quote;
-        if (quote.hourlyMicros === 0 && adapter.provider !== "sbx")
-          return yield* failure("budget_exceeded", "rate");
-        const outstanding: ComputeReceipt[] = [];
-        for (const { value } of yield* store.operations.provisions(receipt.createdAtMs)) {
-          const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
-          if (!made || !["stopping", "stopped", "deleted"].includes(made.status))
-            outstanding.push(value);
-        }
-        for (const key of ["cpuMillicores", "memoryBytes", "diskBytes"] as const) {
-          const needed = outstanding.reduce(
-            (sum, { quote }) => sum + (quote?.resources[key] ?? Number.POSITIVE_INFINITY),
-            resources[key],
-          );
-          if (!budget || !Number.isSafeInteger(needed) || needed > budget.policy.quota[key])
-            return yield* failure("budget_exceeded", "quota");
-        }
         yield* charge(store, quote.reservedMicros, "reserve");
         yield* written(
           yield* store.operations.insert({ ...receipt, state: "dispatched", adapterId, quote }),

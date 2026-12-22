@@ -1,6 +1,11 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { ComputeAdapterId, ComputeTargetId, type ComputeAdapter } from "@t3tools/contracts";
+import {
+  ComputeAdapterId,
+  ComputeProviderInstanceId,
+  ComputeTargetId,
+  type ComputeAdapter,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -26,6 +31,7 @@ const adapter: ComputeAdapter = {
   name: "Boat",
   linkId: null,
   provider: "boat",
+  instanceId: ComputeProviderInstanceId.make("boat"),
   enabled: true,
   revision: 1,
   capabilities: ["inventory", "stop"],
@@ -84,7 +90,7 @@ it.effect(
       Effect.gen(function* () {
         const { peer, calls, finished, links, relay } = yield* pair;
         yield* linkTo(links, peer, "full-access");
-        const enrolled = yield* relay.enrolled(environmentId, "boat");
+        const enrolled = yield* relay.enrolled(environmentId, adapter.adapterId);
         assert.isString(enrolled.linkId);
         const route = {
           adapter: enrolled,
@@ -134,7 +140,10 @@ it.effect("rejects an ordinary link before adapter discovery", () =>
     Effect.gen(function* () {
       const { peer, calls, links, relay } = yield* pair;
       yield* linkTo(links, peer, "auto");
-      assert.equal((yield* relay.enrolled(environmentId, "boat").pipe(Effect.flip)).reason, "link");
+      assert.equal(
+        (yield* relay.enrolled(environmentId, adapter.adapterId).pipe(Effect.flip)).reason,
+        "link",
+      );
       assert.deepEqual(calls, []);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

@@ -25,6 +25,7 @@ import {
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeProvider,
+  ComputeProviderInstanceId,
   type ComputeSandboxTarget,
   type ComputeSkillSource,
   type ComputeSnapshotEntry,
@@ -90,6 +91,7 @@ function adapter(provider: ComputeProvider): ComputeAdapter {
   return {
     adapterId: ComputeAdapterId.make(`${provider}:${environmentId}`),
     provider,
+    instanceId: ComputeProviderInstanceId.make(provider),
     name: provider,
     revision: 1,
     enabled: true,
@@ -258,7 +260,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     tunnel: (_, outgoing) => outgoing,
   };
   const transport: ComputeTransport = {
-    enrolled: (_, provider) => Effect.succeed(adapter(provider)),
+    enrolled: (_, adapterId) =>
+      Effect.succeed(adapter(adapterId.startsWith("sbx:") ? "sbx" : "boat")),
     inventory: (route) =>
       Effect.gen(function* () {
         calls.push("inventory");

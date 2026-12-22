@@ -11,19 +11,38 @@ import * as Effect from "effect/Effect";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { Stored } from "./ComputeStore.ts";
 import { failure, lineage, openThread, required, sameTarget, written, type Store } from "./Core.ts";
-import { placements, type Observation, type Placement } from "./Placement.ts";
+import { dimensions, placements, type Observation, type Placement } from "./Placement.ts";
 
 const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
 
+/** What counts against the quota: a create without an answer too, and nothing that has stopped. */
+export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
+  store: Store,
+  now: number,
+) {
+  const inUse = { cpuMillicores: 0, memoryBytes: 0, diskBytes: 0 };
+  let sandboxes = 0;
+  for (const { value } of yield* store.operations.provisions(now)) {
+    const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
+    if (!value.quote || (made && ["stopping", "stopped", "deleted"].includes(made.status)))
+      continue;
+    sandboxes++;
+    for (const key of dimensions) inUse[key] += value.quote.resources[key];
+  }
+  return { inUse, sandboxes };
+});
+
 export const observe = Effect.fn("ComputeController.observe")(function* (store: Store) {
+  const now = yield* Clock.currentTimeMillis;
   const observation: Observation = {
-    now: yield* Clock.currentTimeMillis,
+    now,
     adapters: values(yield* store.adapters.all()),
     targets: values(yield* store.targets.all()),
     bindings: values(yield* store.bindings.active()),
     holds: values(yield* store.holds.active()),
     jobs: values(yield* store.jobs.active()),
     budget: (yield* store.budget.get(1))?.value ?? null,
+    quotaUse: (yield* quotaUse(store, now)).inUse,
   };
   return observation;
 });

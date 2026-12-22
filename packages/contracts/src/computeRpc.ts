@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   NonNegativeInt,
   PositiveInt,
+  ProjectId,
   RunAttemptId,
   ThreadId,
 } from "./baseSchemas.ts";
@@ -27,9 +28,12 @@ import {
   ComputeInventory,
   ComputeJob,
   ComputeProvider,
+  ComputeProviderInstanceId,
   ComputeRawScope,
   ComputeResourceRequest,
   ComputeSandboxTarget,
+  ComputeStartPlace,
+  ComputeStartProblem,
   ComputeTargetRef,
 } from "./compute.ts";
 import {
@@ -50,6 +54,8 @@ import {
   ComputeWorkspaceSource,
 } from "./computeWorkspace.ts";
 import { EnvironmentAuthorizationError } from "./auth.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
 export const ComputeThreadInput = Schema.Struct({ threadId: ThreadId });
 export type ComputeThreadInput = typeof ComputeThreadInput.Type;
@@ -137,9 +143,25 @@ export const ComputeConfigureAdapterInput = Schema.Struct({
   expectedRevision: NonNegativeInt,
   environmentId: EnvironmentId,
   provider: ComputeProvider,
+  instanceId: ComputeProviderInstanceId,
   enabled: Schema.Boolean,
 });
 export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
+
+export const ComputeThreadStartInput = Schema.Struct({
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
+
+/** What the server is set to, and why this thread can't have a sandbox although it is. */
+export const ComputeThreadStart = Schema.Struct({
+  default: ComputeStartPlace,
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 
 export const ComputeCaptureInput = Schema.Struct({
   ...BoundRequest,
@@ -189,6 +211,7 @@ export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
 
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
+  computeThreadStart: "compute.threadStart",
   computeList: "compute.list",
   computePlace: "compute.place",
   computeBind: "compute.bind",
@@ -221,6 +244,12 @@ const error = Schema.Union([ComputeFailure, EnvironmentAuthorizationError]);
 const Empty = Schema.Struct({});
 export const WsComputeRpcs = [
   Rpc.make(M.computeBinding, { payload: ComputeThreadInput, success: ComputeBindingStatus, error }),
+  // Null where no sandbox can be made without asking, so that nothing there changes.
+  Rpc.make(M.computeThreadStart, {
+    payload: ComputeThreadStartInput,
+    success: Schema.NullOr(ComputeThreadStart),
+    error,
+  }),
   Rpc.make(M.computeList, {
     payload: ComputeListInput,
     success: Schema.Array(ComputeEligibility),

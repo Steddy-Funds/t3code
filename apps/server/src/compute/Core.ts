@@ -1,4 +1,5 @@
 import {
+  ComputeAdapterId,
   ComputeFailure,
   ComputeOperationId,
   type ComputeBindingStatus,
@@ -6,8 +7,10 @@ import {
   type ComputeFailureCode,
   type ComputeFailureReason,
   type ComputeGrantScope,
+  type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
+  type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -66,6 +69,10 @@ export const fingerprint = (value: unknown) =>
         : item,
     ),
   );
+
+/** Names a new adapter. Everywhere else its id is opaque. */
+export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
+  ComputeAdapterId.make(`${instanceId}:${environmentId}`);
 
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 

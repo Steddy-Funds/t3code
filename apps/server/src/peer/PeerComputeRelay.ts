@@ -1,5 +1,4 @@
 import {
-  ComputeAdapterId,
   ComputePeerResponse,
   ComputeWorkerFrame,
   computeRawPermission,
@@ -203,9 +202,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     );
 
   const port: ComputePeerPort = {
-    enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, provider) {
+    enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
       const peer = yield* resolve(environmentId);
-      const adapterId = ComputeAdapterId.make(`${provider}:${environmentId}`);
       const result = yield* call(
         {
           version: 1,
@@ -215,7 +213,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
           interactionMode: "default",
           environmentId,
           adapterId,
-          command: { kind: "enrollment", provider },
+          command: { kind: "enrollment" },
         },
         peer.incarnation,
       );
@@ -223,7 +221,6 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         result.kind !== "enrollment" ||
         result.adapter.adapterId !== adapterId ||
         result.adapter.environmentId !== environmentId ||
-        result.adapter.provider !== provider ||
         result.adapter.linkId !== null
       )
         return yield* failure("unavailable", "protocol");

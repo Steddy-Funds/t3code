@@ -2717,6 +2717,7 @@ export const layerWsRpc = (
           sessionId: currentSessionId,
           scopes: currentSession.scopes,
         }),
+        [WS_METHODS.computeThreadStart]: () => Effect.succeed(null),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

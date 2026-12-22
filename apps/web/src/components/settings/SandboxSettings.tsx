@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { computeProviderName, formatMicros } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeAdapter,
-  ComputeBudget,
-  ComputeBudgetPolicy,
-  ComputeInventory,
-  ComputeProvider,
-  EnvironmentId,
+import {
+  type ComputeAdapter,
+  type ComputeBudget,
+  type ComputeBudgetPolicy,
+  type ComputeInventory,
+  type ComputeProvider,
+  ComputeProviderInstanceId,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { PlusIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -37,7 +38,7 @@ import { useSearchableSetting } from "./settingsSearch";
 
 const PROVIDERS: readonly ComputeProvider[] = ["sbx", "boat"];
 /** The kind a new price starts with: each provider's smallest. */
-const FIRST_PRODUCT: Record<ComputeProvider, string> = { sbx: "shell", boat: "small" };
+const FIRST_PRODUCT: Partial<Record<ComputeProvider, string>> = { sbx: "shell", boat: "small" };
 
 /** Where sandboxes may run and what they may cost, for each server that has them. */
 export function SandboxSettings() {
@@ -180,6 +181,7 @@ function SandboxHosts({
                           expectedRevision: adapter?.revision ?? 0,
                           environmentId: host,
                           provider,
+                          instanceId: ComputeProviderInstanceId.make(provider),
                           enabled,
                         },
                       }),
@@ -342,7 +344,12 @@ function BudgetForm({
                 ...current,
                 rates: [
                   ...current.rates,
-                  { key: randomUUID(), adapterId, product: FIRST_PRODUCT[provider], hourly: "" },
+                  {
+                    key: randomUUID(),
+                    adapterId,
+                    product: FIRST_PRODUCT[provider] ?? "",
+                    hourly: "",
+                  },
                 ],
               }))
             }

@@ -51,6 +51,10 @@ const MAX_RETRY_MS = 30_000;
 const SILENT_MS = 15_000;
 /** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
 export const STOP_AHEAD_MS = 2 * 60_000;
+/** The longest wait before one that runs past its time is asked to stop once more. */
+const STOP_AGAIN_MS = 15 * 60_000;
+/** How long after its time a create without an answer may still turn up. */
+const TURNS_UP_MS = 60 * 60_000;
 const ENDED = new Set(["stopping", "stopped", "failed", "deleted"]);
 
 /** A sandbox this server created. The provider's own name for it is never proof of that. */
@@ -203,9 +207,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const session = sessions.get(sandbox.targetId);
     if (session?.fiber) yield* Fiber.interrupt(session.fiber);
   });
+  /** Asks a sandbox to stop. Answers whether it was already listed as gone or stopped. */
   const halt = Effect.fn("ComputeDrivers.halt")(function* (sandbox: Managed) {
     const row = yield* find(sandbox);
-    if (row && row.status !== "stopped") yield* (yield* instanceOf(sandbox)).driver.stop(row);
+    if (!row || row.status === "stopped") return true;
+    yield* (yield* instanceOf(sandbox)).driver.stop(row);
+    return false;
   });
 
   const stopAgain = (sandbox: Managed) =>
@@ -215,32 +222,49 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     );
 
   const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (claim: Claim) {
-    if (claims.get(claim.name) !== claim) return;
+    if (claims.get(claim.name) !== claim) return true;
     const { driver } = yield* instanceOf(claim);
     const row = (yield* driver.list).find((row) => row.claim === claim.name);
     // The provider may still be working on a create whose client gave up.
     if (!row) return yield* failure("busy", "provider");
-    if (row.status !== "stopped") yield* driver.stop(row);
+    if (row.status === "stopped") return true;
+    yield* driver.stop(row);
+    return false;
   });
 
   // Local sandboxes have no lifetime of their own, and Boat's is only a second line of defence.
+  // The answer to a stop doesn't prove its end, so this goes on for as long as the listing shows it.
   const atDeadline = Effect.fn("ComputeDrivers.atDeadline")(function* (
-    { expiresAtMs }: { readonly expiresAtMs: number },
-    stop: Effect.Effect<void, ComputeFailure>,
+    { adapterId, expiresAtMs }: Pick<Managed, "adapterId" | "expiresAtMs">,
+    stop: Effect.Effect<boolean, ComputeFailure>,
   ) {
     const left = Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis));
     yield* Effect.sleep(left - Math.min(STOP_AHEAD_MS, left / 10));
-    yield* stop.pipe(
-      Effect.retry({ times: 60, schedule: Schedule.spaced("1 minute") }),
-      Effect.ignore,
-    );
+    for (let wait = 60_000; ; wait = Math.min(2 * wait, STOP_AGAIN_MS)) {
+      const ended = yield* stop.pipe(Effect.orElseSucceed(() => null));
+      const late = (yield* Clock.currentTimeMillis) - expiresAtMs;
+      if (ended || (ended === null && late > KEEP_ENDED_MS)) return;
+      if (ended === false && late > 0)
+        yield* Effect.logWarning("A sandbox runs past its time. It was asked to stop again", {
+          adapterId,
+          minutes: Math.round(late / 60_000),
+        });
+      yield* Effect.sleep(wait);
+    }
   });
   const expire = (sandbox: Managed) =>
     atDeadline(sandbox, close(sandbox).pipe(Effect.andThen(halt(sandbox)))).pipe(
       Effect.forkIn(scope),
     );
   const expireClaim = (claim: Claim) =>
-    atDeadline(claim, haltClaimed(claim)).pipe(Effect.forkIn(scope));
+    atDeadline(
+      claim,
+      haltClaimed(claim).pipe(
+        Effect.catchIf(isBusy, () =>
+          Effect.map(Clock.currentTimeMillis, (now) => now > claim.expiresAtMs + TURNS_UP_MS),
+        ),
+      ),
+    ).pipe(Effect.forkIn(scope));
   yield* Effect.forEach(managed.values(), expire, { discard: true });
   yield* Effect.forEach(claims.values(), expireClaim, { discard: true });
 

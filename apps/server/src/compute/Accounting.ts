@@ -34,6 +34,9 @@ import {
 
 const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
 
+/** How long the provider of a sandbox past its time may be silent before its place is free. */
+export const SILENT_MS = 15 * 60_000;
+
 /** What counts against the quota: a create without an answer too, and nothing that has stopped. */
 export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
   store: Store,
@@ -45,6 +48,7 @@ export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
     const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
     if (!value.quote || (made && ["stopping", "stopped", "deleted"].includes(made.status)))
       continue;
+    if (value.quote.validUntilMs <= now && now - (made?.listedAtMs ?? 0) >= SILENT_MS) continue;
     sandboxes++;
     for (const key of dimensions) inUse[key] += value.quote.resources[key];
   }
@@ -123,8 +127,8 @@ const settle = Effect.fn("ComputeController.settle")(function* (
   yield* written(yield* store.operations.replace(settled, version));
 });
 
-/** How a sandbox is listed that still costs money. */
-const COSTS = new Set<string>(["starting", "running", "stopping"]);
+/** How a sandbox is known that may still cost money. */
+const COSTS = new Set<string>(["starting", "running", "stopping", "unknown"]);
 /** Reserved ahead for one that runs past its time. The next look comes within it. */
 const NEXT_LOOK_MS = 60_000;
 
@@ -156,7 +160,7 @@ export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(func
   }
 });
 
-/** Whether a sandbox was last listed as running, by a provider that is still asked. */
+/** Whether a sandbox was not seen to stop, by a provider that is still asked. */
 const mayStillRun = Effect.fnUntraced(function* (store: Store, { verb, target }: ComputeReceipt) {
   const made = verb === "create" && target && (yield* store.targets.get(target.targetId))?.value;
   if (!made || !COSTS.has(made.status)) return false;
@@ -167,7 +171,7 @@ const mayStillRun = Effect.fnUntraced(function* (store: Store, { verb, target }:
  * Settles what has verifiably ended. Only a listing that shows a sandbox as stopped proves that. The
  * answer to a stop and a lost line don't, nor does one that is missing: the provider's command may be
  * signed in to another account by now. Without that proof all of it counts once its time is up,
- * unless it was last listed as running.
+ * unless it may still run.
  */
 export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* (store: Store) {
   const now = yield* Clock.currentTimeMillis;

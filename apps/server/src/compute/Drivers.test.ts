@@ -27,6 +27,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -86,7 +87,7 @@ const host = Effect.fn(function* () {
         state=running; [ -e asleep ] && state=stopped
         printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
         [ ! -e lost ] ;;
-      stop) sed -i 's/running/stopped/' sbx.json ;;
+      stop) [ -e stubborn ] || sed -i 's/running/stopped/' sbx.json ;;
       settings) cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
@@ -615,6 +616,26 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* called(`sbx --no-input stop ${first.name} --json`, before);
       assert.isFalse((yield* calls).slice(before).some((call) => call.includes(" create ")));
     }),
+  );
+
+  it.effect("asks a sandbox to stop for as long as the provider lists it as running", () =>
+    Effect.gen(function* () {
+      const { start, calls, called, write } = yield* host();
+      yield* write("stubborn", "");
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      const { name } = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
+      const stop = `sbx --no-input stop ${name} --json`;
+      const minutes = Effect.forever(
+        TestClock.adjust("1 minute").pipe(
+          Effect.andThen(TestClock.withLive(Effect.sleep("200 millis"))),
+        ),
+      );
+      for (let asked = 0, skip = 0; asked < 3; asked++) {
+        yield* called(stop, skip).pipe(Effect.raceFirst(minutes));
+        skip = (yield* calls).indexOf(stop, skip) + 1;
+      }
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("stops a sandbox whose create got no answer at its deadline, after a restart too", () =>

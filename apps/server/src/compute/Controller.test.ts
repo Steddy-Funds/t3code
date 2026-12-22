@@ -2322,14 +2322,18 @@ it.effect.each([60_000, 40_000])(
       const upTo = (micros: number) => Math.min(capMicros, micros);
       assert.deepEqual(yield* at(3599), [36_000, 0, 1]);
       // A minute more than a listing shows, so that nothing takes that money until the next one.
+      state.targets = [{ ...created, status: "unknown" }];
       assert.deepEqual(yield* at(3600), [36_600, 0, 1]);
+      state.targets = [created];
       assert.deepEqual(yield* at(4200), [upTo(42_600), 0, 1]);
       state.unlisted = true;
-      assert.deepEqual(yield* at(5000), [upTo(42_600), 0, 1]);
+      assert.deepEqual(yield* at(5099), [upTo(42_600), 0, 1]);
+      // Nobody has heard of it for 15 minutes, so only its money waits for what became of it.
+      assert.deepEqual(yield* at(5100), [upTo(42_600), 0, 0]);
       state.unlisted = false;
-      assert.deepEqual(yield* at(5001), [upTo(50_610), 0, 1]);
+      assert.deepEqual(yield* at(5101), [upTo(51_610), 0, 1]);
       state.targets = [{ ...created, status: "stopped" }];
-      assert.deepEqual(yield* at(5030), [0, upTo(50_300), 0]);
+      assert.deepEqual(yield* at(5130), [0, upTo(51_300), 0]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2388,6 +2392,43 @@ it.effect.each(["this machine", "a linked one"] as const)(
       yield* Fiber.join(removal);
       const { value } = (yield* store.budget.get(1))!;
       assert.deepEqual([value.reservedMicros, value.committedMicros], [0, 1100]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["still runs", "can't be asked"] as const)(
+  "keeps a provider until its sandbox past its time is gone or a person says so: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, hourly);
+      state.hourlyMicros = 36_000;
+      const { adapterId } = yield* service.create(owner, anHour);
+      yield* TestClock.setTime(now + 3_700_000);
+      yield* reconcile(ports);
+      if (how === "can't be asked") {
+        state.unlisted = true;
+        state.providerRefuses = failure("denied", "provider");
+      }
+      const { revision } = (yield* store.adapters.get(adapterId))!.value;
+      const remove = (clientRequestId: string, overdueGone: boolean) =>
+        service.removeProvider(admin, {
+          clientRequestId,
+          adapterId,
+          expectedRevision: revision,
+          stopRunning: true,
+          overdueGone,
+        });
+      const refused = yield* Effect.forkChild(remove("no", false).pipe(Effect.flip));
+      yield* TestClock.adjust("55 seconds");
+      assert.deepInclude(yield* Fiber.join(refused), { reason: "running", overdue: true });
+      const removed = Effect.map(store.adapters.get(adapterId), (row) => row!.value.removed);
+      assert.isUndefined(yield* removed);
+      const gone = yield* Effect.forkChild(remove("yes", true));
+      yield* TestClock.adjust("55 seconds");
+      yield* Fiber.join(gone);
+      assert.isTrue(yield* removed);
+      yield* reconcile(ports);
+      assert.lengthOf(yield* store.operations.unsettled(), 0);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3257,11 +3298,11 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     answer = failure("approval_required", "workspace");
     assert.equal(yield* at(now + 90_000), 3);
     assert.equal(yield* at(now + 120_000), 3);
-    // Early enough for the longest save there may be.
-    assert.equal(yield* at(expiresAtMs - 10 * 60_000), 4);
-    assert.equal(yield* at(expiresAtMs - 9 * 60_000), 4);
-    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 5);
-    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 6);
+    // Early enough for the longest save there may be, as the stop comes 2 minutes before the end.
+    assert.equal(yield* at(expiresAtMs - 12 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 8 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 7 * 60_000), 5);
+    assert.equal(yield* at(expiresAtMs - 6 * 60_000), 6);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

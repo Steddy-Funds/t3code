@@ -27,7 +27,7 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
-import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, SHARED_SIZE, SPARE_DISK } from "./Limits.ts";
+import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, OWN_SIZE, SPARE_DISK } from "./Limits.ts";
 import { dimensions, isFresh, placements, roomIn } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
@@ -255,7 +255,7 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
           const room =
             next && "plan" in next
               ? roomFor(next.plan.resources, next.adapter.provider)
-              : roomFor(SHARED_SIZE);
+              : roomFor(OWN_SIZE);
           const ready = yield* Deferred.make<void>();
           opening.set(threadId, { project, ready, room, expected: 1 });
           return { target: null };

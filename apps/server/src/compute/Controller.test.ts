@@ -1292,12 +1292,15 @@ it.effect.each(["sbx", "boat"] as const)(
         yield* start(task);
         before = thread;
       }
-      assert.equal(calls.filter((call) => call === "create").length, 2);
+      // Docker's has 8 CPU and 16 GB. For Boat only the half of that has a price.
+      assert.equal(calls.filter((call) => call === "create").length, provider === "sbx" ? 1 : 2);
     }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
-  ["whole", {}, "default"],
+  ["whole", {}, "large"],
+  ["no price for the large one", {}, "default"],
+  ["most of what is left to spend", { capMicros: 319 }, "default"],
   ["the cap", { capMicros: 40 }, "small"],
   [
     "the CPUs",
@@ -1313,6 +1316,11 @@ it.effect.each([
     "three projects",
     { quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB } },
     "default",
+  ],
+  [
+    "one more of the least",
+    { quota: { cpuMillicores: 10_000, memoryBytes: 20 * GIB, diskBytes: 100 * GIB } },
+    "large",
   ],
 ] as const)(
   "makes a sandbox for several threads, or a smaller one where the limits need it: %s",
@@ -1330,9 +1338,11 @@ it.effect.each([
           ...limits,
           revision: 3,
           rates: [
+            { adapterId, product: "xlarge", hourlyMicros: 41 },
+            { adapterId, product: "large", hourlyMicros: 40 },
             { adapterId, product: "default", hourlyMicros: 20 },
             { adapterId, product: "small", hourlyMicros: 10 },
-          ],
+          ].filter(({ product: one }) => one !== "large" || why !== "no price for the large one"),
           createWithoutAsking: [adapterId],
         },
       });
@@ -1357,12 +1367,12 @@ it.effect.each([
       );
       assert.deepEqual(yield* products, why === "two projects" ? ["small", "small"] : [product]);
       if (product === "small") return;
-      const names = yield* Effect.forEach(["second", "third", "fourth"], (id) =>
-        start(ThreadId.make(id)),
-      );
-      // Boat itself takes the room of the fourth.
-      assert.deepEqual(names, ["box 1", "box 1", "box 2"]);
-      if (why === "whole") return;
+      // Boat itself takes the room of one more.
+      const beside = product === "large" ? 6 : 2;
+      for (let i = 0; i < beside; i++)
+        assert.equal(yield* start(ThreadId.make(`beside ${i}`)), "box 1");
+      assert.equal(yield* start(ThreadId.make("another")), "box 2");
+      if (why !== "three projects") return;
       assert.equal(yield* start(ThreadId.make("fifth")), "box 3");
       assert.deepEqual(yield* products, ["default", "small", "small"]);
     }).pipe(Effect.provide(layer)),

@@ -13,15 +13,21 @@ import * as Effect from "effect/Effect";
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import type { Store } from "./Core.ts";
-import { FIRST_TTL_SECONDS, LEAST, OWN_SIZE, SHARED_SIZE } from "./Limits.ts";
-import { dimensions, providerRank } from "./Placement.ts";
+import { FIRST_TTL_SECONDS, LEAST, MOST_OF_CAP, OWN_SIZE, SHARED_SIZES } from "./Limits.ts";
+import { dimensions, mapResources, providerRank } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 type Rate = ComputeBudget["policy"]["rates"][number];
 interface ComputeChoice {
   readonly adapter: ComputeAdapter;
-  readonly rate: Rate;
-  readonly smaller: Rate | null;
+  /** What to try there, the best first. */
+  readonly steps: ReadonlyArray<{ readonly size: ComputeResources; readonly rate: Rate }>;
+}
+
+interface Plan {
+  readonly resources: ComputeResources;
+  readonly ttlSeconds: number;
+  readonly maxCostMicros: number;
 }
 
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
@@ -31,21 +37,31 @@ const SPARE_SECONDS = 5;
 export const productSize = (provider: ComputeProvider, product: string) =>
   provider === "boat" ? boatSize(product) : null;
 
-const holds = (provider: ComputeProvider, { product }: Rate, size: ComputeResources) => {
-  const fixed = productSize(provider, product);
-  return (
-    !fixed || (fixed.cpuMillicores >= size.cpuMillicores && fixed.memoryBytes >= size.memoryBytes)
-  );
-};
+type Size = Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
+const holds = (size: Size, other: Size) =>
+  size.cpuMillicores >= other.cpuMillicores && size.memoryBytes >= other.memoryBytes;
+
+/** The cheapest product for each size, but none larger than the first. */
+const stepsFor = (
+  provider: ComputeProvider,
+  rates: ReadonlyArray<Rate>,
+  sizes: ReadonlyArray<ComputeResources>,
+) =>
+  sizes.flatMap((size) => {
+    const rate = rates.find(({ product }) => {
+      const fixed = productSize(provider, product);
+      return !fixed || (holds(fixed, size) && holds(sizes[0] ?? size, fixed));
+    });
+    return rate ? [{ size, rate }] : [];
+  });
 
 /**
- * The cheapest product of each provider that holds `size`, or else its cheapest, in their fixed
- * order: of those `rights` name, or else of those that may be used without asking. There are none
- * while all of those are being emptied. A smaller one that costs less comes with it.
+ * What to try at each provider, in their fixed order: of those `rights` name, or else of those that
+ * may be used without asking. There are none while all of those are being emptied.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   store: Store,
-  size: ComputeResources = SHARED_SIZE,
+  sizes: ReadonlyArray<ComputeResources> = SHARED_SIZES,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
   const budget = (yield* store.budget.get(1))?.value;
@@ -64,9 +80,10 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
     const [cheapest] = rates;
     if (!adapter || !cheapest) continue;
-    const rate = rates.find((one) => holds(adapter.provider, one, size)) ?? cheapest;
-    const smaller = rate.hourlyMicros > cheapest.hourlyMicros ? cheapest : null;
-    if (takesNew(adapter)) choices.push({ adapter, rate, smaller });
+    const steps = stepsFor(adapter.provider, rates, sizes);
+    // Where only larger ones have a price, it is the cheapest of those.
+    if (!steps.length) steps.push({ size: OWN_SIZE, rate: cheapest });
+    if (takesNew(adapter)) choices.push({ adapter, steps });
     else emptying ||= takesNew({ ...adapter, draining: false });
   }
   choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
@@ -117,46 +134,49 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
       reason: "no_room",
       quota: { asked: least, inUse, limit: limits.quota, sandboxes },
     });
-  const roomBeside = (["cpuMillicores", "memoryBytes"] as const).every(
-    (key) => limits.quota[key] - inUse[key] - resources[key] >= OWN_SIZE[key],
-  );
-  return { plan: { resources, ttlSeconds, maxCostMicros }, roomBeside };
+  const beside = mapResources((key) => limits.quota[key] - inUse[key] - resources[key]);
+  const left = limits.capMicros - budget.reservedMicros - budget.committedMicros;
+  return {
+    plan: { resources, ttlSeconds, maxCostMicros },
+    leavesEnough: holds(beside, OWN_SIZE) && maxCostMicros <= left * MOST_OF_CAP,
+  };
 });
 
 /**
- * What T3 would make at this provider now, or which limit is in the way. Where the limits don't
- * allow the full size, that is about the smaller one, so no room is made for the larger. T3's own
- * choice of `SHARED_SIZE` is also smaller where it would leave no room for another project.
+ * What T3 would make at this provider now: the first that leaves enough, or else the last that the
+ * limits allow. If they allow none, the limit in the way of the last, so no room is made for more.
  */
 export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
-  size: ComputeResources,
   budget: ComputeBudget,
-  { adapter, rate, smaller }: ComputeChoice,
+  { adapter, steps }: ComputeChoice,
 ) {
-  const full = yield* allowanceFor(store, size, budget, adapter, rate);
-  const made = "plan" in full ? { rate, plan: full.plan } : full;
-  const isOwnChoice = size === SHARED_SIZE;
-  if ("plan" in full ? full.roomBeside || !isOwnChoice : !smaller) return made;
-  const lessRate = smaller ?? rate;
-  const lessSize = isOwnChoice ? OWN_SIZE : size;
-  const less = yield* allowanceFor(store, lessSize, budget, adapter, lessRate);
-  if ("plan" in less) return { rate: lessRate, plan: less.plan };
-  return "plan" in made ? made : less;
+  let problem: ComputeStartProblem = { reason: "other" };
+  let made: { readonly rate: Rate; readonly plan: Plan } | null = null;
+  for (const { size, rate } of steps) {
+    const allowed = yield* allowanceFor(store, size, budget, adapter, rate);
+    if ("problem" in allowed) {
+      problem = allowed.problem;
+      continue;
+    }
+    made = { rate, plan: allowed.plan };
+    if (allowed.leavesEnough) break;
+  }
+  return made ?? { problem };
 });
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   store: Store,
-  size: ComputeResources = SHARED_SIZE,
+  sizes: ReadonlyArray<ComputeResources> = SHARED_SIZES,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
-  const found = yield* readChoices(store, size, rights);
+  const found = yield* readChoices(store, sizes, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
   for (const choice of found.choices) {
-    const allowed = yield* allowance(store, size, found.budget, choice);
+    const allowed = yield* allowance(store, found.budget, choice);
     if ("plan" in allowed) return { adapter: choice.adapter, ...allowed };
     first ??= allowed.problem;
   }

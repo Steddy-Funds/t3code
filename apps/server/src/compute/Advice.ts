@@ -132,7 +132,7 @@ export function advice(
       scope.kind === "create" ? [scope] : [],
     );
     // Only those T3 starts by itself are joined, so it needs no room for others.
-    const next = yield* nextSandbox(store, OWN_SIZE, rights);
+    const next = yield* nextSandbox(store, [OWN_SIZE], rights);
     const running = { sandboxes, ...(full.length && { full }) };
     if (!next) return running;
     if ("problem" in next)

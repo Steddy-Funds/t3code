@@ -1,4 +1,5 @@
 // Docker Sandboxes on this host, through the documented `sbx` CLI (0.48 or later).
+import * as NodeOS from "node:os";
 import type { ComputeSandboxTarget } from "@t3tools/contracts";
 import { isCommandAvailable } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -95,6 +96,8 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");
       yield* claim(name);
+      // One runs on this host, whose size the server that asks may not know.
+      const cores = NodeOS.availableParallelism();
       // Without a path, sbx mounts no host folder. Its default MCP mode lets a process inside attach
       // any server registered on the host.
       const created = yield* sbx(
@@ -104,9 +107,9 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
           "--name",
           name,
           "--cpus",
-          String(Math.floor(resources.cpuMillicores / 1000)),
+          String(Math.min(Math.floor(resources.cpuMillicores / 1000), cores)),
           "--memory",
-          `${Math.floor(resources.memoryBytes / MIB)}m`,
+          `${Math.floor(Math.min(resources.memoryBytes, NodeOS.totalmem() / 2) / MIB)}m`,
           "--skills",
           "off",
           "--static-mcp",

@@ -40,7 +40,6 @@ import {
   threadRoot,
   updateReceipt,
 } from "./Core.ts";
-import { SHARED_SIZE } from "./Limits.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
@@ -352,7 +351,7 @@ export function starts(
           firstRefusal ??= no({ reason: "no_answer" });
           continue;
         }
-        const allowed = yield* allowance(store, SHARED_SIZE, found.budget, choice).pipe(
+        const allowed = yield* allowance(store, found.budget, choice).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {

@@ -55,9 +55,15 @@ To stop using a provider without cutting anyone off, turn on **Empty Docker Sand
 
 ## Threads that share a sandbox
 
-T3 Code starts a sandbox with 4 CPU and 8 GB of memory. With Docker Sandboxes that is room for four threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for three. A thread that waits for you counts as a quarter, and a finished task doesn't count, so ten threads usually need one or two sandboxes.
+T3 Code starts one large sandbox rather than several small ones, so that a project's threads and their subagents pay for few starts. It has 8 CPU and 16 GB of memory. With Docker Sandboxes that is room for eight threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for seven. A thread that waits for you counts as a quarter, and a finished task doesn't count.
 
-When your limits don't allow that size, the sandbox is smaller, down to what one thread needs. It has 2 CPU and 4 GB when the larger one would leave less than that for another sandbox, so limits of 4 CPU and 8 GB hold two projects. On Boat, 4 CPU and 8 GB is the kind `default`, which costs twice as much an hour as `small`. T3 Code uses `small`, with 2 CPU and 4 GB for one thread, when `default` has no price in the settings or doesn't fit your limits. A sandbox an agent creates itself also has 2 CPU and 4 GB, because T3 Code sends no other thread there.
+T3 Code takes the next smaller size, 4 CPU and 8 GB and then 2 CPU and 4 GB, in these cases:
+
+- **Your limits.** The larger one would leave less than 2 CPU and 4 GB for another sandbox. For the largest, allow at least 10 CPU and 20 GB in all. Limits of 4 CPU and 8 GB hold two projects.
+- **Your spending cap.** The first hours of the larger one would cost more than half of what is left.
+- **No price.** On Boat the sizes are the kinds `large`, `default` and `small`, and each costs twice as much an hour as the next. T3 Code uses those with a price in the settings.
+
+Docker Sandboxes gives a sandbox no more CPU than your machine has, and at most half of its memory. A sandbox an agent creates itself has 2 CPU and 4 GB, because T3 Code sends no other project thread there.
 
 A new thread joins a running sandbox when T3 Code started that one for the same project, it lasts at least another hour, and 1 CPU, 2 GB of memory, and disk for the project's copy plus 3 GB are free. For CPU and memory, the average of the last 5 minutes counts, so a short install doesn't send the next thread elsewhere. T3 Code fills the fullest one first, so that few run. When one is full, agents see why.
 

@@ -527,10 +527,15 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       for (const above of ["there", "nowhere", "plain"]) {
         const linked = `${root}/${above}/project`;
         for (const refused of [
-          file({ kind: "write", path: `${linked}/a`, content: "x", encoding: "utf8" }, [linked]),
-          run({ kind: "exec", command: "pwd", cwd: linked, detached: false }, { roots: [linked] }),
+          file({ kind: "write", path: `${linked}/a`, content: "x", encoding: "utf8" }, [
+            linked,
+          ]).pipe(Effect.asVoid),
+          run(
+            { kind: "exec", command: "pwd", cwd: linked, detached: false },
+            { roots: [linked] },
+          ).pipe(Effect.asVoid),
         ])
-          assert.deepInclude(yield* Effect.flip(Effect.asVoid(refused)), {
+          assert.deepInclude(yield* Effect.flip(refused), {
             code: "denied",
             reason: "roots",
           });

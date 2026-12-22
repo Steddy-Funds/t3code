@@ -187,27 +187,24 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
    * While no sandbox has room, waits for those that `find` would name once they are connected, as
    * after a restart of T3. Together they get the time that a thread in one of them gives it.
    */
-  const awaitRoom = Effect.fn("ComputeSharing.awaitRoom")(
-    function* <E>(
-      threadId: ThreadId,
-      find: (
-        besides: ReadonlyArray<ComputeTargetRef>,
-        connecting: boolean,
-      ) => Effect.Effect<ComputeTargetRef | null, E>,
-    ) {
-      const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
-      while (!(yield* find([], false))) {
-        const coming: ComputeTargetRef[] = [];
-        for (let next = yield* find(coming, true); next; next = yield* find(coming, true))
-          coming.push(next);
-        if (!coming.length) return;
-        yield* Effect.raceAllFirst(
-          coming.map((target) => awaitConnection(ports, authority, target).pipe(Effect.ignore)),
-        );
-      }
-    },
-    Effect.timeoutOption(CONNECTION_WAIT_MS),
-  );
+  const awaitRoom = Effect.fn("ComputeSharing.awaitRoom")(function* <E>(
+    threadId: ThreadId,
+    find: (
+      besides: ReadonlyArray<ComputeTargetRef>,
+      connecting: boolean,
+    ) => Effect.Effect<ComputeTargetRef | null, E>,
+  ) {
+    const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
+    while (!(yield* find([], false))) {
+      const coming: ComputeTargetRef[] = [];
+      for (let next = yield* find(coming, true); next; next = yield* find(coming, true))
+        coming.push(next);
+      if (!coming.length) return;
+      yield* Effect.raceAllFirst(
+        coming.map((target) => awaitConnection(ports, authority, target).pipe(Effect.ignore)),
+      );
+    }
+  }, Effect.timeoutOption(CONNECTION_WAIT_MS));
 
   /**
    * Where the thread goes, or null when it has to make a sandbox. Threads that start together wait

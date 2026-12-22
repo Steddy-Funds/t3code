@@ -1633,39 +1633,45 @@ it.effect.each(["comes back", "stays away", "had no room"] as const)(
         yield* start(thirdId);
       }
       const running = state.targets;
-      const creates = () => calls.filter((call) => call === "create").length;
       yield* TestClock.adjust("1 second");
       const connecting = { channelReady: false, connection: "connecting", sample: null } as const;
       state.targets = running.map((row) => ({ ...row, ...connecting, lastPingAtMs: null }));
       yield* store.transaction(recoverPreparations(store));
-      const service = makeController(ports);
+      const before = yield* Clock.currentTimeMillis;
+      let createdAt = before;
+      const { whileCreating } = state;
+      state.whileCreating = Effect.gen(function* () {
+        yield* whileCreating;
+        createdAt = yield* Clock.currentTimeMillis;
+        const read = { sampledAtMs: createdAt, receivedAtMs: createdAt };
+        state.createdSample = { ...state.createdSample, ...read };
+      });
+      calls.length = 0;
       const next = yield* Effect.forkChild(
-        service.startSandbox({
+        makeController(ports).startSandbox({
           threadId: fourthId,
           source: { commit: "a".repeat(40) },
           onProgress: () => Effect.void,
         }),
       );
       if (how === "comes back") {
+        // It looks again every second.
+        yield* eventually(Effect.sync(() => calls.includes("inventory")));
         yield* TestClock.adjust("5 seconds");
         assert.isUndefined(next.pollUnsafe());
         const at = yield* Clock.currentTimeMillis;
         state.targets = running.map(
           answeringAt(at, { ...state.createdSample, sampledAtMs: at, receivedAtMs: at }),
         );
-        yield* TestClock.adjust("1 second");
       }
-      if (how === "stays away") {
-        yield* TestClock.adjust("29 seconds");
-        assert.equal(creates(), 1);
-        // A new one is measured when it is made.
-        const at = (yield* Clock.currentTimeMillis) + 1000;
-        state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
-        yield* TestClock.adjust("1 second");
-      }
+      if (how !== "had no room")
+        yield* eventually(Effect.sync(() => next.pollUnsafe() !== undefined));
       const { targetName } = yield* Fiber.join(next);
-      assert.equal(targetName, how === "comes back" ? "box 1" : "box 2");
-      assert.equal(creates(), how === "comes back" ? 1 : 2);
+      const made = calls.filter((call) => call === "create").length;
+      assert.deepEqual([targetName, made], how === "comes back" ? ["box 1", 0] : ["box 2", 1]);
+      const waited = (createdAt - before) / 1000;
+      if (how === "stays away") assert.isTrue(waited >= 30 && waited < 60, `${waited} seconds`);
+      if (how === "had no room") assert.equal(waited, 0);
     }).pipe(Effect.provide(layer)),
 );
 

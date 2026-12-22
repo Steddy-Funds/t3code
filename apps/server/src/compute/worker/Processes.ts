@@ -108,10 +108,16 @@ export async function limited(
   const count = Math.min(cpus.length, Math.ceil(cpuMillicores / 1000));
   const picked = Array.from({ length: count }, (_, index) => cpus[(nextCpu + index) % cpus.length]);
   nextCpu = (nextCpu + count) % cpus.length;
+  const cores = ["taskset", "-c", picked.join(",")];
   return [
-    ...["choom", "-n", "1000", "--"],
-    ...["taskset", "-c", picked.join(",")],
-    ...["prlimit", `--fsize=${diskBytes}`, "--"],
+    "choom",
+    "-n",
+    "1000",
+    "--",
+    ...cores,
+    "prlimit",
+    `--fsize=${diskBytes}`,
+    "--",
     ...command,
   ];
 }

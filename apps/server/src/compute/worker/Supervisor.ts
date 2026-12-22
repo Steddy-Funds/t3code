@@ -205,20 +205,25 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     );
 
   // Repeats until the exit is proven, so a process that forks during the scan is caught next time.
-  const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
+  const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (
+    job: Job,
+    graceful: boolean,
+  ) {
     if (job.stopping) return;
     job.stopping = true;
-    // Interactive shells ignore SIGTERM. A closing terminal sends them SIGHUP.
-    if (job.operation.kind === "terminal") yield* signalAll(job, "SIGHUP");
-    yield* signalAll(job, "SIGTERM");
-    yield* Effect.sleep("2 seconds");
+    if (graceful) {
+      // Interactive shells ignore SIGTERM. A closing terminal sends them SIGHUP.
+      if (job.operation.kind === "terminal") yield* signalAll(job, "SIGHUP");
+      yield* signalAll(job, "SIGTERM");
+      yield* Effect.sleep("2 seconds");
+    }
     while (!job.exit) {
       yield* signalAll(job, "SIGKILL");
       yield* Effect.sleep("250 millis");
     }
   });
-  const stop = (job: Job) =>
-    job.exit ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
+  const stop = (job: Job, graceful = true) =>
+    job.exit ? Effect.void : stopProcesses(job, graceful).pipe(Effect.forkIn(scope), Effect.asVoid);
 
   const settle = Effect.fn("ComputeWorker.settle")(function* (job: Job) {
     yield* waitFor(job, () => job.leader !== null);
@@ -261,7 +266,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             job.operation.kind === "terminal" ? "pty" : "stderr",
             "\nStopped: this job used more memory than it is allowed.\n",
           );
-          return yield* stop(job);
+          // One that ignores SIGTERM would go on filling the sandbox.
+          return yield* stop(job, false);
         }
       }
       yield* Effect.sleep(Math.min(left, resources ? 100 : 60_000));

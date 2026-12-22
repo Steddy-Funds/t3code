@@ -39,7 +39,9 @@ const addresses = (address: string) =>
 /** Who opened the other end of a connection on `localhost`. A closed one belongs to nobody. */
 async function ownerOf({ localAddress = "", localPort = 0, remotePort = 0 }: NodeNet.Socket) {
   const tables = await Promise.all(
-    ["/proc/net/tcp", "/proc/net/tcp6"].map((path) => NodeFSP.readFile(path, "utf8").catch(() => "")),
+    ["/proc/net/tcp", "/proc/net/tcp6"].map((path) =>
+      NodeFSP.readFile(path, "utf8").catch(() => ""),
+    ),
   );
   const ends = addresses(localAddress).map(
     (address) => ` ${address}:${hexPort(remotePort)} ${address}:${hexPort(localPort)} `,
@@ -79,7 +81,9 @@ export function makeListeners() {
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
             listeners.delete(port);
-            for (const { socket } of yield* Queue.clear(waiting).pipe(Effect.orElseSucceed(() => [])))
+            for (const { socket } of yield* Queue.clear(waiting).pipe(
+              Effect.orElseSucceed(() => []),
+            ))
               socket.resetAndDestroy();
             yield* Queue.fail(waiting, failure("unavailable", "channel"));
           }),

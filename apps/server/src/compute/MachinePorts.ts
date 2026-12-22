@@ -19,7 +19,15 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import type { ComputeActor } from "./ComputePorts.ts";
-import { failure, openThread, operationId, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import {
+  failure,
+  openThread,
+  operationId,
+  publicResult,
+  readBinding,
+  ref,
+  sameTarget,
+} from "./Core.ts";
 import { joinConnections } from "./JoinedConnections.ts";
 import { machineRight } from "./MachineRight.ts";
 import { channel, type ControllerPorts } from "./Routing.ts";
@@ -157,7 +165,7 @@ export function machinePorts(ports: ControllerPorts) {
         const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
         if (!binding || (yield* isGone(store, binding))) return yield* failure("stale_binding");
       }).pipe(Effect.repeat(recheck));
-      const holding = yield* listen.pipe(
+      const holding: Fiber.Fiber<void> = yield* listen.pipe(
         Effect.repeat(recheck),
         Effect.raceFirst(left),
         Effect.ignore,
@@ -210,11 +218,7 @@ export function machinePorts(ports: ControllerPorts) {
         Array.from({ length: WAITING }, () => Effect.forever(next)),
         { concurrency: "unbounded", discard: true },
       );
-    }).pipe(
-      Effect.raceFirst(check().pipe(Effect.repeat(recheck))),
-      Effect.scoped,
-      Effect.ignore,
-    );
+    }).pipe(Effect.raceFirst(check().pipe(Effect.repeat(recheck))), Effect.scoped, Effect.ignore);
 
     const open = Effect.gen(function* () {
       const checked = yield* check();

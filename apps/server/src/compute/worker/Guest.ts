@@ -14,7 +14,14 @@ import * as Stream from "effect/Stream";
 
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, sameTarget } from "../Core.ts";
-import { correlation, decodeData, decodeFrames, isTunnel, WINDOW, type FrameSink } from "./Frames.ts";
+import {
+  correlation,
+  decodeData,
+  decodeFrames,
+  isTunnel,
+  WINDOW,
+  type FrameSink,
+} from "./Frames.ts";
 import { sendData } from "./Host.ts";
 
 interface Call {

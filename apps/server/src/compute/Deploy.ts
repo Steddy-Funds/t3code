@@ -48,8 +48,7 @@ export function deployments(
     machineRight(ports, actor, input, {
       name: "deploy",
       roots: [input.folder],
-      covers: (roots) =>
-        inHome(input.folder) || roots.some((root) => inside(root, input.folder)),
+      covers: (roots) => inHome(input.folder) || roots.some((root) => inside(root, input.folder)),
       lastsMs: HOUR,
     });
 

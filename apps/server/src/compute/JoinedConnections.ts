@@ -11,7 +11,7 @@ import type { Bytes } from "./worker/Frames.ts";
 import { isOpened } from "./worker/Sockets.ts";
 
 /** One end: sends the bytes it is given there and has those that come back, after its first byte. */
-type End = (outgoing: Bytes) => Bytes;
+type End = (outgoing: Stream.Stream<Uint8Array>) => Bytes;
 type Pipe = Queue.Queue<Uint8Array, Cause.Done>;
 
 /** For what is still on its way to one side once the other has closed. The way in can be slow. */

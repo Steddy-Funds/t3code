@@ -1,12 +1,10 @@
 // Carries one TCP connection as a byte stream, on a machine and in a sandbox.
-// oxlint-disable effecttsgo/node-builtin-import -- Also bundled for the sandbox, and a cut connection has to be reset.
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import type { ComputeFailure, ComputeWorkerCommand } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { failure } from "../Core.ts";
@@ -32,11 +30,8 @@ const send = (socket: NodeNet.Socket, bytes: Uint8Array) =>
  * Its bytes until the other side closes, while `outgoing` goes there. One that is cut off before is
  * reset, so that nobody takes what came until then for everything.
  */
-export const carry = (
-  open: Effect.Effect<NodeNet.Socket, ComputeFailure>,
-  outgoing: Bytes,
-): Effect.Effect<Bytes, ComputeFailure, Scope.Scope> =>
-  Effect.gen(function* () {
+export const carry = Effect.fn("ComputeSockets.carry")(
+  function* (open: Effect.Effect<NodeNet.Socket, ComputeFailure>, outgoing: Bytes) {
     const socket = yield* Effect.acquireRelease(
       open,
       (opened, exit) =>
@@ -60,7 +55,8 @@ export const carry = (
         closeOnDone: false,
       }),
     );
-  });
+  },
+);
 
 const dial = (host: string, port: number) =>
   Effect.callback<NodeNet.Socket, ComputeFailure>((resume) => {

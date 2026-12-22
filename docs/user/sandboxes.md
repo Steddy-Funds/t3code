@@ -87,7 +87,7 @@ If T3 Code or an agent made the sandbox, your next message starts a new one with
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price. One that T3 Code made for another thread needs no reservation, and this thread gets a folder of its own there.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
-A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move. Change anything else on the web or desktop.
+A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move and close a port. Change anything else on the web or desktop.
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
@@ -151,6 +151,19 @@ Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on
 - T3 Code never replaces a folder that already has other files in it, and refuses common folders for logins and settings, such as `.ssh`, `.config` and `.local`, as well as `~/bin` and `~/Library/LaunchAgents`. It doesn't know every folder a program reads by itself, such as `~/.vim`. If the copy breaks off or the disk is full, the version you had stays. The machine needs room for both versions at once.
 - At most 2 GB go at once, and symbolic links may only lead to files inside the folder. Windows machines can't receive files yet.
 - Both machines need a version of T3 Code that can do this.
+
+## Reach something on a machine
+
+Ask the agent, for example, "run the migrations against the database on my-mac, port 5432". T3 Code connects that port of the machine to `localhost` in the sandbox, over the connection it already has. The machine can be the one T3 Code runs on or a [linked one](./remote-access.md), and it can pass on to something else it reaches, such as a computer in its network. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
+
+The thread details list the open ports, on phones and tablets above the composer. Choose **Close** there to cut one off. A port also closes when T3 Code restarts, when the thread leaves the sandbox, and when it may no longer use the machine.
+
+- For the machine, these connections come from T3 Code on it. A program that lets anyone on that machine in without a login, as many databases do, lets this thread in too.
+- Only this thread reaches the port, not the others in the sandbox.
+- Logins stay as they are. For SSH, the sandbox needs a key of its own, and a certificate still names the real host instead of `localhost`.
+- It carries TCP only. T3 Code itself can't be reached this way, and neither can Windows machines yet.
+- Everything passes through the machine T3 Code runs on, so large files into a Boat sandbox can take long.
+- All machines involved need a version of T3 Code that can do this.
 
 ## Move or go back
 

@@ -104,22 +104,21 @@ const layerRoutes = (receiver: Receiver) =>
         }).pipe(Effect.repeat(Schedule.spaced("5 seconds")));
         const { target, operationId } = worker;
         if (carries) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
-        const stream =
-          carries
-            ? channel.tunnel(
-                worker,
-                request.stream.pipe(Stream.mapError(() => failure("unavailable", "channel"))),
-              )
-            : channel.events(worker).pipe(
-                Stream.map((event) =>
-                  encode({ version: 1, kind: "event", target, operationId, event }),
+        const stream = carries
+          ? channel.tunnel(
+              worker,
+              request.stream.pipe(Stream.mapError(() => failure("unavailable", "channel"))),
+            )
+          : channel.events(worker).pipe(
+              Stream.map((event) =>
+                encode({ version: 1, kind: "event", target, operationId, event }),
+              ),
+              Stream.catch((error) =>
+                Stream.make(
+                  encode({ version: 1, kind: "failure", target, operationId, failure: error }),
                 ),
-                Stream.catch((error) =>
-                  Stream.make(
-                    encode({ version: 1, kind: "failure", target, operationId, failure: error }),
-                  ),
-                ),
-              );
+              ),
+            );
         return HttpServerResponse.stream(stream.pipe(Stream.interruptWhen(revoked)), {
           headers: outgoingHeaders,
           contentType: carries ? "application/octet-stream" : "application/x-ndjson",

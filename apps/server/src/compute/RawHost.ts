@@ -25,7 +25,9 @@ export const ownMachine =
       events: (request) =>
         Stream.unwrap(Effect.map(channelFor(request), (worker) => worker.events(request))),
       tunnel: (request, outgoing) =>
-        Stream.unwrap(Effect.map(channelFor(request), (worker) => worker.tunnel(request, outgoing))),
+        Stream.unwrap(
+          Effect.map(channelFor(request), (worker) => worker.tunnel(request, outgoing)),
+        ),
     };
     return Effect.succeed(channel);
   };

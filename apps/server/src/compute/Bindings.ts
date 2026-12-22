@@ -34,6 +34,7 @@ import {
   ownGrants,
   sandboxScope,
   type Store,
+  taskParent,
   updateReceipt,
   written,
 } from "./Core.ts";
@@ -256,9 +257,9 @@ export function bindings(
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(inherited &&
         inherited.entries.length && {
-          startChanges: (yield* ports.workspaces.sourceRun(threadId))
-            ? ("run" as const)
-            : ("parent" as const),
+          startChanges: (yield* taskParent(store, threadId))
+            ? ("parent" as const)
+            : ("run" as const),
         }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),

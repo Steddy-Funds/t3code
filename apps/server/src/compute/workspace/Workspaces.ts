@@ -389,22 +389,17 @@ const make = Effect.gen(function* () {
     return bundle;
   });
 
-  const sourceRun = Effect.fn("ComputeWorkspaces.sourceRun")(function* (threadId: ThreadId) {
-    const { runs } = yield* storage(projections.getThreadRecords(threadId, ["runs"]));
-    for (const { workspacePreparation: from } of runs)
-      if (from?.type === "root" && from.fromRun) return from.fromRun;
-    return null;
-  });
-
   /**
    * The skills this thread's agent already loads on this machine, at their merged commit, or those
    * of the run it starts from. Whatever is wrong with them, the thread still gets its sandbox.
    */
   const approvedSkills = Effect.fn("ComputeWorkspaces.approvedSkills")(
     function* (threadId: ThreadId) {
-      const source = yield* sourceRun(threadId);
-      if (source) {
-        const [start] = yield* storage(store.runs.attempts(source.threadId, source.runId));
+      const { runs } = yield* storage(projections.getThreadRecords(threadId, ["runs"]));
+      for (const { workspacePreparation: from } of runs) {
+        if (from?.type !== "root" || !from.fromRun) continue;
+        const { threadId: source, runId } = from.fromRun;
+        const [start] = yield* storage(store.runs.attempts(source, runId));
         if (!start?.value.skills) return null;
         const { repository, commit, selection } = start.value.skills;
         return { repository, commit, selection };
@@ -594,7 +589,6 @@ const make = Effect.gen(function* () {
     attach,
     context,
     approvedSkills,
-    sourceRun,
     skillDisabled,
     keptBytes,
     runFile,

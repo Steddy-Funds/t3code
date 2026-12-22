@@ -28,7 +28,6 @@ import {
   type ComputeProcessOperation,
   type ComputeProvider,
   ComputeProviderInstanceId,
-  type ComputeRunInput,
   type ComputeSandboxTarget,
   type ComputeSkillSource,
   type ComputeSnapshotEntry,
@@ -238,7 +237,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
     createdName: "created",
     stops: false,
     skills: null as ComputeSkillSource | null,
-    sourceRun: null as ComputeRunInput | null,
     keptBytes: 1 as number | null,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
@@ -423,7 +421,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
-      sourceRun: () => Effect.sync(() => state.sourceRun),
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
@@ -2456,12 +2453,7 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
     const { binding } = yield* service.binding(other, { threadId: otherId });
     assert.deepInclude(binding, { state: "bound", snapshotDigest });
     assert.notEqual(binding?.workspaceId, parent?.workspaceId);
-    const changesOf = service
-      .session(other, { threadId: otherId })
-      .pipe(Effect.map((session) => session?.startChanges));
-    assert.equal(yield* changesOf, "parent");
-    state.sourceRun = { threadId, runId: RunId.make("earlier") };
-    assert.equal(yield* changesOf, "run");
+    assert.equal((yield* service.session(other, { threadId: otherId }))?.startChanges, "parent");
     const workspace = yield* store.workspaces.get(binding!.workspaceId);
     assert.equal(workspace?.value.parentSnapshot, snapshotDigest);
     assert.isNull(yield* service.parentFiles(otherId));
@@ -2476,6 +2468,23 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
       sizes.push(receipt?.value.quote?.resources.cpuMillicores);
     }
     assert.deepEqual(sizes, [2000, 1000]);
+
+    // A thread of the user's that starts from a run has the same files, but no parent.
+    const row = (yield* store.budget.get(1))!;
+    const quota = { ...row.value.policy.quota, cpuMillicores: 5000, memoryBytes: 10 * GIB };
+    const policy = { ...row.value.policy, quota };
+    yield* store.budget.replace({ ...row.value, policy }, row.version);
+    state.createdName = "again";
+    yield* service.startSandbox({
+      threadId: thirdId,
+      source: { snapshotDigest },
+      onProgress: () => Effect.void,
+    });
+    const again = yield* service.session(
+      { kind: "thread", threadId: thirdId },
+      { threadId: thirdId },
+    );
+    assert.equal(again?.startChanges, "run");
   }).pipe(Effect.provide(layer)),
 );
 

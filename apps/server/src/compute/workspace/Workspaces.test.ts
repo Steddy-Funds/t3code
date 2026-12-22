@@ -21,6 +21,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -772,23 +773,36 @@ it.effect.each(["project", "parent's files"] as const)(
         const saved = (yield* store.snapshots.get(workspace.snapshotDigest ?? ""))?.value;
         if (!saved) return assert.fail("expected the first snapshot");
         const stateDir = NodePath.join(dir, "new");
+        // Accounts keep real threads apart while they unpack. These have none.
+        const unpacking = Semaphore.makeUnsafe(1);
         const start = Effect.fnUntraced(function* (name: string) {
           const id = ThreadId.make(name);
           yield* addThread(project, id);
           const root = NodePath.join(dir, name);
-          const { access, state } = sandbox(dir, name, { root, joined: { threadId: id, stateDir } });
+          const { access, state } = sandbox(dir, name, {
+            root,
+            joined: { threadId: id, stateDir },
+          });
           let moved = 0;
           let waited: number | null = null;
           const request: ComputeWorkspaceAccess["request"] = (command) => {
             waited ??= moved;
-            return access.request(command).pipe(Effect.tap(() => Effect.flatten(CopyMoved)));
+            const answer = access.request(command);
+            return (command.kind === "restore" ? unpacking.withPermit(answer) : answer).pipe(
+              Effect.tap(() => Effect.flatten(CopyMoved)),
+            );
           };
           const own = { ...access, request };
           yield* (
             from === "project"
               ? workspaces.prepare(own, { kind: "revision", commit: "HEAD" })
               : workspaces.restore(own, saved)
-          ).pipe(Effect.provideService(CopyMoved, Effect.sync(() => void moved++)));
+          ).pipe(
+            Effect.provideService(
+              CopyMoved,
+              Effect.sync(() => void moved++),
+            ),
+          );
           assert.strictEqual(git(root, "status", "--porcelain"), "");
           return { sent: bytesSent(state), waited: waited ?? 0 };
         });

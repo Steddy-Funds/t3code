@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   pendingThreadCreationShell,
@@ -77,12 +78,14 @@ const QueuedNewChat = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** Where the thread runs; absent leaves it to the server. */
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
+  /** The run whose files a sandbox starts with. */
+  fromRun: Schema.optional(DraftFromRun),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
-  /** Why the server refused it; it then waits for Retry or Delete. */
+  /** Why the server refused it; it then waits for Retry, Edit or Delete. */
   failure: Schema.optional(Schema.String),
 });
 export type QueuedNewChat = typeof QueuedNewChat.Type;
@@ -301,7 +304,7 @@ function scheduleRetry(chat: QueuedNewChat) {
   setTimeout(() => toggle(retryingAtom, chat.messageId, false), threadOutboxRetryDelayMs(attempt));
 }
 
-/** A refused chat stays listed as Unsent for Retry or Delete; the alert says why it stopped. */
+/** A refused chat stays listed as Unsent for Retry, Edit or Delete; the alert says why it stopped. */
 function fail(chat: QueuedNewChat, message: string) {
   attempts.delete(chat.messageId);
   alert(mNow(msg("Could not start thread")), message);
@@ -361,6 +364,9 @@ async function deliver(chat: QueuedNewChat) {
               branch: workspace.branch,
               worktreePath: workspace.worktreePath,
               ...(chat.place === undefined ? {} : { place: chat.place }),
+              ...(chat.fromRun === undefined
+                ? {}
+                : { fromRun: { threadId: chat.fromRun.threadId, runId: chat.fromRun.runId } }),
               createdAt: chat.createdAt,
             },
             ...(isWorktree
@@ -511,11 +517,10 @@ export function holdQueuedChat(messageId: MessageId): () => void {
   return () => toggle(heldAtom, messageId, false);
 }
 
-/** Drops an unsent chat and its attachment files; false when it is being sent. */
-export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
-  if (inFlight.has(messageId)) return false;
+/** Takes an unsent chat out and keeps its attachment files; null when it is being sent or gone. */
+export async function takeQueuedChat(messageId: MessageId): Promise<QueuedNewChat | null> {
   const chat = readOutbox().find((entry) => entry.messageId === messageId);
-  if (chat === undefined) return true;
+  if (chat === undefined || inFlight.has(messageId)) return null;
   attempts.delete(messageId);
   try {
     await replaceChat(messageId, () => null);
@@ -526,7 +531,14 @@ export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
     }
     throw error;
   }
-  discardAttachmentFiles(chat.attachments);
+  return chat;
+}
+
+/** Drops an unsent chat and its attachment files; false when it is being sent. */
+export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
+  if (inFlight.has(messageId)) return false;
+  const chat = await takeQueuedChat(messageId);
+  if (chat !== null) discardAttachmentFiles(chat.attachments);
   return true;
 }
 

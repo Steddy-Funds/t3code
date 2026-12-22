@@ -70,6 +70,9 @@
   "a2b6a9bf7a33afb7": "Change project folder",
   "e7bd97e7e42f893c": "Choose a workspace folder",
   "84b2622c626d0b01": "Subagent work",
+  "20bf98d0d72fad93": "Commits from the sandbox",
+  "0bf04a4362e635ce": "Go on in a new sandbox?",
+  "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
   "8e13d7c081a05ceb": "Edit group",
   "b66171431b1948db": "Arrange threads",
   "39727ba5f67a4a40": ["Thread on ", ["label"]],
@@ -3856,8 +3859,63 @@
   ],
   "62f99ca5873199c0": [["open"], " open · ", ["linked"], " linked"],
   "5737875718619901": "Sandbox",
+  "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit stays in the sandbox."],
+        "other": [["count"], " commits stay in the sandbox."]
+      }
+    ]
+  ],
+  "5cfa3261268ae98a": "Push them first",
+  "e3b48a8f55e6018f": "Get them first",
+  "375363f10c25d4ae": [
+    "The thread continues with its files on ",
+    ["machine"],
+    ". Changes made in the sandbox don’t come along."
+  ],
+  "c957b01f1d42b921": [
+    "The thread continues with its files on ",
+    ["machine"],
+    ". Files changed in the sandbox stay in the sandbox."
+  ],
+  "556e58b8567a34ff": ["Return to ", ["machine"]],
+  "14caa0c330bbffaf": "To create one, first turn on a provider and save spending limits.",
+  "b24ac369bafb3a7e": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "9791b1b2b9a47c2d": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
+  "64e0bdb81f3a158b": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
+  "cbf8b077b6e37534": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
+  "7fe1f1465058661e": "Start new sandbox",
+  "abb04a985c76807e": "Close",
+  "222755476f7e0bc8": ["Pushed ", ["branch"]],
+  "62e56510442c59bc": [["branch"], " is on ", ["machine"]],
+  "8edf502f870f3691": "Ask for a pull request",
+  "6a9b0023221920d3": "Loading commits",
+  "5d9574c16431d5ae": "Couldn’t read the commits",
+  "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "4aac3df10e042338": "Everything is pushed.",
+  "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
+  "dfa4280847af3996": "The sandbox has no new commits.",
+  "7f2de02e7965c285": "Branch",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file stays in the sandbox"],
+        "other": [["count"], " uncommitted files stay in the sandbox"]
+      }
+    ]
+  ],
+  "f6bcf32068b8e7ed": "Ask the agent to commit",
+  "fb7b2f994a80ade7": "Git hooks don’t run.",
+  "8681280df55ea9d4": ["Push to ", ["git"]],
+  "a58daaf61fb23163": ["Bring to ", ["machine"]],
+  "5b2584dcf83dcdf5": "Sign in to Git in Settings on the web or desktop.",
   "0cbf17448762f387": "Another machine",
-  "b1cb2a570a595749": "Change this in T3 Code on the web or desktop.",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -15007,7 +15065,6 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Runs in a sandbox: ", ["sandbox"], ", ", ["state"]],
-  "b3cf4633c23a10f5": "Change this in T3 Code on the web or desktop.",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Open parent thread",
   "6f85c9695b17c08a": "Open agents",
@@ -15056,11 +15113,20 @@
   "759755bea6d644e7": [["machine"], "’s copy doesn’t have its changes."],
   "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
   "52a9e566676cab87": ["Run on ", ["machine"]],
-  "09a369936c59b5bf": ["Return to ", ["machine"], " on the web or desktop."],
   "4613958e305723c0": [["more"], " more"],
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],
-  "e931ec9567b4b466": "To go on, move or return the thread in T3 Code on the web or desktop.",
   "1a92f659204eb689": ["Files saved ", ["time"]],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file"],
+        "other": [["count"], " uncommitted files"]
+      }
+    ]
+  ],
+  "67ee306fdfd77cee": "New sandbox…",
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
@@ -15265,7 +15331,64 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
-  "6c0f803ddd9a0880": "To go on, move or return the thread in T3 Code on the web or desktop.",
+  "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Get ", ["count"], " commit…"],
+        "other": ["Get ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Push ", ["count"], " commit…"],
+        "other": ["Push ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " refused the push"],
+  "67033087f8728b3e": [["machine"], " can’t sign in to ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " can’t reach ", ["git"]],
+  "0bfb7a6de9751845": ["The branch is on ", ["machine"], "."],
+  "b74b9d4e24645978": "These commits replace ones already brought",
+  "deca23a29e5f35ef": "The thread’s branch is checked out",
+  "fc54f84ccdcf7155": ["The earlier branch stays as it is. These commits go to ", ["branch"], "."],
+  "b43d810c3c1e3461": "A file",
+  "0b16064d86bd94d8": [["branch"], " has other commits"],
+  "f81f53bc93592045": "Choose another name.",
+  "38bb5aaf837a0719": [["branch"], " is checked out"],
+  "3fcd0106ae7013c0": "More than 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "At most 100 go at once.",
+  "ae35d955f05b7424": "Ask the agent to squash them",
+  "421195a8ef8c5cf3": "Submodule changes can’t be brought here",
+  "009ec8347c5e1e51": "Ask the agent to undo it",
+  "e12208045c0e9010": "New LFS files can’t be brought here",
+  "43930697f52876b0": "These commits can’t be brought here",
+  "4c93797b1f24ef99": "They no longer build on the commit the sandbox started from.",
+  "f6627b01b1ddb97f": "Git’s own check refuses them.",
+  "4528bd231a5c0cee": "Ask the agent to make them again",
+  "1d942e60f0d7ba72": [["file"], " can’t leave the sandbox"],
+  "4f6a209486e62341": ["It is in commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["It holds ", ["name"], ", a saved value that was removed or replaced."],
+  "a916d82866d15024": ["It holds the saved value ", ["name"], "."],
+  "8c7776a79b30ed03": "Ask the agent to take it out",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["And ", ["count"], " more like it."],
+        "other": ["And ", ["count"], " more like it."]
+      }
+    ]
+  ],
   "478c57c99bcac1a1": "Sandbox setup",
   "19df0160cfbbce63": "Starting",
   "a21501dbf35f2d7b": "Running",
@@ -15347,8 +15470,11 @@
   "c514b8f9d01cc139": "Run details",
   "b3244829b8a473a6": "Could not load the run.",
   "673d55913b71fbaf": "Can’t run again: its files were removed.",
-  "2cbf61ed8ee0a398": "Run it again on the web or desktop.",
+  "9eed094df25366fa": "Run again in a new sandbox…",
   "151a025ec193075e": ["Earlier attempt, ", ["time"]],
+  "276f30a02e23e13f": "Save",
+  "625af5f859fca461": "Show",
+  "9313fea9a6aa4268": "Hide",
   "bf8a7a623a901bfd": "Didn’t start",
   "8e87a705b94895b2": "Running",
   "abf353ad9fc0ef97": "Unknown",
@@ -15435,7 +15561,14 @@
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],
   "7a2f3c01c674b630": "Agent’s log",
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
-  "eef178581e5989d8": "Run it again on the web or desktop.",
+  "a85b47a3f605095c": "Commits",
+  "7b5c76d217b7e4da": "To create one, first turn on a provider and save spending limits.",
+  "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
+  "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
+  "c3a9dd0735a46898": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
+  "d909cc1335ca7bb0": "Branch",
+  "232f6f5fc157165f": "Git hooks don’t run.",
   "48c8ad7a92b2ad76": "Move anyway",
   "185a4b1a24eabbac": "Include these files in the snapshot?",
   "cd2411a45dc80342": "Include and take snapshot",
@@ -15457,6 +15590,7 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
+  "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "c8d4315ff2c615c6": [
     [
       "count",

@@ -84,7 +84,7 @@ If T3 Code or an agent made the sandbox, your next message starts a new one with
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price. One that T3 Code made for another thread needs no reservation, and this thread gets a folder of its own there.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
-A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move. Change anything else on the web or desktop.
+A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer. Tap it to push commits, go on in a new sandbox, or return the thread. You can also cancel or retry a move there. Choose another sandbox or share one on the web or desktop.
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
@@ -135,15 +135,15 @@ Nothing can be saved while Git has unresolved conflicts, while the project has a
 
 ## See what a run did
 
-Select the cube under an agent's reply to see that run: how long it took, where it ran, which files, instructions and skills it had, what it was allowed to do, what it started, and what the sandbox cost. A run that failed or was stopped has a cube too. On the web and desktop, **Save** next to **Agent's log** downloads everything the agent read and wrote. You need permission to operate the thread, so people with a guest link don't see any of this.
+Select the cube under an agent's reply to see that run: how long it took, where it ran, which files, instructions and skills it had, what it was allowed to do, what it started, and what the sandbox cost. A run that failed or was stopped has a cube too. **Save** next to **Agent's log** downloads everything the agent read and wrote. On a phone or tablet, it opens the share sheet. You need permission to operate the thread, so people with a guest link don't see any of this.
 
-**Run again in a new sandbox…** opens a new thread with the same message, model, files and skills. Change what you like, then send it. The first thread stays as it is. Attachments don't come along, so add them again. Phones and tablets show the details only.
+**Run again in a new sandbox…** opens a new thread with the same message, model, files and skills. Change what you like, then send it. The first thread stays as it is. Attachments don't come along, so add them again.
 
 T3 Code keeps the files of an ended run for 14 days, and its log until you delete the thread. When files and logs reach 5 GB together, the oldest files go first, and logs only when no files are left. Without its files you can't run it again, but its other details stay.
 
 ## Bring commits out
 
-A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work and open a pull request, or push it yourself on the web or desktop:
+A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work and open a pull request, or push it yourself:
 
 1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind.
 2. Choose **Push to …**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
@@ -157,7 +157,7 @@ If the sandbox has ended, you can still bring the commits from its last snapshot
 ## Move or go back
 
 - **Move to another sandbox** takes the thread's work along while its sandbox still runs. Pick a running sandbox, or, as an administrator with **Create without asking** on, a new one. A running one billed by the hour asks you to reserve it first, and it needs as many folders as this one. T3 Code waits until no turn is running, saves the files, makes the new sandbox, and changes over. Commands, dev servers, and terminals that the thread and its subagents have in the old sandbox end. A fork that works in the same folder stays there, and what it runs goes on. If that keeps changing files, the move can fail until you stop it. The line above the message box shows how far the move is and lets you cancel it. If a step fails, the thread stays where it is, and you can try again.
-- **When the old sandbox has ended or doesn't answer**, a move continues from its last snapshot. Changes made after that are lost.
+- **When the old sandbox has ended or doesn't answer**, a move continues from its last snapshot. Changes made after that are lost. Once the thread has returned to your machine, it can't go on from that snapshot.
 - **What stays behind:** files Git ignores, files that hold credentials, files a snapshot leaves out, which the dialog lists before you move, tags, and commits on no branch. The old sandbox stops after the move unless another thread works there, so copy what you need first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own, up to 50 in all, 200 commits, and 32 MB. If they don't fit, the thread isn't moved while its sandbox runs. Have the agent merge or delete some first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. Messages that other agents had queued for it end as **Message not run**. Send one yourself if the agent should do it on your machine. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 

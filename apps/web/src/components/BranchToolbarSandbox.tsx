@@ -9,7 +9,7 @@ import {
   computePlaceBlockedLabel,
   computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
-import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
+import { computeRunAgainLabel, type DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import type {
   ComputeStartPlace,
   ComputeStartProblem,
@@ -20,7 +20,6 @@ import type {
 import { useGT, useMessages } from "gt-react";
 import { BoxIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 
-import type { DraftFromRun } from "~/composerDraftStore";
 import { useEnvironmentQueryData } from "~/state/query";
 import { vcsEnvironment } from "~/state/vcs";
 import { ComposerContextLabel } from "./ComposerContextLabel";

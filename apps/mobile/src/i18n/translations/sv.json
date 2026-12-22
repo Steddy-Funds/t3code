@@ -70,6 +70,9 @@
   "a2b6a9bf7a33afb7": "Byt projektmapp",
   "e7bd97e7e42f893c": "Välj en arbetsmapp",
   "84b2622c626d0b01": "Subagentarbete",
+  "20bf98d0d72fad93": "Commits från sandlådan",
+  "0bf04a4362e635ce": "Fortsätta i en ny sandlåda?",
+  "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
   "8e13d7c081a05ceb": "Redigera grupp",
   "b66171431b1948db": "Ordna trådar",
   "39727ba5f67a4a40": ["Tråd på ", ["label"]],
@@ -3891,8 +3894,63 @@
   ],
   "62f99ca5873199c0": [["open"], " öppna · ", ["linked"], " länkade"],
   "5737875718619901": "Sandlåda",
+  "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit blir kvar i sandlådan."],
+        "other": [["count"], " commits blir kvar i sandlådan."]
+      }
+    ]
+  ],
+  "5cfa3261268ae98a": "Pusha dem först",
+  "e3b48a8f55e6018f": "Hämta dem först",
+  "375363f10c25d4ae": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Ändringar som gjorts i sandlådan följer inte med."
+  ],
+  "c957b01f1d42b921": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Filer som ändrats i sandlådan stannar i sandlådan."
+  ],
+  "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
+  "14caa0c330bbffaf": "För att skapa en behöver du först slå på en leverantör och spara utgiftsgränser.",
+  "b24ac369bafb3a7e": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
+  "9791b1b2b9a47c2d": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
+  "64e0bdb81f3a158b": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "cbf8b077b6e37534": "Den här tråden har en annan sandlåda reserverad. Flytta den på webben eller datorn om du vill fortsätta där i stället.",
+  "7fe1f1465058661e": "Starta ny sandlåda",
+  "abb04a985c76807e": "Stäng",
+  "222755476f7e0bc8": [["branch"], " pushad"],
+  "62e56510442c59bc": [["branch"], " finns på ", ["machine"]],
+  "8edf502f870f3691": "Be om en pull request",
+  "6a9b0023221920d3": "Läser in commits",
+  "5d9574c16431d5ae": "Det gick inte att läsa commitsen",
+  "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
+  "4aac3df10e042338": "Allt är pushat.",
+  "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
+  "dfa4280847af3996": "Sandlådan har inga nya commits.",
+  "7f2de02e7965c285": "Gren",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil blir kvar i sandlådan"],
+        "other": [["count"], " ocommittade filer blir kvar i sandlådan"]
+      }
+    ]
+  ],
+  "f6bcf32068b8e7ed": "Be agenten committa",
+  "fb7b2f994a80ade7": "Git-hookar körs inte.",
+  "8681280df55ea9d4": ["Pusha till ", ["git"]],
+  "a58daaf61fb23163": ["Hämta till ", ["machine"]],
+  "5b2584dcf83dcdf5": "Logga in på Git i Inställningar på webben eller datorn.",
   "0cbf17448762f387": "En annan dator",
-  "b1cb2a570a595749": "Ändra det här i T3 Code på webben eller datorn.",
   "e24e37b097fc521a": ["Öppna i ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -15106,7 +15164,6 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Körs i en sandlåda: ", ["sandbox"], ", ", ["state"]],
-  "b3cf4633c23a10f5": "Ändra det här i T3 Code på webben eller datorn.",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Öppna överordnad tråd",
   "6f85c9695b17c08a": "Open agents",
@@ -15155,11 +15212,20 @@
   "759755bea6d644e7": ["Kopian på ", ["machine"], " saknar dess ändringar."],
   "e0685fd9688a1419": ["Öppna kopian på ", ["machine"]],
   "52a9e566676cab87": ["Kör på ", ["machine"]],
-  "09a369936c59b5bf": ["Gå tillbaka till ", ["machine"], " på webben eller datorn."],
   "4613958e305723c0": [["more"], " till"],
   "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
-  "e931ec9567b4b466": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil"],
+        "other": [["count"], " ocommittade filer"]
+      }
+    ]
+  ],
+  "67ee306fdfd77cee": "Ny sandlåda…",
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
   "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
   "d33e80c428053b38": [["agent"], " ber om att få köra kommandon på ", ["machine"]],
@@ -15379,7 +15445,72 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
-  "6c0f803ddd9a0880": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
+  "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Hämta ", ["count"], " commit…"],
+        "other": ["Hämta ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pusha ", ["count"], " commit…"],
+        "other": ["Pusha ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " nekade pushen"],
+  "67033087f8728b3e": [["machine"], " kan inte logga in på ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " når inte ", ["git"]],
+  "0bfb7a6de9751845": ["Grenen finns på ", ["machine"], "."],
+  "b74b9d4e24645978": "De här commitsen ersätter redan hämtade",
+  "deca23a29e5f35ef": "Trådens gren är utcheckad",
+  "fc54f84ccdcf7155": [
+    "Den tidigare grenen lämnas som den är. De här commitsen hamnar i ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "En fil",
+  "0b16064d86bd94d8": [["branch"], " har andra commits"],
+  "f81f53bc93592045": "Välj ett annat namn.",
+  "38bb5aaf837a0719": [["branch"], " är utcheckad"],
+  "3fcd0106ae7013c0": "Fler än 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "Högst 100 åt gången.",
+  "ae35d955f05b7424": "Be agenten slå ihop dem",
+  "421195a8ef8c5cf3": "Ändringar i submoduler kan inte hämtas",
+  "009ec8347c5e1e51": "Be agenten ångra det",
+  "e12208045c0e9010": "Nya LFS-filer kan inte hämtas",
+  "43930697f52876b0": "De här commitsen kan inte hämtas",
+  "4c93797b1f24ef99": "De bygger inte längre på den commit som sandlådan startade från.",
+  "f6627b01b1ddb97f": "Gits egen kontroll nekar dem.",
+  "4528bd231a5c0cee": "Be agenten göra om dem",
+  "1d942e60f0d7ba72": [["file"], " kan inte lämna sandlådan"],
+  "4f6a209486e62341": ["Den finns i commit ", ["commit"], "."],
+  "b26052a91a2c6c58": [
+    "Den innehåller ",
+    ["name"],
+    ", ett sparat värde som togs bort eller ersattes."
+  ],
+  "a916d82866d15024": ["Den innehåller det sparade värdet ", ["name"], "."],
+  "8c7776a79b30ed03": "Be agenten ta bort den",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Och ", ["count"], " till av samma slag."],
+        "other": ["Och ", ["count"], " till av samma slag."]
+      }
+    ]
+  ],
   "478c57c99bcac1a1": "Sandlådans förberedelse",
   "19df0160cfbbce63": "Startar",
   "a21501dbf35f2d7b": "Körs",
@@ -15461,8 +15592,11 @@
   "c514b8f9d01cc139": "Körningsdetaljer",
   "b3244829b8a473a6": "Det gick inte att läsa in körningen.",
   "673d55913b71fbaf": "Kan inte köras igen: filerna har tagits bort.",
-  "2cbf61ed8ee0a398": "Kör den igen på webben eller datorn.",
+  "9eed094df25366fa": "Kör igen i en ny sandlåda…",
   "151a025ec193075e": ["Tidigare försök, ", ["time"]],
+  "276f30a02e23e13f": "Spara",
+  "625af5f859fca461": "Visa",
+  "9313fea9a6aa4268": "Dölj",
   "bf8a7a623a901bfd": "Startade inte",
   "8e87a705b94895b2": "Körs",
   "abf353ad9fc0ef97": "Okänt",
@@ -15549,7 +15683,14 @@
   "c56e785c4113d6ed": [["cost"], " för sandlådan"],
   "7a2f3c01c674b630": "Agentens logg",
   "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
-  "eef178581e5989d8": "Kör den igen på webben eller datorn.",
+  "a85b47a3f605095c": "Commits",
+  "7b5c76d217b7e4da": "För att skapa en behöver du först slå på en leverantör och spara utgiftsgränser.",
+  "163a524159ca36fa": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
+  "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
+  "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "c3a9dd0735a46898": "Den här tråden har en annan sandlåda reserverad. Flytta den på webben eller datorn om du vill fortsätta där i stället.",
+  "d909cc1335ca7bb0": "Gren",
+  "232f6f5fc157165f": "Git-hookar körs inte.",
   "48c8ad7a92b2ad76": "Flytta ändå",
   "185a4b1a24eabbac": "Ta med filerna i ögonblicksbilden?",
   "cd2411a45dc80342": "Ta med och ta ögonblicksbild",
@@ -15571,6 +15712,7 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
+  "f154d53a81b76a58": "På webben eller datorn kan tråden fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
   "c8d4315ff2c615c6": [
     [
       "count",

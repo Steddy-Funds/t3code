@@ -1,4 +1,5 @@
 import {
+  type ComputeAdapter,
   type ComputeBindingStatus,
   type ComputeInventory,
   type ComputeLeftOut,
@@ -539,3 +540,27 @@ export const computeSandboxesLeft = (
       ),
     ),
   );
+
+/** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
+
+/** A new sandbox at one provider, which T3 makes without a grant at the lowest price saved for it. */
+export interface NewSandbox {
+  readonly key: string;
+  readonly adapter: ComputeAdapter;
+  readonly hourlyMicros: number;
+}
+
+export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly NewSandbox[] =>
+  (budget?.policy.createWithoutAsking ?? [])
+    .flatMap((adapterId) => {
+      const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
+      const prices = (budget?.policy.rates ?? []).flatMap((rate) =>
+        rate.adapterId === adapterId ? [rate.hourlyMicros] : [],
+      );
+      return adapter && takesNew(adapter) && prices.length > 0
+        ? [{ key: `new:${adapterId}`, adapter, hourlyMicros: Math.min(...prices) }]
+        : [];
+    })
+    .sort((a, b) => a.hourlyMicros - b.hourlyMicros);

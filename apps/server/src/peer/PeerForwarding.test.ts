@@ -583,15 +583,13 @@ const makeLaptop = Effect.gen(function* () {
     capabilities?: ReadonlySet<McpInvocationContext.McpCapability>,
     sandbox?: Pick<McpInvocationContext.McpInvocationScope, "compute" | "machines">,
   ) =>
-    server
-      .callTool({ name, arguments: args })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, {
-          ...scopeOf(caller, capabilities),
-          ...sandbox,
-        }),
-        Effect.provideService(McpSchema.McpServerClient, mcpClient),
-      );
+    server.callTool({ name, arguments: args }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...scopeOf(caller, capabilities),
+        ...sandbox,
+      }),
+      Effect.provideService(McpSchema.McpServerClient, mcpClient),
+    );
   const callAsClient = (name: string, args: Record<string, unknown>) =>
     server.callTool({ name, arguments: args }).pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, {

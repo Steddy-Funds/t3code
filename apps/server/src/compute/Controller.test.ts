@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
+  AuthStandardClientScopes,
   AuthSessionId,
   ComputeAdapterId,
   ComputeGrantId,
@@ -630,6 +631,57 @@ it.effect(
       assert.isTrue((yield* service.inventory(admin)).items.every((item) => item.stale));
       assert.deepEqual([...new Set(calls)], ["inventory"]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("shows sandboxes without their money, and asks a provider once for all open pages", () =>
+  Effect.gen(function* () {
+    const stopped = { ...target("ended", "boat"), status: "stopped" as const };
+    const { service, calls } = yield* fixture([docker, stopped]);
+    yield* service.lease(owner, {
+      threadId,
+      clientRequestId: "lease",
+      ttlSeconds: 60,
+      maxCostMicros: 0,
+      target: ref(docker),
+    });
+    calls.length = 0;
+    const operator: ComputeActor = { ...admin, scopes: AuthStandardClientScopes };
+    const pages = Effect.all(
+      [
+        service.subscribeSandboxes(operator).pipe(Stream.take(1), Stream.runCollect),
+        service.subscribeSandboxes(operator).pipe(Stream.take(1), Stream.runCollect),
+        service.subscribeInventory(admin).pipe(Stream.take(1), Stream.runCollect),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const [[seen]] = yield* pages;
+    assert.deepEqual(calls, ["inventory", "inventory"]);
+    const { targetId, generation, environmentId, provider, name, status, lastPingAtMs } = docker;
+    const { sample } = docker;
+    assert.deepEqual(seen?.items, [
+      {
+        stale: false,
+        activeJobs: 0,
+        threadIds: [threadId],
+        target: {
+          targetId,
+          generation,
+          environmentId,
+          provider,
+          name,
+          status,
+          lastPingAtMs,
+          sample,
+        },
+        emptying: false,
+      },
+    ]);
+    yield* TestClock.adjust("30 seconds");
+    yield* pages;
+    assert.lengthOf(calls, 4);
+    const refused = yield* service.subscribeSandboxes(owner).pipe(Stream.runDrain, Effect.flip);
+    assert.equal(refused.code, "denied");
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("lists stopped sandboxes and never places a thread in one", () =>

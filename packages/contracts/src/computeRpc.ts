@@ -38,6 +38,7 @@ import {
   ComputeRawScope,
   ComputeResourceRequest,
   ComputeRoots,
+  ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
@@ -337,6 +338,7 @@ export const COMPUTE_WS_METHODS = {
   computeSetBudget: "compute.setBudget",
   computeConfigureAdapter: "compute.configureAdapter",
   computeSubscribeInventory: "compute.subscribeInventory",
+  computeSubscribeSandboxes: "compute.subscribeSandboxes",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
   computeRelease: "compute.release",
@@ -392,6 +394,12 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeSubscribeInventory, {
     payload: Empty,
     success: ComputeInventory,
+    error,
+    stream: true,
+  }),
+  Rpc.make(M.computeSubscribeSandboxes, {
+    payload: Empty,
+    success: ComputeSandboxes,
     error,
     stream: true,
   }),

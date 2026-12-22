@@ -137,6 +137,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeSetBudget]: "compute",
   [WS_METHODS.computeConfigureAdapter]: "compute",
   [WS_METHODS.computeSubscribeInventory]: "compute",
+  [WS_METHODS.computeSubscribeSandboxes]: "compute",
   [WS_METHODS.computeCreate]: "compute",
   [WS_METHODS.computeLease]: "compute",
   [WS_METHODS.computeRelease]: "compute",

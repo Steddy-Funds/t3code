@@ -42,6 +42,7 @@ import type {
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
+  ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
   ComputeSetBudgetInput,
@@ -137,6 +138,10 @@ export class ComputeService extends Context.Service<
     readonly subscribeInventory: (
       actor: ComputeActor,
     ) => Stream.Stream<ComputeInventory, ComputeFailure>;
+    /** The same for whoever operates threads, without prices, limits or reservations. */
+    readonly subscribeSandboxes: (
+      actor: ComputeActor,
+    ) => Stream.Stream<ComputeSandboxes, ComputeFailure>;
     readonly create: Call<ComputeCreateInput, ComputeSandboxTarget>;
     readonly lease: Call<ComputeLeaseInput, ComputeHold>;
     readonly release: Call<ComputeReleaseInput, ComputeHold>;

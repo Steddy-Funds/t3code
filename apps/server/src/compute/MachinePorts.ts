@@ -315,6 +315,8 @@ export function machinePorts(ports: ControllerPorts) {
         yield* policy.lastWritten(threadId),
       );
     yield* Fiber.interrupt(carrying);
+    // One that was closed before it began doesn't do this itself.
+    if (open.carrying === carrying) delete open.carrying;
   }, publicResult);
 
   /** The thread's open ports, for its status. */

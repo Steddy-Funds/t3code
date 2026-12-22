@@ -21,7 +21,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { allowance, capProblem, readChoices } from "./Allowance.ts";
+import { allowance, capProblem, goesOn, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -140,8 +140,8 @@ export interface ComputeStartInput {
     | {
         readonly commit: string;
         readonly branch?: string;
-        /** With what the project's checkout has beside that commit, which it is on. */
-        readonly uncommitted?: true;
+        /** With what the project's checkout, or the thread's own worktree, has beside that commit. */
+        readonly uncommitted?: true | "own";
       }
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
@@ -206,7 +206,7 @@ export function starts(
     replace,
     leave,
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
-  { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
+  { makeRoom, canMakeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom" | "canMakeRoom">,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -227,6 +227,16 @@ export function starts(
       ...(problem && { problem }),
     };
     return place;
+  }, publicResult);
+
+  /** What a sandbox for the thread would fail for now, before anything is started or paid for. */
+  const startProblem = Effect.fn("ComputeService.startProblem")(function* (threadId: ThreadId) {
+    const next = yield* goesOn(ports, threadId);
+    if (!next) return "not_allowed" as const;
+    const problem = "problem" in next ? next.problem : null;
+    return problem && "quota" in problem && (yield* canMakeRoom(threadId, problem.quota))
+      ? null
+      : problem;
   }, publicResult);
 
   const startReceipts = Effect.fn("ComputeStart.startReceipts")(function* (threadId: ThreadId) {
@@ -583,7 +593,8 @@ export function starts(
     // Bound to one that has ended, or to one it was given, it would still not run here.
     const { row, status } = yield* readBinding(store, threadId);
     const { switching, ...rest } = status;
-    if (row && !status.binding && switching)
+    // Why the last try failed stays until its next one.
+    if (row && !status.binding && switching && !switching.problem)
       yield* written(yield* store.bindings.replace(rest, row.version));
     if (status.binding)
       yield* leave(actorOf(threadId), {
@@ -601,5 +612,5 @@ export function starts(
     );
   }, publicResult);
 
-  return { startPlace, startSandbox, dropSandbox, makeBeside, endLater, giveUp };
+  return { startPlace, startProblem, startSandbox, dropSandbox, makeBeside, endLater, giveUp };
 }

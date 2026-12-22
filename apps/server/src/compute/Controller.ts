@@ -31,14 +31,14 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
   const { leave, mayLeave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
   const saved = snapshots(ports);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
+  const { makeRoom, canMakeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
-    { makeRoom },
+    { makeRoom, canMakeRoom },
   );
-  const { startPlace, startSandbox, dropSandbox } = started;
+  const { startPlace, startProblem, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
     ports,
     started,
@@ -54,6 +54,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...advice(ports, sandboxes.list),
     ...bound,
     startPlace,
+    startProblem,
     startSandbox,
     dropSandbox,
     move,

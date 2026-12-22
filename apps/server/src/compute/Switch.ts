@@ -4,6 +4,7 @@ import type {
   ComputeFailure,
   ComputeOnMachine,
   ComputeSwitch,
+  ComputeStartProblem,
   ComputeSwitchInput,
   ComputeSwitchProblem,
   EnvironmentId,
@@ -37,6 +38,14 @@ import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Reason = ComputeSwitchProblem["reason"];
 type Service = ComputeService["Service"];
+
+/** What only the server adds to a request for a switch. */
+export interface SwitchOptions {
+  /** Set where the thread moves on to a linked machine. */
+  readonly onwardTo?: EnvironmentId;
+  /** What a thread's first sandbox starts from, in place of its folder's commit. */
+  readonly base?: ComputeSwitch["base"];
+}
 
 const reasonOf = (error: ComputeFailure | ComputeStoreError): Reason => {
   if (error._tag !== "ComputeFailure") return "other";
@@ -194,7 +203,7 @@ export function switches(
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
     { threadId, bindingRevision, clientRequestId, to, reason, withChildren }: ComputeSwitchInput,
-    onwardTo?: EnvironmentId,
+    { onwardTo, base }: SwitchOptions = {},
   ) {
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
@@ -214,14 +223,23 @@ export function switches(
         const { switching, takenBack: _, ...rest } = status;
         // One that failed is asked for again, also under its old id.
         const asked = switching?.clientRequestId === clientRequestId && !switching.problem;
-        if (!row || (!to && !switching) || asked) return status;
+        if ((!to && !switching) || asked) return status;
+        // A person can only repeat what its agent asked for.
+        const first = actor.kind === "thread" || switching?.to === "sandbox";
         if (to) {
           yield* openThread(store, threadId);
           const { binding, move, onMachine } = status;
-          if (to === "machine" ? binding?.state !== "bound" : binding ? !again : !onMachine)
+          if (
+            to === "machine"
+              ? binding?.state !== "bound"
+              : binding
+                ? !again
+                : !onMachine && !first
+          )
             return yield* failure("invalid_request", "workspace");
           if (move && !move.problem) return yield* failure("busy", "workspace");
         }
+        const from = actor.kind === "thread" ? base : switching?.base;
         const next: ComputeBindingStatus = to
           ? {
               ...rest,
@@ -233,6 +251,7 @@ export function switches(
                 // What a move goes on with is its own, and ends with it.
                 ...(actor.kind !== "client" && !onwardTo && { byAgent: true }),
                 ...(onwardTo && { onwardTo }),
+                ...(from && { base: from }),
                 ...(withChildren && { withChildren }),
                 ...(problem && { problem }),
               },
@@ -243,7 +262,9 @@ export function switches(
                 switching?.byAgent &&
                 !switching.problem && { takenBack: { to: switching.to, atMs: requestedAtMs } }),
             };
-        yield* written(yield* store.bindings.replace(next, row.version));
+        yield* written(
+          row ? yield* store.bindings.replace(next, row.version) : yield* store.bindings.insert(next),
+        );
         return next;
       }),
     );
@@ -417,6 +438,21 @@ export function switches(
     return held === null;
   }, publicResult);
 
+  /**
+   * The sandbox a thread's next turn waited for did not start. Answers whether its agent had asked
+   * for it, which goes on here and is told why. What a person asked for waits for them.
+   */
+  const startFailed = Effect.fn("ComputeService.startFailed")(function* (
+    threadId: ThreadId,
+    start: ComputeStartProblem,
+  ) {
+    const { binding, switching } = (yield* readBinding(store, threadId)).status;
+    if (binding || switching?.to !== "sandbox" || !switching.byAgent) return false;
+    const atMs = yield* Clock.currentTimeMillis;
+    yield* fail(threadId, switching, { reason: "other", start, atMs });
+    return true;
+  }, publicResult);
+
   return {
     switchTo,
     maySwitch,
@@ -424,5 +460,6 @@ export function switches(
     childrenAtWork: policy.childrenAtWork,
     applySwitch,
     returning,
+    startFailed,
   };
 }

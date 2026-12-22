@@ -1,5 +1,6 @@
 import {
   CommandId,
+  type ComputeBindingStatus,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
@@ -307,9 +308,11 @@ export const make = Effect.gen(function* () {
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const { binding, ended } = yield* compute
+    const { binding, ended, switching, onMachine } = yield* compute
       .binding({ kind: "thread", threadId }, { threadId })
-      .pipe(Effect.orElseSucceed(() => ({ binding: null, ended: undefined })));
+      .pipe(Effect.orElseSucceed((): Partial<ComputeBindingStatus> => ({})));
+    // It works here and never had a sandbox, so nothing but its folder has its files.
+    const first = !binding && !onMachine && switching?.to === "sandbox";
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
       ended ? { continues: true, ...start } : start;
     const show = (start: ComputeSandboxStart) =>
@@ -322,6 +325,31 @@ export const make = Effect.gen(function* () {
       fiber: yield* Effect.fiber,
     });
     yield* show({});
+    const release = (place?: "machine") =>
+      threads
+        .dispatch({
+          type: "prepared-run.release",
+          commandId: CommandId.make(`${commandId}:release`),
+          threadId,
+          runId,
+          ...(place && { place }),
+        })
+        .pipe(Effect.andThen(releaseWorkspace), Effect.uninterruptible);
+    /** What its agent chose by itself does not hold the work up. It goes on here and hears why. */
+    const goOnHere = Effect.fnUntraced(function* <E>(error: E) {
+      const problem = startFailureOf(error).start.problem ?? { reason: "other" };
+      const asked = yield* compute
+        .startFailed(threadId, problem)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!asked) return yield* Effect.fail(error);
+      yield* Effect.logWarning("A thread stays on the machine, as its sandbox did not start", {
+        threadId,
+        error,
+      });
+      yield* compute.dropSandbox(threadId).pipe(Effect.ignore({ log: true }));
+      yield* release("machine");
+      yield* setupTracker.finish(threadId, "done");
+    });
     yield* Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "fetch", "running");
       yield* threads.dispatch({
@@ -338,7 +366,16 @@ export const make = Effect.gen(function* () {
       const start = yield* threadStart({ ...thread, projectId });
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
       const snapshotDigest = yield* compute.parentFiles(threadId);
-      const fromCommit = readSource(strategy, project.workspaceRoot).pipe(
+      const fromFolder = readSource(strategy, project.workspaceRoot).pipe(
+        Effect.map((source) =>
+          first && strategy.type === "existing_worktree"
+            ? { ...source, uncommitted: "own" as const }
+            : source,
+        ),
+      );
+      const fromCommit = (
+        first && switching.base ? Effect.succeed(switching.base) : fromFolder
+      ).pipe(
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
@@ -379,17 +416,11 @@ export const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "checkout", "done");
       yield* setupTracker.markUncancellable(threadId);
       yield* setupTracker.stageStatus(threadId, "agent", "running");
-      yield* threads
-        .dispatch({
-          type: "prepared-run.release",
-          commandId: CommandId.make(`${commandId}:release`),
-          threadId,
-          runId,
-        })
-        .pipe(Effect.andThen(releaseWorkspace), Effect.uninterruptible);
+      yield* release();
       yield* setupTracker.stageStatus(threadId, "agent", "done");
       yield* setupTracker.finish(threadId, "done");
     }).pipe(
+      Effect.catch(goOnHere),
       Effect.mapError((error) =>
         isStartFailure(error)
           ? new ComputeStartFailure({ ...error, start: withMark(error.start) })
@@ -404,6 +435,9 @@ export const make = Effect.gen(function* () {
   });
 
   return {
+    agentProblem,
+    projectProblem,
+    readSource,
     threadStart,
     placeOf,
     checkRun,

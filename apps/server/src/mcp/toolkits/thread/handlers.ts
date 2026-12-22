@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 
+import { boundToItsThread } from "../../../peer/PeerForwarding.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -501,6 +502,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
+      const { compute, thread } = yield* McpInvocationContext.McpInvocationContext;
+      const itself = input.threadId === undefined || input.threadId === thread?.threadId;
+      if (McpInvocationContext.isComputeBound(compute) && (input.action !== "settle" || !itself))
+        return yield* boundToItsThread;
       if (input.tag !== undefined && input.action !== "pin") {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",

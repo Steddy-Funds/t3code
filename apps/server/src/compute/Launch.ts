@@ -16,6 +16,8 @@ import type { ComputeService } from "./ComputeService.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
+import { STAYS_HERE } from "./Refusals.ts";
+import { cannotStart } from "./Start.ts";
 
 export const launchBinding = Effect.gen(function* () {
   const { bindings } = yield* ComputeStore;
@@ -235,7 +237,13 @@ const files = (count: number) => (count === 1 ? "1 changed file" : `${count} cha
 /** Said once, on the first turn in a sandbox after the thread worked on the machine. */
 function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (!cameBack) return "";
-  const { machine, branches, uncommitted, commitsLeft, restored, refsLeft } = cameBack;
+  const { machine, started, branches, uncommitted, commitsLeft, restored, refsLeft } = cameBack;
+  if (started)
+    return [
+      `This thread moved from the user's machine ${machine} into a sandbox, and goes on here. Your files are in ${binding.roots.join(", ")}, wherever they were before, at commit ${started.commit}${started.branch ? ` on \`${started.branch}\`` : ""}.`,
+      `Uncommitted changes came along from a worktree of this thread's own. Those in the project's folder stayed on ${machine}. What Git ignores, such as node_modules, and what ran there are not here: install and start what you need. Nothing can be fetched here.`,
+      "Compare `git status` and `git log` with what you remember before you go on.",
+    ].join(" ");
   return [
     `This thread worked on the user's machine ${machine} and is back in a sandbox, a new one. Your files are in ${binding.roots.join(", ")}.`,
     restored
@@ -321,12 +329,14 @@ export function takenBackText(takenBack: ComputeBindingStatus["takenBack"]) {
   if (!takenBack) return "";
   return takenBack.to === "machine"
     ? "The user took back the switch to the machine you asked for, so this thread still works in the sandbox. Don't ask for it again unless the user tells you to. Do what can be done here, and say what is left undone."
-    : "The user took back the return to a sandbox you asked for, so this thread still works on this machine. Don't ask for it again unless the user tells you to. Go on here.";
+    : "The user took back the move to a sandbox you asked for, so this thread still works on this machine. Don't ask for it again unless the user tells you to. Go on here.";
 }
 
 /** Said once, on the first turn that stays on this machine although it was to go to a sandbox. */
-export const returnProblemText = ({ children = [] }: ComputeSwitchProblem) =>
-  `This thread did not go back to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
+export const returnProblemText = ({ children = [], start }: ComputeSwitchProblem) =>
+  start
+    ? `This thread did not go to a sandbox. ${cannotStart(start).message} ${STAYS_HERE}`
+    : `This thread did not go to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
 
 /**
  * A ref to start this thread's worktree from. Git records no base for it, where a branch would

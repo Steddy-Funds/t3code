@@ -12,7 +12,7 @@ import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts
 import { failure, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
-import { nextMessageIds } from "../compute/SwitchMessage.ts";
+import { nextMessageIds, withdraw } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
   isBoundTool,
@@ -20,6 +20,7 @@ import {
   isDelegationTool,
   isListedTool,
 } from "../compute/Tools.ts";
+import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as Invocation from "./McpInvocationContext.ts";
@@ -136,13 +137,16 @@ const decodeTool = Schema.decodeUnknownEffect(McpSchema.Tool);
 const annotations = Context.make(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 /** Claude defers T3's tools, so one asked for a sandbox made up its own before it looked for this. */
 export const toolMeta = (name: string) =>
-  name === "create_compute" ? { _meta: { "anthropic/alwaysLoad": true } } : {};
+  name === "switch_to_sandbox" ? { _meta: { "anthropic/alwaysLoad": true } } : {};
 const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
 
 // `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
 export const registrations = Effect.fnUntraced(function* ({
   propose,
-}: Pick<ThreadHandoff["Service"], "propose">) {
+  checkMove,
+  projectProblem,
+}: Pick<ThreadHandoff["Service"], "propose"> &
+  Pick<ThreadLaunchService["Service"], "checkMove" | "projectProblem">) {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
   const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) =>
@@ -210,6 +214,9 @@ export const registrations = Effect.fnUntraced(function* ({
             });
             return invoke(service, actor, payload, {
               next: queue(threadId),
+              checkMove: (baseRef) => checkMove(threadId, baseRef),
+              projectProblem: projectProblem(threadId),
+              withdraw: withdraw(threads, service, actor),
               ask: (input) => askForMachine(threads, service, actor, input),
               move: (input) =>
                 propose(current, input).pipe(

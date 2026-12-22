@@ -690,7 +690,7 @@ const make = Effect.gen(function* () {
         to: "machine",
         ...(reason && { reason }),
       },
-      onwardTo,
+      { onwardTo },
     );
   }, unknownSandbox);
 

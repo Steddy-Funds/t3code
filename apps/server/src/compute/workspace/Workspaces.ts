@@ -174,7 +174,7 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
-    uncommitted?: boolean,
+    uncommitted?: true | "own",
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots, policyRevision } = access;
     if (source.kind === "worker") {
@@ -214,7 +214,12 @@ const make = Effect.gen(function* () {
       ...workspace,
       ...(startCommit && { startCommit }),
       ...(startCommit && startBranch && { startBranch }),
-      ...(entries.length && { parentSnapshot: snapshot.digest, changesFrom: "machine" as const }),
+      // Its own changes are work of the thread like any it does here.
+      ...(entries.length &&
+        uncommitted !== "own" && {
+          parentSnapshot: snapshot.digest,
+          changesFrom: "machine" as const,
+        }),
     };
   });
 

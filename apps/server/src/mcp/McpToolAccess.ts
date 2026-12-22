@@ -503,8 +503,10 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         // Another machine would act as itself there, not for this sandbox's own branch.
-        if (McpInvocationContext.isComputeBound(scope.compute) && isOwnBranchTool(name))
-          return yield* PeerForwarding.boundToThisMachine;
+        if (McpInvocationContext.isComputeBound(scope.compute)) {
+          if (isOwnBranchTool(name)) return yield* PeerForwarding.boundToThisMachine;
+          if (name === "t3_thread_organize") return yield* PeerForwarding.boundToItsThread;
+        }
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (!readsOnly && !mayUseMachine(scope, target)) return yield* machineRefused("That work");
         if (Option.isNone(forwarding)) return yield* linksUnavailable;

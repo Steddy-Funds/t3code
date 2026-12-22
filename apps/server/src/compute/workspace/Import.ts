@@ -35,6 +35,76 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
   return { base, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
 }
 
+// Only the user's own settings tell which files Git ignores here or keeps in another form.
+const asUser = (cwd: string): GitOptions => ({
+  cwd,
+  env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+});
+
+async function readChanges(cwd: string, cache?: LeafCache) {
+  const state = await readRoot(cwd, undefined, cache, { large: () => true });
+  const listed = await changedPaths(cwd);
+  const asked = new Set(state.changes.flatMap((c) => (c.exception ? [c.path] : [])));
+  const changes = state.changes.filter(({ path }) => listed.has(path) && !asked.has(path));
+  return { ...state, changes, listed };
+}
+
+async function changedPaths(cwd: string) {
+  const status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"];
+  return new Set((await gitRecords(status, asUser(cwd))).map((record) => record.slice(3)));
+}
+
+const asEntries = (changes: Awaited<ReturnType<typeof readChanges>>["changes"]) =>
+  changes.map(({ path, layer, value }): ComputeSnapshotEntry => ({
+    root: 0,
+    path,
+    layer,
+    value,
+    approval: "policy",
+  }));
+
+/** Of a checkout's uncommitted files, those `importChanges` takes along and those it leaves. */
+export async function splitChanges(folder: string) {
+  const cwd = await NodeFSP.realpath(folder);
+  const { changes, listed } = await readChanges(cwd);
+  checkSize({ entries: asEntries(changes) }, []);
+  const comes = new Set(changes.map(({ path }) => path));
+  return { comes: [...comes], stays: [...listed].filter((path) => !comes.has(path)) };
+}
+
+/** The same where nothing is taken along. */
+export const uncommittedFiles = async (folder: string) => [...(await changedPaths(folder))];
+
+/**
+ * How far `commit` is from the branch it follows, by what this machine last fetched: `baseRef` where
+ * that is one of a remote, else the upstream of `branch`, else the remote's default branch.
+ */
+export async function readDivergence(
+  cwd: string,
+  { commit, branch, baseRef }: Record<"commit", string> & Partial<Record<"branch" | "baseRef", string>>,
+) {
+  const options: GitOptions = { cwd, allow: [1, 128] };
+  const count = async (range: string[]) =>
+    (await gitLine(["rev-list", "--count", ...range, "--"], options)) || "0";
+  const names = [
+    baseRef && `refs/remotes/${baseRef}`,
+    branch && `refs/heads/${branch}@{upstream}`,
+    "refs/remotes/origin/HEAD",
+  ];
+  for (const name of names) {
+    if (!name || !(await commitOf(options, name))) continue;
+    const follows = await gitLine(["rev-parse", "--abbrev-ref", name], options);
+    if (!follows) continue;
+    const behind = Number(await count([name, `^${commit}`]));
+    return { follows, behind, ahead: Number(await count([commit, `^${name}`])) };
+  }
+  return null;
+}
+
+/** How many commits a checkout has that `commit` lacks. */
+export const commitsBeside = async (cwd: string, commit: string) =>
+  Number(await gitLine(["rev-list", "--count", "HEAD", `^${commit}`, "--"], { cwd }));
+
 /**
  * What a checkout has beside `commit`, which it must be on, as entries of a snapshot's first root.
  * What a person would have to approve stays behind.
@@ -42,30 +112,14 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
 export async function importChanges(folder: string, commit: string | null, blobs: Blobs) {
   const cwd = await NodeFSP.realpath(folder);
   const cache: LeafCache = new Map();
-  // Only the user's own settings tell which files Git ignores here or keeps in another form.
-  const own: GitOptions = { cwd, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } };
-  const read = async () => {
-    const state = await readRoot(cwd, undefined, cache, { large: () => true });
-    const status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"];
-    const listed = new Set((await gitRecords(status, own)).map((record) => record.slice(3)));
-    const asked = new Set(state.changes.flatMap((c) => (c.exception ? [c.path] : [])));
-    const changes = state.changes.filter(({ path }) => listed.has(path) && !asked.has(path));
-    return { ...state, changes };
-  };
   for (let tries = 1; ; tries++)
     try {
-      const state = await read();
+      const state = await readChanges(cwd, cache);
       if (state.commit !== commit) throw failure("busy", "workspace");
-      const entries = state.changes.map(({ path, layer, value }): ComputeSnapshotEntry => ({
-        root: 0,
-        path,
-        layer,
-        value,
-        approval: "policy",
-      }));
+      const entries = asEntries(state.changes);
       checkSize({ entries }, []);
       await saveChanges(cwd, undefined, state, blobs);
-      if (fingerprint((await read()).changes) !== fingerprint(state.changes))
+      if (fingerprint((await readChanges(cwd, cache)).changes) !== fingerprint(state.changes))
         throw failure("busy", "workspace");
       return entries;
     } catch (error) {

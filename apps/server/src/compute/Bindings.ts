@@ -61,8 +61,11 @@ type StartFromParent = Omit<ComputeBindInput, "source"> & {
   /** They are the thread's own, from the sandbox it left for the machine. */
   readonly own?: true;
 };
-/** With the uncommitted changes of the project's checkout. Only the server's start of a thread asks. */
-type BindWithChanges = ComputeBindInput & { readonly uncommitted?: true };
+/**
+ * With the uncommitted changes of the project's checkout, or of the thread's own worktree. Only the
+ * server's start of a thread asks.
+ */
+type BindWithChanges = ComputeBindInput & { readonly uncommitted?: true | "own" };
 /** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
 type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
   readonly quietSinceMs: number;
@@ -88,7 +91,7 @@ const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "wo
 /** Until a sandbox has what the last one left, only this record keeps that. */
 const kept = ({ onMachine, switching }: ComputeBindingStatus) => ({
   ...(onMachine && { onMachine }),
-  ...(onMachine && switching && { switching }),
+  ...(switching && { switching }),
 });
 
 /** T3 connects again and tries a save once more by itself, so a short fault is no news. */
@@ -542,6 +545,8 @@ export function bindings(
     };
     const left = status.onMachine;
     const restored = left !== undefined && left.snapshotDigest === snapshot?.digest;
+    const { startCommit: commit, startBranch: branch } = workspace;
+    const first = !left && !before && status.switching?.to === "sandbox" && commit;
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),
       ...(left && {
@@ -553,6 +558,14 @@ export function bindings(
           commitsLeft: true as const,
           ...(restored && { restored: true as const }),
           ...(restored && refsLeft && { refsLeft }),
+        },
+      }),
+      ...(first && {
+        cameBack: {
+          atMs: yield* Clock.currentTimeMillis,
+          machine: yield* policy.thisMachine,
+          branches: [],
+          started: { commit, ...(branch && { branch }) },
         },
       }),
       ...(left?.snapshotDigest && !restored && { onMachine: left }),
@@ -590,7 +603,11 @@ export function bindings(
         const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
         const workspace =
           "source" in input
-            ? yield* ports.workspaces.prepare(access, input.source, "uncommitted" in input)
+            ? yield* ports.workspaces.prepare(
+                access,
+                input.source,
+                "uncommitted" in input ? input.uncommitted : undefined,
+              )
             : snapshot
               ? yield* ports.workspaces.restore(access, snapshot)
               : yield* failure("snapshot_mismatch", "digest");

@@ -4130,6 +4130,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    /** Its sandbox did not start, and it runs here instead. */
+    place: Schema.optionalKey(Schema.Literal("machine")),
   }),
   Schema.Struct({
     type: Schema.Literal("notification.delivery.accept"),

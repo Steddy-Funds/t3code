@@ -78,6 +78,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as SandboxReturn from "./SandboxReturn.ts";
+import * as SandboxMove from "./SandboxMove.ts";
 import * as SandboxThreadStart from "./SandboxThreadStart.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -298,6 +299,7 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
 }
 
 type SandboxStart = Effect.Success<typeof SandboxThreadStart.make>;
+type SandboxMoves = Effect.Success<ReturnType<typeof SandboxMove.make>>;
 type SandboxReturns = Effect.Success<typeof SandboxReturn.make>;
 
 export class ThreadLaunchService extends Context.Service<
@@ -359,6 +361,8 @@ export class ThreadLaunchService extends Context.Service<
     readonly threadStart: SandboxStart["threadStart"];
     readonly placeOf: SandboxStart["placeOf"];
     readonly checkRun: SandboxStart["checkRun"];
+    readonly checkMove: SandboxMoves["check"];
+    readonly projectProblem: SandboxMoves["projectProblem"];
     readonly returnToMachine: SandboxReturns["returnToMachine"];
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
@@ -395,6 +399,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sandboxStart = yield* SandboxThreadStart.make;
+  const sandboxMove = yield* SandboxMove.make(sandboxStart);
   const sandboxReturn = yield* SandboxReturn.make;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
@@ -2176,6 +2181,8 @@ const make = Effect.gen(function* () {
     threadStart: sandboxStart.threadStart,
     placeOf: sandboxStart.placeOf,
     checkRun: sandboxStart.checkRun,
+    checkMove: sandboxMove.check,
+    projectProblem: sandboxMove.projectProblem,
     returnToMachine: sandboxReturn.returnToMachine,
   });
 });

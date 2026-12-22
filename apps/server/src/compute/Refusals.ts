@@ -16,6 +16,9 @@ export const outside: ReadonlySet<string> = new Set([
 export const NOT_A_SANDBOX =
   "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
 
+/** Said where a move into a sandbox did not happen. It ends only work that has to be in one. */
+export const STAYS_HERE = `This thread still works on this machine. If you chose the sandbox yourself, go on here. If the user, their instructions or the project's setting wants this work in one, stop and tell the user what stood in the way: ${NOT_A_SANDBOX}.`;
+
 type Refused = Pick<ComputeFailure, "code" | "reason" | "quota" | "operationId">;
 
 /** Only the user can change what is in the way. */
@@ -191,8 +194,7 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
 
 const NO_SWITCH: Record<string, string> = {
   switch_to_machine: "This thread already works on a machine.",
-  switch_to_sandbox:
-    "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
+  switch_to_sandbox: "This thread already works in a sandbox. Go on here.",
 };
 
 function message(tool: string, failure: Refused, mode?: Mode) {
@@ -203,7 +205,7 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);
   if (!stop) return what;
   if (outside.has(tool))
-    return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;
+    return `${what} ${STAYS_HERE}`;
   return byMode
     ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;

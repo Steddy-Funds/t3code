@@ -15197,6 +15197,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
       const { workspacePreparation: _ready, ...inSandbox } = state.run;
+      const { place: _place, continuesSandbox: _continues, ...onMachine } = inSandbox;
+      const run = command.place ? onMachine : state.run.place ? inSandbox : state.run;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -15204,7 +15206,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...(state.run.place ? inSandbox : state.run), status: "starting" },
+        payload: { ...run, status: "starting" },
       });
       yield* Ref.update(effects, (existing) => [
         ...existing,

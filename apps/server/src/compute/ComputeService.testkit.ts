@@ -91,6 +91,8 @@ const untouched: ComputeService["Service"] = {
   turnStopped: unexpected,
   parentFiles: unexpected,
   startPlace: unexpected,
+  startProblem: unexpected,
+  startFailed: unexpected,
   startSandbox: unexpected,
   dropSandbox: unexpected,
   run: unexpected,

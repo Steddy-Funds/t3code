@@ -588,6 +588,8 @@ const ComputeContinued = Schema.Struct({
 const ComputeCameBack = Schema.Struct({
   atMs: NonNegativeInt,
   machine: Id,
+  /** It never had a sandbox before, and began in this one with this commit. */
+  started: Schema.optionalKey(Schema.Struct({ commit: Id, branch: Schema.optionalKey(Id) })),
   /** Branches with the commits made there. */
   branches: Schema.Array(Id),
   /** Changed files there that are in no commit, and stayed. */
@@ -638,6 +640,8 @@ const ComputeSwitchProblem = Schema.Struct({
   children: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its commands had been ended for the save that failed. */
   jobsEnded: Schema.optionalKey(Schema.Literal(true)),
+  /** With `other`: the sandbox did not start, and the thread went on on the machine. */
+  start: Schema.optionalKey(ComputeStartProblem),
 });
 export type ComputeSwitchProblem = typeof ComputeSwitchProblem.Type;
 
@@ -655,6 +659,8 @@ export const ComputeSwitch = Schema.Struct({
   byAgent: Schema.optionalKey(Schema.Literal(true)),
   /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
   onwardTo: Schema.optionalKey(EnvironmentId),
+  /** What a thread's first sandbox starts from, where its agent named something else than its folder. */
+  base: Schema.optionalKey(Schema.Struct({ commit: Id, branch: Schema.optionalKey(Id) })),
   /** A person let it go on although threads it started work in the files it leaves. */
   withChildren: Schema.optionalKey(Schema.Literal(true)),
   /** It failed, and the thread goes on where it was. */

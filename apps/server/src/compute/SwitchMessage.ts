@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
+import { operationId } from "./Core.ts";
 
 const idOf = (threadId: ThreadId, requestId: string) =>
   `mcp:${encodeURIComponent(threadId)}:bind-compute:${encodeURIComponent(requestId)}`;
@@ -63,4 +64,20 @@ export const switchAs = Effect.fn("SwitchMessage.switchAs")(function* (
     ),
   );
   return status;
+});
+
+/** The same for an agent that asks once more in a turn. */
+export const withdraw = Effect.fn("SwitchMessage.withdraw")(function* (
+  threads: Parameters<typeof switchAs>[0],
+  service: Parameters<typeof switchAs>[1],
+  actor: Extract<ComputeActor, { kind: "thread" }>,
+) {
+  const { threadId } = actor;
+  const { revision: bindingRevision } = yield* service.binding(actor, { threadId });
+  return yield* switchAs(threads, service, actor, {
+    threadId,
+    bindingRevision,
+    clientRequestId: operationId(),
+    to: null,
+  });
 });

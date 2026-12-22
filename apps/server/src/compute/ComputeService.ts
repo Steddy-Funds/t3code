@@ -47,6 +47,7 @@ import type {
   ComputeSandboxTarget,
   ComputeSessionContext,
   ComputeSetBudgetInput,
+  ComputeStartProblem,
   ComputeSnapshotInput,
   ComputeSnapshotPage,
   ComputeStopInput,
@@ -76,6 +77,7 @@ import type {
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
+import type { SwitchOptions } from "./Switch.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
@@ -212,8 +214,7 @@ export class ComputeService extends Context.Service<
     readonly switchTo: (
       actor: ComputeActor,
       input: ComputeSwitchInput,
-      /** Set where the thread moves on to a linked machine. */
-      onwardTo?: EnvironmentId,
+      options?: SwitchOptions,
     ) => Effect.Effect<ComputeBindingStatus, ComputeFailure>;
     /** Whether the thread's agent may ask for a switch: the user's own, with full access. */
     readonly maySwitch: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
@@ -247,6 +248,14 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, ComputeFailure>;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /**
+     * The sandbox a turn waited for did not start. True where the thread's agent had asked for it:
+     * then the turn runs on the machine and is told why.
+     */
+    readonly startFailed: (
+      threadId: ThreadId,
+      start: ComputeStartProblem,
+    ) => Effect.Effect<boolean, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */
@@ -256,6 +265,13 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<void, ComputeFailure>;
     /** Where new threads start. Null where no sandbox can be made without asking. */
     readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /**
+     * Why a sandbox for the thread could not start now, before one is paid for. `not_allowed` where
+     * T3 may not make one without asking.
+     */
+    readonly startProblem: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ComputeStartProblem | "not_allowed" | null, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

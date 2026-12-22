@@ -380,12 +380,14 @@ export function reclaim(
   );
 
   /**
-   * Stops as many of the sandboxes T3 started as a new one needs, those that have been quiet the
-   * longest first. Answers false, and stops none, where that is not enough.
+   * As many of the sandboxes T3 started as a new one needs the room of, those that have been quiet
+   * the longest first. Null where that is not enough.
    */
-  const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
-    function* (threadId: ThreadId, { asked, inUse, limit }: ComputeQuotaUse) {
-      const now = yield* Clock.currentTimeMillis;
+  const quietest = Effect.fn("ComputeReclaim.quietest")(function* (
+    threadId: ThreadId,
+    { asked, inUse, limit }: ComputeQuotaUse,
+    now: number,
+  ) {
       const quiet = [];
       for (const { target, receipt } of yield* running(now)) {
         const users = yield* usersOf(target);
@@ -408,7 +410,22 @@ export function reclaim(
         chosen.push(one);
         for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
       }
-      if (!fits()) return false;
+      return fits() ? chosen : null;
+  });
+
+  const canMakeRoom = Effect.fn("ComputeReclaim.canMakeRoom")(function* (
+    threadId: ThreadId,
+    quota: ComputeQuotaUse,
+  ) {
+    return (yield* quietest(threadId, quota, yield* Clock.currentTimeMillis)) !== null;
+  }, publicResult);
+
+  /** Stops those. Answers false, and stops none, where that is not enough. */
+  const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
+    function* (threadId: ThreadId, quota: ComputeQuotaUse) {
+      const now = yield* Clock.currentTimeMillis;
+      const chosen = yield* quietest(threadId, quota, now);
+      if (!chosen) return false;
       const stopped = yield* Effect.forEach(
         chosen,
         ({ target, receipt }) => saveAndStop(target, receipt.threadId, "idle", now),
@@ -422,5 +439,5 @@ export function reclaim(
     ),
   );
 
-  return { stopUnused, makeRoom };
+  return { stopUnused, makeRoom, canMakeRoom };
 }

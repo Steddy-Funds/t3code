@@ -401,15 +401,18 @@ function moveProblem(
       return resolve(msg("A sandbox didn’t answer."));
     case "other":
       return resolve(msg("It goes on in this sandbox."));
-    default: {
-      const { title, line, command } = sandboxStartCopy(
-        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
-        { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
-        resolve,
-      );
-      return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
-    }
+    default:
+      return startProblemText(problem, machine, resolve);
   }
+}
+
+function startProblemText(problem: ComputeStartProblem, machine: string, resolve: M) {
+  const { title, line, command } = sandboxStartCopy(
+    { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+    { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
+    resolve,
+  );
+  return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 }
 
 /** What a person who tries a failed move again gives up: the files it just named, if it did. */
@@ -552,8 +555,12 @@ export function computeSwitchNote(
         title:
           switching.to === "machine"
             ? resolve(msg`The thread didn’t switch to ${{ machine }}`)
-            : resolve(msg("The thread didn’t go back to a sandbox")),
-        detail: switchProblem(switching.problem, resolve),
+            : onMachine
+              ? resolve(msg("The thread didn’t go back to a sandbox"))
+              : resolve(msg("The thread didn’t go to a sandbox")),
+        detail: switching.problem.start
+          ? `${startProblemText(switching.problem.start, machine, resolve)} · ${resolve(msg`Works on ${{ machine }}`)}`
+          : switchProblem(switching.problem, resolve),
       };
     return switching.to === "machine"
       ? {
@@ -561,7 +568,13 @@ export function computeSwitchNote(
           title: resolve(msg`Works on ${{ machine }} from the next message`),
           detail: resolve(msg("Its sandbox is saved first, for when it goes back.")),
         }
-      : {
+      : !onMachine
+        ? {
+            kind: "waiting",
+            title: resolve(msg("Works in a sandbox from the next message")),
+            detail: resolve(msg("It gets a copy of the project there.")),
+          }
+        : {
           kind: "waiting",
           title: resolve(msg("Works in a sandbox again from the next message")),
           detail: resolve(msg`Commits made on ${{ machine }} come along.`),

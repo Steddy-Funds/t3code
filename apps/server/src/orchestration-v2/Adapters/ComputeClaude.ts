@@ -25,6 +25,8 @@ const lockedSettings = {
   disableBundledSkills: true,
   disableWorkflows: true,
   disableClaudeAiConnectors: true,
+  // Not every read goes through a tool. A sandbox session reads no file of this machine.
+  permissions: { deny: ["Read"] },
 } satisfies Exclude<Options["settings"], string | undefined>;
 
 export const withLockedSettings = <S extends object>(settings: S) => ({

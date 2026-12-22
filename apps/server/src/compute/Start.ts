@@ -70,9 +70,10 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
 
 export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>()(
   "ComputeStartFailure",
-  { start: ComputeSandboxStart },
+  { start: ComputeSandboxStart, detail: Schema.optionalKey(Schema.String) },
 ) {
   override get message(): string {
+    if (this.detail) return this.detail;
     const { quota } = this.start.problem ?? {};
     if (quota) {
       const { inUse, limit } = quota;
@@ -84,6 +85,33 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
 
 export const cannotStart = (problem: ComputeStartProblem, start: ComputeSandboxStart = {}) =>
   new ComputeStartFailure({ start: { ...start, problem } });
+
+/** Why a task can't start from the files of the thread that gave it, for that thread's agent. */
+export function parentUnsaved({ code, reason }: ComputeFailure, approve: readonly string[] = []) {
+  const more = approve.length - 5;
+  const names = `${approve
+    .slice(0, 5)
+    .map((path) => `\`${path}\``)
+    .join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  const why =
+    code === "approval_required"
+      ? `The user has to approve ${names} first, because of its name or size.`
+      : code === "denied" && reason === "roots"
+        ? "A symbolic link there leads out of the project or to a file T3 keeps back."
+        : code === "unsupported_surface"
+          ? "T3 can't save a repository inside the project, a changed submodule or an unfinished merge."
+          : code === "invalid_request" && reason === "quota"
+            ? "Too much has changed there."
+            : code === "busy"
+              ? "They changed meanwhile, so it can work the next time."
+              : code === "unavailable"
+                ? "Its sandbox did not answer."
+                : "";
+  return new ComputeStartFailure({
+    start: { problem: { reason: code === "unavailable" ? "no_answer" : "copy" } },
+    detail: `The files of the thread that gave this task could not be saved, so it got no sandbox. ${why && `${why} `}Isolation "shared" runs it in that thread's own sandbox.`,
+  });
+}
 
 export interface ComputeStartInput {
   readonly threadId: ThreadId;

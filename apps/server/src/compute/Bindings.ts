@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import { releaseThread } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { ComputeService } from "./ComputeService.ts";
 import {
   failure,
   fingerprint,
@@ -163,7 +164,7 @@ export function bindings(
 
   const session = Effect.fn("ComputeService.session")(function* (
     actor: ComputeActor,
-    { threadId }: ComputeThreadInput,
+    { threadId, userInstructions }: Parameters<ComputeService["Service"]["session"]>[1],
   ) {
     const { status } = yield* readBinding(store, threadId);
     if (!status.binding) return null;
@@ -174,7 +175,7 @@ export function bindings(
     yield* awaitConnection(ports, authority, current.target);
     yield* verifyAccess(ports, authority, current.target);
     const access = workspaceAccess(ports, actor, authority, current, "bind");
-    const context = yield* ports.workspaces.context(access, current);
+    const context = yield* ports.workspaces.context(access, current, userInstructions);
     const live = yield* policy.resolve(actor, threadId);
     yield* checkBound(ports, live, status.revision);
     if (

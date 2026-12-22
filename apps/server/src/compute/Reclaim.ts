@@ -17,8 +17,8 @@ import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   fingerprint,
-  isMadeFor,
   lineage,
+  madeByThread,
   newReceipt,
   publicResult,
   ref,
@@ -278,18 +278,7 @@ export function reclaim(
     receipt: ComputeReceipt,
     users: ReadonlyArray<ThreadId>,
   ) {
-    const made = yield* Effect.forEach(users, (user) => isMadeFor(store, user, receipt));
-    return !made.includes(false);
-  });
-
-  /** Whether a sandbox that is to be emptied can end, since its threads can go on elsewhere. */
-  const canLeave = Effect.fn("ComputeReclaim.canLeave")(function* (
-    { adapterId }: ComputeSandboxTarget,
-    receipt: ComputeReceipt & { readonly threadId: ThreadId },
-    users: ReadonlyArray<ThreadId>,
-  ) {
-    if (!(yield* store.adapters.get(adapterId))?.value.draining) return false;
-    if (!(yield* allGoOn(receipt, [receipt.threadId, ...users]))) return false;
+    if (!madeByThread(receipt)) return false;
     for (const user of users) {
       const next = yield* nextSandbox(store, user);
       // Its own room is free by then.
@@ -334,7 +323,9 @@ export function reclaim(
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const parents = yield* Effect.forEach(threads, (id) => taskParent(store, id));
-    const leaving = yield* canLeave(target, receipt, threads);
+    const leaving =
+      (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
+      (yield* allGoOn(receipt, threads));
     const after = leaving
       ? drainIdleAfter
       : started && !parents.includes(null)

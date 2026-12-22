@@ -53,7 +53,7 @@ Forks and child threads made before you turned on **Create without asking** aren
 
 A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done, and so does one T3 Code started whose thread went back to your machine. A sandbox whose threads are all settled stops too. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up. In the last 15 minutes, the cube in the thread's header shows the time left.
 
-If the thread got or created its sandbox by itself, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or the limit that's in the way of a new one. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you picked the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
+If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or the limit that's in the way of a new one. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 
 ## Move a thread into a sandbox
 

@@ -1066,10 +1066,13 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
         return store.runs.insert({ ...runOf(threadId), ...times, target: binding!.target });
       };
       yield* run(now, now + 5000);
+      yield* service.bind(admin, { ...bind, threadId: thirdId, target: binding!.target });
       state.targets = [];
       yield* service.list(owner, { threadId });
       const over = yield* read;
       assert.deepInclude(over, { ended: { reason: "gone" }, continues: true });
+      // Whoever put a second thread there, it goes on the same way.
+      assert.isTrue((yield* service.binding(admin, { threadId: thirdId })).continues);
       assert.isTrue(over.changedSinceSave);
 
       const row = (yield* store.budget.get(1))!;

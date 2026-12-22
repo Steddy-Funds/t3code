@@ -97,6 +97,8 @@ interface BranchToolbarBranchSelectorProps {
   draftId?: DraftId;
   envLocked: boolean;
   effectiveEnvModeOverride?: "local" | "worktree";
+  /** The thread starts in a sandbox: a pick names its commit and switches no checkout. */
+  forSandbox?: boolean;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (refName: string | null) => void;
   startFromOrigin: boolean;
@@ -126,6 +128,7 @@ export function BranchToolbarBranchSelector({
   draftId,
   envLocked,
   effectiveEnvModeOverride,
+  forSandbox = false,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -258,7 +261,7 @@ export function BranchToolbarBranchSelector({
     setDraftThreadContext(draftId ?? threadRef, {
       branch,
       worktreePath,
-      envMode: nextDraftEnvMode,
+      envMode: forSandbox ? "worktree" : nextDraftEnvMode,
       environmentSelection: resolveEnvironmentSelectionAfterBranchChange({
         automatic,
         remoteBase,
@@ -306,8 +309,8 @@ export function BranchToolbarBranchSelector({
   const branchByName = new Map(refs.map((refName) => [refName.name, refName] as const));
   const normalizedBranchQuery = trimmedBranchQuery.toLowerCase();
   const prReference = parsePullRequestReference(trimmedBranchQuery);
-  const isSelectingWorktreeBase =
-    effectiveEnvMode === "worktree" && !envLocked && !activeWorktreePath;
+  const isNewWorktree = effectiveEnvMode === "worktree" && !envLocked && !activeWorktreePath;
+  const isSelectingWorktreeBase = isNewWorktree || (forSandbox && !envLocked);
   const isWorktreeChangeBlockedForRef = (refName: VcsRef) =>
     activeProjectCwd !== null &&
     isWorktreeChangeBlocked({
@@ -528,7 +531,7 @@ export function BranchToolbarBranchSelector({
 
     let latest = readLatestThreadState();
     if (isSelectingWorktreeBase) {
-      if (latest.worktreePath) return;
+      if (latest.worktreePath && !forSandbox) return;
       setThreadBranch(listedRef.name, null, false, undefined, listedRef.isRemote === true);
       handleOpenChange(false);
       onComposerFocusRequest?.();
@@ -925,7 +928,7 @@ export function BranchToolbarBranchSelector({
             : "branch"
       }
       originControl={
-        isSelectingWorktreeBase
+        isNewWorktree
           ? { checked: startFromOrigin, onCheckedChange: onStartFromOriginChange }
           : undefined
       }

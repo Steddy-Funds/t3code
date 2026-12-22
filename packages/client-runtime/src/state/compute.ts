@@ -268,6 +268,22 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
+export type ComputePlace = "sandbox" | "machine";
+
+/** What the server says about a new thread's place. Null where no sandbox is set up. */
+export interface ComputePlaceOffer {
+  readonly default: ComputePlace;
+  readonly sandbox:
+    | { readonly provider: ComputeProvider; readonly seconds: number }
+    | Pick<ComputeFailure, "code" | "reason">;
+}
+
+/** Where a new thread runs: the choice made for it, else the server's default. */
+export const computePlace = (
+  offer: ComputePlaceOffer,
+  chosen: ComputePlace | undefined,
+): ComputePlace => ("code" in offer.sandbox ? "machine" : (chosen ?? offer.default));
+
 export type ComputeConnection = "ready" | "connecting" | "stopped" | "unreachable";
 
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */

@@ -14,7 +14,14 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m as resolveMessage } from "../i18n/messages";
-import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
+import {
+  BoxIcon,
+  FolderGit2Icon,
+  FolderGitIcon,
+  FolderIcon,
+  PlusIcon,
+  ScaleIcon,
+} from "lucide-react";
 import {
   Fragment,
   type Ref,
@@ -60,6 +67,13 @@ import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSele
 import { openAddProjectToMachine } from "./AddProjectToMachineDialog";
 import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProjectTargets";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
+import {
+  BranchToolbarPlaceSelector,
+  type DraftPlace,
+  PlaceItemContent,
+  UncommittedNote,
+  usePlaceLabel,
+} from "./BranchToolbarPlaceSelector";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
@@ -117,6 +131,8 @@ interface BranchToolbarProps {
   draftId?: DraftId;
   onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
+  /** Absent for a started thread, and where no sandbox is set up. */
+  draftPlace?: DraftPlace | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -173,6 +189,7 @@ interface RunContextSelectorProps {
   forceNewWorktree: boolean;
   /** False when the folder has no repository a worktree could come from. */
   offersWorkspaceModes: boolean;
+  draftPlace: DraftPlace | undefined;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -196,7 +213,8 @@ const RunContextSelector = memo(function RunContextSelector({
   displayMode = "toolbar",
   workspaceRoot,
   forceNewWorktree: requestedForceNewWorktree,
-  offersWorkspaceModes,
+  offersWorkspaceModes: folderOffersWorkspaceModes,
+  draftPlace,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -229,27 +247,34 @@ const RunContextSelector = memo(function RunContextSelector({
   );
   const activeEnvironment =
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
+  const placeLabel = usePlaceLabel();
+  const inSandbox = draftPlace?.place === "sandbox";
+  const offersWorkspaceModes = folderOffersWorkspaceModes && !inSandbox;
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
-  const WorkspaceIcon =
-    effectiveEnvMode === "worktree"
+  const WorkspaceIcon = inSandbox
+    ? BoxIcon
+    : effectiveEnvMode === "worktree"
       ? FolderGit2Icon
       : activeWorktreePath && offersWorkspaceModes
         ? FolderGitIcon
         : FolderIcon;
-  const workspaceLabel = forceNewWorktree
-    ? resolveEnvModeLabel("worktree", m)
-    : envModeLocked
-      ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
-      : effectiveEnvMode === "worktree"
-        ? resolveEnvModeLabel("worktree", m)
-        : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
+  const workspaceLabel = inSandbox
+    ? placeLabel("sandbox")
+    : forceNewWorktree
+      ? resolveEnvModeLabel("worktree", m)
+      : envModeLocked
+        ? resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+        : effectiveEnvMode === "worktree"
+          ? resolveEnvModeLabel("worktree", m)
+          : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const isPanel = displayMode === "panel";
   const workspaceModesLocked = envModeLocked || !offersWorkspaceModes;
-  const isLocked = envLocked || (workspaceModesLocked && (!isPanel || !showEnvironmentPicker));
+  const isLocked =
+    envLocked || (workspaceModesLocked && !draftPlace && (!isPanel || !showEnvironmentPicker));
   const workspacePath =
-    forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
+    inSandbox || forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
       ? null
       : (activeWorktreePath ?? workspaceRoot);
   const handleContextMenu = (event: ReactMouseEvent) => {
@@ -302,7 +327,7 @@ const RunContextSelector = memo(function RunContextSelector({
           (showEnvironmentIndicator ? (activeEnvironment?.label ?? gt`Run on`) : workspaceLabel)}
       </ComposerContextLabel>
       {/* Trailing in the panel, so every row label starts on the same edge. */}
-      {isPanel && showEnvironmentIndicator ? workspaceIcon : null}
+      {(isPanel || inSandbox) && showEnvironmentIndicator ? workspaceIcon : null}
     </>
   );
 
@@ -367,7 +392,7 @@ const RunContextSelector = memo(function RunContextSelector({
         className={
           isPanel
             ? "w-(--anchor-width)"
-            : previousWorktreeLabel
+            : previousWorktreeLabel || draftPlace
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
@@ -475,6 +500,31 @@ const RunContextSelector = memo(function RunContextSelector({
                   </MenuSubPopup>
                 </MenuSub>
               ) : null}
+            </MenuGroup>
+            {draftPlace || offersWorkspaceModes ? <MenuSeparator /> : null}
+          </>
+        ) : null}
+        {draftPlace ? (
+          <>
+            <MenuGroup>
+              <MenuGroupLabel>
+                <T context="where a new thread runs: in a sandbox or on this machine">Runs in</T>
+              </MenuGroupLabel>
+              <MenuRadioGroup
+                value={draftPlace.place}
+                onValueChange={(place) => draftPlace.onChange(place)}
+              >
+                <MenuRadioItem
+                  value="sandbox"
+                  disabled={"code" in draftPlace.offer.sandbox}
+                  closeOnClick
+                >
+                  <PlaceItemContent place="sandbox" offer={draftPlace.offer} />
+                </MenuRadioItem>
+                <MenuRadioItem value="machine" closeOnClick>
+                  <PlaceItemContent place="machine" offer={draftPlace.offer} />
+                </MenuRadioItem>
+              </MenuRadioGroup>
             </MenuGroup>
             {offersWorkspaceModes ? <MenuSeparator /> : null}
           </>
@@ -703,6 +753,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   draftId,
   onEnvModeChange,
   envMode,
+  draftPlace,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -787,8 +838,9 @@ export const BranchToolbar = memo(function BranchToolbar({
 
   if (!activeProject) return null;
 
+  const inSandbox = draftPlace?.place === "sandbox";
   const startsNewWorktree =
-    showGitControls && effectiveEnvMode === "worktree" && activeWorktreePath === null;
+    showGitControls && !inSandbox && effectiveEnvMode === "worktree" && activeWorktreePath === null;
   const offersRepositoryChoice =
     startsNewWorktree &&
     !isServerThread &&
@@ -804,6 +856,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             workspaceRoot={activeProject.workspaceRoot}
             forceNewWorktree={forceNewWorktree}
             offersWorkspaceModes={showGitControls}
+            draftPlace={draftPlace}
             autoEnvironmentLabel={autoEnvironmentLabel}
             onAutoEnvironment={onAutoEnvironment}
             envLocked={envLocked}
@@ -833,6 +886,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             {...(draftId ? { draftId } : {})}
             envLocked={envLocked}
             effectiveEnvModeOverride={effectiveEnvMode}
+            forSandbox={inSandbox}
             {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
             {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
             startFromOrigin={startFromOrigin}
@@ -856,6 +910,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           <RunContextSelector
             forceNewWorktree={forceNewWorktree}
             offersWorkspaceModes={showGitControls}
+            draftPlace={draftPlace}
             autoEnvironmentLabel={autoEnvironmentLabel}
             onAutoEnvironment={onAutoEnvironment}
             envLocked={envLocked}
@@ -904,7 +959,8 @@ export const BranchToolbar = memo(function BranchToolbar({
               ) : null}
             </>
           )}
-          {showGitControls ? (
+          {draftPlace ? <BranchToolbarPlaceSelector {...draftPlace} /> : null}
+          {showGitControls && !inSandbox ? (
             <BranchToolbarEnvModeSelector
               forceNewWorktree={forceNewWorktree}
               envLocked={envModeLocked}
@@ -924,6 +980,13 @@ export const BranchToolbar = memo(function BranchToolbar({
           project={activeProject}
           draftTarget={draftId ?? threadRef}
           offersBaseBranch={!showBranchControls}
+        />
+      ) : null}
+      {inSandbox ? (
+        <UncommittedNote
+          environmentId={environmentId}
+          cwd={activeWorktreePath ?? activeProject.workspaceRoot}
+          base={draftPlace.base}
         />
       ) : null}
       {!showGitControls ? null : !showBranchControls ? (
@@ -949,6 +1012,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           {...(draftId ? { draftId } : {})}
           envLocked={envLocked}
           effectiveEnvModeOverride={effectiveEnvMode}
+          forSandbox={inSandbox}
           {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
           {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
           startFromOrigin={startFromOrigin}

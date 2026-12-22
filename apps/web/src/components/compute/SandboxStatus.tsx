@@ -134,6 +134,7 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
         <Badge
           variant={attention ? "warning" : "info"}
           size="sm"
+          data-sandbox-badge
           render={<button type="button" onClick={() => openSandboxDialog(threadRef)} />}
         />
       }
@@ -148,8 +149,15 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
       }
     >
       <BoxIcon aria-hidden className="size-3" />
-      <span className="max-w-32 truncate">{name ? computeShortName(name) : gt`Sandbox`}</span>
-      {attention ? <span>· {state}</span> : null}
+      <span className="max-w-32 truncate max-sm:sr-only">
+        {name ? computeShortName(name) : gt`Sandbox`}
+      </span>
+      {attention ? (
+        <span>
+          <span className="max-sm:hidden">· </span>
+          {state}
+        </span>
+      ) : null}
     </SharedTooltipTrigger>
   );
 }

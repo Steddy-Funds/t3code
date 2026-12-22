@@ -313,7 +313,8 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { useThreadSandboxed } from "../state/compute";
+import { type ComputePlace, computePlace } from "@t3tools/client-runtime/state/compute";
+import { useNewThreadPlace, useThreadSandboxed } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
@@ -2786,6 +2787,29 @@ export default function ChatView(props: ChatViewProps) {
       ? (draftThread?.worktreeRepositories ?? rememberedWorktreeRepositories)
       : undefined,
   }).strategyRepositories;
+  const placeOffer = useNewThreadPlace(
+    isLocalDraftThread && draftThread && activeProviderInstanceId !== null
+      ? {
+          environmentId,
+          projectId: draftThread.projectId,
+          providerInstanceId: activeProviderInstanceId,
+          runtimeMode,
+        }
+      : null,
+  );
+  const onPlaceChangeStable = useStableCallback((place: ComputePlace) => {
+    cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+    setDraftThreadContext(composerDraftTarget, { place });
+    scheduleComposerFocusStable();
+  });
+  const draftPlace = placeOffer
+    ? {
+        offer: placeOffer,
+        place: computePlace(placeOffer, draftThread?.place),
+        base: envMode === "worktree" && activeWorktreePath === null ? activeThreadBranch : null,
+        onChange: onPlaceChangeStable,
+      }
+    : undefined;
   const localCheckoutBranchMismatch = isServerThread
     ? resolveLocalCheckoutBranchMismatch({
         effectiveEnvMode: envMode,
@@ -3618,6 +3642,8 @@ export default function ChatView(props: ChatViewProps) {
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
+    // With several models the server decides for each: not every agent works in a sandbox.
+    place: draftPlace && multipleModelSelections !== null ? draftThread?.place : draftPlace?.place,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4672,6 +4698,7 @@ export default function ChatView(props: ChatViewProps) {
                                   startFromOrigin={startFromOrigin}
                                   onStartFromOriginChange={onStartFromOriginChange}
                                   envMode={envMode}
+                                  draftPlace={draftPlace}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4807,6 +4834,7 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   onEnvModeChange={onEnvModeChangeStable}
                   envMode={envMode}
+                  draftPlace={draftPlace}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,

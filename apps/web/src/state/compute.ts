@@ -1,10 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
+import {
+  awaitBound,
+  type ComputePlaceOffer,
+  createComputeEnvironmentAtoms,
+} from "@t3tools/client-runtime/state/compute";
 import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthComputeAdminScope,
   type EnvironmentId,
+  type ProjectId,
+  type ProviderInstanceId,
+  type RuntimeMode,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -119,6 +126,18 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQueryData(
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
   );
+}
+
+/** Where a new thread like this one may run, or null where no sandbox is set up. */
+export function useNewThreadPlace(
+  _input: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly runtimeMode: RuntimeMode;
+  } | null,
+): ComputePlaceOffer | null {
+  return null;
 }
 
 export const sandboxDialog = createThreadDialog<"move" | "return">("compute:dialog-thread");

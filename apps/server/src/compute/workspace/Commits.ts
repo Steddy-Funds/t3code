@@ -204,6 +204,11 @@ export async function exportCommits(
   return { ...result, pack: digest };
 }
 
+interface Layer {
+  readonly branch: string;
+  readonly tip: string;
+}
+
 export interface CommitImport {
   readonly cwd: string;
   /** An empty folder for this import alone. */
@@ -213,6 +218,10 @@ export interface CommitImport {
   readonly branch: string;
   /** Where the branch is now. */
   readonly tip: string | null;
+  /** Someone chose `branch`, so the commits go there or nowhere. */
+  readonly named?: boolean;
+  /** The branches the thread made, the newest first. */
+  readonly layers?: readonly Layer[];
   readonly apply: boolean;
   /** `tip` is what a checkout is at. The project gets the commits, and no branch moves. */
   readonly forCheckout?: boolean | undefined;
@@ -262,6 +271,22 @@ export async function branchTip(options: GitOptions, branch: string) {
     allow: [1],
   });
   return tip || null;
+}
+
+/** Those of the branches that exist, in the same order. */
+export async function layerTips(options: GitOptions, branches: readonly string[]) {
+  if (!branches.length) return [];
+  const refs = branches.map((branch) => `refs/heads/${branch}`);
+  const args = ["for-each-ref", "--format=%(refname) %(objectname)", ...refs];
+  const found = new Map(
+    ((await gitText(args, options)) ?? "")
+      .split("\n")
+      .map((line) => line.split(" ", 2) as [string, string]),
+  );
+  return branches.flatMap((branch): Layer[] => {
+    const tip = found.get(`refs/heads/${branch}`);
+    return tip ? [{ branch, tip }] : [];
+  });
 }
 
 /** What a folder is at. */
@@ -472,8 +497,8 @@ export async function importCommits(
   input: CommitImport,
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }> {
-  const { cwd, scratch, start, branch, tip, apply, forCheckout, brought, packed, received } = input;
-  const { stillThere, values = [] } = input;
+  const { cwd, scratch, start, branch, tip, named, layers = [], apply } = input;
+  const { forCheckout, brought, packed, received, stillThere, values = [] } = input;
   const { uncommitted, uncommittedFiles, ahead, packs, cut, changes, gone, message } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
@@ -489,11 +514,37 @@ export async function importCommits(
     ...(uncommittedFiles?.length && { uncommittedFiles }),
     problems,
   };
-  const refuse = (rule: ComputeCommitProblem["rule"], commit = head, total?: number) => ({
+  const refuse = (
+    rule: ComputeCommitProblem["rule"],
+    commit = head,
+    total?: number,
+    layer?: ComputeCommitProblem["layer"],
+  ) => ({
     ...outcome,
-    problems: [{ rule, commit, ...(total === undefined ? {} : { count: total }) }],
+    problems: [
+      { rule, commit, ...(total === undefined ? {} : { count: total }), ...(layer && { layer }) },
+    ],
   });
-  if (ahead === null) return refuse("history", start);
+  if (!packed && !forCheckout) {
+    // Also where nothing is new: they stay in the list until they are pushed, whichever layer has them.
+    const tips = new Set([...(tip ? [tip] : []), ...layers.map((layer) => layer.tip)]);
+    const unpushed = [`--max-count=${commitLimit}`, ...tips, `^${start}`, "--not", "--remotes"];
+    const { commits: here } = tips.size ? await readCommits(unpushed, project) : { commits: [] };
+    if (here.length) Object.assign(outcome, { brought: here });
+  }
+  const at = layers.findIndex((layer) => layer.branch === branch);
+  if (tip !== head && !changes.length) {
+    const holders: Layer[] = [];
+    for (const layer of named ? layers.slice(at, at + 1) : layers)
+      if (await descends(layer.tip, head, project)) holders.push(layer);
+    const holder = holders.find((layer) => layer.tip === head) ?? holders[0];
+    if (holder) return { ...outcome, branch: holder.branch, applied: holder.tip === head };
+  }
+  if (ahead === null) {
+    if (named && tip && at >= 0) return refuse("diverged", tip);
+    const below = named ? undefined : layers.find((layer) => layer.branch !== branch);
+    return refuse("history", start, undefined, below && { branch: below.branch, is: "below" });
+  }
   if (ahead > commitLimit) return refuse("too_many", head, ahead);
 
   const format = (await gitLine(["rev-parse", "--show-object-format"], project)) ?? "sha1";
@@ -522,12 +573,23 @@ export async function importCommits(
   const view = await open("view", [NodePath.join(sent.cwd, "objects"), objects]);
   if (!(await descends(head, start, view)))
     return cut ? refuse("too_many") : refuse("history", start);
-  if (tip && !packed && !forCheckout) {
-    const unpushed = [`--max-count=${commitLimit}`, tip, `^${start}`, "--not", "--remotes"];
-    const { commits: here } = await readCommits(unpushed, project);
-    if (here.length) Object.assign(outcome, { brought: here });
+  if (named)
+    for (const later of layers.slice(0, Math.max(at, 0)))
+      if (
+        (await descends(head, later.tip, view)) &&
+        !(tip && (await descends(tip, later.tip, project)))
+      )
+        return refuse("diverged", later.tip, undefined, { branch: later.branch, is: "above" });
+  if (tip && !(await descends(head, tip, view))) {
+    // A fix for a lower layer, or a rewrite of this one: only whoever made the commits knows.
+    if (!named)
+      for (const below of layers)
+        if (await descends(head, below.tip, view)) {
+          const fresh = await count([head, `^${start}`, `^${below.tip}`], view);
+          return refuse("diverged", tip, fresh, { branch: below.branch, is: "below" });
+        }
+    return refuse("diverged", tip);
   }
-  if (tip && !(await descends(head, tip, view))) return refuse("diverged", tip);
   const undone = gone && (await undoneChanges(gone, head, view));
   if (undone) Object.assign(outcome, { undone });
   const sizes = await objectSizes(["--batch-all-objects"], sent);
@@ -676,7 +738,7 @@ export function undoneText({ deleted, restored }: UndoneChanges) {
 
 /** What is wrong and what to change, for whoever made the commits. */
 export function problemText(
-  { rule, commit, path, count: total, savedValue, savedValueRetired }: ComputeCommitProblem,
+  { rule, commit, path, count: total, savedValue, savedValueRetired, layer }: ComputeCommitProblem,
   { branch, base, commits }: Pick<ComputeCommits, "branch" | "base" | "commits">,
 ): string {
   const id = commit.slice(0, 12);
@@ -686,8 +748,14 @@ export function problemText(
   const rewrite = `Change that commit itself, for example with a fixup commit and \`git rebase -i --autosquash\`. A later commit on top does not help.`;
   switch (rule) {
     case "history":
+      if (layer)
+        return `HEAD no longer builds on ${id}, the commit this sandbox started from. If your new commits belong to an earlier layer, such as ${layer.branch}, call again with its name as \`branch\`. If not, run \`git rebase ${id}\`.`;
       return `HEAD no longer builds on ${id}, the commit this sandbox started from. Run \`git reset --soft ${id}\` and commit your work again.`;
     case "diverged":
+      if (layer?.is === "above")
+        return `HEAD also has the commits of ${layer.branch}, a later layer, and they must not go to ${branch}. Check out the last commit you pushed to ${branch}, commit your change there or cherry-pick it, and call again. Then merge it into your work for ${layer.branch} and push that too.`;
+      if (layer)
+        return `HEAD does not build on ${branch}, the newest layer, but on ${layer.branch}. If your new commits belong to ${layer.branch}, call again with \`branch: "${layer.branch}"\`, then merge them into the layers above. If they replace commits of ${branch}, run \`git reset --soft ${id}\` and commit your newer changes on top.`;
       return `Branch ${branch} is at ${id}, and HEAD no longer builds on it. T3 only adds commits to that branch. Run \`git reset --soft ${id}\` and commit your newer changes on top.`;
     case "too_many":
       return `${total ?? `More than ${commitLimit}`} commits are not on ${branch} yet, and T3 takes at most ${commitLimit} at once. Combine some of them, for example with \`git rebase -i ${base.slice(0, 12)}\`.`;

@@ -21,10 +21,15 @@ import {
   ComputeInlineOperation,
   type ComputeOperation,
   NonNegativeInt,
+  PositiveInt,
   RunAttemptId,
   TrimmedNonEmptyString,
+  type ComputeCommandOutput,
   type ComputeCommits,
+  type ComputeDispatchResult,
   type ComputeFailure,
+  type ComputeJob,
+  type ComputeJobResult,
   type ComputeRunRecord,
   type EnvironmentId,
   ThreadId,
@@ -37,8 +42,14 @@ import type { McpComputeAccess } from "../mcp/McpInvocationContext.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { OFFLOADS_KEPT } from "./ComputeStore.ts";
-import { failure } from "./Core.ts";
-import { childrenProblem, noWayBackProblem, noWayBackText, oneWayProblem } from "./Launch.ts";
+import { failure, MAX_OUTPUT_CHARS, operationId, OUTPUT_CHARS, outOfMemoryText } from "./Core.ts";
+import {
+  childrenProblem,
+  noWayBackProblem,
+  noWayBackText,
+  notQueued,
+  oneWayProblem,
+} from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
@@ -70,7 +81,14 @@ type Run<A> = (
   thread: Thread,
 ) => Effect.Effect<unknown, ComputeFailure>;
 
-function tool<A>(name: string, description: string, parameters: Schema.Decoder<A>, run: Run<A>) {
+function tool<A>(
+  name: string,
+  description: string,
+  parameters: Schema.Decoder<A>,
+  run: Run<A>,
+  /** A harness that runs calls in turn may run one that changes nothing beside others like it. */
+  readOnlyHint = false,
+) {
   const decode = Schema.decodeUnknownEffect(parameters, { onExcessProperty: "error" });
   const document = Schema.toJsonSchemaDocument(parameters, { onExcessProperty: "error" });
   const inputSchema = { ...document.schema, $defs: document.definitions, type: "object" as const };
@@ -86,7 +104,7 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
     // Only a tool that reads other threads has a `threadId` to give. The rest refuse one.
     return yield* run(service, actor, { threadId: actor.threadId, ...args }, thread);
   });
-  return { name, description, inputSchema, invoke };
+  return { name, description, inputSchema, hints: { readOnlyHint }, invoke };
 }
 
 const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string> = {
@@ -96,9 +114,9 @@ const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string
   write:
     "Write a workspace file. Use expectedDigest to reject a concurrent edit or null for a new file.",
   patch: "Apply a unified diff under cwd. Use a/ and b/ paths.",
-  exec: "Run a shell command. Set detached for a background job.",
+  exec: "Run a shell command and wait for it. Your later calls wait too, so set `detached` for anything longer than a few seconds: the command then runs beside your reads, Git and other commands, and compute_job shows its output and how it ended. One that isn't detached goes on after 2 minutes too, and you get what it printed so far, but it ends if the user stops the turn.",
   git: "Run Git with the given argument vector.",
-  test: "Run a test command in the workspace.",
+  test: "Run a test command in the workspace and wait for it, as compute_exec does. For a long one, use compute_exec with `detached`.",
   service:
     "Start a service and reserve its loopback port for previews. A restart of T3 or the sandbox ends it.",
   skill: "Read a file from an installed skill by name and relative path.",
@@ -139,6 +157,75 @@ const notOpened = ({ code }: ComputeFailure, stopped: boolean) =>
         ? NOT_OPENED.removed
         : "It could not be put where this thread can read it. Trying once more is fine.";
 const isNotFound = ({ code }: ComputeFailure) => code === "not_found";
+/** All output of a command passes here on its way to an agent. */
+function lastOf(output: ComputeCommandOutput, chars: number) {
+  const { stdout, stderr } = output;
+  const truncated = output.truncated || stdout.length > chars || stderr.length > chars;
+  return {
+    stdout: stdout.slice(-chars).toWellFormed(),
+    stderr: stderr.slice(-chars).toWellFormed(),
+    truncated,
+    ...(truncated && {
+      note: `Only the end: at most the last ${chars} characters of each stream.`,
+    }),
+  };
+}
+
+function outcome({ state, exit }: ComputeJob) {
+  switch (state) {
+    case "succeeded":
+      return "It succeeded.";
+    case "failed":
+      if (exit?.outOfMemory) return `It failed: ${outOfMemoryText(exit.outOfMemory)}`;
+      return exit?.exitCode == null
+        ? `It failed: it was ended${exit?.signal ? ` by ${exit.signal}` : ""} before it was done.`
+        : `It failed with exit code ${exit.exitCode}.`;
+    case "cancelled":
+      return "It was cancelled.";
+    case "cancel_requested":
+      return "It is being cancelled.";
+    case "not_started":
+      return "It never started.";
+    case "unknown":
+      return "T3 can't tell right now whether it still runs.";
+    default:
+      return "It is still running.";
+  }
+}
+
+/** A job as its agent needs it: how it ended comes before what can be a lot of output. */
+function shownJob({ job, output }: ComputeJobResult, chars: number) {
+  const result = outcome(job);
+  if (output) return { result, job, output: lastOf(output, chars) };
+  if (job.state === "not_started") return { result, job };
+  return {
+    result,
+    job,
+    // Only a linked machine with an older T3 finds a job running and has no output for it.
+    note:
+      job.state === "running"
+        ? "The machine it runs through has an older T3, so its output can't be read while it runs. Ask again once it ended."
+        : "T3 can't get its output now. After a restart of T3 or the sandbox it is gone.",
+  };
+}
+
+/** What a call that started a job says: its output, or how to follow it when it isn't done. */
+function started(result: ComputeDispatchResult) {
+  if (result.kind !== "job") return result;
+  const { job, output } = result;
+  if (job.state !== "running")
+    return { ...result, ...(output && { output: lastOf(output, MAX_OUTPUT_CHARS) }) };
+  if (!output)
+    return {
+      ...result,
+      note: "It still runs. compute_job with its jobId shows the last part of its output and how it ended.",
+    };
+  return {
+    ...result,
+    output: lastOf(output, OUTPUT_CHARS),
+    note: "It is not done and still runs. `output` is what it printed so far. compute_job with its jobId shows the last part of its output again, with what came since, and how it ended.",
+  };
+}
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
@@ -152,6 +239,7 @@ const dispatchFields = Struct.omit(ComputeDispatchInput.fields, ["operation", "t
 const [git, exec, test, service] = ComputeProcessOperation.members;
 const [, skill] = ComputeInlineOperation.members;
 const ops = [...ComputeFileOperation.members, git, exec, test, service, skill];
+const readOnlyKinds = new Set<string>(["read", "list", "search", "skill"]);
 const dispatchTools = ops.map((schema) => {
   const { kind, ...fields } = schema.fields;
   return tool(
@@ -170,11 +258,16 @@ const dispatchTools = ops.map((schema) => {
       }).pipe(
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
+        Effect.map(started),
       ),
+    readOnlyKinds.has(kind.literal),
   );
 });
 
-/** Asks for the switch and queues what its agent goes on with, or says what holds it. */
+/**
+ * Asks for the switch and queues what its agent goes on with, or says what holds it. Without that
+ * message nobody would go on there, so the switch is taken back.
+ */
 const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
   service: Service,
   actor: Caller,
@@ -191,8 +284,13 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
       switched: false,
       problem: childrenProblem(problem.children ?? [], `switch_to_${to}`),
     };
+  if (!(yield* say(switchRequestId(switching)))) {
+    const clientRequestId = operationId();
+    yield* service.switchTo(actor, { threadId, bindingRevision, clientRequestId, to: null });
+    return { switched: false, problem: notQueued };
+  }
   return {
-    continues: yield* say(switchRequestId(switching)),
+    continues: true,
     next: "It happens when this turn ends. End it now, without further work.",
   };
 });
@@ -209,12 +307,14 @@ export const computeTools = [
         savedValues: service.savedValues(actor, input),
         machines: service.machines(actor, input),
       }),
+    true,
   ),
   tool(
     "list_compute",
     "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder of its own there, with its own project's files. It needs no reservation, so what is free can change. Threads in one sandbox can read and change each other's files. From a sandbox of its own, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
+    true,
   ),
   tool(
     "place_compute",
@@ -261,9 +361,18 @@ export const computeTools = [
   ),
   tool(
     "compute_job",
-    "Check a job on its original worker.",
-    ComputeJobInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.job(a, i),
+    `See how a job is doing or how it ended, which \`result\` says first, and the last part of what it printed. \`truncated\` means that there was more: ask again with a larger \`outputChars\`. For more than ${MAX_OUTPUT_CHARS} characters, have the command write to a file, and read or search that.`,
+    Schema.Struct({
+      jobId: ComputeJobInput.fields.jobId,
+      outputChars: Schema.optionalKey(
+        PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_OUTPUT_CHARS)).annotate({
+          description: `How many characters to return from the end of stdout and of stderr. ${OUTPUT_CHARS} if left out.`,
+        }),
+      ),
+    }),
+    (s, a, { outputChars: chars = OUTPUT_CHARS, ...i }) =>
+      s.jobOutput(a, { ...i, chars }).pipe(Effect.map((found) => shownJob(found, chars))),
+    true,
   ),
   tool(
     "compute_cancel",
@@ -279,12 +388,16 @@ export const computeTools = [
   ),
   tool(
     "push_compute_commits",
-    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create.",
+    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. For work in layers, one pull request on top of another, push the first layer before you commit the next, then pass `branch` with two to five words for the next layer's own branch. Calls without `branch` go to the newest layer. To change an earlier one, check it out, commit there, push with its exact name, t3/…, as `branch`, then merge it into the layers above: T3 takes no rewritten commits. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create, for each layer with its own branch as `head` and the branch below it as `base`.",
     Schema.Struct({
       bindingRevision: ComputeBringCommitsInput.fields.bindingRevision,
       name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+      branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
     }),
-    (s, a, i) => s.bringCommits(a, { ...i, push: true }).pipe(Effect.map(broughtOut)),
+    (s, a, { branch: layer, ...i }) =>
+      s
+        .bringCommits(a, { ...i, ...(layer === undefined ? {} : { layer }), push: true })
+        .pipe(Effect.map(broughtOut)),
   ),
   tool(
     "bring_child_work",
@@ -306,12 +419,13 @@ export const computeTools = [
     "Read paths and digests of a verified workspace snapshot.",
     ComputeSnapshotInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.snapshot(a, i),
+    true,
   ),
   tool(
     "offload_compute",
-    `Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself. Files it changed stay there until you call bring_offload_work, also after a later job: T3 saves those of the last ${OFFLOADS_KEPT}. This thread can have one such job at a time in each sandbox. The next one there is refused while anything of this thread still runs there. Once that has ended, call again with the same clientRequestId and the same input.`,
+    `Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself, at most the last ${MAX_OUTPUT_CHARS} characters of each stream. Files it changed stay there until you call bring_offload_work, also after a later job: T3 saves those of the last ${OFFLOADS_KEPT}. This thread can have one such job at a time in each sandbox. The next one there is refused while anything of this thread still runs there. Once that has ended, call again with the same clientRequestId and the same input.`,
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.offload(a, i),
+    (s, a, i) => s.offload(a, i).pipe(Effect.map(started)),
   ),
   tool(
     "bring_offload_work",
@@ -330,6 +444,7 @@ export const computeTools = [
       beforeMs: Schema.optionalKey(NonNegativeInt),
     }),
     (s, a, i) => s.runs(a, i).pipe(Effect.map((runs) => ({ runs: runs.map(listedRun) }))),
+    true,
   ),
   tool(
     "read_compute_run",
@@ -478,7 +593,7 @@ const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel", "t3_submit_output"]);
 export const isDelegationTool = (name: string) => delegation.has(name);
-/** They reach the forge with this server's login, so a sandbox gets them for its own branch only. */
+/** They reach the forge with this server's login, so a sandbox gets them for its own branches only. */
 const ownBranch = new Set([
   "pull_request_create",
   "pull_request_read",

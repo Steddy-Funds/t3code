@@ -71,6 +71,7 @@ import {
   exportCommits,
   importCommits,
   isCheckedOut,
+  layerTips,
   savedCommits,
   unfinishedIn,
   type CommitImport,
@@ -78,6 +79,7 @@ import {
 import { attempt, isFailure } from "./Failure.ts";
 import { importChanges, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
+import { readProjectTools } from "./ProjectTools.ts";
 import {
   baseBytes,
   checkSize,
@@ -462,6 +464,7 @@ const make = Effect.gen(function* () {
     asked: ComputeCommitsRequest,
   ) {
     const { threadId, apply, expectedHead, packed, uncommitted, message, replacesWith } = asked;
+    const { branch: named, layers: made = [] } = asked;
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
       "workspace",
@@ -471,18 +474,29 @@ const make = Effect.gen(function* () {
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const cwd = yield* projectFolder(threadId);
     const tip = yield* attempt(() => branchTip({ cwd }, branch));
+    const layers = yield* attempt(() => layerTips({ cwd }, made));
     const inherited = workspace.parentSnapshot
       ? yield* storage(store.snapshots.get(workspace.parentSnapshot))
       : null;
-    const sent = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess) {
-      const result = yield* worker.request({ kind: "commits", start, tip });
+    const ask = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess, since: string) {
+      const result = yield* worker.request({ kind: "commits", start: since, tip });
       if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
-      return { ...result, packs: result.pack ? [result.pack] : [], changes: [] };
+      return { ...result, since, packs: result.pack ? [result.pack] : [], changes: [] };
+    });
+    const sent = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess) {
+      const result = yield* ask(worker, start);
+      // A sandbox that started from an upper layer has the lower ones, which don't build on it.
+      return result.ahead === null && tip && named && made.includes(named)
+        ? yield* ask(worker, tip)
+        : result;
     });
     const result =
       "request" in from
         ? yield* sent(from)
-        : yield* attempt(() => savedCommits(from, blobs, inherited?.value));
+        : {
+            ...(yield* attempt(() => savedCommits(from, blobs, inherited?.value))),
+            since: start,
+          };
     const { head, packs } = result;
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
@@ -494,7 +508,18 @@ const make = Effect.gen(function* () {
       replacesWith && changesFolder && inherited
         ? yield* stillInWorktree(threadId, changesFolder, inherited.value.entries, replacesWith)
         : undefined;
-    const input = { cwd, start, branch, tip, apply, packed, received, stillThere };
+    const input = {
+      cwd,
+      start: result.since,
+      branch,
+      tip,
+      named: named !== undefined,
+      layers,
+      apply,
+      packed,
+      received,
+      stillThere,
+    };
     const found = yield* imported(threadId, input);
     return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
   });
@@ -610,7 +635,7 @@ const make = Effect.gen(function* () {
     }
     const first = yield* commitsTo(input.branch ?? own, from, input);
     const taken = ({ problems: [problem] }: ComputeCommits) =>
-      problem && isTaken(problem.rule) ? problem.rule : null;
+      problem && !problem.layer && isTaken(problem.rule) ? problem.rule : null;
     const reason = taken(first);
     if (!reason) return first;
     // A branch that a person names can have commits that never were in the sandbox.
@@ -704,7 +729,7 @@ const make = Effect.gen(function* () {
     name?: string,
   ) {
     const { title } = yield* storage(projections.getThread(threadId));
-    return yield* publish.freeName(yield* projectFolder(threadId), name ?? title);
+    return yield* publish.freeName(yield* projectFolder(threadId), name ?? title, title);
   });
   const branch = Effect.fnUntraced(function* (threadId: ThreadId, name: string) {
     return yield* publish.branch(yield* projectFolder(threadId), name);
@@ -936,13 +961,17 @@ const make = Effect.gen(function* () {
     userInstructions = "",
   ) {
     const { text } = hideSavedValues(yield* savedValues(access.threadId));
-    const own = text(yield* readInstructions(access, userInstructions.length));
+    const [read, projects] = yield* Effect.all(
+      [readInstructions(access, userInstructions.length), readProjectTools(access)],
+      { concurrency: "unbounded" },
+    );
+    const own = text(read);
     const instructions = [userInstructions, own && `Workspace instructions\n${own}`]
       .filter(Boolean)
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    if (!access.skills) return { instructions, skillIndex: "", skillDigest: null };
+    if (!access.skills) return { instructions, projects, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
     const bundle = yield* skillBundle(
       access.threadId,
@@ -952,7 +981,7 @@ const make = Effect.gen(function* () {
     );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
-    return { instructions, skillIndex: index, skillDigest: bundle.digest };
+    return { instructions, projects, skillIndex: index, skillDigest: bundle.digest };
   });
 
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>

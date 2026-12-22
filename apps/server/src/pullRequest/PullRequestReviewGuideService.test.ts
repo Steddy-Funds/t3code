@@ -407,6 +407,51 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
       }),
   );
 
+  it.effect("tells the change as text, with whole files and a link only as its target", () =>
+    Effect.gen(function* () {
+      const repositories = yield* makeRepositories;
+      const fs = yield* FileSystem.FileSystem;
+      const { remote, root } = repositories;
+      yield* fs.writeFileString(`${root}/outside.txt`, "not in the repository");
+      yield* git(remote, ["checkout", "--quiet", "feature"]);
+      const original = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`);
+      yield* fs.writeFileString(`${remote}/long.txt`, `${original.join("\n")}\n`);
+      yield* git(remote, ["add", "long.txt"]);
+      yield* git(remote, ["commit", "--quiet", "-m", "long file"]);
+      yield* git(remote, ["branch", "--force", "stack-base"]);
+      yield* fs.writeFileString(
+        `${remote}/long.txt`,
+        `${original.with(9, "changed").join("\n")}\n`,
+      );
+      yield* fs.symlink(`${root}/outside.txt`, `${remote}/link.txt`);
+      yield* git(remote, ["add", "long.txt", "link.txt"]);
+      yield* git(remote, ["commit", "--quiet", "-m", "change and link"]);
+      const headSha = yield* git(remote, ["rev-parse", "HEAD"]);
+      const change = yield* Deferred.make<string>();
+      const stored = yield* Deferred.make<void>();
+      const service = yield* makeService({
+        ...repositories,
+        headSha,
+        stored,
+        generate: (input) =>
+          input.readChange.pipe(
+            Effect.flatMap((text) => Deferred.succeed(change, text)),
+            Effect.as({ stops: [] }),
+          ),
+      });
+      const runs = yield* watchRuns;
+      yield* runs.generate(service, reference);
+      const result = yield* runs.settled(service, reference);
+      assert.notStrictEqual(result.run?._tag, "Failed", JSON.stringify(result.run));
+      const text = yield* Deferred.await(change);
+      assert.include(text, " 1\tline 1\n");
+      assert.include(text, " 9\tline 9\n-10\tline 10\n+10\tchanged\n 11\tline 11\n");
+      assert.include(text, " 20\tline 20");
+      assert.include(text, `+1\t${root}/outside.txt\n`);
+      assert.notInclude(text, "not in the repository");
+    }),
+  );
+
   it.effect("checks the head out under the configured worktree location", () =>
     Effect.gen(function* () {
       const repositories = yield* makeRepositories;

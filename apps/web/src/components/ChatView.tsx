@@ -314,7 +314,6 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { computeUncommitted } from "@t3tools/client-runtime/state/compute";
 import {
   computePlace,
   computePlaceBlocked,
@@ -2893,7 +2892,8 @@ export default function ChatView(props: ChatViewProps) {
     fromRun === undefined &&
     placeOffer?.takesUncommitted === true &&
     (gitStatusQuery.data === null ||
-      computeUncommitted(gitStatusQuery.data, activeThreadBranch) !== null);
+      (gitStatusQuery.data.hasWorkingTreeChanges &&
+        (activeThreadBranch === null || activeThreadBranch === gitStatusQuery.data.refName)));
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode

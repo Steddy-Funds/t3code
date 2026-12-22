@@ -11,9 +11,11 @@ import {
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHold,
+  type ComputeOutOfMemory,
   type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
+  type ComputeWork,
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -28,6 +30,12 @@ import type { ComputeReceipt, ComputeReceiptKey } from "./ComputeReceipt.ts";
 import type { ComputeStore, ComputeStoreError, Stored } from "./ComputeStore.ts";
 
 export type Store = ComputeStore["Service"];
+
+/** The thread's branches in the project, the newest first. */
+export const ownBranches = (work: ComputeWork): readonly string[] => [
+  work.branch,
+  ...(work.earlier ?? []).toReversed(),
+];
 
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
@@ -73,6 +81,20 @@ export const fingerprint = (value: unknown) =>
         : item,
     ),
   );
+
+/** How much of each stream an agent gets: of a command that still runs, and at most. */
+export const OUTPUT_CHARS = 8_000;
+export const MAX_OUTPUT_CHARS = 20_000;
+
+export function outOfMemoryText({ limit, process: picked }: ComputeOutOfMemory) {
+  const size = limit && `${(limit.bytes / 2 ** 30).toFixed(1)} GB of memory`;
+  const why = {
+    job: `it needed more than the ${size} it may use`,
+    jobs: `all jobs in this sandbox together needed more than the ${size} they may use`,
+    sandbox: `the sandbox used up all its ${size}`,
+  };
+  return `${limit ? why[limit.of] : "it ran out of memory"}.${picked ? ` The system picked the process "${picked}" and ended the whole job with it.` : ""}`;
+}
 
 /** Names a new adapter. Everywhere else its id is opaque. */
 export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>

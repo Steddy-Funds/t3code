@@ -1259,9 +1259,6 @@ it.effect.each(["fails", "hangs"] as const)(
       const third = yield* Effect.forkChild(start(thirdId));
       if (how === "hangs") {
         yield* eventually(Deferred.isDone(hanging));
-        const { binding } = yield* service.binding(owner, { threadId });
-        const stop = { threadId, target: ref(binding!.target), clientRequestId: "stop" };
-        assert.equal((yield* Effect.flip(service.stop(owner, stop))).code, "busy");
         yield* TestClock.adjust("5 minutes");
       }
       assert.equal(yield* Fiber.join(third), "own");
@@ -1270,6 +1267,30 @@ it.effect.each(["fails", "hangs"] as const)(
       assert.notEqual(connection, "stopped");
       assert.isUndefined(sharedWith);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("leaves a sandbox to a thread on its way there, until a person stops it", () =>
+  Effect.gen(function* () {
+    const { service, start, calls } = yield* roomy;
+    yield* start(threadId);
+    const { binding, revision } = yield* service.binding(owner, { threadId });
+    yield* service.unbind(admin, { threadId, bindingRevision: revision, clientRequestId: "leave" });
+    const stop = { threadId, target: ref(binding!.target), clientRequestId: "stop" };
+    let asked = false;
+    const { targetName } = yield* service.startSandbox({
+      threadId: thirdId,
+      source: { commit: "a".repeat(40) },
+      onProgress: Effect.fnUntraced(function* () {
+        if (asked) return;
+        asked = true;
+        assert.equal((yield* Effect.flip(service.stop(owner, stop))).code, "busy");
+        assert.notInclude(calls, "stop");
+        yield* service.stop(admin, stop);
+      }, Effect.orDie),
+    });
+    assert.include(calls, "stop");
+    assert.equal(targetName, "box 2");
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("has threads that start together make no more sandboxes than they need", () =>

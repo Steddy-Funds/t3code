@@ -84,7 +84,15 @@ import {
   recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
-import { failure, fingerprint, newReceipt, publicResult, ref, threadRoot } from "./Core.ts";
+import {
+  failure,
+  fingerprint,
+  newReceipt,
+  pickProvider,
+  publicResult,
+  ref,
+  threadRoot,
+} from "./Core.ts";
 import type { Refusals } from "./Extension.ts";
 import { emptying } from "./Emptying.ts";
 import { newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
@@ -6430,6 +6438,12 @@ it.effect("sends a job to the emptiest sandbox that runs, and says which limit i
     const mine = sender(made, threadId);
     const first = yield* mine.send("joins");
     assert.equal(first.job.target.targetId, "box 2");
+    // A person picked the provider for that thread's sandboxes, and it has none.
+    yield* pickProvider(store, fourthId, ComputeAdapterId.make("picked"));
+    assert.equal(
+      (yield* sender(made, fourthId).send("fourth").pipe(Effect.flip)).code,
+      "no_capacity",
+    );
     assert.equal(calls.filter((call) => call === "create").length, 2);
     // Both are full now, and the limits have no room for a third.
     const { value: budget, version } = (yield* store.budget.get(1))!;

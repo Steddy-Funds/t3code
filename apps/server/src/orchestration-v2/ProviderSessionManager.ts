@@ -75,7 +75,7 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import type { ComputeStore } from "../compute/ComputeStore.ts";
-import { launchBinding, verifyLaunch } from "../compute/Launch.ts";
+import { launchBinding, sandboxOver, verifyLaunch } from "../compute/Launch.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -530,6 +530,7 @@ export const layerWithOptions = (
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const binding = yield* launchBinding;
+      const isSandboxOver = yield* sandboxOver;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
@@ -751,7 +752,7 @@ export const layerWithOptions = (
         );
         const startedAt =
           override === undefined && canResume ? yield* Clock.currentTimeMillis : undefined;
-        const wait = Effect.gen(function* () {
+        const idleWait = Effect.gen(function* () {
           yield* Effect.sleep(Duration.millis(timeout));
           while (true) {
             const entry = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
@@ -769,6 +770,18 @@ export const layerWithOptions = (
           }
           return true;
         });
+        const session = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
+        const [threadId] = session?.attachedThreadIds ?? [];
+        const revision = session?.computeRevision;
+        // No turn can go on in a sandbox session once its sandbox is over, so it needn't wait longer.
+        const wait =
+          providerThreadId !== undefined || threadId === undefined || revision === undefined
+            ? idleWait
+            : Effect.sleep(Duration.millis(DEFAULT_IDLE_TIMEOUT_MS)).pipe(
+                Effect.andThen(isSandboxOver(threadId, revision)),
+                Effect.repeat({ until: (over) => over }),
+                Effect.raceFirst(idleWait),
+              );
         let update = requestIdleRelease;
         do {
           const ready =

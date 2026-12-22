@@ -526,6 +526,9 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const claude = yield* registry.getInstance(claudeId);
       expect(codex).toBeDefined();
       expect(claude).toBeDefined();
+      // Without it T3 refuses to run them in a sandbox.
+      expect(codex!.orchestrationAdapter.computeV1).toBe(true);
+      expect(claude!.orchestrationAdapter.computeV1).toBe(true);
 
       const [codexSnapshot, claudeSnapshot] = yield* Effect.all(
         [codex!.snapshot.refresh, claude!.snapshot.refresh],

@@ -177,6 +177,7 @@ import * as NodeCrypto from "node:crypto";
 import * as Cause from "effect/Cause";
 import * as Predicate from "effect/Predicate";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -18352,9 +18353,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   options: ClaudeAdapterOptions,
 ) {
   const adapter = yield* makeHostClaudeAdapter(options);
-  const services = yield* Effect.context<
-    McpProviderSessions.McpProviderSessions | ChildProcessSpawner.ChildProcessSpawner
-  >();
+  // Only these two: the whole context would bring the adapter's Scope over the session's.
+  const services = Context.pick(
+    McpProviderSessions.McpProviderSessions,
+    ChildProcessSpawner.ChildProcessSpawner,
+  )(
+    yield* Effect.context<
+      McpProviderSessions.McpProviderSessions | ChildProcessSpawner.ChildProcessSpawner
+    >(),
+  );
   const { settings, environment, fileSystem, path } = options;
   const readSignIn = Effect.fn("ClaudeAdapter.readSignIn")(function* () {
     const home = yield* resolveClaudeHomePath(settings, environment);

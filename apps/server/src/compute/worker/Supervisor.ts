@@ -1,5 +1,6 @@
 // Runs inside the sandbox, and as the process adapter on a raw host. It owns every process it
-// starts, so an exit is reported only once nothing the job started is left.
+// starts, so an exit is reported once nothing the job started is left. Where that can't be known,
+// or a stop can't achieve it, the job's output says so.
 // oxlint-disable effecttsgo/node-builtin-import -- Jobs need their own process group, and exit proof needs the raw child events.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -53,6 +54,10 @@ const EVENT_CHARS = 64 * 1024;
 const OUTPUT_CHARS = 256 * 1024;
 const MAX_JOBS = 64;
 const MAX_FINISHED = 256;
+// How long pipes may stay open after the last process that can be found, and how often a stop
+// tries to kill what is left. After that the job ends, and says that something may still run.
+const HIDDEN_MS = 2000;
+const KILL_ROUNDS = 12;
 // A longer command is still running, not failed: the caller gets its handle and follows it.
 const FOREGROUND = "2 minutes";
 
@@ -98,7 +103,10 @@ interface Job {
   group: JobGroup | null;
   leader: { readonly exitCode: number | null; readonly signal: string | null } | null;
   closed: boolean;
+  child: NodeChildProcess.ChildProcess | null;
   stopping: boolean;
+  /** A stop has done all it can. */
+  overdue: boolean;
   pty: PtyAdapter.PtyProcess | null;
   exit: ComputeExitProof | null;
 }
@@ -194,6 +202,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   );
 
   const push = (job: Job, channel: "stdout" | "stderr" | "pty", text: string) => {
+    if (job.exit) return;
     for (let at = 0; at < text.length; at += EVENT_CHARS) {
       const data = text.slice(at, at + EVENT_CHARS);
       const event = { kind: "output", sequence: ++job.sequence, channel, data } as const;
@@ -233,7 +242,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     );
   };
 
-  // Repeats until the exit is proven, so a process that forks during the scan is caught next time.
+  // Repeats, so a process that forks during the scan is caught next time.
   const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
     if (job.stopping) return;
     job.stopping = true;
@@ -241,31 +250,38 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     if (job.kind === "terminal") yield* signalAll(job, "SIGHUP");
     yield* signalAll(job, "SIGTERM");
     yield* Effect.sleep("2 seconds");
-    while (!job.exit) {
+    for (let round = 0; round < KILL_ROUNDS && !job.exit; round++) {
       yield* signalAll(job, "SIGKILL");
       yield* Effect.sleep("250 millis");
     }
+    job.overdue = true;
+    wake(job);
   });
   const stop = (job: Job) =>
     job.exit ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
 
   const settle = Effect.fn("ComputeWorker.settle")(function* (key: string, job: Job) {
-    yield* waitFor(job, () => job.leader !== null);
-    while (true) {
+    yield* waitFor(job, () => job.leader !== null || job.overdue);
+    const { group } = job;
+    let hiddenSince: number | null = null;
+    let gone = false;
+    while (!job.overdue) {
       const live = yield* alive(job).pipe(Effect.option);
-      // An open output pipe means a descendant the scan can't see still holds it.
-      if (job.closed && Option.isSome(live) && live.value.length === 0) break;
+      const none = Option.isSome(live) && live.value.length === 0;
+      // An open pipe means a descendant the scan can't see still holds it. A group misses none.
+      gone = none && (job.closed || group !== null);
+      if (none && job.closed) break;
+      const now = yield* Clock.currentTimeMillis;
+      hiddenSince = none ? (hiddenSince ?? now) : null;
+      if (hiddenSince !== null && now - hiddenSince >= HIDDEN_MS) break;
       yield* Effect.sleep("200 millis");
     }
-    const { group } = job;
+    const channel = job.kind === "terminal" ? "pty" : "stderr";
+    if (!gone) push(job, channel, "\nSomething this command started may still be running.\n");
     if (group) {
       if (yield* Effect.promise(() => group.ranOutOfMemory().catch(() => false))) {
         job.stopping = true;
-        push(
-          job,
-          job.kind === "terminal" ? "pty" : "stderr",
-          "\nStopped: this job used more memory than it is allowed.\n",
-        );
+        push(job, channel, "\nStopped: this job used more memory than it is allowed.\n");
       }
       yield* Effect.promise(() => group.remove().catch(() => undefined));
     }
@@ -277,6 +293,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       signal: job.stopping ? (signal ?? "SIGTERM") : signal,
     };
     job.events.push({ kind: "exit", sequence: ++job.sequence, exit: job.exit });
+    // What goes on after a normal end may still write, so only a stop takes its output away.
+    for (const [index, pipe] of (job.child?.stdio ?? []).entries())
+      if (job.stopping || index === 3) pipe?.destroy();
     // Keeps finished jobs in the order they ended.
     if (jobs.delete(key)) jobs.set(key, job);
     wake(job);
@@ -394,10 +413,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         cwd,
         env,
         detached: true,
-        // Descendants inherit the last pipe. `close` waits for it, so without a control group one
-        // that hides from the process scan is still noticed, unless it closes the pipe itself.
+        // Descendants inherit the last pipe, and `close` waits for it. So without a control group,
+        // one that hides from the process scan is noticed, unless it closes the pipe itself.
         stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe", "pipe"],
       });
+      job.child = child;
       const held = child.stdio[3];
       if (held && "resume" in held) held.on("error", () => undefined).resume();
       for (const channel of ["stdout", "stderr"] as const) {
@@ -463,7 +483,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       group: null,
       leader: null,
       closed: false,
+      child: null,
       stopping: false,
+      overdue: false,
       pty: null,
       exit: null,
     };

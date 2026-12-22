@@ -282,7 +282,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       ),
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         ...invocation(capabilities),
-        ...(sandboxBranch === undefined ? {} : { compute: "bound" as const }),
+        ...(sandboxBranch === undefined ? {} : { compute: "bound_root" as const }),
       }),
       Effect.provide(layerDependencies),
     );

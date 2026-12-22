@@ -3060,13 +3060,12 @@ export const layerWsRpc = (
                     const workspaceStrategy =
                       yield* threadLaunch.resolveClientWorkspaceStrategy(input);
                     const { place } = yield* threadLaunch.placeOf({ ...input, workspaceStrategy });
-                    const inSandbox = place === "sandbox" && { place };
                     yield* threadLaunch.checkWorktreeBase({
                       commandId: input.commandId,
                       projectId: input.projectId,
                       // A sandbox makes no branch here that could be taken already.
                       workspaceStrategy:
-                        inSandbox && workspaceStrategy.type === "worktree"
+                        place === "sandbox" && workspaceStrategy.type === "worktree"
                           ? { ...workspaceStrategy, branch: undefined }
                           : workspaceStrategy,
                     });
@@ -3085,7 +3084,7 @@ export const layerWsRpc = (
                       runtimeMode: input.runtimeMode,
                       interactionMode: input.interactionMode,
                       workspaceStrategy,
-                      ...inSandbox,
+                      place,
                       ...(input.group === undefined ? {} : { group: input.group }),
                       ...(input.initialMessage === undefined
                         ? {}

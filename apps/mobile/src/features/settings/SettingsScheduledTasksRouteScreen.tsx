@@ -50,6 +50,11 @@ import {
   withLoadVerdictState,
   type LoadConditionDraft,
 } from "@t3tools/client-runtime/scheduled-task-schedule";
+import {
+  computeNewSandboxLabel,
+  computePlaceReason,
+  scheduledTaskPlace,
+} from "@t3tools/client-runtime/state/compute-start";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   nextLocalHour,
@@ -80,6 +85,7 @@ import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { withImplicitFastModeSelection } from "../../lib/providerOptions";
 import { useProjects, useEnvironmentServerConfig } from "../../state/entities";
+import { useNewThreadPlace } from "../../state/compute";
 import { useEnvironmentQuery } from "../../state/query";
 import { usePaginatedBranches } from "../../state/queries";
 import { serverEnvironment } from "../../state/server";
@@ -773,7 +779,30 @@ function TaskForm({
           project.id === draft.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
-  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const config = useEnvironmentServerConfig(environmentId);
+  const runtimeMode =
+    clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode;
+  const placeOffer = useNewThreadPlace(
+    draft.threadId === null && draft.projectId !== null && draft.modelSelection !== null
+      ? {
+          environmentId,
+          projectId: draft.projectId,
+          providerInstanceId: draft.modelSelection.instanceId,
+          runtimeMode,
+          interactionMode: draft.task?.interactionMode ?? "default",
+        }
+      : null,
+  );
+  // Runs in a thread that exists stay where it is.
+  const placeOf = ({ threadId, place, workspace }: Draft) =>
+    threadId === null
+      ? scheduledTaskPlace(placeOffer, place, workspace === "existing_worktree")
+      : undefined;
+  const inSandbox = placeOf(draft) === "sandbox";
+  const offersSandbox = placeOffer !== null || inSandbox;
+  // A sandbox starts from a base branch, as a new worktree does.
+  const workspace = inSandbox ? "worktree" : draft.workspace;
+  const automaticBaseRef = workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefCwd = automaticBaseRef
     ? (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null)
     : null;
@@ -788,7 +817,6 @@ function TaskForm({
     automaticBaseRefCwd !== null &&
     automaticBaseRefs.data === null &&
     automaticBaseRefs.error === null;
-  const config = useEnvironmentServerConfig(environmentId);
   const destinationLabel = useScheduledTaskDestinationLabel(environmentId, draft.threadId);
   const boundThread = useScheduledTaskThread(environmentId, draft.threadId);
   // Bound runs use the thread's current model, so the locked row shows that one.
@@ -832,6 +860,8 @@ function TaskForm({
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
     const draft = current.draft;
+    const place = placeOf(draft);
+    const workspace = place === "sandbox" ? "worktree" : draft.workspace;
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       submissionPending.current ||
@@ -889,7 +919,7 @@ function TaskForm({
       !draft.projectId ||
       !draft.modelSelection ||
       !schedule ||
-      (draft.workspace === "existing_worktree" && !draft.checkoutPath.trim())
+      (workspace === "existing_worktree" && !draft.checkoutPath.trim())
     ) {
       Dialog.alert(
         gt`Incomplete task`,
@@ -913,15 +943,16 @@ function TaskForm({
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy:
-        draft.workspace === "root"
+        workspace === "root"
           ? { type: "root" }
-          : draft.workspace === "existing_worktree"
+          : workspace === "existing_worktree"
             ? { type: "existing_worktree", worktreePath: draft.checkoutPath.trim() }
             : {
                 type: "worktree",
                 baseRef: worktreeBaseRef,
                 startFromOrigin: draft.startFromOrigin,
               },
+      ...(place && { place }),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
@@ -1110,39 +1141,64 @@ function TaskForm({
           </SettingsSection>
         ) : null}
 
-        <SettingsSection title={gt`Workspace`}>
+        <SettingsSection
+          title={gt`Workspace`}
+          {...(inSandbox && placeOffer?.problem
+            ? { footer: computePlaceReason(placeOffer.problem, runtimeMode, m) }
+            : {})}
+        >
           <SelectRow
             label={gt`Run in`}
             value={
-              draft.workspace === "worktree"
-                ? gt`New worktree`
-                : draft.workspace === "root"
-                  ? gt`Project checkout`
-                  : gt`Specific checkout`
+              inSandbox
+                ? computeNewSandboxLabel(m)
+                : draft.workspace === "worktree"
+                  ? gt`New worktree`
+                  : draft.workspace === "root"
+                    ? gt`Project checkout`
+                    : gt`Specific checkout`
             }
             actions={[
+              ...(offersSandbox
+                ? [
+                    {
+                      id: "sandbox",
+                      title: computeNewSandboxLabel(m),
+                      state: inSandbox ? ("on" as const) : undefined,
+                      ...(placeOffer?.problem && {
+                        subtitle: computePlaceReason(placeOffer.problem, runtimeMode, m),
+                        attributes: { disabled: true },
+                      }),
+                    },
+                  ]
+                : []),
               {
                 id: "worktree",
                 title: gt`New worktree`,
-                state: draft.workspace === "worktree" ? "on" : undefined,
+                state: workspace === "worktree" && !inSandbox ? "on" : undefined,
               },
               {
                 id: "root",
                 title: gt`Project checkout`,
-                state: draft.workspace === "root" ? "on" : undefined,
+                state: workspace === "root" ? "on" : undefined,
               },
               {
                 id: "existing_worktree",
                 title: gt`Specific checkout`,
-                state: draft.workspace === "existing_worktree" ? "on" : undefined,
+                state: workspace === "existing_worktree" ? "on" : undefined,
               },
             ]}
             onSelect={(id) => {
               if (id === "worktree" || id === "root" || id === "existing_worktree")
-                setDraft((current) => ({ ...current, workspace: id }));
+                setDraft((current) => ({
+                  ...current,
+                  ...(offersSandbox && { place: "machine" }),
+                  workspace: id,
+                }));
+              else if (id === "sandbox") setDraft((current) => ({ ...current, place: id }));
             }}
           />
-          {draft.workspace === "worktree" ? (
+          {workspace === "worktree" ? (
             <PickerRow
               label={gt`Base branch`}
               value={resolveNewTaskBranchLabel(
@@ -1158,7 +1214,7 @@ function TaskForm({
               onPress={() => navigation.navigate("SettingsScheduledTaskBranch")}
             />
           ) : null}
-          {draft.workspace === "existing_worktree" ? (
+          {workspace === "existing_worktree" ? (
             <FormField
               label={gt`Checkout path`}
               disabled={saving}

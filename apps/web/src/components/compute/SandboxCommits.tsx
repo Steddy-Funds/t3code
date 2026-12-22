@@ -20,6 +20,7 @@ import { type ReactNode, useState } from "react";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { cn } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   computeAdminAtom,
@@ -43,6 +44,7 @@ import { useThreadDisplayedPullRequest } from "../ThreadStatusIndicators";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -96,7 +98,9 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
             ) : null
           }
         >
-          <Var>{branch}</Var>
+          <SharedTooltipTrigger label={branch} render={<span />}>
+            <Var>{branch}</Var>
+          </SharedTooltipTrigger>
         </WorkRow>
       )}
       {uncommitted === 0 ? null : (
@@ -132,7 +136,9 @@ function WorkRow({
     <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1 text-xs">
       <span className="flex min-w-0 max-w-full grow items-center gap-1.5 whitespace-nowrap">
         {icon}
-        <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>{children}</span>
+        <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 text-ellipsis")}>
+          {children}
+        </span>
       </span>
       {action}
     </div>

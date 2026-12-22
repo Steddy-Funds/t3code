@@ -425,10 +425,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const compute = limited.thread
+    const boundary = limited.thread
       ? yield* computeBoundary(limited.thread).pipe(Effect.orElseSucceed(() => "denied" as const))
-      : undefined;
-    if (compute === "denied")
+      : {};
+    if (boundary === "denied")
       return HttpServerResponse.jsonUnsafe(
         { error: "compute_session_expired", message: "Compute access changed. Start a new turn." },
         { status: 403, headers: { "cache-control": "no-store" } },
@@ -441,7 +441,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
     // abandoned wait must not interrupt the lookup, or every retry starts it over.
     const forge =
-      limited.thread === undefined || compute === "bound"
+      limited.thread === undefined || McpInvocationContext.isComputeBound(boundary.compute)
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
             Effect.forkIn(lookupScope),
@@ -452,7 +452,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
-      ...(compute === undefined ? {} : { compute }),
+      ...boundary,
       linkedEnvironments: linksDisabled === undefined,
       reviewNotes,
       agentFeedback,
@@ -1883,7 +1883,12 @@ const layerDeferredListing = McpServer.visibility(
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const access = Option.getOrUndefined(scope)?.compute;
       if (!ComputeTools.permitted(access, method, target)) return false;
-      if (method !== "tools/list" || isComputeTool(target) || access === "bound") return true;
+      if (
+        method !== "tools/list" ||
+        isComputeTool(target) ||
+        McpInvocationContext.isComputeBound(access)
+      )
+        return true;
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&

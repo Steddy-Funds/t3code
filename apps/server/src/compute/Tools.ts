@@ -264,7 +264,7 @@ const entry = new Set([
 export const isEntryTool = (name: string) => entry.has(name);
 const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
-const delegation = new Set(["delegate_task", "task_status", "task_cancel"]);
+const delegation = new Set(["delegate_task", "task_status", "task_cancel", "t3_submit_output"]);
 export const isDelegationTool = (name: string) => delegation.has(name);
 /** They reach the forge with this server's login, so a sandbox gets them for its own branch only. */
 const ownBranch = new Set([
@@ -275,6 +275,21 @@ const ownBranch = new Set([
   "ci_logs",
 ]);
 export const isOwnBranchTool = (name: string) => ownBranch.has(name);
-/** The tools a bound thread's harness may see. */
-export const isBoundTool = (name: string) =>
-  isComputeTool(name) || isDelegationTool(name) || isOwnBranchTool(name);
+const ownThread = new Set([
+  "orchestrator_capabilities",
+  "t3_thread_launch",
+  "create_threads",
+  "t3_thread_send",
+  "t3_thread_read",
+  "t3_thread_list",
+  "t3_thread_wait",
+  "schedule_task",
+  "list_scheduled_tasks",
+  "delete_scheduled_task",
+]);
+/** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */
+export const isBoundTool = (name: string, own: boolean) =>
+  isComputeTool(name) ||
+  isDelegationTool(name) ||
+  isOwnBranchTool(name) ||
+  (own && ownThread.has(name));

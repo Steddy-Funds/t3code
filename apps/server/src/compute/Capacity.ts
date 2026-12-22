@@ -366,7 +366,8 @@ export function capacity(
         const bound: ThreadId[] = [];
         for (const { value: row } of yield* store.bindings.forTarget(target.targetId)) {
           const child =
-            row.threadId !== threadId && (yield* lineage(store, row.threadId)).has(threadId);
+            row.threadId !== threadId &&
+            (yield* lineage(store, row.threadId, "fork")).has(threadId);
           // A child that has finished keeps its binding, but uses the sandbox no longer.
           if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
         }

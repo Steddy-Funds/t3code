@@ -43,7 +43,7 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
     child.projectId === parent?.projectId &&
     child.worktreePath === parent.worktreePath &&
     child.branch === parent.branch &&
-    child.lineage.relationshipToParent === "subagent" &&
+    child.lineage.relationshipToParent !== null &&
     !child.linkOrigin &&
     !child.delegatedFrom &&
     sandboxScope(authority, current.target, "bind") !== undefined;

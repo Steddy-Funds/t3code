@@ -371,6 +371,8 @@ export const ComputeDelegation = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   inheritedGrantIds: Schema.Array(ComputeGrantId),
+  /** A fork is a thread of its own. A subagent or side chat only works for its parent. */
+  fork: Schema.optionalKey(Schema.Boolean),
   createdAtMs: NonNegativeInt,
 });
 export type ComputeDelegation = typeof ComputeDelegation.Type;

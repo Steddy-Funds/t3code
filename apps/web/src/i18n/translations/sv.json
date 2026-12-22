@@ -12910,6 +12910,7 @@
   "597a2dbab28dc273": ["Ge åtkomst till ", ["sandbox"]],
   "349a0ac3761b5717": "Sandlådor som startar",
   "ee4780e75f6d2869": ["Reserverad till ", ["until"], " för högst ", ["price"]],
+  "b0852bf093b48b02": ["Reserverad till ", ["until"]],
   "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
   "33ce349b220ef384": "Ingen än. En flytt kräver en.",
   "ef8f29ce4aab3c52": [
@@ -12993,6 +12994,7 @@
   "53ed0f6261917a93": "Har aldrig svarat",
   "bb1d195de06bdbc8": ["Svarade för ", ["age"], " sedan"],
   "36b9ee9c264e76c4": ["Reserverad av en tråd till ", ["until"], ", högst ", ["price"]],
+  "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
   "cde0a1933c345337": ["Delad användning till ", ["until"], ", högst ", ["price"]],
   "d1b560d51c59cd32": "Svarar inte",
   "096383b9a58e5543": "Inaktiv",

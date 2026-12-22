@@ -66,7 +66,7 @@ Snapshots don't support submodules with content, repositories inside the project
 ## Move or go back
 
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
-- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. This also gives up its reservation, and what a sandbox billed by the hour cost isn't refunded.
+- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded.
 
 A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:
 
@@ -94,7 +94,9 @@ Threads in the same sandbox share it. A command can use all of it, except what a
 
 They can also read and change each other's files and running commands. Put work that must stay apart in separate sandboxes.
 
-A reservation counts toward the spending cap until you release it or it runs out. Settling a thread releases what it no longer uses, and a job that is still running counts until it ends.
+A reservation counts toward the spending cap until you release it or it runs out. Settling a thread, or returning it to your machine, releases what it no longer uses, and a job that is still running counts until it ends.
+
+A thread that created a sandbox billed by the hour keeps it reserved, even when you settle or return the thread. The reservation lasts until the sandbox ends, you delete the thread, or you release it: right-click the thread, choose **Sandbox…**, then **Release**. Releasing it lets other threads use the sandbox. It was paid for when it was created, so that returns no money.
 
 ## If something doesn't work
 

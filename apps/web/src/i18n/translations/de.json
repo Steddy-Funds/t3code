@@ -13091,6 +13091,7 @@
   "597a2dbab28dc273": ["Zugriff auf ", ["sandbox"], " geben"],
   "349a0ac3761b5717": "Sandboxes, die gerade starten",
   "ee4780e75f6d2869": ["Reserviert bis ", ["until"], " für höchstens ", ["price"]],
+  "b0852bf093b48b02": ["Reserviert bis ", ["until"]],
   "4c43b68c424d1ff1": ["Zurück zu ", ["machine"], "…"],
   "33ce349b220ef384": "Noch keiner. Ein Umzug braucht einen.",
   "ef8f29ce4aab3c52": [
@@ -13174,6 +13175,7 @@
   "53ed0f6261917a93": "Hat sich nie gemeldet",
   "bb1d195de06bdbc8": ["Zuletzt gemeldet vor ", ["age"]],
   "36b9ee9c264e76c4": ["Von einem Thread reserviert bis ", ["until"], ", höchstens ", ["price"]],
+  "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
   "cde0a1933c345337": ["Gemeinsam genutzt bis ", ["until"], ", höchstens ", ["price"]],
   "d1b560d51c59cd32": "Meldet sich nicht",
   "096383b9a58e5543": "Inaktiv",

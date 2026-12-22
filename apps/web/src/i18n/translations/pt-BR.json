@@ -13008,6 +13008,7 @@
   "597a2dbab28dc273": ["Dar acesso a ", ["sandbox"]],
   "349a0ac3761b5717": "Sandboxes sendo iniciados",
   "ee4780e75f6d2869": ["Reservado até ", ["until"], " por no máximo ", ["price"]],
+  "b0852bf093b48b02": ["Reservado até ", ["until"]],
   "4c43b68c424d1ff1": ["Voltar para ", ["machine"], "…"],
   "33ce349b220ef384": "Nenhum ainda. Mover o thread exige um.",
   "ef8f29ce4aab3c52": [
@@ -13091,6 +13092,7 @@
   "53ed0f6261917a93": "Nunca respondeu",
   "bb1d195de06bdbc8": ["Última resposta há ", ["age"]],
   "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
+  "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
   "cde0a1933c345337": ["Uso compartilhado até ", ["until"], ", no máximo ", ["price"]],
   "d1b560d51c59cd32": "Sem resposta",
   "096383b9a58e5543": "Ocioso",

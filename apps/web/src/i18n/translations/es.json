@@ -12978,6 +12978,7 @@
   "597a2dbab28dc273": ["Dar acceso a ", ["sandbox"]],
   "349a0ac3761b5717": "Sandboxes que se están iniciando",
   "ee4780e75f6d2869": ["Reservado hasta ", ["until"], " por un máximo de ", ["price"]],
+  "b0852bf093b48b02": ["Reservado hasta ", ["until"]],
   "4c43b68c424d1ff1": ["Volver a ", ["machine"], "…"],
   "33ce349b220ef384": "Todavía ninguna. Para mover el hilo hace falta una.",
   "ef8f29ce4aab3c52": [
@@ -13061,6 +13062,7 @@
   "53ed0f6261917a93": "Nunca ha respondido",
   "bb1d195de06bdbc8": ["Última respuesta hace ", ["age"]],
   "36b9ee9c264e76c4": ["Reservado por un hilo hasta ", ["until"], ", máximo ", ["price"]],
+  "29bdcddd899ad270": ["Reservado por un hilo hasta ", ["until"]],
   "cde0a1933c345337": ["Uso compartido hasta ", ["until"], ", máximo ", ["price"]],
   "d1b560d51c59cd32": "No responde",
   "096383b9a58e5543": "Inactivo",

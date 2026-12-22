@@ -15,6 +15,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeEligibility,
+  ComputeHold,
   ComputeInventory,
   ComputeSandboxTarget,
   EnvironmentId,
@@ -394,7 +395,7 @@ function ChooseSandbox({
         </p>
       ) : null}
       <StartingSandboxes starting={starting} hostName={hostName} />
-      {hold ? <Reservation threadRef={threadRef} hold={hold} /> : null}
+      <Reservations threadRef={threadRef} status={status} />
       {others.length > 0 ? (
         <ul className="flex flex-col gap-2" aria-label={gt`Running, without access`}>
           {others.map(({ target }) => (
@@ -556,12 +557,46 @@ function Fact({ term, children }: { readonly term: ReactNode; readonly children:
   );
 }
 
+/** Everything the thread has reserved, also a sandbox it left or may no longer use. */
+function Reservations({ threadRef, status }: Pick<StepProps, "threadRef" | "status">) {
+  const holds = (status.holds ?? []).filter(
+    ({ kind, state }) => kind === "exclusive" && state !== "released",
+  );
+  return holds.length === 0 ? null : <ReservationList threadRef={threadRef} holds={holds} />;
+}
+
+function ReservationList({
+  threadRef,
+  holds,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly holds: readonly ComputeHold[];
+}) {
+  const { environmentId } = threadRef;
+  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const targets = useTargets(threadRef);
+  const inventory = useEnvironmentQueryData(
+    admin ? computeEnvironment.inventory(environmentId) : null,
+  );
+  const known = [...(targets.data ?? []), ...(inventory?.items ?? [])];
+  return holds.map((hold) => (
+    <Reservation
+      key={hold.holdId}
+      threadRef={threadRef}
+      hold={hold}
+      name={known.find(({ target }) => sameComputeTarget(target, hold.target))?.target.name}
+    />
+  ));
+}
+
 function Reservation({
   threadRef: { environmentId, threadId },
   hold,
+  name,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly hold: NonNullable<ComputeBindingStatus["holds"]>[number];
+  readonly hold: ComputeHold;
+  readonly name: string | undefined;
 }) {
   const gt = useGT();
   const format = useClientSettings((settings) => settings.timestampFormat);
@@ -572,7 +607,12 @@ function Reservation({
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1">
-          {gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`}
+          {name === undefined ? null : (
+            <span className="block truncate font-medium">{computeShortName(name)}</span>
+          )}
+          {hold.reservedMicros > 0
+            ? gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`
+            : gt`Reserved until ${{ until }}`}
         </span>
         <Button
           variant="outline"
@@ -683,11 +723,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           <LastSnapshot threadRef={threadRef} digest={binding.snapshotDigest} />
         </Fact>
       </dl>
-      {(status.holds ?? [])
-        .filter(({ kind, state }) => kind === "exclusive" && state !== "released")
-        .map((hold) => (
-          <Reservation key={hold.holdId} threadRef={threadRef} hold={hold} />
-        ))}
+      <Reservations threadRef={threadRef} status={status} />
       {allowed && retry ? <TryAgain threadRef={threadRef} binding={binding} /> : null}
       {allowed ? (
         <div className="flex flex-wrap gap-2">

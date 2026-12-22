@@ -159,6 +159,14 @@ const saveProblems = {
   size: "because more than 2 GB has changed. Let Git ignore what can be made again, or delete it.",
 };
 
+const lostBecause = {
+  merge:
+    ", because a merge, rebase, cherry-pick or stash was unfinished there, and nothing can be saved while Git lists conflicts. That is gone too, so start it again if you still need it",
+  submodule: ", because the project had a submodule, which can't be saved",
+  size: ", because more than 2 GB had changed",
+  other: "",
+};
+
 /** Said once for each cause. */
 function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
   if (!saveProblem || saveProblem.reason === "other") return "";
@@ -171,7 +179,7 @@ function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
 
 function continuedText({ continued, binding, sandboxName, hostName }: ComputeSessionContext) {
   if (!continued) return "";
-  const { savedAtMs, withheldCount, refsLeft, leftOut } = continued;
+  const { savedAtMs, withheldCount, refsLeft, leftOut, saveProblem } = continued;
   const left = leftOut
     ? `These could not be saved and stayed behind:\n${leftList(leftOut, binding.roots)}\n`
     : "";
@@ -188,10 +196,11 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     ]
       .filter(Boolean)
       .join(" ");
+  const why = saveProblem ? lostBecause[saveProblem.reason] : "";
   const files =
     savedAtMs === undefined
-      ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
-      : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone. They are now in ${binding.roots.join(", ")}, wherever they were before.`;
+      ? `None of its files were saved${why}. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone.`
+      : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone${why}. The files are now in ${binding.roots.join(", ")}, wherever they were before.`;
   return [
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
     "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",

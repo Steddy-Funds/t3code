@@ -163,7 +163,10 @@ export function snapshots(ports: ControllerPorts) {
       .transaction(
         Effect.gen(function* () {
           const { row, status } = yield* readBinding(store, threadId);
-          if (status.binding?.state !== "bound" || status.saveProblem?.reason === reason) return;
+          const known = status.saveProblem?.reason;
+          if (status.binding?.state !== "bound" || known === reason) return;
+          // One that never reached the files, as at the sandbox's end, says nothing against that.
+          if (known && known !== "other" && failed.code === "unavailable") return;
           const next = { ...status, saveProblem: { reason, sinceMs } };
           if (row) yield* store.bindings.replace(next, row.version);
         }),

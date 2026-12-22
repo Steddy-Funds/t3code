@@ -580,6 +580,8 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Why nothing after `savedAtMs` was saved. */
+  saveProblem: Schema.optionalKey(ComputeSaveProblem),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */

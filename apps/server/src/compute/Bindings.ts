@@ -490,6 +490,9 @@ export function bindings(
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
       ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
+      // The end of a sandbox makes its last saves fail too, as `other`.
+      ...(before.saveProblem &&
+        before.saveProblem.reason !== "other" && { saveProblem: before.saveProblem }),
     };
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),

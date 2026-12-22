@@ -2376,6 +2376,10 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     // Whoever reads an ended child's work is content with what was saved.
     assert.equal((yield* service.bringCommits(owner, { ...work, orSaved: true })).savedAtMs, now);
     state.unknown = false;
+    state.whileSaving = Effect.fail(failure("unsupported_surface", "merge"));
+    const merging = { threadId, bindingRevision, clientRequestId: "merging" };
+    assert.equal((yield* service.capture(owner, merging).pipe(Effect.flip)).reason, "merge");
+    state.whileSaving = Effect.void;
 
     const old = (yield* store.targets.get(docker.targetId))!;
     const stopped = { ...old.value, status: "stopped" as const };
@@ -2395,7 +2399,14 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.deepInclude(status.binding, { state: "bound", target: ref(boat) });
     assert.equal(status.binding?.snapshotDigest, kept.binding?.snapshotDigest);
     assert.equal(status.savedAtMs, now);
-    assert.deepInclude(status.continued, { withheldCount: 5000, refsLeft: 3 });
+    assert.deepInclude(status.continued, {
+      withheldCount: 5000,
+      refsLeft: 3,
+      saveProblem: { reason: "merge", sinceMs: now },
+    });
+    assert.notProperty(status, "saveProblem");
+    const news = newsText((yield* service.session(owner, { threadId }))!);
+    assert.match(news, /Later changes are gone, because a merge/);
 
     // Nothing was saved, so it starts from a commit again.
     const again = yield* service.bind(other, {
@@ -2520,6 +2531,11 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
     yield* save("still merging");
     assert.deepEqual(yield* problem, { reason: "merge", sinceMs: now });
 
+    state.whileSaving = Effect.fail(failure("unavailable", "channel"));
+    yield* save("silent while merging");
+    assert.deepEqual(yield* problem, { reason: "merge", sinceMs: now });
+    state.whileSaving = Effect.void;
+    yield* save("merged");
     state.whileSaving = Effect.fail(failure("unavailable", "channel"));
     yield* save("silent");
     assert.isUndefined(yield* problem);

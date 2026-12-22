@@ -384,6 +384,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             : row,
         );
         if (state.unknown) return yield* failure("unavailable", "link");
+        return validUntilMs;
       }),
     channel: () =>
       Effect.gen(function* () {

@@ -66,6 +66,7 @@ const pair = Effect.fn(function* (peerBox = box) {
     extend: (_, { targetId }, validUntilMs) =>
       Effect.sync(() => {
         calls.push(`extend ${targetId} ${validUntilMs}`);
+        return Math.min(validUntilMs, 5);
       }),
     channel: () => Effect.die("unexpected worker access"),
   };
@@ -185,10 +186,10 @@ it.effect("gives a sandbox on the peer more time, and only with full access", ()
         interactionMode: "default" as const,
       };
       const target = { targetId, generation: 1 };
-      yield* relay.extend(route, target, 5);
+      assert.equal(yield* relay.extend(route, target, 7), 5);
       const planning = { ...route, interactionMode: "plan" as const };
       assert.equal((yield* relay.extend(planning, target, 6).pipe(Effect.flip)).code, "denied");
-      assert.deepEqual(calls, ["extend worker 5"]);
+      assert.deepEqual(calls, ["extend worker 7"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -190,6 +190,7 @@ export const ComputeStartProblem = Schema.Struct({
     "needs_setting",
     "copy",
     "time_limit",
+    "machine_version",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -205,6 +206,8 @@ export const ComputeStartProblem = Schema.Struct({
   limitsEndAtMs: Schema.optionalKey(PositiveInt),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
+  /** The linked machine whose limits, providers or version it is about. */
+  machine: Schema.optionalKey(Id),
 });
 export type ComputeStartProblem = typeof ComputeStartProblem.Type;
 

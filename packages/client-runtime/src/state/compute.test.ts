@@ -133,12 +133,12 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
 
 it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
   const minutes = 60_000;
-  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+  const left = (min: number, reason?: ComputeStartProblem["reason"], machine?: string) =>
     computeTimeLeft(
       {
         connection: "ready",
         expiresAtMs: min * minutes,
-        ...(reason && { cannotExtend: { reason } }),
+        ...(reason && { cannotExtend: { reason, ...(machine && { machine }) } }),
       },
       0,
       mSource,
@@ -150,6 +150,10 @@ it("says earlier that a sandbox in use ends, and why, when it can't get more tim
     reason: "It can’t run longer because the spending limit is reached.",
   });
   expect(left(90, "other")?.soon).toBe(false);
+  // The limits of this machine don't count for what another one lends.
+  expect(left(50, "time_limit", "Workshop")?.reason).toBe(
+    "It reaches its time limit then. Raise the limit in the sandbox settings of Workshop, and it runs on.",
+  );
 });
 
 it("never calls a sandbox ready from its binding alone", () => {

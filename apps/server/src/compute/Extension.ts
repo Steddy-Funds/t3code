@@ -38,18 +38,41 @@ const WORTHWHILE = 60_000;
 export type Refusals = Map<string, ComputeStartProblem>;
 export const refusalKey = (target: ComputeTargetRef) => fingerprint(ref(target));
 
+/** Whether a linked machine lends the sandbox, and pays for it. */
+const isBorrowed = ({ quote }: ComputeReceipt) => quote?.source === "included";
+
 /** How long a sandbox may run at most, or null for one whose end somebody chose. */
 export const latestEnd = (
   budget: ComputeBudget | undefined,
-  { adapterId, clientRequestId, createdAtMs }: ComputeReceipt,
+  receipt: ComputeReceipt,
 ) => {
+  const { adapterId, clientRequestId, createdAtMs } = receipt;
   const policy = budget?.policy;
-  return policy &&
-    adapterId &&
-    clientRequestId.startsWith(START) &&
-    policy.createWithoutAsking?.includes(adapterId)
-    ? Math.min(createdAtMs + Math.min(LONGEST, policy.maxTtlSeconds * 1000), policy.endsAtMs)
-    : null;
+  if (
+    !policy ||
+    !adapterId ||
+    !clientRequestId.startsWith(START) ||
+    !policy.createWithoutAsking?.includes(adapterId)
+  )
+    return null;
+  // The machine that lends it knows its own limits, and ours are for what we pay.
+  if (isBorrowed(receipt)) return createdAtMs + LONGEST;
+  return Math.min(createdAtMs + Math.min(LONGEST, policy.maxTtlSeconds * 1000), policy.endsAtMs);
+};
+
+/** What the machine that lends a sandbox answers instead of more time. */
+const lendersProblem = ({ code, reason }: ComputeFailure): ComputeStartProblem["reason"] => {
+  if (reason === "signed_out") return "signed_out";
+  if (code === "unsupported_surface" && reason === "protocol") return "machine_version";
+  if (code === "denied" && reason === "grant") return "not_allowed";
+  if (code !== "budget_exceeded") return "other";
+  return reason === "cap"
+    ? "spending_cap"
+    : reason === "ttl"
+      ? "time_limit"
+      : reason === "expired"
+        ? "limits_ended"
+        : "other";
 };
 
 const quoteUntil = (quote: ComputeQuote, createdAtMs: number, validUntilMs: number) => {
@@ -100,6 +123,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     const endsAtMs = Math.min(target.expiresAtMs, hold?.value.expiresAtMs ?? Infinity);
     const untilMs = Math.min(endsAtMs + STEP, latest, rightEndsAtMs);
     if (untilMs - endsAtMs < WORTHWHILE) {
+      if (isBorrowed(receipt)) return { problem: { reason: "other" } as const };
       if (latest === budget.policy.endsAtMs)
         return { problem: { reason: "limits_ended", limitsEndAtMs: latest } as const };
       const canBeRaised = budget.policy.maxTtlSeconds * 1000 < LONGEST && latest <= rightEndsAtMs;
@@ -157,7 +181,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     const paid = yield* store.transaction(pay(target, receipt));
     if (!paid || "problem" in paid) return paid?.problem ?? null;
     const { untilMs, before, route } = paid;
-    yield* transport(ports, target.environmentId)
+    const endsAtMs = yield* transport(ports, target.environmentId)
       .extend(route, ref(target), untilMs)
       .pipe(
         Effect.timeoutOrElse({
@@ -168,9 +192,15 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
           refused(error) ? store.transaction(giveBack(receipt, before)) : Effect.void,
         ),
       );
-    yield* store.transaction(record(target, receipt, untilMs));
+    yield* store.transaction(record(target, receipt, endsAtMs));
     return null;
   }, publicResult);
+
+  const nameOf = ({ adapterId }: ComputeSandboxTarget) =>
+    store.adapters.get(adapterId).pipe(
+      Effect.map((row) => row?.value.name),
+      Effect.orElseSucceed(() => undefined),
+    );
 
   /** Gives one that is in use now another hour in time. It never fails, and asks again later. */
   return Effect.fn("ComputeExtension.extend")(function* (
@@ -202,9 +232,13 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
           code: error.code,
         }).pipe(
           Effect.tap(() => Effect.sync(() => retryAt.set(key, now + retryAfter))),
-          Effect.as({
-            reason: error.reason === "signed_out" ? "signed_out" : "other",
-          } satisfies ComputeStartProblem),
+          Effect.andThen(isBorrowed(receipt) ? nameOf(target) : Effect.undefined),
+          Effect.map(
+            (machine): ComputeStartProblem =>
+              machine === undefined
+                ? { reason: error.reason === "signed_out" ? "signed_out" : "other" }
+                : { reason: lendersProblem(error), machine },
+          ),
         ),
       ),
       Effect.map((problem) => (problem ? refusals.set(key, problem) : refusals.delete(key))),

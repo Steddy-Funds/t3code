@@ -155,8 +155,11 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
       return { kind: "stopping" };
     }
     case "extend": {
-      yield* receiver.drivers.extend(route, command.target, command.validUntilMs);
-      return { kind: "extended" };
+      const { target, validUntilMs } = command;
+      return {
+        kind: "extended",
+        validUntilMs: yield* receiver.drivers.extend(route, target, validUntilMs),
+      };
     }
   }
 });

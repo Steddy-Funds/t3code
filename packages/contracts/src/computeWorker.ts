@@ -296,7 +296,11 @@ export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
-  Schema.Struct({ kind: Schema.Literal("extended") }),
+  Schema.Struct({
+    kind: Schema.Literal("extended"),
+    /** Until when it runs now, if that isn't the time that was asked for. */
+    validUntilMs: Schema.optionalKey(PositiveInt),
+  }),
   Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),
 ]);
 export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;

@@ -813,7 +813,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       yield* stored;
       const driver = yield* supported(route, "create");
       const before = yield* own(route, target);
-      if (validUntilMs <= before.expiresAtMs) return;
+      if (validUntilMs <= before.expiresAtMs) return before.expiresAtMs;
       const isOpen = Effect.suspend(() =>
         ending.has(endingKey(before))
           ? Effect.fail(failure("budget_exceeded", "expired"))
@@ -842,6 +842,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         Effect.tapError(() => endAt(before.expiresAtMs)),
         Effect.mapError(() => noStorage),
       );
+      return validUntilMs;
     }, Effect.uninterruptible),
 
     channel: Effect.fn("ComputeDrivers.channel")(function* (route, target) {

@@ -578,12 +578,16 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     Effect.gen(function* () {
       const requests = yield* Queue.unbounded<Uint8Array>();
       const written = yield* Queue.unbounded<ComputeWorkerFrame>();
+      const cut = yield* Queue.unbounded<void>();
       const ask = (frame: ComputeWorkerFrame) =>
         encodeFrame(frame).pipe(Effect.flatMap((bytes) => Queue.offer(requests, bytes)));
       const channel: ComputeWorkerChannel = {
         request: () => Effect.succeed({ kind: "ack" }),
         events: () => Stream.empty,
-        tunnel: () => Stream.forever(Stream.make(Uint8Array.of(1))),
+        tunnel: () =>
+          Stream.forever(Stream.make(Uint8Array.of(1))).pipe(
+            Stream.ensuring(Queue.offer(cut, undefined)),
+          ),
       };
       yield* serveWorker({
         incoming: Stream.fromQueue(requests),
@@ -609,8 +613,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           target,
           failure: new ComputeFailure({ code: "unavailable" }),
         });
+      yield* Queue.takeN(cut, 3);
       yield* ask({ kind: "request", ...message({ kind: "sample" }) });
       assert.equal((yield* Queue.take(written)).kind, "result");
+      assert.equal(yield* Queue.size(written), 0);
       const [first] = sent;
       assert(first?.kind === "data");
       const { version, operationId, sequence } = first;

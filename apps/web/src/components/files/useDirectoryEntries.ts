@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  type ComputeChangesInput,
   type EnvironmentId,
   type ProjectEntriesFailure,
   type ProjectEntry,
@@ -15,14 +16,21 @@ import { useEffect, useRef, useState } from "react";
 import { environmentCatalog } from "~/connection/catalog";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { computeEnvironment } from "~/state/compute";
 import { projectEnvironment } from "~/state/projects";
 
 const isProjectListEntriesError = Schema.is(ProjectListEntriesError);
 
-export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
+/** Reads `cwd` folder by folder: from the environment, or from `sandbox`, the thread's own. */
+export function useDirectoryEntries(
+  environmentId: EnvironmentId,
+  cwd: string,
+  sandbox?: ComputeChangesInput,
+) {
   const m = useMessages();
   const [directories, setDirectories] = useState(new Map<string, readonly ProjectEntry[]>());
   const [errors, setErrors] = useState(new Map<string, string>());
+  const [truncated, setTruncated] = useState(false);
   const [rootFailure, setRootFailure] = useState<ProjectEntriesFailure | null>(null);
   const [pending, setPending] = useState(1);
   const [loadingDirectories, setLoadingDirectories] = useState<ReadonlySet<string>>(
@@ -45,7 +53,10 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
     loaded.current.add(directoryPath);
     requested.current.add(directoryPath);
     stale.current.delete(directoryPath);
-    const atom = projectEnvironment.listEntries({ environmentId, input: { cwd, directoryPath } });
+    const prefix = directoryPath === "" ? "" : `${directoryPath}/`;
+    const atom = sandbox
+      ? computeEnvironment.files({ environmentId, input: { ...sandbox, path: directoryPath } })
+      : projectEnvironment.listEntries({ environmentId, input: { cwd, directoryPath } });
     const detached = detachedRequests.current.get(directoryPath);
     const request = (async () => {
       // A shared query still waiting would join the removed folder's read.
@@ -68,16 +79,23 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
         // A request is dropped from `requests` when its folder disappears, so its read is stale.
         if (!active.current || !result || requests.current.get(directoryPath) !== request) return;
         if (result._tag === "Success") {
-          const children = result.value.entries.filter(
-            (entry) =>
-              entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))) === directoryPath,
-          );
+          const children = result.value.entries.flatMap((entry): ProjectEntry[] => {
+            if ("name" in entry)
+              return [
+                {
+                  path: `${prefix}${entry.name}`,
+                  kind: entry.kind === "directory" ? "directory" : "file",
+                },
+              ];
+            const parent = entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/")));
+            return parent === directoryPath ? [entry] : [];
+          });
+          if (result.value.truncated) setTruncated(true);
           const listed = listings.current.get(directoryPath);
           const next = new Map(listings.current).set(directoryPath, children);
           const childDirectories = new Set(
             children.filter((entry) => entry.kind === "directory").map((entry) => entry.path),
           );
-          const prefix = directoryPath === "" ? "" : `${directoryPath}/`;
           const removed = [...requested.current].filter((path) => {
             if (path === directoryPath || !path.startsWith(prefix)) return false;
             const slash = path.indexOf("/", prefix.length);
@@ -238,6 +256,8 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
     isPending: pending > 0,
     loadingDirectories,
     ready: directories.has(""),
+    /** Whether some folder holds more than was listed. */
+    truncated,
     error: [...errors].find(([path]) => reachableDirectories.has(path))?.[1] ?? null,
     /** Why the workspace root itself could not be listed, when the server said. */
     rootFailure: errors.has("") ? rootFailure : null,

@@ -3,6 +3,7 @@ import {
   type ComputeBindingStatus,
   type ComputeBudgetPolicy,
   type ComputeCaptureExceptions,
+  type ComputeChanges,
   type ComputeEligibleTarget,
   ComputeFailure,
   ComputeFailureCode,
@@ -13,6 +14,7 @@ import {
   type ComputeResources,
   type ComputeReuseCost,
   type ComputeSaveProblem,
+  type ComputeSnapshotEntry,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
@@ -145,10 +147,23 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
-  // The server records no reads, so every one may carry the same request id.
-  const readFile = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "compute:read-file",
-    tag: WS_METHODS.computeDispatch,
+  // Read when shown and when the thread did something, never on a timer: that would keep a sandbox
+  // awake.
+  const files = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:files",
+    tag: WS_METHODS.computeFiles,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const file = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:file",
+    tag: WS_METHODS.computeFile,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const changes = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:changes",
+    tag: WS_METHODS.computeChanges,
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
@@ -221,7 +236,9 @@ export function createComputeEnvironmentAtoms<R, E>(
     snapshot,
     run,
     commits,
-    readFile,
+    files,
+    file,
+    changes,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     /** Whether this connection administers sandboxes there: the inventory's own scopes. */
     adminAtom: (environmentId: EnvironmentId | null) =>
@@ -692,6 +709,67 @@ function saveProblem(reason: ComputeSaveProblem["reason"], resolve: M): string {
       return resolve(msg("Saving keeps failing."));
   }
 }
+
+/**
+ * Beside the title of a thread's files or changes: until when they go if they come from the last
+ * save, else when they were last saved.
+ */
+export function computeFilesNote(
+  { savedAtMs: until }: { readonly savedAtMs?: number },
+  { savedAtMs }: ComputeBindingStatus,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  if (until !== undefined)
+    return resolve(
+      msg({ context: "a thread's files or changes, as they were at that time" })`until ${{ time: formatTime(until) }}`,
+    );
+  return savedAtMs === undefined ? null : resolve(msg`Saved ${{ time: formatTime(savedAtMs) }}`);
+}
+
+/** What the list of changes leaves out, or null when it is complete. */
+export function computeChangesGaps(
+  { truncated, withheld }: Pick<ComputeChanges, "truncated" | "withheld">,
+  resolve: M,
+): string | null {
+  const gaps = [
+    ...(truncated ? [resolve(msg("Some changes are too large to show."))] : []),
+    ...(withheld > 0
+      ? [
+          resolve(
+            msg`${plural(
+              { withheld },
+              {
+                one: part`${{ withheld }} changed file with credentials stays in the sandbox.`,
+                other: part`${{ withheld }} changed files with credentials stay in the sandbox.`,
+              },
+            )}`,
+          ),
+        ]
+      : []),
+  ];
+  return gaps.length > 0 ? gaps.join(" ") : null;
+}
+
+export const SAVED_FILES_PAGE = 200;
+
+/** One page of a save's changed files. A file that is staged and changed again counts once. */
+export const computeSavedFiles = (entries: ReadonlyArray<ComputeSnapshotEntry>, resolve: M) =>
+  entries.flatMap(({ root, path, value }, index) => {
+    const next = entries[index + 1];
+    if (next?.root === root && next.path === path) return [];
+    const label =
+      value.kind === "deleted"
+        ? resolve(msg`${{ path }} (deleted)`)
+        : value.kind === "symlink"
+          ? resolve(msg({ context: "a symbolic link" })`${{ path }} (link)`)
+          : `${path} (${formatBytes(value.sizeBytes)})`;
+    return [{ key: `${root}:${path}`, label }];
+  });
+
+/** The revision a view of a thread's files is read under: what the thread did, and where they are. */
+export const computeFilesRevision = (activity: string | null, status: ComputeBindingStatus) =>
+  `${activity ?? ""}:${status.connection ?? ""}`;
 
 export type ComputeAction = "capture" | "move" | "replace" | "unbind";
 

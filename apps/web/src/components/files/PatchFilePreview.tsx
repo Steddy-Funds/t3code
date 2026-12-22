@@ -1,6 +1,6 @@
 import type { CodeViewDiffItem } from "@pierre/diffs";
 import { useGT, useMessages } from "gt-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 
 import { diffFileTreeEntries } from "~/components/diffs/diffFileTree.logic";
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
@@ -21,6 +21,7 @@ import {
 } from "~/lib/diffRendering";
 import { observeResize } from "~/lib/observeResize";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { cn } from "~/lib/utils";
 
 import { FileExplorerPane } from "./FileExplorerPane";
 import SourceFilePreview from "./ReadOnlySourcePreview";
@@ -35,6 +36,11 @@ export function PatchFilePreview(props: {
   readonly text: string;
   readonly cacheKey: string;
   readonly wordWrap: boolean;
+  /** Takes the file tree's place, above the patch. */
+  readonly renderFiles?: (
+    select: (path: string) => void,
+    selectedPath: string | null,
+  ) => ReactNode;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -60,6 +66,7 @@ export function PatchFilePreview(props: {
             {patch.reason}
           </div>
         ) : null}
+        {props.renderFiles?.(ignorePath, null)}
         <SourceFilePreview name={props.name} text={props.text} wordWrap={props.wordWrap} />
       </>
     );
@@ -85,8 +92,15 @@ export function PatchFilePreview(props: {
     if (!sideBySide) reveal.request(file.fileKey);
   };
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      {files.length > 1 ? (
+    <div
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 overflow-hidden",
+        props.renderFiles !== undefined && "flex-col",
+      )}
+    >
+      {props.renderFiles ? (
+        props.renderFiles(selectPath, shownFile?.filePath ?? null)
+      ) : files.length > 1 ? (
         <FileExplorerPane
           side="left"
           resizable
@@ -144,3 +158,4 @@ export function PatchFilePreview(props: {
 
 const PATCH_FILE_STATE = { pending: false, error: false, truncated: false };
 const ignorePatchRequest = () => {};
+const ignorePath = (_path: string) => {};

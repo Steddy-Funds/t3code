@@ -1,0 +1,224 @@
+import {
+  computeChangesGaps,
+  computeFilesNote,
+  computeFilesRevision,
+} from "@t3tools/client-runtime/state/compute";
+import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeChangedFile,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { BoxIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { useClientSettings } from "~/hooks/useSettings";
+import { cn } from "~/lib/utils";
+import { basenameOfPath } from "~/pierre-icons";
+import type { FileTabMode } from "~/rightPanelStore";
+import { computeEnvironment } from "~/state/compute";
+import { useEnvironmentQuery } from "~/state/query";
+import { DiffStatLabel } from "../chat/DiffStatLabel";
+import FileBrowserPanel from "../files/FileBrowserPanel";
+import {
+  FILE_SURFACE_SUBHEADER_CLASS,
+  FileSurfaceAction,
+  FileSurfaceFailure,
+  FileSurfaceLoading,
+  FileSurfaceNotice,
+} from "../files/fileSurfaceChrome";
+import { PatchFilePreview } from "../files/PatchFilePreview";
+import { Empty, EmptyDescription, EmptyHeader } from "../ui/empty";
+import { useSandboxTime } from "./SandboxStatus";
+
+export interface SandboxPanelProps {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+  /** Changes when the thread may have changed files. */
+  readonly activity: string | null;
+  /** Beside the title: the way to this machine's own files. */
+  readonly hostCopy: ReactNode;
+  /** The same beside “Try again” when the sandbox can't be read. */
+  readonly elsewhere: ReactNode;
+}
+
+function PanelTitle({
+  title,
+  status,
+  source,
+  children,
+}: {
+  readonly title: string;
+  readonly status: ComputeBindingStatus;
+  readonly source: { readonly savedAtMs?: number } | null;
+  readonly children: ReactNode;
+}) {
+  const m = useMessages();
+  const note = source === null ? null : computeFilesNote(source, status, useSandboxTime(), m);
+  return (
+    <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
+      <BoxIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 truncate font-medium text-xs">{title}</span>
+      {note === null ? null : (
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{note}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** The files of a sandboxed thread, each folder read when it is opened. */
+export function SandboxFiles({
+  threadRef: { environmentId, threadId },
+  status,
+  binding,
+  activity,
+  hostCopy,
+  onOpenFile,
+}: SandboxPanelProps & {
+  readonly onOpenFile: (path: string, tabMode?: FileTabMode) => void;
+}) {
+  const gt = useGT();
+  const [root = ""] = binding.roots;
+  const sandbox = { threadId, bindingRevision: binding.revision };
+  const top = useEnvironmentQuery(
+    computeEnvironment.files({ environmentId, input: { ...sandbox, path: "" } }),
+  );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <PanelTitle title={gt`Files`} status={status} source={top.data}>
+        {hostCopy}
+      </PanelTitle>
+      <FileBrowserPanel
+        key={`${threadId}:${binding.revision}`}
+        environmentId={environmentId}
+        cwd={root}
+        projectName={basenameOfPath(root)}
+        sandbox={sandbox}
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={onOpenFile}
+        answersPanelFind
+        workspaceMutationId={computeFilesRevision(activity, status)}
+      />
+    </div>
+  );
+}
+
+/** What a sandboxed thread changed since its sandbox started, committed or not. */
+export function SandboxChanges({
+  threadRef: { environmentId, threadId },
+  status,
+  binding,
+  activity,
+  hostCopy,
+  elsewhere,
+}: SandboxPanelProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const wordWrap = useClientSettings((settings) => settings.wordWrap);
+  const { data, error, isPending, refresh } = useEnvironmentQuery(
+    revisionedQuery(
+      computeEnvironment.changes({
+        environmentId,
+        input: { threadId, bindingRevision: binding.revision },
+      }),
+      computeFilesRevision(activity, status),
+    ),
+  );
+  const gaps = data === null ? null : computeChangesGaps(data, m);
+  const list = (select?: (path: string) => void, selectedPath: string | null = null) =>
+    data === null ? null : (
+      <ChangedFiles files={data.files} selectedPath={selectedPath} onSelect={select} />
+    );
+  return (
+    <div className="@container/file-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <PanelTitle title={gt`Changes`} status={status} source={data}>
+        <FileSurfaceAction label={gt`Refresh`} onPress={refresh}>
+          <RefreshIcon refreshing={isPending} />
+        </FileSurfaceAction>
+        {hostCopy}
+      </PanelTitle>
+      {data === null ? (
+        error === null ? (
+          <FileSurfaceLoading />
+        ) : (
+          <FileSurfaceFailure message={error} onRetry={refresh} actions={elsewhere} />
+        )
+      ) : (
+        <>
+          {error === null ? null : <FileSurfaceNotice>{error}</FileSurfaceNotice>}
+          {gaps === null ? null : (
+            <p role="status" className="shrink-0 px-3 py-2 text-muted-foreground text-xs">
+              {gaps}
+            </p>
+          )}
+          {data.patch !== "" ? (
+            <PatchFilePreview
+              name="changes.diff"
+              text={data.patch}
+              cacheKey={`sandbox:${environmentId}:${threadId}`}
+              wordWrap={wordWrap}
+              renderFiles={list}
+            />
+          ) : data.files.length > 0 ? (
+            list()
+          ) : (
+            <Empty size="compact">
+              <EmptyHeader>
+                <EmptyDescription>
+                  <T>Nothing has changed since this sandbox started.</T>
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ChangedFiles({
+  files,
+  selectedPath,
+  onSelect,
+}: {
+  readonly files: ReadonlyArray<ComputeChangedFile>;
+  readonly selectedPath: string | null;
+  readonly onSelect: ((path: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  return (
+    <ul
+      aria-label={gt`Changed files`}
+      className="max-h-1/3 shrink-0 divide-y divide-border/60 overflow-y-auto border-b border-border/60"
+    >
+      {files.map(({ path, previousPath, additions, deletions }) => (
+        <li key={path}>
+          <button
+            type="button"
+            title={path}
+            disabled={onSelect === undefined}
+            aria-current={path === selectedPath || undefined}
+            onClick={() => onSelect?.(path)}
+            className={cn(
+              "flex w-full items-center gap-3 px-3 py-1.5 text-left text-xs enabled:hover:bg-accent",
+              path === selectedPath && "bg-accent",
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate font-mono">
+              {previousPath === undefined ? path : `${previousPath} → ${path}`}
+            </span>
+            {additions === null || deletions === null ? null : (
+              <DiffStatLabel additions={additions} deletions={deletions} layout="inline" />
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

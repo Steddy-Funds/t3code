@@ -249,7 +249,7 @@ function explainDeploy({ code, reason, operationId }: Refused) {
       return forAgent(
         `In this thread's mode the user has to allow each folder first, and nothing was changed. ${ASK_FOR_FOLDER}`,
       );
-    case "approval_required policy":
+    case "approval_required task_limit":
       return forAgent(
         `The user limits agents' tasks on a machine to less than Full access, in Settings, Threads. An agent started this thread, so the user has to allow each folder first, and nothing was changed. ${ASK_FOR_FOLDER}`,
       );

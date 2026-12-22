@@ -524,7 +524,7 @@ it.live("goes to a machine by itself only within the user's limit for agents' ta
       folder,
     });
     const { code, reason } = yield* deploy.pipe(Effect.flip);
-    assert.equal(`${code} ${reason}`, "approval_required policy");
+    assert.equal(`${code} ${reason}`, "approval_required task_limit");
     assert.isFalse(NodeFS.existsSync(folder));
     yield* ask("held", { folders: [folder], deploy: {} });
     yield* answer(administrator, (yield* cards).at(-1)!.id, "allow");

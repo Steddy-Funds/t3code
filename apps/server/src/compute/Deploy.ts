@@ -109,7 +109,7 @@ export function deployments(
     const full = runtimeMode === "full-access";
     if (!approved && !(full && (given || maySwitch)))
       return yield* mayAskToDeploy
-        ? failure("approval_required", full ? "policy" : "grant")
+        ? failure("approval_required", full ? "task_limit" : "grant")
         : failure("denied", "policy");
     const atMs = yield* Clock.currentTimeMillis;
     const tell = yield* machineFolder(ports, authority, {

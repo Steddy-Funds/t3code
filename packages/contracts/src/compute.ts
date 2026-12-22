@@ -100,6 +100,8 @@ export const ComputeFailureReason = Schema.Literals([
   "outdated",
   /** Git or a file stopped it in the thread's own folder on the machine. Only a return says so. */
   "folder",
+  /** The user's limit for agents' tasks on a machine is below full access. */
+  "task_limit",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

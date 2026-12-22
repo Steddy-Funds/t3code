@@ -402,8 +402,10 @@ export function computeCostLabel(
 /** A time of day, with its date unless that is today. */
 export const computeTimeLabel = (atMs: number) => {
   const day = new Intl.DateTimeFormat(undefined, { dateStyle: "short" });
+  // oxlint-disable-next-line effecttsgo/global-date -- The reader's own day, outside any Effect.
+  const isToday = day.format(atMs) === day.format(Date.now());
   return new Intl.DateTimeFormat(undefined, {
-    ...(day.format(atMs) !== day.format(Date.now()) && { month: "short", day: "numeric" }),
+    ...(!isToday && { month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
   }).format(atMs);

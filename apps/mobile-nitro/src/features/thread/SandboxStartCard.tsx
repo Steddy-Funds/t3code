@@ -30,6 +30,7 @@ import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { ReturnFromSandbox } from "./SandboxSheet.tsx";
 import {
   SetupElapsed,
   SetupLabel,
@@ -69,7 +70,7 @@ export function SandboxStartCard({
     m,
   );
   const { problem, continues = false } = sandbox;
-  const noRoom = problem?.reason === "no_room";
+  const noRoom = problem?.reason === "no_room" && fix !== null;
   const failed = snapshot.phase === "failed";
   const startAgain = (place?: ComputeStartPlace) => {
     setBusy(true);
@@ -161,9 +162,10 @@ export function SandboxStartCard({
             />
           ) : null}
           {continues ? (
-            <Line color={theme.secondary}>
-              {m(msg`Return to ${{ machine }} on the web or desktop.`)}
-            </Line>
+            <ReturnFromSandbox
+              threadRef={{ environmentId, threadId: snapshot.threadId }}
+              fullWidth
+            />
           ) : onStartAgain ? (
             <Button
               label={m(msg`Run on ${{ machine }}`)}

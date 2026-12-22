@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationReadScope,
+  AuthSessionId,
   ComputeTargetId,
   WS_METHODS,
   clientRpcRequiredScopes,
@@ -12,12 +13,14 @@ import {
   type ComputeMachine,
   type ComputeOperation,
   type ComputeRawTarget,
+  type ComputeRunInput,
   type ComputeTargetRef,
   type EnvironmentId,
   type OrchestrationV2AppThread,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -28,13 +31,28 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { PeerLinks } from "../peer/PeerLinks.ts";
+import { LINK_CLIENT_NAME_PREFIX, PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { effectiveAuthority, ownPrimary, readThread } from "./Authority.ts";
+import {
+  childrenAtWork,
+  effectiveAuthority,
+  inTurn,
+  isPersons,
+  ownPrimary,
+  readThread,
+} from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
+import {
+  admin,
+  failure,
+  fingerprint,
+  isFailure,
+  linkOfIssuer,
+  publicResult,
+  sameTarget,
+} from "./Core.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
@@ -55,6 +73,22 @@ export const verifyClient = (sessions: AuthSessionRepository["Service"]) =>
       !actor.scopes.every((scope) => found.value.scopes.includes(scope))
     )
       return yield* failure("denied", "permission");
+  });
+
+/** What a linked machine is called, or null once its link has ended. */
+export const linkName = (sessions: AuthSessionRepository["Service"]) =>
+  Effect.fn("ComputePolicy.linkName")(function* (link: string) {
+    const session = yield* sessions
+      .getById({ sessionId: AuthSessionId.make(link) })
+      .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+    const now = yield* DateTime.now;
+    return Option.match(session, {
+      onNone: () => null,
+      onSome: ({ client, expiresAt, revokedAt }) =>
+        revokedAt || DateTime.isLessThanOrEqualTo(expiresAt, now)
+          ? null
+          : (client.label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? link),
+    });
   });
 
 export function rawTarget(
@@ -148,9 +182,10 @@ const make = Effect.gen(function* () {
   const sessions = yield* AuthSessionRepository;
   const own = yield* ServerEnvironment;
   const links = yield* PeerLinks;
-  const { managedPolicy } = yield* ServerSettingsService;
+  const { managedPolicy, getSettings } = yield* ServerSettingsService;
   const maxRuntime = managedPolicy?.limits?.maxRuntimeMode;
   const checkSession = verifyClient(sessions);
+  const nameOf = linkName(sessions);
 
   const resolve = Effect.fn("ComputePolicy.resolve")(function* (
     actor: ComputeActor,
@@ -181,20 +216,38 @@ const make = Effect.gen(function* () {
         )
           continue;
       }
+      const link = grant.scope.kind === "create" ? linkOfIssuer(grant) : null;
+      if (link !== null && (yield* nameOf(link)) === null) continue;
       grants.push(grant);
     }
     return { ...authority, grants };
   });
 
-  const inTurn = (threadId: ThreadId) =>
-    threads
-      .getThreadRecords(threadId, ["runs"], {
-        runStatuses: ["preparing", "starting", "running", "waiting"],
-      })
-      .pipe(
-        Effect.map(({ runs }) => runs.length > 0),
-        Effect.mapError(() => failure("unavailable", "storage")),
-      );
+  const projectSandbox = Effect.fn("ComputePolicy.projectSandbox")(
+    function* (threadId: ThreadId) {
+      const projectId = (yield* threads.findThread(threadId))?.projectId ?? null;
+      const { settings } = resolveProjectSettings(yield* getSettings, projectId);
+      return { docker: settings.sandboxDocker, size: settings.sandboxSize };
+    },
+    Effect.mapError(() => failure("unavailable", "storage")),
+  );
+
+  const runRequest = Effect.fn("ComputePolicy.runRequest")(
+    function* ({ threadId, runId }: ComputeRunInput) {
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      const run = runs.find(({ id }) => id === runId);
+      const message =
+        run &&
+        (yield* threads.getMessagesById(threadId, [run.userMessageId])).get(run.userMessageId);
+      if (!run || !message) return yield* failure("not_found");
+      return {
+        text: message.text,
+        attachments: message.attachments.length,
+        modelSelection: run.modelSelection,
+      };
+    },
+    Effect.mapError((error) => (isFailure(error) ? error : failure("unavailable", "storage"))),
+  );
 
   const projectOf = (threadId: ThreadId) =>
     threads.findThread(threadId).pipe(
@@ -251,7 +304,15 @@ const make = Effect.gen(function* () {
         access: access ? { target: { targetId, generation }, ...access } : null,
       });
     }
-    return { mayAsk: yield* mayHoldRaw(thread), machines: found };
+    const mayAsk = yield* mayHoldRaw(thread);
+    // The user's limit for agents' tasks on a machine holds however such a thread gets there.
+    const held =
+      thread.createdBy === "agent" &&
+      (yield* getSettings.pipe(
+        Effect.map(({ agentTaskMachineMode }) => agentTaskMachineMode !== "full-access"),
+        Effect.orElseSucceed(() => true),
+      ));
+    return { mayAsk, maySwitch: mayAsk && !held, machines: found };
   });
 
   const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
@@ -289,9 +350,18 @@ const make = Effect.gen(function* () {
     thisMachine,
     resolve,
     grantScope,
-    inTurn,
+    inTurn: Effect.fn("ComputePolicy.inTurn")((threadId) => inTurn(threads, threadId)),
+    childrenAtWork: Effect.fn("ComputePolicy.childrenAtWork")((threadId) =>
+      childrenAtWork(store, threads, threadId),
+    ),
+    projectSandbox,
+    runRequest,
     projectOf,
     isSideChat,
+    isPersons: Effect.fn("ComputePolicy.mayUseKeptStarts")(function* (threadId) {
+      const { own } = yield* resolve({ kind: "t3", threadId }, threadId);
+      return yield* isPersons(threads, threadId, own);
+    }),
     machines,
   });
 });

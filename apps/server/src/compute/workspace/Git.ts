@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
@@ -28,6 +29,7 @@ export interface GitOptions {
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
   readonly timeoutMs?: number;
+  readonly onWarning?: (line: string) => void;
 }
 
 const outputLimit = 1024 ** 3;
@@ -61,24 +63,37 @@ export const inFolder = (
   ...command,
 ];
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs">;
+type RunOptions = Pick<
+  GitOptions,
+  "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs" | "onWarning"
+>;
 
 export async function runTo(
   command: string,
   args: readonly string[],
-  { cwd, user, input, env = environment, allow = [], timeoutMs = 10 * 60_000 }: RunOptions,
+  {
+    cwd,
+    user,
+    input,
+    env = environment,
+    allow = [],
+    timeoutMs = 10 * 60_000,
+    onWarning,
+  }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
   const [file, ...rest] = user ? inFolder(cwd, [command, ...args]) : [command, ...args];
   const child = NodeChildProcess.spawn(file, rest, {
     cwd: user ? "/" : cwd,
     env,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: "pipe",
     timeout: timeoutMs,
     // A job can stop a child of its own user, and a stopped process never sees SIGTERM.
     killSignal: "SIGKILL",
     ...(user ? { uid: user.uid, gid: user.gid } : {}),
   });
+  if (onWarning) NodeReadline.createInterface({ input: child.stderr }).on("line", onWarning);
+  else child.stderr.resume();
   const exit = new Promise<number>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) => resolve(code ?? -1));

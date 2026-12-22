@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  isRuntimeModeAbove,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -17,6 +18,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
   type OrchestratorMcpCapabilitiesInput,
@@ -132,7 +134,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
-import { refusal } from "../compute/Refusals.ts";
+import { linkRefusal, refusal } from "../compute/Refusals.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -153,10 +155,14 @@ import {
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import {
-  agentThreadPlace,
+  type AgentTaskLimit,
   type AgentThreadPlace,
+  agentThreadStart,
   machineRefused,
   mayUseMachine,
+  noMachineReason,
+  sharedTaskLimit,
+  withinTaskLimit,
 } from "./ThreadPlace.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
@@ -1667,6 +1673,16 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed((): PinCatalog => null),
   );
 
+  const taskLimit = Effect.fn("OrchestratorMcpService.taskLimit")(function* (
+    providers: ReadonlyArray<ServerProvider>,
+    { instanceId }: ModelSelection,
+  ): Effect.fn.Return<AgentTaskLimit, OrchestratorMcpFailure> {
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    return { settings, provider: providers.find((one) => one.instanceId === instanceId) };
+  });
+
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
   )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
@@ -2876,6 +2892,17 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** The link that keeps a thread from making a sandbox, where that is the reason. */
+  const barringLink = Effect.fnUntraced(function* (linkOrigin?: OrchestrationV2LinkOrigin) {
+    if (!linkOrigin) return null;
+    const state = yield* compute
+      .linkState(linkOrigin.sessionId)
+      .pipe(Effect.orElseSucceed(() => "not_allowed" as const));
+    if (state === "allowed") return null;
+    const refusal = linkRefusal(linkOrigin, yield* compute.thisMachine, "this", state);
+    return { linkOrigin, refusal };
+  });
+
   /** A sandboxed thread may write to work in a sandbox, and answer who wrote to it. */
   const requireReachable = Effect.fn("OrchestratorMcpService.requireReachable")(function* (
     scope: McpInvocationScope,
@@ -2947,16 +2974,22 @@ const make = Effect.gen(function* () {
         projectId,
       );
       // A run in a thread that exists goes where that thread is.
-      const started = bindToCurrentThread
-        ? undefined
-        : yield* agentThreadPlace(scope, threadLaunch, {
-            projectId,
-            modelSelection,
-            ...limits,
-            workspaceStrategy,
-            place: input.place,
-            initialMessage: {},
-          });
+      const start = bindToCurrentThread
+        ? { ...limits, modelSelection, started: undefined }
+        : yield* agentThreadStart(
+            scope,
+            threadLaunch,
+            {
+              projectId,
+              modelSelection,
+              ...limits,
+              workspaceStrategy,
+              place: input.place,
+              initialMessage: {},
+            },
+            yield* taskLimit(yield* loadProviders, modelSelection),
+          );
+      const { started } = start;
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
@@ -2971,8 +3004,8 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy,
         ...(started && { place: started.place }),
-        modelSelection,
-        runtimeMode: limits.runtimeMode,
+        modelSelection: start.modelSelection,
+        runtimeMode: start.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
@@ -3072,6 +3105,20 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        // New work, or work in a new place, is this agent's own. Any other edit keeps the stored
+        // mode, which its user may have raised.
+        const changed =
+          threadId === null &&
+          (existing.threadId !== null ||
+            (place ?? "machine") !== (existing.place ?? "machine") ||
+            (input.prompt !== undefined && input.prompt !== existing.prompt));
+        const { runtimeModeReason, ...start } = changed
+          ? yield* withinTaskLimit(
+              place ?? "machine",
+              existing,
+              yield* taskLimit(yield* loadProviders, existing.modelSelection),
+            )
+          : { ...existing, runtimeModeReason: undefined };
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3097,8 +3144,8 @@ const make = Effect.gen(function* () {
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
           ...(place && { place }),
-          modelSelection: existing.modelSelection,
-          runtimeMode: existing.runtimeMode,
+          modelSelection: start.modelSelection,
+          runtimeMode: start.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
@@ -3110,7 +3157,10 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
             ),
           );
-        return scheduledTaskSummary(task, false);
+        return {
+          ...scheduledTaskSummary(task, false),
+          ...(runtimeModeReason && { runtimeModeReason }),
+        };
       },
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
@@ -3518,7 +3568,8 @@ const make = Effect.gen(function* () {
         isComputeConfined(callerScope.compute) &&
         ((isolation === "worktree" && !sandboxed) ||
           (input.target?.environmentId !== undefined &&
-            input.target.environmentId !== callerScope.environmentId))
+            input.target.environmentId !== callerScope.environmentId &&
+            !(sandboxed && mayUseMachine(callerScope, input.target.environmentId))))
       ) {
         return yield* failure(
           "invalid_request",
@@ -3533,13 +3584,8 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        if (input.place === "sandbox")
-          return yield* failure(
-            "invalid_request",
-            "A task for a linked machine runs on that machine, not in a sandbox. Omit place. Nothing was started.",
-          );
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, ...started } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
@@ -3547,7 +3593,7 @@ const make = Effect.gen(function* () {
         const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
-        return { ...task, place: "machine" as const };
+        return { ...task, ...started };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -3635,11 +3681,20 @@ const make = Effect.gen(function* () {
       } else if (isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         workspaceStrategy = yield* parentCommitStrategy(parent);
       }
+      const mayCreate =
+        workspaceStrategy === undefined || (yield* mayCreateSandbox(parent.thread.id));
+      const barred = mayCreate ? null : yield* barringLink(parent.thread.linkOrigin);
       // A child in its parent's folder stays there. Only separate work gets the default.
-      const started =
+      const limit = yield* taskLimit(providers, target.modelSelection);
+      const inDocker =
+        sandboxed &&
+        (yield* compute.hasDocker(parent.thread.id).pipe(Effect.orElseSucceed(() => false)));
+      const mayShare = (mode: RuntimeMode) =>
+        !inDocker || !isRuntimeModeAbove(parent.thread.runtimeMode, mode);
+      const start =
         workspaceStrategy === undefined
           ? undefined
-          : yield* agentThreadPlace(
+          : yield* agentThreadStart(
               callerScope,
               threadLaunch,
               {
@@ -3650,13 +3705,16 @@ const make = Effect.gen(function* () {
                 workspaceStrategy,
                 place: input.place ?? (sandboxed ? "sandbox" : undefined),
                 initialMessage: {},
+                // Then only this machine's own providers count as set up.
+                ...(barred && { linkOrigin: barred.linkOrigin }),
               },
-              (yield* mayCreateSandbox(parent.thread.id))
+              limit,
+              mayCreate
                 ? undefined
-                : "This thread may not make a sandbox for a task.",
+                : (barred?.refusal ?? "This thread may not make a sandbox for a task."),
             ).pipe(
               Effect.mapError((error) =>
-                sandboxed
+                sandboxed && mayShare(runtimeMode)
                   ? failure(
                       error.code,
                       `${error.message} Isolation "shared" runs it in this sandbox.`,
@@ -3664,13 +3722,33 @@ const make = Effect.gen(function* () {
                   : error,
               ),
             );
+      const child =
+        start ??
+        (isRetryOfAcceptedDelegation
+          ? { runtimeMode, modelSelection: target.modelSelection }
+          : yield* sharedTaskLimit(
+              sandboxed ? "sandbox" : "machine",
+              { runtimeMode, modelSelection: target.modelSelection },
+              limit,
+            ));
+      if (!start && !isRetryOfAcceptedDelegation && !mayShare(child.runtimeMode))
+        return yield* failure(
+          "invalid_request",
+          "This sandbox has Docker, which makes commands root there, so a task with less access than this thread can't share it. Omit isolation to give it a sandbox of its own. Nothing was started.",
+        );
+      const runtimeModeReason = isRetryOfAcceptedDelegation
+        ? undefined
+        : ((start?.started ?? ("runtimeModeReason" in child ? child : undefined))
+            ?.runtimeModeReason ??
+          (yield* noMachineReason(compute, parent.thread.id, child.runtimeMode, limit)));
+      const started = { ...start?.started, ...(runtimeModeReason && { runtimeModeReason }) };
       // Past its cap the launch's default selection takes no nested repository. A parent in a
       // worktree keeps the launch default: its saved selection may name untracked folders. A
       // sandbox takes only the commit.
       if (
         workspaceStrategy?.type === "worktree" &&
         workspaceStrategy.repositories === undefined &&
-        started?.place === "machine" &&
+        start?.started.place === "machine" &&
         parent.thread.worktreePath === null
       )
         workspaceStrategy = { ...workspaceStrategy, ...(yield* childRepositories()) };
@@ -3693,11 +3771,11 @@ const make = Effect.gen(function* () {
               parentNodeId,
               task: taskPrompt(input),
               ...(title === undefined ? {} : { title }),
-              modelSelection: target.modelSelection,
-              runtimeMode,
+              modelSelection: child.modelSelection,
+              runtimeMode: child.runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              ...(started?.place === "sandbox" ? { place: started.place } : {}),
+              ...(start?.started.place === "sandbox" ? { place: start.started.place } : {}),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -4055,18 +4133,28 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
-              const started: AgentThreadPlace = isRetryOfAcceptedCreation
-                ? { place: "machine" }
-                : yield* agentThreadPlace(callerScope, threadLaunch, {
-                    projectId: parent.thread.projectId,
-                    modelSelection: target.modelSelection,
+              const start = isRetryOfAcceptedCreation
+                ? {
                     runtimeMode,
-                    interactionMode,
-                    workspaceStrategy: { type: "root" },
-                    place: request.place,
-                    initialMessage,
-                    ...(parent.thread.linkOrigin && { linkOrigin: parent.thread.linkOrigin }),
-                  });
+                    modelSelection: target.modelSelection,
+                    started: { place: "machine" } satisfies AgentThreadPlace,
+                  }
+                : yield* agentThreadStart(
+                    callerScope,
+                    threadLaunch,
+                    {
+                      projectId: parent.thread.projectId,
+                      modelSelection: target.modelSelection,
+                      runtimeMode,
+                      interactionMode,
+                      workspaceStrategy: { type: "root" },
+                      place: request.place,
+                      initialMessage,
+                      ...(parent.thread.linkOrigin && { linkOrigin: parent.thread.linkOrigin }),
+                    },
+                    yield* taskLimit(providers, target.modelSelection),
+                  );
+              const started: AgentThreadPlace = start.started;
               const sandboxStart =
                 started.place === "sandbox"
                   ? {
@@ -4086,8 +4174,8 @@ const make = Effect.gen(function* () {
                   projectId: parent.thread.projectId,
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
-                  modelSelection: target.modelSelection,
-                  runtimeMode,
+                  modelSelection: start.modelSelection,
+                  runtimeMode: start.runtimeMode,
                   interactionMode,
                   branch: sandboxStart ? null : parent.thread.branch,
                   worktreePath: sandboxStart ? null : parent.thread.worktreePath,

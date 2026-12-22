@@ -73,6 +73,9 @@
   "a2b6a9bf7a33afb7": "Projektordner ändern",
   "e7bd97e7e42f893c": "Arbeitsordner auswählen",
   "84b2622c626d0b01": "Arbeit der Subagenten",
+  "20bf98d0d72fad93": "Commits aus der Sandbox",
+  "0bf04a4362e635ce": "In einer neuen Sandbox weitermachen?",
+  "a24ebe6d3068cc24": ["Zurück zu ", ["machine"], "?"],
   "8e13d7c081a05ceb": "Gruppe bearbeiten",
   "b66171431b1948db": "Threads anordnen",
   "39727ba5f67a4a40": ["Thread auf ", ["label"]],
@@ -2561,6 +2564,12 @@
   "3993cda2f9c34815": "Repositorys im Ordner dieses Projekts gehören dazu, sobald sie dort liegen.",
   "616ec985c9a18180": [["name"], " hinzufügen"],
   "a359bc4328ef13ba": ["In der Arbeitsbereichsdatei aufgeführt · ", ["path"]],
+  "7b91f1dff48bbdf3": ["Die Änderung an ", ["name"], " konnte nicht gespeichert werden"],
+  "3d82e47755a19e14": [["name"], " entfernen?"],
+  "e1fe752d0bed1cec": "Befehle können den Wert dann nicht mehr verwenden. Widerrufe den Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten. Du kannst ihn im Web oder auf dem Desktop wieder hinzufügen.",
+  "6a8b45377cbe1a20": "T3 Code verbirgt den Wert weiterhin und lässt Dateien, die ihn enthalten, beim Sichern und Pushen aus, solange eine Sandbox oder Sicherung ihn noch enthalten kann.",
+  "9808798485d9eb72": "Entfernen, war kein Geheimnis",
+  "8da524b4bb310141": "Entfernen",
   "6b790262919a7486": [
     [
       "count",
@@ -2586,6 +2595,8 @@
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Checkout entfernen",
   "9d1ed461ed54d833": ["Repositorys · ", ["environment"]],
+  "1629e29d244649dd": "Gespeicherte Werte",
+  "cc0adfcd95cdaca6": ["Gespeicherte Werte · ", ["environment"]],
   "538d8a4caf440163": "Wähle eine verbundene Umgebung.",
   "70637b2572ccdabd": "Eingeschränkte Berechtigungen",
   "edfb4e1dda239c75": [
@@ -2820,7 +2831,10 @@
   "3a062e698b951ddc": "Projekt nicht verfügbar",
   "7f82a2bdd249e4f9": "Standards verwenden",
   "8a0d63098b57730b": "Standard-Arbeitsbereich",
+  "5b132854834064d3": "Sandboxes",
   "87116d3aa4641da2": "Standardberechtigungen",
+  "5930c9e40418961b": "Aufgaben von Agenten auf dem Rechner",
+  "fab797610f6e1fe3": "Aufgaben von Agenten in Sandboxes",
   "6e01051c277edcf0": "Antwort-Streaming",
   "080216bcb7953282": "Vorschau-Browser",
   "cc274ca68179cb42": "Browserzugriff für Agenten",
@@ -3574,7 +3588,7 @@
   ],
   "522b0a03d2b2eae6": "Was Agenten von hier dort tun dürfen",
   "0f07629ec19e8b16": "Auf diesem Rechner ist kein Projekt verfügbar.",
-  "08b6c2cfe79acd94": "Wird verschoben…",
+  "08b6c2cfe79acd94": "Wird übertragen…",
   "ecda9fcf706022e0": "Projekt hinzufügen und verschieben",
   "d9923c1b9b9b32f5": "Verschieben",
   "5876a5055aedbd50": "Verknüpfen und verschieben",
@@ -3747,6 +3761,7 @@
   "b3aad2dbbbd74823": "Gastnachricht konnte nicht gesendet werden",
   "3bb3bdfb5d4897f5": "Gastnachricht konnte nicht geschlossen werden",
   "a9c009ddc444e832": "Verwerfen",
+  "d2643e3da0f25665": ["Zu ", ["machine"], " wechseln"],
   "07e1ec06abd2c4fd": "Senden",
   "e99e4f88c2647948": "Sende oder verwirf ausstehende Gastnachrichten im Thread, bevor du einen neuen Link erstellst.",
   "db30c2a1ad04dfa0": "Gastnachrichten warten",
@@ -3784,6 +3799,8 @@
   "ff8499f923b0d7d6": "Thread verschoben von",
   "f58539dda26ef3a3": "Thread verschoben",
   "bec2ae5558e973aa": "von einem anderen Rechner",
+  "994aa5ec8c25e5aa": ["Aus einer Ausführung in ", ["title"], " gestartet"],
+  "2f6abd0f5ffbdab2": "Aus einer früheren Ausführung gestartet",
   "50f167ba2a9765f4": "Kontextübergabe",
   "5ba1a795e4ccbb92": "Der Thread konnte nicht verschoben werden.",
   "f3ea92a83471df49": "Der Thread zieht mit seiner Unterhaltung und seinem Code um, einschließlich nicht gepushter Commits und nicht committeter Änderungen. Diese Kopie wird schreibgeschützt.",
@@ -3885,8 +3902,63 @@
   ],
   "62f99ca5873199c0": [["open"], " offen · ", ["linked"], " verknüpft"],
   "5737875718619901": "Sandbox",
+  "4c43b68c424d1ff1": ["Zurück zu ", ["machine"], "…"],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit bleibt in der Sandbox."],
+        "other": [["count"], " Commits bleiben in der Sandbox."]
+      }
+    ]
+  ],
+  "5cfa3261268ae98a": "Zuerst pushen",
+  "e3b48a8f55e6018f": "Zuerst holen",
+  "375363f10c25d4ae": [
+    "Der Thread macht mit seinen Dateien auf ",
+    ["machine"],
+    " weiter. In der Sandbox gemachte Änderungen kommen nicht mit."
+  ],
+  "c957b01f1d42b921": [
+    "Der Thread macht mit seinen Dateien auf ",
+    ["machine"],
+    " weiter. In der Sandbox geänderte Dateien bleiben in der Sandbox."
+  ],
+  "556e58b8567a34ff": ["Zurück zu ", ["machine"]],
+  "558cd5c049e35b3b": "Um eine zu erstellen, füge zuerst unter Einstellungen → Rechenleistung einen Anbieter mit „Ohne Nachfrage erstellen“ hinzu.",
+  "b24ac369bafb3a7e": "Der Thread zieht um, sobald keine Runde mehr läuft, mit seinen Dateien, Commits, Branches und Stashes. Laufende Befehle und Terminals werden beendet.",
+  "9791b1b2b9a47c2d": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
+  "64e0bdb81f3a158b": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
+  "cbf8b077b6e37534": "Für diesen Thread ist eine andere Sandbox reserviert. Um stattdessen dort weiterzumachen, verschiebe ihn im Web oder auf dem Desktop.",
+  "7fe1f1465058661e": "Neue Sandbox starten",
+  "abb04a985c76807e": "Schließen",
+  "222755476f7e0bc8": [["branch"], " gepusht"],
+  "62e56510442c59bc": [["branch"], " ist auf ", ["machine"]],
+  "8edf502f870f3691": "Um Pull Request bitten",
+  "6a9b0023221920d3": "Commits werden geladen",
+  "5d9574c16431d5ae": "Commits konnten nicht gelesen werden",
+  "183f730e10aa2148": ["Aus den zuletzt gespeicherten Dateien (", ["time"], ")"],
+  "4aac3df10e042338": "Alles ist gepusht.",
+  "0767caf4e3351687": ["Alles ist auf ", ["machine"], "."],
+  "dfa4280847af3996": "Die Sandbox hat keine neuen Commits.",
+  "7f2de02e7965c285": "Branch",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei bleibt in der Sandbox"],
+        "other": [["count"], " nicht committete Dateien bleiben in der Sandbox"]
+      }
+    ]
+  ],
+  "f6bcf32068b8e7ed": "Agent bitten, zu committen",
+  "fb7b2f994a80ade7": "Git-Hooks laufen nicht.",
+  "8681280df55ea9d4": ["Zu ", ["git"], " pushen"],
+  "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
+  "5b2584dcf83dcdf5": "Melde dich in den Einstellungen im Web oder auf dem Desktop bei Git an.",
   "0cbf17448762f387": "Ein anderer Rechner",
-  "b1cb2a570a595749": "Ändere das in T3 Code im Web oder auf dem Desktop.",
   "e24e37b097fc521a": ["In ", ["editor"], " öffnen"],
   "6e1ce29c65b7790b": [
     [
@@ -7677,6 +7749,16 @@
   "aa6264e104264833": "Keine Zusatzkosten",
   "6d4ba75fa556904d": [["price"], " pro Stunde"],
   "563850c207aad291": "Kosten unbekannt",
+  "6b8b195eb78e5a12": "Der Tarif des Anbieters erlaubt gerade keinen Start",
+  "6e08f19e9577bcc0": ["Der Tarif von ", ["provider"], " erlaubt gerade keinen Start"],
+  "6d4b9f13541464a6": ["Im Tarif des Anbieters sind bis ", ["time"], " keine Starts mehr übrig"],
+  "2bb698ac0cc15e41": [
+    "Im Tarif von ",
+    ["provider"],
+    " sind bis ",
+    ["time"],
+    " keine Starts mehr übrig"
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -7685,6 +7767,10 @@
     ["disk"],
     " GB Speicherplatz"
   ],
+  "5be9979a169c490f": "Docker in Sandboxes",
+  "0a37868469e2e5e8": "Neue Sandboxes können Docker und Docker Compose ausführen. Jede wird nur von einem Thread und seinen Subagenten verwendet.",
+  "74633a9dd0d1c31d": "Sandbox-Größe",
+  "19af69955c333564": "Was die neue Sandbox eines Threads bekommt. Eine größere verbraucht mehr von den Limits und kann mehr kosten.",
   "0fe5d3853d3ecbba": "Wird vorbereitet",
   "595d9869a41b4e95": "Bereit",
   "a1bd9d4d442fff07": "Blockiert",
@@ -7707,9 +7793,16 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (enthält ",
+    ["name"],
+    ", einen entfernten oder ersetzten gespeicherten Wert)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (enthält den gespeicherten Wert ", ["name"], ")"],
   "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
-  "c47c56aa549bbc9f": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen, Verbindungen neu.",
+  "3f6535c9e48600a1": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen → Umgebungen neu.",
   "3f89b1f80a043a55": "Der Zugriff ist abgelaufen. Ein Admin kann ihn erneut gewähren.",
   "3a99b77070cfba6d": "Einer dieser Ordner kann nicht verwendet werden. Wähle in einer Sandbox Ordner unterhalb von /home/t3-job.",
   "c6e2d07a0c4fd888": "Diese Sandbox existiert nicht mehr.",
@@ -8032,6 +8125,10 @@
   "bc5b3e98befaf0e5": ["Umgebung ", ["environmentId"], " ist offline."],
   "a73d2c3ed489108b": ["Umgebung ", ["environmentId"], " ist blockiert."],
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
+  "706d2488c425d873": "Zugangsdaten und Schlüssel für Befehle in den Sandboxes dieses Projekts. Ein Agent nennt den Wert, den ein Befehl braucht, und der Befehl erhält ihn als Umgebungsvariable.",
+  "2839fda8f264bc95": "Verwende Buchstaben, Ziffern und Unterstriche, und beginne nicht mit einer Ziffer.",
+  "a25bd35d23a77e9a": "Ein Befehl verwendet diesen Namen bereits. Wähle einen anderen.",
+  "9be7fe1b4a4908ea": ["Gib ", ["min"], " bis ", ["max"], " Zeichen ein."],
   "90164b8a5bf68c9f": [
     "Es konnte nicht bestätigt werden, dass der Server mit t3@",
     ["version"],
@@ -12269,6 +12366,8 @@
   "29ae57a173db626e": "Noch keine neuere Version verfügbar.",
   "4e75e24839ff0af8": [["name"], " aus dem Projekt entfernen"],
   "37e80263a4e725ab": "Entfernen",
+  "81ab183754e08ba1": ["Agenten dürfen ", ["name"], " verwenden"],
+  "8f8c7a03056194be": "Entfernen",
   "fb3e47fd490abb12": "Thread-Suche leeren",
   "73c444d8a301d049": "Öffne zuerst ein Formular für eine geplante Aufgabe.",
   "82d19e72f239570e": "Keine passenden Threads",
@@ -12485,6 +12584,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
+  "69a757cbdbadef6e": "Was eine Aufgabe oder ein Thread auf dem Rechner höchstens darf, wenn ein Agent, der Befehl t3 thread start oder ein anderer MCP-Client sie startet.",
+  "6f63317c3a73e297": "Was eine Aufgabe oder ein Thread in einer Sandbox höchstens darf, wenn ein Agent, der Befehl t3 thread start oder ein anderer MCP-Client sie startet.",
   "3df28e6504fad0c4": "Verwende den Filter oben, um eine verbundene Umgebung auszuwählen.",
   "42d09b7c7cb05555": "Zum Anordnen ziehen · Reihenfolge von Chips und Priorität",
   "50928829ebba1966": "Reihenfolge von Chips und Priorität",
@@ -13428,6 +13529,7 @@
   "a94f4f487f873c7c": "Entwurf",
   "79e1c2414afe8ab5": "Wird bei Verbindung gesendet",
   "b0ee53f27b5d15c8": ["Neuer Thread auf ", ["branch"]],
+  "176a04cb74bd9045": "Darf in seiner Sandbox alles, erreicht aber keinen Rechner.",
   "ae34c537dfc5679e": "Vom Anbieter verwalteter Agent",
   "dcdf040dcbb09692": "Vorbereitung des Arbeitsbereichs wiederholen",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
@@ -15265,7 +15367,6 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Läuft in einer Sandbox: ", ["sandbox"], ", ", ["state"]],
-  "b3cf4633c23a10f5": "Ändere das in T3 Code im Web oder auf dem Desktop.",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Übergeordneten Thread öffnen",
   "6f85c9695b17c08a": "Open agents",
@@ -15314,11 +15415,22 @@
   "759755bea6d644e7": ["In der Kopie auf ", ["machine"], " fehlen seine Änderungen."],
   "e0685fd9688a1419": ["Kopie auf ", ["machine"], " öffnen"],
   "52a9e566676cab87": ["Auf ", ["machine"], " ausführen"],
-  "09a369936c59b5bf": ["Hol den Thread im Web oder auf dem Desktop auf ", ["machine"], " zurück."],
   "4613958e305723c0": [["more"], " weitere"],
+  "d5cd0a448858056a": "Trotzdem wechseln",
+  "4e926eddedd6481b": "Zurück in eine Sandbox",
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
-  "e931ec9567b4b466": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
   "1a92f659204eb689": ["Dateien gesichert: ", ["time"]],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei"],
+        "other": [["count"], " nicht committete Dateien"]
+      }
+    ]
+  ],
+  "67ee306fdfd77cee": "Neue Sandbox…",
   "57b19d739297b46b": ["Auf ", ["machine"], " erlaubt"],
   "a32f5dc685d8f177": ["Auf ", ["machine"], " erlaubt bis ", ["time"]],
   "d33e80c428053b38": [["agent"], " möchte Befehle auf ", ["machine"], " ausführen"],
@@ -15395,7 +15507,7 @@
   "d4db931e295c3be4": "Seine Dateien sind gesichert, und deine nächste Nachricht macht damit weiter.",
   "123db36a7facd2a8": "Sandbox beendet",
   "81988266c964a2e5": "Diese Sandbox antwortet nicht",
-  "b3d5959f38959d97": "Sie läuft möglicherweise noch. Von ihren Dateien gibt es keinen Snapshot.",
+  "ef1f320b38dfa694": "Sie läuft möglicherweise noch. Keine ihrer Dateien ist gespeichert.",
   "732f4361f43b4ee6": [
     "Sie läuft möglicherweise noch. Ihre Dateien sind bis ",
     ["time"],
@@ -15408,7 +15520,7 @@
   "902110bf15a5da4a": "Deine nächste Nachricht startet eine neue.",
   "a60092cb75f09de6": "Ihre Dateien sind gesichert.",
   "7ed80d7a0352d87d": "Deine nächste Nachricht startet eine neue. Von ihren Dateien wurde nichts gesichert.",
-  "2e323b126e2154e3": "Sie hat keinen Snapshot, daher sind die dort gemachten Änderungen verloren.",
+  "87fcd4ff16eb847e": "Keine ihrer Dateien wurde gespeichert.",
   "6493fb9c132a3d44": [
     "Deine nächste Nachricht startet eine neue mit den Dateien von ",
     ["time"],
@@ -15419,17 +15531,78 @@
     ["time"],
     " gesichert. Spätere Änderungen sind verloren."
   ],
+  "ad3f837a720c7cdd": "Die Sandbox antwortet nicht",
+  "ce82b8563ac6b165": "Sandbox beendet · Ausgabenlimits abgelaufen",
+  "c0bf57328bec3569": "Sandbox beendet · gerade kein Platz für eine neue",
+  "910a8dde637e0064": "Die Ausgabenlimits sind abgelaufen.",
+  "c3ef4d843c1b2116": "Das Ausgabenlimit ist erreicht.",
+  "2f41961c4cc29027": "Der für diesen Thread gewählte Anbieter ist ausgeschaltet oder entfernt.",
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", für diesen Thread gewählt, ist ausgeschaltet oder entfernt."
+  ],
+  "8638f0282525a90b": "Dieser Thread kann keine neue bekommen.",
+  "781a2676312853ca": [["row"], " · keine ihrer Dateien wurde gespeichert"],
+  "01aac8d85409915b": [["row"], " · Änderungen nach ", ["time"], " sind verloren"],
+  "d5d3e5edf9bca8d7": "Sandbox beendet · ihr Anbieter ist ausgeschaltet oder entfernt",
+  "527c9815aa870c0d": ["Nächste Sandbox: ", ["sandbox"]],
+  "905bb67ff00ce3ee": "Der gewählte Anbieter ist ausgeschaltet oder entfernt",
+  "83e401c9b32fed14": [["provider"], " ist ausgeschaltet oder entfernt"],
+  "ae1a5cc22a134689": "Die Sandboxes dieses Threads werden dort erstellt, bis du einen anderen wählst.",
+  "4c7c059742f373f9": "Der für diesen Thread gewählte Anbieter erstellt keine Sandboxes mehr ohne Nachfrage.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", für diesen Thread gewählt, erstellt keine Sandboxes mehr ohne Nachfrage."
+  ],
+  "5dc679bfca283b9a": "Sandbox beendet · ihr Anbieter erstellt keine ohne Nachfrage",
+  "3a35f445c0291a3c": "Der gewählte Anbieter erstellt keine ohne Nachfrage",
+  "19ba2d9ff1ee84e0": [["provider"], " erstellt keine Sandboxes mehr ohne Nachfrage"],
+  "1571cdbd139708bd": "Sandbox beendet · Ausgabenlimit erreicht",
+  "b1f02b4075307538": "Sandbox beendet · ihr Anbieter nimmt keine neuen an",
+  "e6ddb8a5ae0608e8": "Sandbox beendet · dieser Thread kann keine neue bekommen",
+  "57c0851097293634": "Sandbox beendet · deine nächste Nachricht startet eine neue",
+  "b7e784a1d85ea324": "Sandbox beendet · deine nächste Nachricht startet eine neue ohne ihre Änderungen",
+  "4cc8fddceaa79fea": "Sandbox beendet · keine ihrer Dateien wurde gespeichert",
+  "5a9c04be7755925c": [
+    "Sandbox beendet · deine nächste Nachricht startet eine neue mit den Dateien von ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Sandbox beendet · ihre Dateien sind bis ", ["time"], " gespeichert"],
   "1f817b97337cbb80": "T3 Code hat sie nicht beendet.",
   "b9c9b7fe0602fb16": [["time"], " an ihrem Zeitlimit beendet."],
   "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
   "9b3f4da5650c4eca": [["time"], " in T3 Code beendet."],
   "6f47c94508a62c91": [["time"], " beendet, als ihre Threads erledigt waren."],
-  "2168720bbfb909bd": ["Sie kann nicht länger laufen, weil das Ausgabenlimit auf ", ["machine"], " erreicht ist."],
-  "cce0e16710a3d998": ["Sie kann nicht länger laufen, weil die Ausgabenlimits auf ", ["machine"], " dann enden."],
-  "bfadd80d2c5cd5e3": ["Dann erreicht sie ihr Zeitlimit. Erhöhe das Limit in den Sandbox-Einstellungen von ", ["machine"], ", dann läuft sie weiter."],
-  "a807cf66a850c529": ["Sie kann nicht länger laufen, weil ihr Anbieter auf ", ["machine"], " abgemeldet ist."],
-  "a5ecc3ca06af4fc3": ["Sie kann nicht länger laufen, weil ", ["machine"], " diesem Rechner nichts mehr bereitstellt."],
-  "75f22772f95c0a3a": ["Sie kann erst länger laufen, wenn T3 Code auf ", ["machine"], " aktualisiert ist."],
+  "2168720bbfb909bd": [
+    "Sie kann nicht länger laufen, weil das Ausgabenlimit auf ",
+    ["machine"],
+    " erreicht ist."
+  ],
+  "cce0e16710a3d998": [
+    "Sie kann nicht länger laufen, weil die Ausgabenlimits auf ",
+    ["machine"],
+    " dann enden."
+  ],
+  "bfadd80d2c5cd5e3": [
+    "Dann erreicht sie ihr Zeitlimit. Erhöhe das Limit in den Sandbox-Einstellungen von ",
+    ["machine"],
+    ", dann läuft sie weiter."
+  ],
+  "a807cf66a850c529": [
+    "Sie kann nicht länger laufen, weil ihr Anbieter auf ",
+    ["machine"],
+    " abgemeldet ist."
+  ],
+  "a5ecc3ca06af4fc3": [
+    "Sie kann nicht länger laufen, weil ",
+    ["machine"],
+    " diesem Rechner nichts mehr bereitstellt."
+  ],
+  "75f22772f95c0a3a": [
+    "Sie kann erst länger laufen, wenn T3 Code auf ",
+    ["machine"],
+    " aktualisiert ist."
+  ],
   "b03cee2b5edecfd7": "Sie kann nicht länger laufen, weil das Ausgabenlimit erreicht ist.",
   "864c5656e0b9d1cc": "Sie kann nicht länger laufen, weil die Ausgabenlimits dann enden.",
   "0ea28fe1f8764b5f": "Dann erreicht sie ihr Zeitlimit. Erhöhe das Limit in den Sandbox-Einstellungen, dann läuft sie weiter.",
@@ -15462,11 +15635,38 @@
     "."
   ],
   "2d5a8f8892eb78be": "In dieser Sandbox liegen schon die Dateien eines anderen Threads.",
+  "a0491ce8042bddfc": [
+    "Bis zu ",
+    ["price"],
+    " für ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Minute"],
+        "other": [["count"], " Minuten"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Bis zu ", ["price"], " für ", ["hours"], " Std. ", ["minutes"], " Min."],
+  "8a4d9fddae329a51": [
+    "Bis zu ",
+    ["price"],
+    " für ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Stunde"],
+        "other": [["count"], " Stunden"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Beaufsichtigt",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Nur Codex und Claude",
   "b819cb41cf8e4dc8": "Braucht ein neueres Codex",
-  "d0affc656f713e9d": ["Braucht Codex ", ["version"], " oder neuer"],
+  "b1f45641f8b84dda": ["Braucht ", ["agent"], " ", ["version"], " oder neuer"],
   "a399d366309d62aa": "Braucht einen API-Schlüssel oder ein Token",
   "bb5974dfb898bb6e": ["Nicht mit „", ["mode"], "“"],
   "1c77d7322f52f372": "Nicht im Planmodus",
@@ -15475,6 +15675,17 @@
   "6a610553c231bfa0": "Nicht mit Git-Submodulen",
   "609ca6c067258cb9": "Nur der oberste Ordner eines Repositorys",
   "31f7174f9ad464b3": ["Ausgabenlimits am ", ["day"], " abgelaufen"],
+  "36586be2ae7d566b": "Standard für dieses Projekt",
+  "18ed3651e9cb98f5": "Dieses Projekt startet auf dem Rechner",
+  "7ff671d15c80933a": "Standard für alle Projekte",
+  "fb1940395ce51bd6": "Alle Projekte starten auf dem Rechner",
+  "522cb1a8f86f98f5": "Standard auf diesem Server",
+  "ad8a29faf778559f": "Dieser Server startet Threads auf dem Rechner",
+  "12a3ee7bc12819c6": "Neue Threads starten",
+  "a0bb0d3a4a77fcb0": "Sandboxes brauchen „Ohne Nachfrage erstellen“ unter Einstellungen → Rechenleistung. Im Eingabefeld kannst du für jeden Thread einen anderen Ort wählen.",
+  "9054f2807c272f50": "Serverstandard",
+  "74ada8af02cc7a0c": "In einer Sandbox",
+  "539d7591882e1e06": "Auf dem Rechner",
   "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
   "82e7611c92ba3176": "Der Sandbox-Anbieter",
   "9754a05005797367": "Sandbox erstellen",
@@ -15502,6 +15713,8 @@
     ["memory"],
     " GB für alle Sandboxes zusammen."
   ],
+  "9d6dacfb99f14a80": "Sie ist größer, als die Limits oder die Anbieter zulassen. Wähle in den Projekteinstellungen eine kleinere Größe oder erhöhe die Limits.",
+  "41cb7cc789193b69": "Schalte „Docker in Sandboxes“ in den Projekteinstellungen aus oder aktualisiere T3 Code auf dem Rechner, auf dem die Sandboxes laufen.",
   "e49d5d5a797e3149": [
     ["used"],
     " von ",
@@ -15513,8 +15726,21 @@
   "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
   "54cb42617a374258": [["provider"], " ist abgemeldet"],
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
+  "18df38bcaa1e2e2a": [
+    "Die letzten Starts von ",
+    ["provider"],
+    " heute sind für deine eigenen Threads reserviert"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
+  "9871e7e2c4466030": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten."
+  ],
   "025a19ff3bac49c1": [["provider"], " läuft nicht"],
   "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
+  "c279957cf44f0ac5": "Die neue Sandbox hat nicht geantwortet",
+  "7e20f0bd77fe754d": "Sie wurde gestoppt. Versuche es erneut, um eine andere zu bekommen.",
   "bddb7f75d22eff64": [["provider"], " hat nicht geantwortet"],
   "01ae4bc2f6ea0a9e": [["provider"], " braucht eine Einstellung"],
   "58d3be25954cfaee": ["Führe dies auf ", ["machine"], " aus:"],
@@ -15540,7 +15766,130 @@
   "933b66a83d91e2cc": "Ungenutzt",
   "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
   "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
-  "6c0f803ddd9a0880": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
+  "e62ff54c9be8630a": ["Die nächste Nachricht läuft auf ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "Die nächste Nachricht läuft auf ",
+    ["machine"],
+    ". Die Sandbox wird für die Rückkehr des Threads gespeichert."
+  ],
+  "340ac18e6f9c4c5d": "Er kann in eine Sandbox zurück, sobald „Ohne Nachfrage erstellen“ aktiviert ist.",
+  "649c16cb4d67199a": "Die Sandbox endete, bevor etwas gespeichert wurde. Ihre Dateien sind verloren.",
+  "73f73242e2f31efc": [
+    "Die Sandbox ist beendet und bis ",
+    ["time"],
+    " gespeichert. Spätere Änderungen sind verloren."
+  ],
+  "edda36a31fc90429": ["Der Thread hat nicht zu ", ["machine"], " gewechselt"],
+  "80ced7e823ef8b38": "Der Thread ist nicht in eine Sandbox zurückgekehrt",
+  "8df9fc7ec6f9500f": ["Arbeitet ab der nächsten Nachricht auf ", ["machine"]],
+  "c84df3f5749bd1a8": "Seine Sandbox wird vorher für die Rückkehr gespeichert.",
+  "0ce719824c9d0744": "Arbeitet ab der nächsten Nachricht wieder in einer Sandbox",
+  "315ba13f9f49b54d": ["Auf ", ["machine"], " erstellte Commits kommen mit."],
+  "504e12b99abee704": "Nicht in einer Sandbox.",
+  "5b1377e589e0c33f": [
+    "Nicht in einer Sandbox. Seine letzte ist gespeichert, Stand ",
+    ["time"],
+    "."
+  ],
+  "2baf655a673f4345": "Commits, die nicht ins Projekt passten, sind nach der Rückkehr wieder da.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei ist nach der Rückkehr wieder da."],
+        "other": [["count"], " nicht committete Dateien sind nach der Rückkehr wieder da."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei mit Zugangsdaten wurde nicht gespeichert."],
+        "other": [["count"], " Dateien mit Zugangsdaten wurden nicht gespeichert."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Arbeitet auf ", ["machine"]],
+  "87524c54c721f060": "Die Befehle und Dienste dort wurden beendet.",
+  "e1112a9ef0314c66": "Nicht alles in seiner Sandbox konnte gespeichert werden, deshalb bleibt er dort.",
+  "dccdd17eefdffb2e": "Seine Sandbox hat nicht geantwortet, deshalb konnte nichts gespeichert werden.",
+  "51c6a0d86077c393": "Sein Agent kann das nur mit Vollzugriff.",
+  "e8ef3e3386fe8a4d": [
+    "Arbeiten noch in denselben Dateien: ",
+    ["threads"],
+    ". Was sie nach dem Wechsel ändern, kommt nicht mit."
+  ],
+  "a1d53aa8aae62cfd": "Ein Teil der Arbeit ist in keinem Commit, und der Thread könnte nicht dorthin zurück, solange „Ohne Nachfrage erstellen“ deaktiviert ist.",
+  "479225b77a549a30": "Er macht in seiner Sandbox weiter.",
+  "0b9ef2fedfa06934": [["branch"], " pushen…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit holen…"],
+        "other": [["count"], " Commits holen…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit pushen…"],
+        "other": [["count"], " Commits pushen…"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " hat den Push abgelehnt"],
+  "67033087f8728b3e": [["machine"], " kann sich bei ", ["git"], " nicht anmelden"],
+  "0341be39c8ae60a0": [["machine"], " kann ", ["git"], " nicht erreichen"],
+  "0bfb7a6de9751845": ["Der Branch ist auf ", ["machine"], "."],
+  "b74b9d4e24645978": "Diese Commits ersetzen bereits geholte",
+  "deca23a29e5f35ef": "Der Branch des Threads ist ausgecheckt",
+  "fc54f84ccdcf7155": [
+    "Der frühere Branch bleibt, wie er ist. Diese Commits gehen nach ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Eine Datei",
+  "0b16064d86bd94d8": [["branch"], " hat andere Commits"],
+  "f81f53bc93592045": "Wähle einen anderen Namen.",
+  "38bb5aaf837a0719": [["branch"], " ist ausgecheckt"],
+  "3fcd0106ae7013c0": "Mehr als 100 Commits",
+  "832bb49782821898": [["count"], " Commits"],
+  "e78f15ca1f099ae8": "Höchstens 100 gehen auf einmal.",
+  "ae35d955f05b7424": "Agent bitten, sie zusammenzufassen",
+  "421195a8ef8c5cf3": "Submodul-Änderungen können nicht geholt werden",
+  "009ec8347c5e1e51": "Agent bitten, das rückgängig zu machen",
+  "e12208045c0e9010": "Neue LFS-Dateien können nicht geholt werden",
+  "43930697f52876b0": "Diese Commits können nicht geholt werden",
+  "4c93797b1f24ef99": "Sie bauen nicht mehr auf dem Commit auf, mit dem die Sandbox begann.",
+  "f6627b01b1ddb97f": "Die Prüfung von Git lehnt sie ab.",
+  "4528bd231a5c0cee": "Agent bitten, sie neu zu erstellen",
+  "1d942e60f0d7ba72": [["file"], " kann die Sandbox nicht verlassen"],
+  "4f6a209486e62341": ["Sie steckt in Commit ", ["commit"], "."],
+  "b26052a91a2c6c58": [
+    "Sie enthält ",
+    ["name"],
+    ", einen entfernten oder ersetzten gespeicherten Wert."
+  ],
+  "a916d82866d15024": ["Sie enthält den gespeicherten Wert ", ["name"], "."],
+  "8c7776a79b30ed03": "Agent bitten, sie zu entfernen",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Und ", ["count"], " weiteres Problem dieser Art."],
+        "other": ["Und ", ["count"], " weitere Probleme dieser Art."]
+      }
+    ]
+  ],
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
   "19df0160cfbbce63": "Wird gestartet",
   "a21501dbf35f2d7b": "Läuft",
@@ -15585,15 +15934,19 @@
   "cde0a1933c345337": ["Gemeinsam genutzt bis ", ["until"], ", höchstens ", ["price"]],
   "36b9ee9c264e76c4": ["Von einem Thread reserviert bis ", ["until"], ", höchstens ", ["price"]],
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "6556a9510af2abd8": ["Stoppt um ", ["time"]],
   "aa45e138e873a9ef": ["bis ", ["until"], ", höchstens ", ["price"]],
   "9ce5b65e946b7361": ["bis ", ["until"]],
+  "491c4a03e9244b54": ["Setzt das Limit für alles auf ", ["cap"], " im Monat"],
   "10c3638d0c60eb2d": "Keine Sandbox",
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
   "16d131ad0de999e7": "Sandbox stoppen",
   "2de369b3318ad385": [["sandbox"], " stoppen?"],
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
   "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
+  "44e48f2bee56fafc": "Die Sandbox-Größe dieses Projekts passt nicht",
+  "e7b988e6cd750bb2": "Kein Anbieter hier kann Docker in einer Sandbox ausführen",
   "facb8dffcc1c485d": "In eine andere Sandbox umgezogen",
   "99b09728cd0f4bc6": "Die Dateien sind mitgekommen. Befehle und Terminals in der alten Sandbox wurden beendet.",
   "fec2c48214bc50ec": "Der Thread ist nicht umgezogen",
@@ -15608,6 +15961,7 @@
   "09f8b9ac3c89668c": "Der Anbieter wird geleert und nimmt keine neuen Sandboxes an.",
   "41b8518bb202867b": "Wird geleert",
   "1d943aa083cb9b14": "Der Anbieter wird geleert",
+  "885e3537f46560b3": "Der Rechner der Sandbox braucht eine neuere Version von T3 Code",
   "4f8dcb3b829c667c": [["provider"], " wird geleert"],
   "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
   "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
@@ -15619,8 +15973,11 @@
   "c514b8f9d01cc139": "Details zum Lauf",
   "b3244829b8a473a6": "Der Lauf konnte nicht geladen werden.",
   "673d55913b71fbaf": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
-  "2cbf61ed8ee0a398": "Erneut ausführen kannst du ihn im Web oder auf dem Desktop.",
+  "9eed094df25366fa": "In neuer Sandbox erneut ausführen…",
   "151a025ec193075e": ["Früherer Versuch, ", ["time"]],
+  "276f30a02e23e13f": "Speichern",
+  "625af5f859fca461": "Anzeigen",
+  "9313fea9a6aa4268": "Ausblenden",
   "bf8a7a623a901bfd": "Nicht gestartet",
   "8e87a705b94895b2": "Läuft",
   "abf353ad9fc0ef97": "Unbekannt",
@@ -15701,12 +16058,21 @@
   "3e8b6e548f2f31b2": [["count"], " aus ", ["repository"], " bei ", ["commit"]],
   "f9b2b1de6e5fba04": "Erlaubt",
   "d9e1765307098ba6": "Gestartet",
+  "e5fd5f6dd378b3df": "Verwendete gespeicherte Werte",
   "d57eef71f53204b9": "Kosten",
   "e5cb24b0dea0bdb7": "Nichts zusätzlich",
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",
+  "18c3e61535380907": ["Sandbox · ", ["provider"]],
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
-  "eef178581e5989d8": "Erneut ausführen kannst du ihn im Web oder auf dem Desktop.",
+  "a85b47a3f605095c": "Commits",
+  "593f5f1cf0ed1a22": "Um eine zu erstellen, füge zuerst unter Einstellungen → Rechenleistung einen Anbieter mit „Ohne Nachfrage erstellen“ hinzu.",
+  "163a524159ca36fa": "Der Thread zieht um, sobald keine Runde mehr läuft, mit seinen Dateien, Commits, Branches und Stashes. Laufende Befehle und Terminals werden beendet.",
+  "3f569994b3adf505": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
+  "334c7e4f8021db21": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
+  "c3a9dd0735a46898": "Für diesen Thread ist eine andere Sandbox reserviert. Um stattdessen dort weiterzumachen, verschiebe ihn im Web oder auf dem Desktop.",
+  "d909cc1335ca7bb0": "Branch",
+  "232f6f5fc157165f": "Git-Hooks laufen nicht.",
   "48c8ad7a92b2ad76": "Trotzdem umziehen",
   "185a4b1a24eabbac": "Diese Dateien in den Snapshot aufnehmen?",
   "cd2411a45dc80342": "Aufnehmen und Snapshot erstellen",
@@ -15717,6 +16083,7 @@
   "5b19c7fd4d763759": [["path"], " (enthält eventuell Zugangsdaten)"],
   "7188d9b0cf44d096": [["path"], " (Link aus dem Projekt heraus)"],
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
+  "fb92f9a8a382751e": [["path"], " (gehört einem anderen Benutzer in der Sandbox)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",
@@ -15727,6 +16094,7 @@
   "f59da688682937ad": "Das Projekt hat ein Submodul.",
   "6ccebdb1e3937eaf": "Mehr als 2 GB haben sich geändert.",
   "3a553710af340ba5": "Das Sichern schlägt immer wieder fehl.",
+  "f154d53a81b76a58": "Im Web oder auf dem Desktop kann der Thread mit seinen gespeicherten Dateien in einer anderen Sandbox weitermachen. Nach der Rückkehr geht das nicht mehr.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -15752,5 +16120,120 @@
     ". Befehle und Terminals in der alten Sandbox wurden beendet."
   ],
   "d442b19b5b1051d0": ["Zurück bliebe: ", ["files"], "."],
-  "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen."
+  "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen.",
+  "9543493432101abc": "Kostenlos",
+  "94bc15c79340d20d": "Keine Größe eingeschaltet",
+  "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Heute noch ", ["startsLeft"], " Start"],
+        "other": ["Heute noch ", ["startsLeft"], " Starts"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Noch ", ["hours"], " Stunde"],
+        "other": ["Noch ", ["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["beim Tempo des letzten Tages um den ", ["day"], " aufgebraucht"],
+  "86d4ed6b56d243be": ["reicht, bis am ", ["day"], " neue dazukommen"],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " Sandbox ist über ihre Zeit"],
+        "other": [["overdue"], " Sandboxes sind über ihre Zeit"]
+      }
+    ]
+  ],
+  "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
+  "6ac112d1fd762a45": "Abgemeldet",
+  "57a22d22bafcb893": "Keine Antwort",
+  "8721281582dcfc14": "Läuft nicht",
+  "dbc0086c962f29f7": "Nicht installiert",
+  "bcf5d2b8ea0f4f9f": "Eine Einstellung fehlt",
+  "c39cf12adbdb25a9": ["eine, die gerade erstellt wird (", ["machine"], ")"],
+  "5c28b49792e6fb96": [["provider"], " hat diesen Schlüssel nicht akzeptiert."],
+  "67dcd19023516c74": [["provider"], " hat diese Anmeldung nicht akzeptiert."],
+  "750a5e2194c6d8f4": [["provider"], " nutzt dieses Konto bereits."],
+  "e2ef5a4ac97fbcd5": "Ein anderer Anbieter nutzt dieses Konto bereits.",
+  "3d41d78981c9996d": "Dort laufen noch Sandboxes.",
+  "2c251a5b230cc4b9": "In dieser Reihenfolge",
+  "32e74876a2aadd64": "Günstigste zuerst",
+  "873ccdd1042ae1dd": "Meiste Kapazität zuerst",
+  "c41559fcf7726518": "Freie Rechner zuerst",
+  "fbaa14665a8dfcca": ["Setzt das Limit für alles auf ", ["cap"], ", bis ", ["day"]],
+  "9a82e35c026be23f": ["Bis ", ["day"], ", innerhalb der ", ["cap"], " für alles"],
+  "135316d6c3975321": [
+    "Beginnt neu am ",
+    ["day"],
+    ", innerhalb der ",
+    ["cap"],
+    " im Monat für alles"
+  ],
+  "b4543fa388f7ce11": [
+    "Beginnt neu am ",
+    ["day"],
+    ", innerhalb der ",
+    ["cap"],
+    " für alles bis ",
+    ["end"]
+  ],
+  "5b88216163c13914": [
+    "Sandboxes auf ",
+    ["machine"],
+    " können dann keine Seiten mehr in dessen Browser öffnen, auch nicht die, die du selbst erstellst."
+  ],
+  "1b47646e9cbdde4c": "Klein",
+  "1385dbf1d12edecf": "Mittel",
+  "29d01a21b68f3db0": "Groß",
+  "fe5152e353840f46": "Sehr groß",
+  "fd5b7317e3d19217": "Jede Größe innerhalb der Limits",
+  "7991c8bd11d405b6": ["Genutzt von ", ["machine"]],
+  "91b896c30acb6b48": ["Ein Anbieter auf ", ["machine"], " läuft nicht"],
+  "bc42e81a0a2431fb": ["Ein Anbieter auf ", ["machine"], " braucht eine Einstellung"],
+  "1191fe775916375f": [["provider"], " stellt ", ["machine"], " noch nichts bereit"],
+  "021e9d848dd42574": ["Erlaube ", ["machine"], " dort unter Einstellungen → Rechenleistung."],
+  "1c2ba7605bde20c2": [["provider"], " stellt gerade nichts bereit"],
+  "0fff8c7fe6a2a1af": "Dort ist bei keinem Anbieter „Ohne Nachfrage erstellen“ eingeschaltet.",
+  "6adf51568f767e0a": [
+    "Nur ",
+    ["machine"],
+    " kann die Arbeit darin speichern. Ist etwas noch nicht gespeichert, wird die Sandbox nicht gestoppt und du entscheidest."
+  ],
+  "7425f30a1ac0eafc": ["Ein Anbieter auf ", ["machine"], " ist abgemeldet"],
+  "c919c11e3c94ecb2": "Melde dich dort unter Einstellungen → Rechenleistung an.",
+  "720abaa5b5bd4795": [
+    "Nicht gestoppt: ",
+    ["machine"],
+    " hat in dieser Sandbox Arbeit, die nicht gespeichert ist, und nur ",
+    ["machine"],
+    " kann sie speichern. Beim Stoppen ohne Speichern kann sie verloren gehen."
+  ],
+  "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
+  "3fe90907c73fcf26": [["provider"], " (entfernt)"],
+  "d0585e172d2900d1": "Stellt gerade nichts bereit",
+  "7c36d8e222819bc2": "Dort noch nicht erlaubt",
+  "8e7d2778e922e4a0": "Nicht mehr verknüpft",
+  "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",
+  "f8c04ba60d19c928": "Nichts geändert: Der andere Rechner hat diesen noch nicht erlaubt. Erlaube ihn dort unter Einstellungen → Rechenleistung, bei „Genutzt von“, und versuche es dann erneut.",
+  "fc0e6bf75fecc019": "Nichts geändert: Was hier ausgegeben wurde, passt nicht unter das Limit des anderen Rechners. Senke das Limit hier auf den ausgegebenen Betrag, erhöhe das Limit dort um die Differenz und versuche es dann erneut.",
+  "98136af50f89d07a": "Nichts geändert: Die Ausgabenlimits auf dem anderen Rechner sind abgelaufen.",
+  "6c7acfe260732be7": "Aktualisiere zuerst T3 Code auf dem anderen Rechner.",
+  "91af52bddebae9ef": "Nichts geändert: Der andere Rechner hat nicht geantwortet. Versuche es erneut.",
+  "b673dea00adb5b7d": [
+    "Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ",
+    ["sandboxes"]
+  ]
 }

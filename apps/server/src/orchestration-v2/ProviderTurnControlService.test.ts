@@ -526,6 +526,7 @@ it.effect("a steered review comment asks for an inline reply, as a started one d
                 creationSource: "web",
                 context: {
                   version: 1,
+                  guest: { name: "Sam" },
                   records: [
                     {
                       version: 1,
@@ -575,5 +576,7 @@ it.effect("a steered review comment asks for an inline reply, as a started one d
     assert.equal(steered.length, 1);
     assert.include(steered[0]!.message.text, "Only retry GETs.");
     assert.include(steered[0]!.message.text, "Answer it inline: reply_to_review_comment");
+    // The owner sent this for a guest and typed none of it.
+    assert.equal(steered[0]!.message.typedLength, 0);
   }),
 );

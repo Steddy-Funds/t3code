@@ -26,6 +26,7 @@ export interface Blobs {
   /** Reads and verifies the whole blob. */
   readonly read: (id: ComputeDigest) => Promise<Buffer>;
   readonly verify: (id: ComputeDigest) => Promise<void>;
+  readonly stream: (id: ComputeDigest) => AsyncIterable<Buffer>;
   readonly chunk: (
     id: ComputeDigest,
     offset: number,
@@ -152,6 +153,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     renew,
     verify,
     create,
+    stream: (id) => NodeFS.createReadStream(path(id)),
     put: async (bytes) => {
       const id = digest(bytes);
       if (!(await renew(id)))

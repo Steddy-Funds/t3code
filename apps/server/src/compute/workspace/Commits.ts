@@ -13,6 +13,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
+import {
+  addedSavedValue,
+  countSavedValues,
+  heldValue,
+  type ComputeSavedValue,
+  type SavedValueCounts,
+} from "../SavedValues.ts";
 import type { Blobs } from "./Blobs.ts";
 import {
   git,
@@ -46,6 +53,8 @@ interface Introduced {
   /** Null when it is not valid UTF-8. */
   readonly path: string | null;
   readonly before: readonly string[];
+  /** What each parent has there. */
+  readonly from: readonly string[];
   readonly mode: string;
   readonly object: string;
 }
@@ -81,11 +90,27 @@ async function introduced(commits: readonly string[], options: GitOptions) {
       commit,
       path: decodePath(tokens[++at] ?? ""),
       before: fields.slice(0, parents),
+      from: fields.slice(parents + 1, parents * 2 + 1),
       mode: fields[parents] ?? "",
       object: fields[parents * 2 + 1] ?? "",
     });
   }
   return found;
+}
+
+/** How often each of these blobs has each value. A blob that is not there is left out. */
+export async function countInBlobs(
+  ids: Iterable<string>,
+  options: GitOptions,
+  values: readonly ComputeSavedValue[],
+) {
+  const counts = new Map<string, SavedValueCounts>();
+  const sizes = await objectSizes([], { ...options, input: [...ids].join("\n") });
+  const present = [...sizes].flatMap(([id, size]) => (size < 0 ? [] : [id]));
+  await gitBlobs(present, options, async (id, _size, content) => {
+    counts.set(id, await countSavedValues(content, values));
+  });
+  return counts;
 }
 
 const count = async (range: readonly string[], options: GitOptions) =>
@@ -96,15 +121,19 @@ const descends = async (commit: string, from: string, options: GitOptions) =>
   null;
 
 /**
- * Runs in the sandbox. Packs what the commits after `start` and `tip` add, without uncommitted
+ * Runs where the commits are. Packs what those after `start` and `tip` add, without uncommitted
  * changes and without the content of files T3 never copies.
  */
 export async function exportCommits(
   options: GitOptions,
-  { start, tip }: { readonly start: string; readonly tip: string | null },
+  {
+    start,
+    tip,
+    from = "HEAD",
+  }: { readonly start: string; readonly tip: string | null; readonly from?: string },
   blobs: Blobs,
 ): Promise<Extract<ComputeWorkerResult, { kind: "commits" }>> {
-  const head = await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
+  const head = await gitLine(["rev-parse", "-q", "--verify", `${from}^{commit}`], {
     ...options,
     allow: [1],
   });
@@ -155,6 +184,8 @@ export interface CommitImport {
   readonly apply: boolean;
   /** Returns the checked commits as a pack. */
   readonly packed?: boolean | undefined;
+  /** No commit may add one of these to a file. */
+  readonly values?: readonly ComputeSavedValue[];
   readonly received: {
     readonly head: string;
     readonly uncommitted: number;
@@ -276,7 +307,7 @@ export async function importCommits(
   input: CommitImport,
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
-  const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
+  const { cwd, scratch, start, branch, tip, apply, packed, received, values = [] } = input;
   const { uncommitted, ahead, packs, cut, changes } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
@@ -341,11 +372,7 @@ export async function importCommits(
     ["log", "-z", "--topo-order", "--format=%H%x1f%an%x1f%at%x1f%s", ...range],
     view,
   );
-  const plain = (text = "") =>
-    text
-      .replace(/\p{Cc}/gu, " ")
-      .trim()
-      .slice(0, 256);
+  const plain = (text = "") => text.replace(/\p{Cc}/gu, " ").trim();
   const commits = (listed ?? "")
     .split("\0")
     .filter(Boolean)
@@ -362,9 +389,12 @@ export async function importCommits(
   for (const { commit } of files ?? []) changed.set(commit, (changed.get(commit) ?? 0) + 1);
   outcome.commits = commits.map((commit) => ({ ...commit, files: changed.get(commit.id) ?? 0 }));
   if (!files) return refuse("missing_content");
-  const report = (rule: ComputeCommitProblem["rule"], { commit, path }: Introduced) =>
-    problems.push({ rule, commit, ...(path ? { path } : {}) });
-  const small = new Map<string, Introduced[]>();
+  const report = (
+    rule: ComputeCommitProblem["rule"],
+    { commit, path }: Introduced,
+    value?: ComputeSavedValue,
+  ) => problems.push({ rule, commit, ...(path ? { path } : {}), ...(value && heldValue(value)) });
+  const toRead = new Map<string, Introduced[]>();
   for (const file of files) {
     const { path, mode, before, object } = file;
     if (mode === gitlink || before.includes(gitlink) || path === ".gitmodules")
@@ -376,16 +406,26 @@ export async function importCommits(
       // The sandbox knows the IDs of files it never got. Naming one would publish that file.
       const size = sizes.get(object) ?? -1;
       if (size < 0) report("missing_content", file);
-      else if (size <= smallBlob) small.set(object, [...(small.get(object) ?? []), file]);
-      else if (mode === symlink) report("unsafe_link", file);
+      else if (size > smallBlob && mode === symlink) report("unsafe_link", file);
+      else if (size <= smallBlob || values.length)
+        toRead.set(object, [...(toRead.get(object) ?? []), file]);
     }
   }
   let known: Set<string> | null = null;
-  await gitBlobs([...small.keys()], view, async (id, _size, content) => {
+  const holding: Array<{ readonly file: Introduced; readonly counts: SavedValueCounts }> = [];
+  await gitBlobs([...toRead.keys()], view, async (id, size, content) => {
     const chunks: Buffer[] = [];
-    for await (const bytes of content) chunks.push(bytes);
+    const kept = async function* () {
+      for await (const bytes of content) {
+        if (size <= smallBlob) chunks.push(bytes);
+        yield bytes;
+      }
+    };
+    const counts = await countSavedValues(kept(), values);
+    const holds = counts.some((times) => times > 0);
     const text = Buffer.concat(chunks).toString("utf8");
-    for (const file of small.get(id) ?? []) {
+    for (const file of toRead.get(id) ?? []) {
+      if (holds) holding.push({ file, counts });
       if (file.mode === symlink) {
         if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
       } else if (text.startsWith(lfsPointer)) {
@@ -395,6 +435,23 @@ export async function importCommits(
       }
     }
   });
+  if (holding.length) {
+    // What the file already held is no secret of this sandbox, also where a commit brings it back.
+    const atStart = await headEntries(start, project);
+    const before = holding.map(({ file, counts }) => {
+      const first = atStart.get(file.path ?? "")?.object;
+      return { file, counts, from: first ? [...file.from, first] : file.from };
+    });
+    const earlier = await countInBlobs(new Set(before.flatMap(({ from }) => from)), view, values);
+    for (const { file, counts, from } of before) {
+      const value = addedSavedValue(
+        values,
+        counts,
+        from.map((id) => earlier.get(id)),
+      );
+      if (value) report("withheld_file", file, value);
+    }
+  }
   if (problems.length) return { ...outcome, problems: problems.slice(0, problemLimit) };
 
   const between = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", start, head];
@@ -438,7 +495,7 @@ export async function importCommits(
 
 /** What is wrong and what to change, for whoever made the commits. */
 export function problemText(
-  { rule, commit, path, count: total }: ComputeCommitProblem,
+  { rule, commit, path, count: total, savedValue, savedValueRetired }: ComputeCommitProblem,
   { branch, base, commits }: Pick<ComputeCommits, "branch" | "base" | "commits">,
 ): string {
   const id = commit.slice(0, 12);
@@ -456,6 +513,10 @@ export function problemText(
     case "checked_out":
       return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
     case "withheld_file":
+      if (savedValue && savedValueRetired)
+        return `${where} adds or changes ${file}, which holds a saved value that was removed or replaced, ${savedValue}. T3 still never takes it out of a sandbox. Take it out of the file. If it is an ordinary word in this project and no secret, tell the user instead: where T3 lists the refused file, they can say that it wasn't a secret. ${rewrite}`;
+      if (savedValue)
+        return `${where} adds or changes ${file}, which holds the saved value ${savedValue}. T3 never takes one out of a sandbox. Have the program read it from the environment variable. ${rewrite}`;
       return `${where} adds or changes ${file}. Files with this name can hold credentials, so T3 never takes them out of a sandbox. Leave the file out. ${rewrite}`;
     case "missing_content":
       return `${where} contains ${file}, but its content is not in this sandbox, because the user's machine kept it back. Leave the file out. ${rewrite}`;

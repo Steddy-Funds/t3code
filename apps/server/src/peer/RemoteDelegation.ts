@@ -46,6 +46,7 @@ import {
   taskPrompt,
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
+import type { AgentThreadPlace } from "../mcp/ThreadPlace.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -80,6 +81,10 @@ export const FollowRetrySchedule = Context.Reference<Schedule.Schedule<unknown>>
 
 type ThreadScope = McpInvocationContext.McpThreadInvocationScope;
 
+/** What a machine from before threads had a `place` answers. It starts all of them on itself. */
+const UNKNOWN_PLACE =
+  /^Invalid parameters for tool 't3_thread_launch': Unknown arguments? (?:"[^"]+", )*"place"(?:, "[^"]+")*\. Accepted arguments: /;
+
 /** `orchestrator_capabilities` there. Its toolkit imports this module, so it is described here. */
 const RemoteCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   parameters: OrchestratorMcpCapabilitiesInput,
@@ -104,7 +109,7 @@ export class RemoteDelegation extends Context.Service<
           readonly environmentId: EnvironmentId;
         };
       },
-    ) => Effect.Effect<{ readonly taskId: NodeId }, OrchestratorMcpFailure>;
+    ) => Effect.Effect<{ readonly taskId: NodeId } & AgentThreadPlace, OrchestratorMcpFailure>;
     /**
      * A `t3_thread_send` there that started or queued a run on the thread of
      * one of this thread's tasks that has its result: like a follow-up to a
@@ -367,8 +372,8 @@ const make = Effect.gen(function* () {
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
       const autonomy = threadAutonomy(parent.thread);
-      const launched = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
+      const launch = (place: typeof input.place) =>
+        forwarding.call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
@@ -378,6 +383,7 @@ const make = Effect.gen(function* () {
           ...(input.isolation === "worktree"
             ? { workspaceStrategy: { type: "worktree" as const, startFromOrigin: true } }
             : {}),
+          ...(place && { place }),
           message: task,
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
@@ -387,21 +393,32 @@ const make = Effect.gen(function* () {
             title: parent.thread.title,
             ...(autonomy === "default" ? {} : { autonomy }),
           },
-        })
-        .pipe(
-          Effect.catchIf(
-            (error) =>
-              input.isolation === "worktree" &&
-              error.code === "invalid_request" &&
-              error.message.includes("baseRef"),
-            () =>
-              new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message:
-                  'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use t3_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
-              }),
-          ),
-        );
+        });
+      const launched = yield* launch(input.place).pipe(
+        Effect.catchIf(
+          (error) => error.code === "invalid_request" && UNKNOWN_PLACE.test(error.message),
+          () =>
+            input.place === "machine"
+              ? launch(undefined)
+              : new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message:
+                    "That machine runs a T3 Code version that starts no thread in a sandbox. Update it, or omit place to run the task on it. Nothing was started.",
+                }),
+        ),
+        Effect.catchIf(
+          (error) =>
+            input.isolation === "worktree" &&
+            error.code === "invalid_request" &&
+            error.message.includes("baseRef"),
+          () =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use t3_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
+            }),
+        ),
+      );
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
@@ -476,7 +493,15 @@ const make = Effect.gen(function* () {
         });
       }
       yield* followOne(scope.thread.threadId, taskId).pipe(Effect.forkIn(followers));
-      return { taskId };
+      return {
+        taskId,
+        // A machine that says nothing starts every thread on itself.
+        place: launched.place ?? "machine",
+        ...(launched.placeReason !== undefined && { placeReason: launched.placeReason }),
+        ...(launched.runtimeModeReason !== undefined && {
+          runtimeModeReason: launched.runtimeModeReason,
+        }),
+      };
     },
   );
 

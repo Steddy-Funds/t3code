@@ -7,24 +7,34 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
   ComputeOperationId,
+  ComputeProviderInstanceId,
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
   ThreadId,
+  type ComputeAdapter,
   type ComputeFailure,
   type ComputeProvider,
   type ComputeProvision,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcessSpawner } from "effect/process";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ComputeRoute, ComputeWorkspaceAccess } from "./ComputePorts.ts";
@@ -37,7 +47,9 @@ import { send as sendBlob } from "./workspace/Transfer.ts";
 const environmentId = EnvironmentId.make("host");
 const KEY = "boat_secret_value";
 const GIB = 1024 ** 3;
-const live = ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
+const live = ProcessRunner.layer.pipe(
+  Layer.provideMerge(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto)),
+);
 
 const boatRow = (id: string, state: string) => ({
   id: `bx_${id}`,
@@ -55,13 +67,13 @@ const host = Effect.fn(function* () {
     (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
   );
   const file = (name: string) => NodePath.join(folder, name);
+  // Whole at once, since a stand-in may be reading it to write it back.
   const write = (name: string, value: unknown) =>
-    Effect.promise(() =>
-      NodeFSP.writeFile(
-        file(name),
-        typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value),
-      ),
-    );
+    Effect.promise(async () => {
+      const whole = typeof value === "string" || Buffer.isBuffer(value);
+      await NodeFSP.writeFile(file(`${name}.new`), whole ? value : JSON.stringify(value));
+      await NodeFSP.rename(file(`${name}.new`), file(name));
+    });
   const script = (name: string, body: string) =>
     Effect.promise(() =>
       NodeFSP.writeFile(
@@ -81,11 +93,19 @@ const host = Effect.fn(function* () {
         printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
         [ ! -e lost ] ;;
       stop) [ -e stubborn ] || sed -i 's/running/stopped/' sbx.json ;;
-      settings) cat browser.json ;;
+      settings)
+        [ "$3" != set ] || printf '{"key":"%s","value":%s}' "$4" "$5" > browser.json
+        cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
         cat boot >&2
         read -r line && echo "released $line" >> calls
+        if [ -s says ]; then
+          said=$(head -n 1 says)
+          # Before it is said, since the driver may end this as soon as it reads it.
+          sed -i 1d says
+          echo "$said" >&2 && sleep 0.2 && echo "$said" && exit 0
+        fi
         [ -e worker.mjs ] || exit 1
         exec '${process.execPath}' worker.mjs "$*" "$line" ;;
     esac`,
@@ -97,13 +117,19 @@ const host = Effect.fn(function* () {
         [ -e signedOut ] && cat signedOut && exit 1
         cat boat.json ;;
       limits)
+        printf '%s|%s|%s\n' "$BOAT_API_KEY" "$XDG_CONFIG_HOME" "$BOAT_ORG" >> accounts
         [ -e signedOut ] && cat signedOut && exit 1
         cat limits.json ;;
+      status) printf '{"account":{"signedIn":true,"identifier":"%s"}}' "\${BOAT_API_KEY:-machine}" ;;
       new)
         [ -e refusal ] && cat refusal && exit 1
         [ -e nowhere ] && exit 1
         state=provisioning; [ -e worker.mjs ] && state=ready
-        printf '{"sandboxes":[{"id":"bx_aaaaaaa2","name":"brisk-otter","state":"'$state'","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$5" "\${12%%=*}" "\${12#*=}" > boat.json
+        id=bx_aaaaaaa2; others=
+        [ -e first ] && id=bx_aaaaaaa3 && others=",$(cat first)"
+        printf '{"id":"%s","name":"brisk-otter","state":"'$state'","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}' $id "$5" "\${12%%=*}" "\${12#*=}" > first.new
+        printf '{"sandboxes":[%s%s],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$(cat first.new)" "$others" > boat.json
+        mv first.new first
         echo '{"event":"created","id":"bx_aaaaaaa2"}'
         [ ! -e lost ] ;;
       stop) sed -i 's/"state":"[a-z]*"/"state":"stopping"/' boat.json ;;
@@ -113,8 +139,12 @@ const host = Effect.fn(function* () {
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
         cp "$6" "home$(basename "$7")"
         [ ! -e denies ] ;;
-      *) [ "$2" = ssh ] && [ -e worker.mjs ] || exit 1
+      *) [ "$2" = ssh ] || exit 1
+        # As ssh-keygen under the first call on a machine, and under any beside it.
+        [ -e key ] || { sleep 0.3; touch key; echo "Generating public/private ed25519 key pair."; }
+        [ -e worker.mjs ] || exit 1
         case "$4" in
+          *modprobe*) exit 0 ;;
           *supervise*)
             cat boot >&2
             read -r line
@@ -133,13 +163,20 @@ cut -d' ' -f2 boot > boot_id
   yield* Effect.promise(() => NodeFSP.writeFile(file("calls"), ""));
 
   /** Builds the drivers again on the same state folder, as a restarted server would. */
-  const start = make({
-    environmentId,
-    sbx: file("sbx"),
-    boat: file("boat"),
-    worker: new TextEncoder().encode("worker"),
-    node: () => Effect.succeed(file("node.tar")),
-  }).pipe(Effect.provide(ServerConfig.layerTest(folder, folder)));
+  const startWith = (added: ReadonlyArray<ComputeAdapter>, boat = file("boat")) =>
+    make({
+      environmentId,
+      sbx: file("sbx"),
+      boat,
+      added,
+      worker: new TextEncoder().encode("worker"),
+      node: () => Effect.succeed(file("node.tar")),
+    }).pipe(
+      Effect.provide(
+        ServerSecretStore.layer.pipe(Layer.provideMerge(ServerConfig.layerTest(folder, folder))),
+      ),
+    );
+  const start = startWith([]);
   const calls = Effect.promise(async () =>
     (await NodeFSP.readFile(file("calls"), "utf8")).split("\n").filter((line) => line !== ""),
   );
@@ -170,8 +207,13 @@ cut -d' ' -f2 boot > boot_id
   const dropPipe = Effect.promise(async () =>
     process.kill(Number(await NodeFSP.readFile(file("pid"), "utf8")), "SIGKILL"),
   );
+  const { stateDir } = yield* ServerConfig.ServerConfig.pipe(
+    Effect.provide(ServerConfig.layerTest(folder, folder)),
+  );
   return {
+    stateDir,
     start,
+    startWith,
     write,
     script,
     dropPipe,
@@ -290,11 +332,94 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
         assert.deepEqual(route.adapter.capabilities, ["inventory", "channel", "create", "stop"]);
+        assert.isTrue(route.adapter.docker);
         assert.deepEqual(yield* drivers.inventory(route), []);
       }
       const all = yield* calls;
       assert.equal(all.length, 2);
       for (const call of all) assert.match(call, READ_ONLY);
+    }),
+  );
+
+  it.effect("sees a provider's command as soon as it is installed", () =>
+    Effect.gen(function* () {
+      const { startWith, folder } = yield* host();
+      const command = "boat-installed-later";
+      const installed = Effect.gen(function* () {
+        const drivers = yield* startWith([], command);
+        const look = Effect.map(drivers.kinds, ([, boat]) => boat?.installed);
+        const before = yield* look;
+        yield* Effect.promise(() =>
+          NodeFSP.copyFile(NodePath.join(folder, "boat"), NodePath.join(folder, command)),
+        );
+        return [before, yield* look];
+      }).pipe(Effect.provideService(HostProcess.Environment, { PATH: folder }));
+      assert.deepEqual(yield* installed, [false, true]);
+    }),
+  );
+  it.effect("keeps two Boat accounts apart, each with its own key and folder", () =>
+    Effect.gen(function* () {
+      const { start, startWith, write, calls, folder, stateDir } = yield* host();
+      yield* write("limits.json", {
+        nextStartDollars: 0,
+        maxActiveSandboxes: 5,
+        activeSandboxes: 2,
+        machineTypes: [{ type: "large", available: false }],
+        planIncluded: { vmHoursRemaining: 12.5, periodEnd: "2100-01-01T00:00:00Z" },
+        last24hUsageSeconds: 25 * 3600,
+        starts: { unlimited: false, day: { limit: 1408, used: 1400, remaining: 8 } },
+      });
+      const drivers = yield* start;
+      const id = ComputeProviderInstanceId.make("boat-work");
+      const adapterId = ComputeAdapterId.make(`${id}:${environmentId}`);
+      const boatId = ComputeAdapterId.make(`boat:${environmentId}`);
+      const tried = yield* drivers.test("boat", { by: "key", key: KEY });
+      assert.deepInclude(tried, { account: KEY, canStart: 3, startsLeft: 8, hoursLeft: 12.5 });
+      const half = (yield* Clock.currentTimeMillis) + 12 * 3_600_000;
+      assert.closeTo(tried.hoursRunOutAtMs ?? 0, half, 60_000);
+      assert.deepEqual(
+        tried.sizes.flatMap((size) => (size.unavailable ? [size.product] : [])),
+        ["large"],
+      );
+      assert.equal((yield* failed(drivers.check(adapterId))).code, "unsupported_surface");
+
+      const hours = Effect.fn(function* (vmHoursRemaining: number, more: Record<string, unknown>) {
+        const periodEnd = "2100-01-01T00:00:00Z";
+        const planIncluded = { vmHoursRemaining, periodEnd, ...more };
+        yield* write("limits.json", { nextStartDollars: 0, planIncluded, ...more });
+        const { hoursRunOutAtMs, hoursRenewAtMs } = yield* drivers.check(boatId);
+        return hoursRunOutAtMs ?? hoursRenewAtMs;
+      });
+      assert.equal(yield* hours(12, {}), Date.UTC(2100, 0, 1));
+      assert.isUndefined(yield* hours(12, { subscriptionCancelAtPeriodEnd: true }));
+      assert.isUndefined(yield* hours(12, { periodEnd: "2020-01-01T00:00:00Z" }));
+      assert.isUndefined(yield* hours(0, { last24hUsageSeconds: 3600 }));
+
+      yield* drivers.use(id, "boat", { by: "key", key: KEY });
+      const accounts = Effect.promise(async () =>
+        (await NodeFSP.readFile(NodePath.join(folder, "accounts"), "utf8")).trim().split("\n"),
+      );
+      const own = NodePath.join(stateDir, "compute-accounts", id);
+      assert.equal((yield* drivers.check(adapterId)).account, KEY);
+      assert.equal((yield* accounts).at(-1), `${KEY}|${own}|`);
+      assert.equal((yield* drivers.check(boatId)).account, "machine");
+      assert.notInclude((yield* accounts).at(-1), KEY);
+      const { mode } = yield* Effect.promise(() => NodeFSP.stat(own));
+      assert.equal(mode & 0o777, 0o700);
+
+      const added: ComputeAdapter = {
+        ...(yield* drivers.enrolled(environmentId, adapterId)),
+        account: { by: "key" },
+      };
+      const restarted = yield* startWith([added]);
+      assert.equal((yield* restarted.check(adapterId)).account, KEY);
+      yield* restarted.forget(id);
+      assert.isFalse(NodeFS.existsSync(own));
+      // Its key is gone, and nothing falls back to the machine's own account.
+      const without = yield* startWith([added]);
+      yield* without.check(adapterId).pipe(Effect.ignore);
+      assert.equal((yield* accounts).at(-1), `|${own}|`);
+      assert.notInclude((yield* calls).join("\n"), KEY);
     }),
   );
 
@@ -322,6 +447,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           /^sbx --no-input create --no-progress --name t3-[0-9a-f]{32} --cpus 2 --memory 2048m --skills off --static-mcp none shell$/,
         );
         yield* called(`sbx --no-input stop ${target.name} --json`);
+        assert.equal((yield* calls).filter((call) => call.includes(" exec ")).length, 4);
+        assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
         const before = (yield* calls).length;
         const [stopped] = yield* drivers.inventory(route);
         assert.deepInclude(stopped, { status: "stopped", connection: "lost" });
@@ -477,6 +604,86 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("tries a first worker again in the same sandbox, and logs what came instead", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("node.tar", "node");
+      yield* write("boot", bootOf("7"));
+      yield* write("says", `Hello ${KEY}${KEY} at 10.1.2.3 or 2001:db8::7\nHello again\n`);
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ message }) => logged.push(message));
+      const { drivers, route, target } = yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const target = yield* drivers.create(route, yield* provision("sbx"));
+        yield* drivers.channel(route, target);
+        return { drivers, route, target };
+      }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+      const [row] = yield* drivers.inventory(route);
+      assert.deepInclude(row, { targetId: target.targetId, generation: 1, connection: "ready" });
+      const all = yield* calls;
+      assert.equal(all.filter((call) => call.includes(" create ")).length, 1);
+      assert.equal(all.filter((call) => call.includes(" exec ")).length, 3);
+      assert.equal(count(all, "installed"), 1);
+      assert.isFalse(all.some((call) => call.includes(" stop ")));
+      const said = "Hello … at … or …";
+      assert.deepEqual(logged[0], [
+        "A new sandbox's worker did not start, trying again",
+        {
+          targetId: target.targetId,
+          code: "unavailable",
+          reason: "protocol",
+          step: "start",
+          stdout: `${said}\n`,
+          stderr: said,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("ends the tries for a new sandbox that is stopped between two of them", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      yield* write("says", "Hello\n".repeat(9));
+      const clock = yield* Clock.Clock;
+      const pausing = yield* Deferred.make<void>();
+      let ended = false;
+      // The pause before the second try lasts until something ends it.
+      const pause = Deferred.succeed(pausing, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Effect.sync(() => (ended = true))),
+      );
+      yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const target = yield* drivers.create(route, yield* provision("sbx"));
+        yield* Deferred.await(pausing);
+        yield* drivers.stop(route, target);
+        assert.isTrue(ended);
+        const [row] = yield* drivers.inventory(route);
+        assert.deepInclude(row, { status: "stopped", connection: "lost" });
+        assert.equal((yield* failed(drivers.channel(route, target))).reason, "generation");
+        const all = yield* calls;
+        assert.equal(all.filter((call) => call.includes(" exec ")).length, 1);
+        assert.equal(count(all, `sbx --no-input stop ${target.name} --json`), 1);
+      }).pipe(
+        Effect.provideService(Clock.Clock, {
+          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+          currentTimeMillis: clock.currentTimeMillis,
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
+          sleep: (duration) =>
+            Duration.toMillis(duration) === 500 ? pause : clock.sleep(duration),
+        }),
+      );
+    }),
+  );
+
   it.effect("creates no sbx sandbox while the host opens pages for sandboxes", () =>
     Effect.gen(function* () {
       const { start, write, calls } = yield* host();
@@ -488,6 +695,14 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         reason: "provider",
       });
       assert.deepEqual(yield* calls, ["sbx --no-input settings get browser.enabled --json"]);
+      yield* drivers.closeBrowser("sbx");
+      yield* drivers.closeBrowser("sbx");
+      const all = yield* calls;
+      assert.lengthOf(
+        all.filter((call) => call === "sbx --no-input settings set browser.enabled false"),
+        1,
+      );
+      yield* drivers.test("sbx", { by: "machine" });
     }),
   );
 
@@ -754,6 +969,33 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("keeps what Boat prints as it makes its SSH key from the first workers", () =>
+    Effect.gen(function* () {
+      const { start, write, calls, called } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const input = yield* provision("boat");
+      const connected = Effect.fn(function* (operation: string) {
+        const operationId = ComputeOperationId.make(operation);
+        const target = yield* drivers.create(route, { ...input, operationId });
+        yield* drivers.channel(route, target);
+        return target.resourceId;
+      });
+      const first = yield* Effect.forkChild(connected("create-1"));
+      const steady = (id: string) =>
+        `boat --no-update ssh ${id} sudo -n sh -c 'modprobe tcp_bbr && sysctl -w net.ipv4.tcp_congestion_control=bbr'`;
+      yield* called(steady("bx_aaaaaaa2"));
+      assert.equal(yield* connected("create-2"), "bx_aaaaaaa3");
+      assert.equal(yield* Fiber.join(first), "bx_aaaaaaa2");
+      const all = yield* calls;
+      assert.equal(count(all, "installed"), 2);
+      assert.equal(all.filter((call) => call.includes("supervise")).length, 2);
+      assert.equal(count(all, steady("bx_aaaaaaa3")), 0);
+    }),
+  );
+
   it.effect("extends a Boat sandbox, or leaves its end as it was when Boat refuses", () =>
     Effect.gen(function* () {
       const { start, calls, write } = yield* host();
@@ -809,21 +1051,94 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         for (const [name, value] of Object.entries(files)) yield* write(name, value);
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
-        const error = yield* failed(drivers.create(route, yield* provision("boat")));
+        const { code, reason, startsAgainAtMs } = yield* Effect.flip(
+          drivers.create(route, yield* provision("boat")),
+        );
+        const error = { code, reason, ...(startsAgainAtMs && { startsAgainAtMs }) };
         return { error, sent: (yield* calls).filter((call) => call.includes(" new ")).length };
       });
       const refusal = (status: number) => ({
         refusal: { event: "error", code: "nope", error: `token ${KEY}`, status },
       });
+      const used = {
+        canStart: true,
+        nextStartDollars: null,
+        startBlockedReason: null,
+        startWindowFull: { cause: "plan", freesAt: "2026-12-22T19:18:17.552Z", window: "day" },
+      };
+      const startsAgainAtMs = Date.UTC(2026, 11, 22, 19, 18, 17, 552);
+      assert.deepEqual(yield* attempt({ "limits.json": used }), {
+        error: { code: "busy", reason: "rate", startsAgainAtMs },
+        sent: 0,
+      });
       for (const [files, code, reason, sent] of [
-        [{ "limits.json": { nextStartDollars: 0.03 } }, "budget_exceeded", "cap", 0],
+        [{ "limits.json": { nextStartDollars: 0.03 } }, "busy", "rate", 0],
+        [{ "limits.json": { canStart: true, nextStartDollars: null } }, "busy", "rate", 0],
         [{ "boat.json": "not signed in" }, "unavailable", "quota", 0],
         [{ signedOut: refusal(401).refusal }, "unavailable", "signed_out", 0],
         [refusal(401), "unavailable", "signed_out", 1],
         [refusal(429), "busy", "rate", 1],
+        [{ refusal: { event: "error", code: "rate_limited" } }, "busy", "rate", 1],
         [refusal(403), "unavailable", "quota", 1],
       ] as const)
         assert.deepEqual(yield* attempt(files), { error: { code, reason }, sent });
+    }),
+  );
+
+  it.effect("keeps the last starts of a Boat plan's day for what a person starts", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const hoursAgo = [30, 5, 23, 1];
+      const madeAt = (hours: number) => now - hours * 3_600_000;
+      const sandboxes = hoursAgo.map((hours, at) => ({
+        ...boatRow(`aaaaaaa${at + 3}`, "stopped"),
+        createdAt: DateTime.formatIso(DateTime.makeUnsafe(madeAt(hours))),
+      }));
+      const attempt = Effect.fn(function* (
+        day: { readonly limit: number; readonly remaining: unknown },
+        changes: Partial<ComputeProvision> = { keepStarts: 100 },
+        plan: Record<string, unknown> = {},
+      ) {
+        const { start, write } = yield* host();
+        yield* write("limits.json", {
+          nextStartDollars: 0,
+          starts: { unlimited: false, day },
+          ...plan,
+        });
+        yield* write("boat.json", { sandboxes, pageInfo: lastPage });
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "boat");
+        return yield* drivers.create(route, yield* provision("boat", changes)).pipe(
+          Effect.as("made"),
+          Effect.catch(({ code, reason, startsKept, startsAgainAtMs }) =>
+            Effect.succeed({ code, reason, startsKept, startsAgainAtMs }),
+          ),
+        );
+      });
+      const refused = { code: "busy", reason: "rate", startsKept: true } as const;
+      const kept = (startsAgainAtMs: number) => ({ ...refused, startsAgainAtMs });
+      const day = 24 * 3_600_000;
+      assert.deepEqual(yield* attempt({ limit: 1408, remaining: 99 }), kept(madeAt(5) + day));
+      const unknown = { ...refused, startsAgainAtMs: undefined };
+      assert.deepEqual(yield* attempt({ limit: 1408, remaining: 90 }), unknown);
+      // Boat names the first start that comes back, which is not one for a task.
+      const used = (freesAt: number) => ({
+        nextStartDollars: null,
+        startWindowFull: { freesAt: DateTime.formatIso(DateTime.makeUnsafe(freesAt)) },
+      });
+      assert.deepEqual(yield* attempt({ limit: 4, remaining: 0 }, undefined, used(now)), {
+        ...refused,
+        startsAgainAtMs: madeAt(1) + day,
+      });
+      assert.deepEqual(
+        yield* attempt({ limit: 1408, remaining: 0 }, undefined, used(now)),
+        unknown,
+      );
+      assert.deepEqual(yield* attempt({ limit: 40, remaining: 20 }), kept(madeAt(23) + day));
+      assert.equal(yield* attempt({ limit: 1408, remaining: 101 }), "made");
+      assert.equal(yield* attempt({ limit: 1408, remaining: 1 }, {}), "made");
+      const changed = { planIncluded: "none", last24hUsageSeconds: "1", canStart: "yes" };
+      assert.equal(yield* attempt({ limit: 1408, remaining: "many" }, undefined, changed), "made");
     }),
   );
 
@@ -918,3 +1233,80 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       }),
   );
 });
+
+it.effect("asks one past its time to stop until the listing shows its end", () =>
+  Effect.gen(function* () {
+    const { start, list } = yield* host();
+    const at = 1_790_000_000_000;
+    yield* TestClock.setTime(at);
+    const adapterId = "boat:host";
+    const names = {
+      bx_aaaaaaa2: "stubborn",
+      bx_aaaaaaa3: "slow",
+      bx_aaaaaaa4: "broken",
+      bx_aaaaaaa5: "late",
+    };
+    const states: Record<string, string> = {
+      stubborn: "running",
+      slow: "running",
+      broken: "error",
+    };
+    const createdAt = "2026-12-20T10:00:00Z";
+    yield* list.write(
+      JSON.stringify({
+        sandboxes: Object.keys(names).map((resourceId) => ({
+          adapterId,
+          targetId: resourceId,
+          generation: 1,
+          resourceId,
+          createdAt,
+          product: "default",
+          expiresAtMs: at - 1,
+          cost: { kind: "unknown" },
+        })),
+        claims: [{ adapterId, name: "refused", expiresAtMs: at - 1 }],
+      }),
+    );
+    const calls: string[] = [];
+    const warnings: unknown[] = [];
+    const run: ProcessRunner.ProcessRunner["Service"]["run"] = ({ args }) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        const minute = (now - at) / 60_000;
+        const stops = Object.entries(names).find(([id]) => args.includes(id))?.[1];
+        calls.push(`${minute} ${stops ?? "list"}`);
+        if (stops === "slow") states.slow = "stopping";
+        const sandboxes = Object.entries(names).flatMap(([id, name]) =>
+          states[name] ? [{ id, name, state: states[name], type: "default", createdAt }] : [],
+        );
+        return {
+          stdout: JSON.stringify({ ok: true, type: "sandbox.list", sandboxes, pageInfo: lastPage }),
+          stderr: "",
+          code: ChildProcessSpawner.ExitCode(0),
+          timedOut: false,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+          stdoutInvalidUtf8: false,
+          stderrInvalidUtf8: false,
+        };
+      });
+    yield* start.pipe(
+      Effect.provideService(ProcessRunner.ProcessRunner, { run }),
+      Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
+    );
+    yield* TestClock.adjust("2 minutes");
+    states.late = "running";
+    yield* TestClock.adjust("5 minutes");
+    const asked = [
+      ["0 list", "0 stubborn", "0 slow"],
+      ["1 list", "1 stubborn"],
+      ["3 list", "3 stubborn", "3 late"],
+      ["7 list", "7 stubborn", "7 slow", "7 late"],
+    ].flat();
+    assert.deepEqual(calls, asked);
+    assert.lengthOf(warnings, asked.filter((call) => !call.endsWith("list")).length);
+    for (const id of ["stubborn", "slow", "late"]) states[id] = "stopped";
+    yield* TestClock.adjust("3 hours");
+    // A create that was refused may still turn up for an hour.
+    assert.deepEqual(calls.slice(asked.length), ["15 list", "30 list", "45 list", "60 list"]);
+  }).pipe(Effect.provide(live)),
+);

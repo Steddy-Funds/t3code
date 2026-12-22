@@ -6,14 +6,15 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { goesOn } from "./Allowance.ts";
+import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
-import { madeByThread, sameTarget } from "./Core.ts";
+import { madeByThread, pickedProvider, sameTarget } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
-/** How late the last answer of a sandbox can be that then ran to its end. */
-const answersWithin = 3 * 60_000;
+/** How long before its time the last answer of a sandbox can be that ran until it was stopped. */
+const answersWithin = STOP_AHEAD_MS + 3 * 60_000;
 
 const reasonOf = (
   receipts: ReadonlyArray<ComputeReceipt>,
@@ -24,7 +25,7 @@ const reasonOf = (
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
   const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
-    expiresAtMs <= now &&
+    expiresAtMs - STOP_AHEAD_MS <= now &&
     (lastPingAtMs ?? 0) >= expiresAtMs - answersWithin
     ? { reason: "time", atMs: expiresAtMs }
     : { reason: "gone" };
@@ -49,5 +50,12 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const next =
     emptied || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
-  return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
+  const fails = "problem" in next;
+  const here = fails ? yield* pickedProvider(store, threadId) : next.adapter.adapterId;
+  const others = yield* otherChoices(ports, threadId, here);
+  return {
+    ended,
+    ...(fails ? { cannotContinue: next.problem } : { continues: true, next: choiceOf(next) }),
+    ...(others.length && { otherChoices: others }),
+  };
 });

@@ -199,6 +199,14 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
   onFailure: "pause" | "return",
 ): Effect.fn.Return<Attempt<A>, StepFailed, InRun> {
   checkOptions(`agent("${name}")`, options, AGENT_OPTIONS);
+  // A workflow file is not type-checked, so it may stand beside any type.
+  if ((options.workspace as { readonly fromRun?: unknown } | undefined)?.fromRun !== undefined) {
+    return yield* Effect.die(
+      new Error(
+        `agent("${name}") cannot start from an earlier sandbox run: its thread works on the machine, which has today's files. Drop \`fromRun\` from \`workspace\`.`,
+      ),
+    );
+  }
   if (options.thread !== undefined) {
     const shaping = NEW_THREAD_OPTIONS.filter((key) => options[key] !== undefined);
     if (shaping.length > 0) {

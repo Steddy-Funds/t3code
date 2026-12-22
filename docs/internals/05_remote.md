@@ -39,6 +39,12 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   layout command still runs only with a person's approval of its text, and for an agent only from
   a thread in Full access, both checked in
   [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) at every run.
+- **Lending compute is a right of its own, apart from a link's access.** An administrator gives it per
+  link. It can go with a read-only link because it opens the lending machine's sandboxes and nothing
+  on the machine itself. The lending server therefore trusts no owner, price or provider the caller
+  names: it picks those itself, and answers "not found" for any sandbox that its own record doesn't
+  tie to that link. Only its own providers are lent, never those another machine lends to it, which
+  also rules out loops ([`Hub.ts`](../../apps/server/src/compute/Hub.ts)).
 - **Namespace idempotency keys.** All callers on the linking side share one session on the receiving
   side, so idempotency keys must be hashed with the caller's namespace before forwarding.
 - **Clients read linked threads as standard thread streams.**

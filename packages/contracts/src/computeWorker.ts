@@ -18,6 +18,8 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeJobId,
+  ComputeLentProviders,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputePath,
   ComputeRawGrant,
@@ -129,6 +131,8 @@ export const ComputeWorkerCommand = Schema.Union([
     jobId: ComputeJobId,
     expiresAtMs: PositiveInt,
     resources: Schema.NullOr(ComputeResourceRequest),
+    /** The saved values that `operation` names. Nothing keeps or logs them. */
+    environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
   Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
   Schema.Struct({
@@ -240,13 +244,23 @@ export const ComputeProvision = Schema.Struct({
   operationId: ComputeOperationId,
   validUntilMs: PositiveInt,
   policyRevision: PositiveInt,
+  /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
+  keepStarts: Schema.optionalKey(NonNegativeInt),
+  /** Nothing smaller will do. Only a machine that lends its providers would choose that itself. */
+  whole: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeProvision = typeof ComputeProvision.Type;
 
 // There is no start, wake, arbitrary URL or host command in the adapter protocol.
 export const ComputeAdapterCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment") }),
-  Schema.Struct({ kind: Schema.Literal("inventory") }),
+  Schema.Struct({
+    kind: Schema.Literal("inventory"),
+    /** Those whose work is all saved, only sent to a machine that lends its providers. */
+    saved: Schema.optionalKey(Schema.Array(ComputeTargetRef)),
+  }),
+  /** What the machine lends. It first counts what is `moved` to its budget, each once. */
+  Schema.Struct({ kind: Schema.Literal("lent"), moved: Schema.optionalKey(ComputeMovedSpending) }),
   Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
@@ -294,6 +308,7 @@ export type ComputePeerRequest = typeof ComputePeerRequest.Type;
 export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment"), adapter: ComputeAdapter }),
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
+  Schema.Struct({ kind: Schema.Literal("lent"), lent: ComputeLentProviders }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
   Schema.Struct({

@@ -33,8 +33,8 @@ import {
   computeAdminAtom,
   openSandboxDialog,
   useSandboxHostName,
-  useSandboxSettingsId,
   useThreadAgentName,
+  useThreadCompute,
 } from "~/state/compute";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentQueryData } from "~/state/query";
@@ -47,7 +47,7 @@ import {
   StageRow,
 } from "../chat/WorktreeSetupCard";
 import { Button } from "../ui/button";
-import { useSandboxTime } from "./SandboxStatus";
+import { OtherProviders, useSandboxTime } from "./SandboxStatus";
 
 const SHOWN_SANDBOXES = 3;
 
@@ -159,10 +159,10 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
   const m = useMessages();
   const machine = useSandboxHostName(environmentId)(environmentId);
   const admin = useAtomValue(computeAdminAtom(environmentId));
-  const settingsId = useSandboxSettingsId(environmentId);
   const threadRef: ScopedThreadRef = { environmentId, threadId: snapshot.threadId };
   const shell = useThreadShell(threadRef);
   const agent = useThreadAgentName(threadRef);
+  const status = useThreadCompute(threadRef);
   const { title, line, command, fix, canRetry } = sandboxStartCopy(
     { ...snapshot, sandbox },
     {
@@ -172,8 +172,8 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
     },
     m,
   );
-  const { problem } = sandbox;
-  const noRoom = problem?.reason === "no_room";
+  const { problem, otherChoices } = sandbox;
+  const noRoom = problem?.reason === "no_room" && fix !== null;
   return (
     <>
       <SetupHeaderRow snapshot={snapshot} label={title} />
@@ -185,7 +185,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
               <Button
                 size="xs"
                 variant="ghost-muted"
-                render={<Link to="/settings/connections" hash={settingsId} />}
+                render={<Link to="/settings/compute" search={{ machine: environmentId }} />}
               >
                 {fix === "limits" ? gt`Change limits` : gt`Open settings`}
               </Button>
@@ -215,6 +215,14 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
               <Button type="button" size="xs" onClick={() => onStartAgain()}>
                 <T>Try again</T>
               </Button>
+            ) : null}
+            {otherChoices && status ? (
+              <OtherProviders
+                threadRef={threadRef}
+                bindingRevision={status.revision}
+                choices={otherChoices}
+                onPicked={() => onStartAgain()}
+              />
             ) : null}
             {!sandbox.continues ? (
               <Button

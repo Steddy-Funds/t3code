@@ -1,8 +1,9 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
   computeUnsavedOf,
+  type ComputeUnsavedWork,
 } from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
@@ -10,24 +11,19 @@ import {
   fleetSandboxLabel,
   fleetSandboxStopNote,
   fleetSandboxUse,
-  fleetUnsavedLoss,
-  fleetUnsavedNote,
 } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeFailure, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import type { ThreadId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { useSandboxTime } from "~/components/compute/SandboxStatus";
 import { SandboxView } from "~/components/compute/SandboxView";
+import { ComputeThreadLink, UnsavedThreads } from "~/components/compute/UnsavedThreads";
 import { useSandboxRequest } from "~/components/compute/useSandboxRequest";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { computeEnvironment, useSandboxHostName } from "~/state/compute";
-import { useThreadShell } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { openFleetSandboxAtom, sandboxFleetAtom } from "./fleetSandboxes";
 import { useUpcomingTime } from "./SandboxRow";
@@ -63,19 +59,22 @@ function Sandbox({
   const gt = useGT();
   const m = useMessages();
   const time = useUpcomingTime();
-  const savedTime = useSandboxTime();
   const { target, environmentId, threadIds, state } = sandbox;
   const hostName = useSandboxHostName(environmentId)(target.environmentId);
-  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
+  const stopAt = sandbox.stopAt ?? sandbox;
+  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(stopAt.environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const [unsaved, setUnsaved] = useState<ComputeUnsavedWork | null>(null);
   const stops = mayStop && state !== "ended";
   const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setUnsaved(null);
-    const { targetId, generation } = target;
+    const { targetId, generation } = stopAt.target;
     const result = await send(
-      stop({ environmentId, input: { target: { targetId, generation }, ...choice } }),
+      stop({
+        environmentId: stopAt.environmentId,
+        input: { target: { targetId, generation }, ...choice },
+      }),
       onClose,
     );
     if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
@@ -83,7 +82,7 @@ function Sandbox({
   return (
     <SandboxView
       title={computeShortName(target.name)}
-      description={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
+      description={`${computeTargetProvider(target, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
       error={unsaved ? null : error}
       footer={
         <>
@@ -114,7 +113,7 @@ function Sandbox({
           <ul aria-label={gt`Threads in this sandbox`} className="flex flex-col gap-1">
             {threadIds.map((threadId) => (
               <li key={threadId} className="flex min-w-0">
-                <ThreadLink threadRef={{ environmentId, threadId }} />
+                <ComputeThreadLink threadRef={{ environmentId, threadId }} />
               </li>
             ))}
           </ul>
@@ -122,24 +121,12 @@ function Sandbox({
       </div>
       {stops && unsaved ? (
         <div className="flex flex-col items-start gap-2">
-          <div role="alert" className="flex max-w-full flex-col gap-1">
-            <p className="font-medium">{fleetUnsavedNote(unsaved.length, m)}</p>
-            <ul className="flex flex-col gap-1">
-              {unsaved.map((thread) => (
-                <li key={thread.threadId} className="flex min-w-0 flex-col">
-                  <ThreadLink threadRef={{ environmentId, threadId: thread.threadId }} />
-                  <span className="text-muted-foreground wrap-anywhere">
-                    {fleetUnsavedLoss(thread, savedTime, m)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <UnsavedThreads environmentId={stopAt.environmentId} unsaved={unsaved} />
           <Button
             variant="destructive-outline"
             size="sm"
             onClick={() =>
-              void request({ withoutSaving: unsaved.map((thread) => thread.threadId) })
+              void request({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) })
             }
           >
             <T>Stop without saving</T>
@@ -149,20 +136,5 @@ function Sandbox({
         <p>{fleetSandboxStopNote(sandbox, m)}</p>
       ) : null}
     </SandboxView>
-  );
-}
-
-function ThreadLink({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const gt = useGT();
-  const title = useThreadShell(threadRef)?.title;
-  return (
-    <Link
-      to="/$environmentId/$threadId"
-      params={buildThreadRouteParams(threadRef)}
-      dir="auto"
-      className="truncate underline-offset-4 hover:underline"
-    >
-      {title ?? gt`Thread ${{ id: threadRef.threadId.slice(-8) }}`}
-    </Link>
   );
 }

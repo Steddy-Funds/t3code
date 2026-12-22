@@ -1,8 +1,10 @@
 import {
+  COMPUTE_MACHINE,
   ComputeAdapterId,
   ComputeFailure,
   ComputeGrantId,
   ComputeOperationId,
+  isRuntimeModeAbove,
   type ComputeBindingStatus,
   type ComputeDelegation,
   type ComputeFailureCode,
@@ -10,7 +12,7 @@ import {
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHold,
-  type ComputeProviderInstanceId,
+  ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
@@ -28,6 +30,9 @@ import type { ComputeReceipt, ComputeReceiptKey } from "./ComputeReceipt.ts";
 import type { ComputeStore, ComputeStoreError, Stored } from "./ComputeStore.ts";
 
 export type Store = ComputeStore["Service"];
+
+/** How long a listing may still say `running` after a stop, before the stop has failed. */
+export const STOP_FAILED_MS = 5 * 60_000;
 
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
@@ -89,6 +94,17 @@ export const fingerprint = (value: unknown) =>
 export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
   ComputeAdapterId.make(`${instanceId}:${environmentId}`);
 
+/** The one adapter that a linked machine knows of all that this one lends. */
+export const lentAdapterId = (environmentId: EnvironmentId) =>
+  newAdapterId(ComputeProviderInstanceId.make(COMPUTE_MACHINE), environmentId);
+
+/** A link that a person has to confirm before what was added over the earlier one uses it. */
+export const isOtherLink = (
+  now: string,
+  before: string,
+  renews: (now: string, before: string) => boolean,
+) => now !== before && !renews(now, before);
+
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 
 export const sandboxScope = (
@@ -105,10 +121,28 @@ export const sandboxScope = (
         scope.operations.includes(permission),
     );
 
+/** Whether an agent may do everything in its own sandbox. Only full access also reaches machines. */
+export const mayRunInSandbox = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
+  interactionMode === "default" && !isRuntimeModeAbove("auto", runtimeMode);
+
 const SHARED = "shared:";
 export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
 export const isShared = ({ grantId }: Pick<ComputeGrant, "grantId">) => grantId.startsWith(SHARED);
+
+/** Gives a right by the setting. */
+export const SETTING = "setting";
+const LINKED = "link:";
+/** Gives the same to a thread that came over a link, for as long as that link is allowed. */
+export const linkIssuer = (link: string) => LINKED + link;
+export const linkOfIssuer = ({ issuer }: Pick<ComputeGrant, "issuer">) =>
+  issuer.startsWith(LINKED) ? issuer.slice(LINKED.length) : null;
+/** Whether nobody was asked for a right. */
+export const isUnasked = (grant: Pick<ComputeGrant, "issuer">) =>
+  grant.issuer === SETTING || linkOfIssuer(grant) !== null;
 
 /** The stored right behind one to a shared sandbox: that of the thread it was made for. */
 export const storedGrantId = (id: ComputeGrantId) =>
@@ -147,6 +181,11 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
+/** What anyone but T3 may see of a binding's record. */
+export const publicStatus = ({
+  untold: _,
+  ...status
+}: ComputeBindingStatus): ComputeBindingStatus => status;
 /**
  * Where a thread works in a sandbox that T3 made. The home folder names the account that its
  * commands run as, so no other thread there may have the same.
@@ -156,6 +195,18 @@ export const threadRoot = (threadId: ThreadId) =>
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";
+
+/** Whether the thread's sandbox, or its last one, has Docker because it asked for that itself. */
+export const askedForDocker = Effect.fn("ComputeController.askedForDocker")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const { binding, onMachine } = (yield* readBinding(store, threadId)).status;
+  const left = onMachine?.workspaceId && (yield* store.workspaces.get(onMachine.workspaceId));
+  const { target } = binding ?? (left ? left.value : { target: null });
+  const made = target ? yield* store.operations.ofTarget(target.targetId) : [];
+  return made.some(({ value }) => value.dockerAsked === true);
+});
 
 /** The thread it does a task for. A fork works for the user, as any thread of theirs. */
 export const taskParent = Effect.fn("ComputeController.taskParent")(function* (
@@ -181,6 +232,35 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
   }
   return seen;
 });
+
+/**
+ * The provider a person picked for the thread. It has its own from the start, as its parent's was
+ * then, and only a person's press changes it.
+ */
+export const pickedProvider = Effect.fn("ComputeController.pickedProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  return (yield* readBinding(store, threadId)).status.pickedAdapterId ?? null;
+});
+
+export const pickProvider = Effect.fn("ComputeController.pickProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+  pickedAdapterId: ComputeAdapterId,
+  revision?: number,
+) {
+  const { row, status } = yield* readBinding(store, threadId, revision);
+  const next: ComputeBindingStatus = { ...status, pickedAdapterId };
+  yield* written(
+    yield* row ? store.bindings.replace(next, row.version) : store.bindings.insert(next),
+  );
+  return next;
+});
+
+/** Whether a linked machine asked for it. A thread that came over a link has its files here. */
+export const isLent = ({ link, threadId }: ComputeReceipt) =>
+  link !== undefined && threadId === null;
 
 /** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */
 export const madeByThread = ({ namespace, threadId }: ComputeReceipt) =>

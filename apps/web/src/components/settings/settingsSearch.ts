@@ -28,6 +28,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/compute"
   | "/settings/tools"
   | "/settings/threads"
   | "/settings/pin-tags"
@@ -117,6 +118,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/compute": msg("Compute"),
   "/settings/threads": msg("Threads"),
   "/settings/pin-tags": msg("Pin tags"),
   "/settings/snoozes": msg("Snooze history"),
@@ -168,6 +170,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/compute",
       "/settings/tools",
       "/settings/threads",
       "/settings/pin-tags",
@@ -382,6 +385,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("new thread default runtime mode supervised approvals auto accept edits full access"),
     ],
+  },
+  {
+    id: "agent-task-machine-mode",
+    title: msg("Agents’ tasks on the machine"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
+    id: "agent-task-sandbox-mode",
+    title: msg("Agents’ tasks in sandboxes"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
   },
   {
     id: "color-scheme",
@@ -1133,11 +1152,35 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "new-thread-place",
+    title: msg("Start new threads"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("default sandbox machine place where threads run")],
+  },
+  {
     id: "new-threads",
     title: msg("New threads"),
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("default workspace mode draft local worktree")],
+  },
+  {
+    id: "sandbox-docker",
+    title: msg("Docker in sandboxes"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("sandbox docker compose container database pod")],
+  },
+  {
+    id: "sandbox-size",
+    title: msg("Sandbox size"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("sandbox cpu memory disk resources larger")],
   },
   {
     id: "worktree-submodules",
@@ -1702,6 +1745,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "project-saved-values",
+    title: msg("Saved values"),
+    to: "/settings/projects",
+    searchTerms: [
+      msg("sandbox secret login key token password environment variable npm private registry"),
+    ],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",
@@ -1830,9 +1881,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "sandboxes",
     title: msg("Sandboxes"),
-    to: "/settings/connections",
+    to: "/settings/compute",
     sandboxesOnly: true,
-    searchTerms: [msg("sandbox compute docker boat budget spending cap price rates limits")],
+    searchTerms: [
+      msg(
+        "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
+      ),
+    ],
   },
   {
     id: "load-balancing",
@@ -1939,6 +1994,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/compute": null,
   "/settings/threads": null,
   "/settings/pin-tags": null,
   "/settings/snoozes": null,

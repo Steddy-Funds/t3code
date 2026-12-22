@@ -30,6 +30,7 @@ import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
+  type ComputeAdapterId,
   DEFAULT_MODEL,
   type EnvironmentId,
   type ModelSelection,
@@ -188,7 +189,8 @@ import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
-import type { DraftFromRun, DraftSessionState } from "../../composerDraftStore";
+import type { DraftSessionState } from "../../composerDraftStore";
+import type { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
@@ -278,6 +280,8 @@ interface ComposerSendInput {
   readonly place: "sandbox" | "machine" | undefined;
   /** The run a new sandbox takes its files from. */
   readonly fromRun: DraftFromRun | undefined;
+  /** The provider picked for a new sandbox; undefined leaves the choice to the server. */
+  readonly sandboxAdapterId: ComputeAdapterId | undefined;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -388,6 +392,7 @@ export function useComposerSend(input: ComposerSendInput) {
     worktreeRepositories,
     place,
     fromRun,
+    sandboxAdapterId,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -474,6 +479,7 @@ export function useComposerSend(input: ComposerSendInput) {
     startFromOrigin,
     worktreeRepositories,
     place,
+    sandboxAdapterId,
     resetLocalDispatch,
     setThreadError,
   });
@@ -1782,6 +1788,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       ...(fromRun
                         ? { fromRun: { threadId: fromRun.threadId, runId: fromRun.runId } }
                         : {}),
+                      sandboxAdapterId,
                     },
                   }
                 : {

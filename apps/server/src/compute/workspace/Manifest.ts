@@ -10,6 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { failure, fingerprint } from "../Core.ts";
+import { type ComputeSavedValue, heldValue } from "../SavedValues.ts";
 import { sizeLimit } from "./Blobs.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 
@@ -110,6 +111,36 @@ export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: Compu
   if (!files.length) return {};
   const sorted = files.toSorted((a, b) => a.root - b.root || compareText(a.path, b.path));
   return { leftOut: { count: files.length, files: sorted.slice(0, 100) } };
+}
+/** Whether a person who has seen `shown` has seen everything in `left`. */
+export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
+  shown !== undefined &&
+  left.count <= shown.count &&
+  left.files.every(({ root, path }) =>
+    shown.files.some((file) => file.root === root && file.path === path),
+  );
+/** The manifest without the files that `values` names as holding a saved value. */
+export function withoutFiles(
+  manifest: ManifestContent,
+  values: ReadonlyMap<ComputeSnapshotEntry, ComputeSavedValue>,
+): ManifestContent {
+  const { entries, leftOut } = manifest;
+  // Every state of a path goes, since an older one alone would look like the file as it is now.
+  const at = ({ root, path }: { readonly root: number; readonly path: string }) =>
+    `${root}\0${path}`;
+  const dropped = new Map<string, ComputeLeftOut["files"][number]>();
+  for (const entry of entries) {
+    const { root, path } = entry;
+    const value = values.get(entry);
+    if (value) dropped.set(at(entry), { root, path, reason: "name", ...heldValue(value) });
+  }
+  if (!dropped.size) return manifest;
+  const files = [...dropped.values(), ...(leftOut?.files ?? [])].slice(0, 100);
+  return {
+    ...manifest,
+    entries: entries.filter((entry) => !dropped.has(at(entry))),
+    leftOut: { count: dropped.size + (leftOut?.count ?? 0), files },
+  };
 }
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>

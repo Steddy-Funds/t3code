@@ -1,16 +1,28 @@
-import type {
-  ComputeBinding,
-  ComputeJobId,
-  ComputeQuotaUse,
-  ComputeSandboxTarget,
-  ComputeTargetRef,
-  ThreadId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapter,
+  type ComputeBinding,
+  type ComputeJobId,
+  type ComputeQuotaUse,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ComputeWorkspaceId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn } from "./Allowance.ts";
+import {
+  goesOn,
+  isLinkAllowed,
+  linkRights,
+  mayStart,
+  readChoices,
+  wantedFor,
+} from "./Allowance.ts";
+import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -19,7 +31,9 @@ import {
   lineage,
   madeByThread,
   newReceipt,
+  pickedProvider,
   publicResult,
+  readBinding,
   ref,
   sameTarget,
   START,
@@ -32,7 +46,7 @@ import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } fr
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
-import { saveAll } from "./workspace/AutoCapture.ts";
+import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
 
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
@@ -56,6 +70,18 @@ export const watchPreview = (previews: Previews, jobId: ComputeJobId) => {
 
 type Reason = "idle" | "settled";
 
+const lastSaved = Effect.fn("ComputeReclaim.lastSaved")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const status = (yield* store.bindings.get(threadId))?.value;
+  const digest = status?.binding?.snapshotDigest;
+  const snapshot = digest && (yield* store.snapshots.get(digest))?.value;
+  return snapshot && snapshot.workspaceId === status.binding?.workspaceId
+    ? { atMs: status.savedAtMs ?? 0, untold: status.untold, ...snapshot }
+    : null;
+});
+
 const requestOf = (target: ComputeTargetRef, reason: Reason) => ({
   clientRequestId: `${reason}:${fingerprint(ref(target))}`,
 });
@@ -78,6 +104,19 @@ const settledAt = Effect.fn("ComputeReclaim.settledAt")(function* (
   return (yield* store.settlements.get(threadId))?.value.settledAtMs ?? null;
 });
 
+/** Whether T3 made a sandbox by itself, and then for which thread. */
+const startOf = (store: Store, { targetId }: ComputeTargetRef) =>
+  store.operations
+    .ofTarget(targetId)
+    .pipe(
+      Effect.map(
+        (operations) =>
+          operations.find(
+            ({ value }) => value.verb === "create" && value.clientRequestId.startsWith(START),
+          )?.value,
+      ),
+    );
+
 const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target: ComputeTargetRef) {
   const { targetId } = target;
   for (const { value: job } of yield* store.jobs.forTarget(targetId)) {
@@ -89,9 +128,7 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
     if (value.binding?.state === "preparing" || value.binding?.state === "replacing") return true;
     if (yield* store.runs.active(value.threadId)) return true;
   }
-  const create = (yield* store.operations.ofTarget(targetId)).find(
-    ({ value }) => value.verb === "create" && value.clientRequestId.startsWith(START),
-  )?.value;
+  const create = yield* startOf(store, target);
   // A move that waits for a turn needs the sandbox it leaves and the one it goes to.
   for (const { value } of yield* store.bindings.active()) {
     const { threadId, binding, move } = value;
@@ -114,6 +151,15 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
       value.target !== undefined &&
       sameTarget(value.target, target),
   );
+});
+
+/** Whether T3 can end a sandbox once its last thread left. One a person made or reserved is theirs. */
+export const isSpare = Effect.fn("ComputeReclaim.isSpare")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return false;
+  return (yield* startOf(store, target)) !== undefined && !(yield* inUse(store, target));
 });
 
 /** What a thread and its subagents run in its workspace. A fork there keeps its own when they move. */
@@ -234,10 +280,34 @@ export function reclaim(
     return dispatched !== null;
   });
 
+  const usersOf = Effect.fn("ComputeReclaim.usersOf")(function* ({ targetId }: ComputeTargetRef) {
+    return (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
+  });
+
   const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
     function* (target: ComputeSandboxTarget, creator: ThreadId, reason: Reason, now: number) {
-      const unsaved = yield* saveAll(store, capture, target, `reclaim:${now}`);
-      return unsaved.length === 0 && (yield* stop(target, creator, reason, now));
+      const complete = new Set<ComputeWorkspaceId>();
+      const open = new Set<ComputeWorkspaceId>();
+      for (const binding of yield* saveAll(store, capture, target, `${RECLAIM}${now}`)) {
+        const { threadId, workspaceId } = binding;
+        const saved = yield* lastSaved(store, threadId);
+        if (!isTold(saved?.untold, now)) return false;
+        if (complete.has(workspaceId)) continue;
+        // No later save takes a file with a saved value, so the sandbox would never stop.
+        const { count, files } = saved?.leftOut ?? { count: 0, files: [] };
+        const onlyValues = count > 0 && files.filter((file) => file.savedValue).length === count;
+        if (saved && onlyValues && !saved.refsLeft && saved.atMs >= now) {
+          complete.add(workspaceId);
+          continue;
+        }
+        // One whose stop came to nothing can't be saved again, but nothing has changed since.
+        const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
+        const busy = (yield* ownJobs(store, binding)).length > 0;
+        if (last && !busy && !(yield* hasChanged(store, binding, last))) complete.add(workspaceId);
+        else open.add(workspaceId);
+      }
+      if ([...open].some((id) => !complete.has(id))) return false;
+      return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {
       const key = fingerprint(ref(target));
@@ -267,10 +337,6 @@ export function reclaim(
     return found;
   });
 
-  const usersOf = Effect.fn("ComputeReclaim.usersOf")(function* ({ targetId }: ComputeTargetRef) {
-    return (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
-  });
-
   /** Whether everyone there gets a new one by itself. */
   const allGoOn = Effect.fn("ComputeReclaim.allGoOn")(function* (
     receipt: ComputeReceipt,
@@ -281,6 +347,25 @@ export function reclaim(
       const next = yield* goesOn(ports, user);
       // Its own room is free by then.
       if (!next || ("problem" in next && next.problem.reason !== "no_room")) return false;
+    }
+    return true;
+  });
+
+  /** Whether everyone there may get a start, which `goesOn` doesn't ask the providers. */
+  const allMayStart = Effect.fn("ComputeReclaim.allMayStart")(function* (
+    users: ReadonlyArray<ThreadId>,
+  ) {
+    for (const user of users) {
+      const picked = yield* pickedProvider(store, user);
+      const { size } = yield* wantedFor(ports, user);
+      const choices =
+        (yield* readChoices(ports, size, yield* linkRights(ports, user)))?.choices ?? [];
+      const found = yield* Effect.findFirst(choices, ({ adapter }) =>
+        picked && adapter.adapterId !== picked
+          ? Effect.succeed(false)
+          : mayStart(ports, user, adapter),
+      );
+      if (Option.isNone(found)) return false;
     }
     return true;
   });
@@ -326,7 +411,7 @@ export function reclaim(
     receipt: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
-    const { threadId: creator, clientRequestId } = receipt;
+    const { threadId: creator, clientRequestId, link } = receipt;
     const { cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
@@ -334,8 +419,11 @@ export function reclaim(
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const leaving =
-      (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
-      (yield* allGoOn(receipt, threads));
+      // Its threads get no other one, but what they did there is saved first.
+      (link !== undefined && !(yield* isLinkAllowed(ports, link))) ||
+      ((target.leaving === true ||
+        (yield* store.adapters.get(target.adapterId))?.value.draining === true) &&
+        (yield* allGoOn(receipt, threads)));
     const after = leaving
       ? drainIdleAfter
       : started && (yield* isTasksAlone(target))
@@ -380,12 +468,22 @@ export function reclaim(
    * longest first. Answers false, and stops none, where that is not enough.
    */
   const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
-    function* (threadId: ThreadId, { asked, inUse, limit }: ComputeQuotaUse) {
+    function* (
+      threadId: ThreadId,
+      { asked, inUse, limit }: ComputeQuotaUse,
+      { provider, adapterId }: ComputeAdapter,
+    ) {
       const now = yield* Clock.currentTimeMillis;
       const quiet = [];
       for (const { target, receipt } of yield* running(now)) {
         const users = yield* usersOf(target);
+        // A linked machine has limits of its own, so only what runs there makes room there.
+        const elsewhere =
+          provider === COMPUTE_MACHINE
+            ? target.adapterId !== adapterId
+            : target.provider === COMPUTE_MACHINE;
         if (
+          elsewhere ||
           !receipt.clientRequestId.startsWith(START) ||
           stopping.has(fingerprint(ref(target))) ||
           users.includes(threadId) ||
@@ -393,7 +491,7 @@ export function reclaim(
         )
           continue;
         const { since } = yield* quietSince(target, now, doneIdleAfter);
-        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, since });
+        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, users, since });
       }
       quiet.sort((a, b) => a.since - b.since);
       const used = { ...inUse };
@@ -401,6 +499,7 @@ export function reclaim(
       const chosen = [];
       for (const one of quiet) {
         if (fits()) break;
+        if (!(yield* allMayStart(one.users))) continue;
         chosen.push(one);
         for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
       }

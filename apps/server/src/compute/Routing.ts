@@ -1,8 +1,11 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeAdapterId,
   type ComputeFailure,
+  type ComputeLentProviders,
   type ComputeOperationId,
+  type ComputeProvider,
   type ComputeRawTarget,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
@@ -11,6 +14,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { reserveOverrun, settleEnded } from "./Accounting.ts";
 import type {
   ComputeActor,
   ComputeAuthority,
@@ -23,13 +27,16 @@ import type {
 import {
   failure,
   fingerprint,
+  isOtherLink,
   operationId,
   publicResult,
   required,
   sameTarget,
+  STOP_FAILED_MS,
   written,
   type Store,
 } from "./Core.ts";
+import type { ComputeLocalProviders } from "./Drivers.ts";
 import { averageFree, connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
@@ -39,7 +46,18 @@ export interface ControllerPorts {
   readonly peers: ComputePeerPort;
   /** The machine this server runs on, as `peers.raw` is a linked one. */
   readonly machine: ComputePeerPort["raw"];
+  /** Whether this machine or a linked one has little to do. One that doesn't answer is not idle. */
+  readonly isIdle: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
+  /** What a linked machine lends, as it was a moment ago. Null where it doesn't answer. */
+  readonly lent: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "linkId">,
+  ) => Effect.Effect<ComputeLentProviders | null>;
+  /** What a linked machine is called, or null once its link has ended. */
+  readonly linkName: (link: string) => Effect.Effect<string | null, ComputeFailure>;
+  /** The links of the machines that are linked to this one now. */
+  readonly openLinks: Effect.Effect<ReadonlyArray<string>, ComputeFailure>;
   readonly drivers: ComputeTransport;
+  readonly providers: ComputeLocalProviders;
   readonly workspaces: ComputeWorkspacePort;
   readonly verifyClient: (
     actor: Extract<ComputeActor, { kind: "client" }>,
@@ -67,8 +85,8 @@ export const route = (
 ): ComputeRoute => ({ adapter, namespace, runtimeMode, interactionMode, operationId: id });
 
 /** Whether new sandboxes may be made there. */
-export const takesNew = ({ enabled, draining, capabilities }: ComputeAdapter) =>
-  enabled && !draining && capabilities.includes("create");
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
 
 export const getAdapter = Effect.fn("ComputeController.getAdapter")(function* (
   store: Store,
@@ -162,6 +180,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     sample: isNew ? { ...sample, receivedAtMs } : last,
     ...(recentlyFree && { recentlyFree }),
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
+    listedAtMs: receivedAtMs,
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
   };
   yield* written(
@@ -171,35 +190,113 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   );
 });
 
-const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
+/** Whether the link to the machine that has these sandboxes is over, also if there is another now. */
+export const isUnlinked = (ports: ControllerPorts, { linkId, environmentId }: ComputeAdapter) =>
+  linkId === null
+    ? Effect.succeed(false)
+    : ports.peers.linkId(environmentId).pipe(
+        Effect.map((now) => now === null || isOtherLink(now, linkId, ports.peers.renews)),
+        Effect.orElseSucceed(() => false),
+      );
+
+/**
+ * What a new link does to a sandbox made over the earlier one. A machine that lends stops those with
+ * their link. At a provider linked one by one it runs on, and the machine lists it as before.
+ */
+export const afterLink = (provider: ComputeProvider, target: ComputeSandboxTarget) => ({
+  ...target,
+  channelReady: false,
+  generation: target.generation + (provider === COMPUTE_MACHINE ? 1 : 0),
+});
+
+/** Puts a provider on the present link to its machine. */
+export const takeLink = Effect.fn("ComputeController.takeLink")(function* (
+  { store, peers }: ControllerPorts,
+  { adapterId, environmentId, revision }: ComputeAdapter,
+) {
+  const enrolled = yield* peers.enrolled(environmentId, adapterId).pipe(
+    Effect.timeoutOrElse({
+      duration: "5 seconds",
+      orElse: () => Effect.fail(failure("unavailable", "link")),
+    }),
+  );
+  return yield* store.transaction(
+    Effect.gen(function* () {
+      const { value, version } = yield* required(yield* store.adapters.get(adapterId), "provider");
+      if (value.revision !== revision) return value;
+      const next = { ...value, linkId: enrolled.linkId, revision: revision + 1 };
+      yield* written(yield* store.adapters.replace(next, version));
+      for (const row of yield* store.targets.forAdapter(adapterId))
+        yield* written(
+          yield* store.targets.replace(afterLink(value.provider, row.value), row.version),
+        );
+      return next;
+    }),
+  );
+});
+
+/** The provider over the present link, where that renewed the one it was added over. */
+export const relinked = Effect.fn("ComputeController.relinked")(
+  function* (ports: ControllerPorts, adapter: ComputeAdapter) {
+    const { environmentId, linkId } = adapter;
+    if (linkId === null) return adapter;
+    const now = yield* ports.peers.linkId(environmentId);
+    return now === null || !ports.peers.renews(now, linkId)
+      ? adapter
+      : yield* takeLink(ports, adapter);
+  },
+  (effect, _, adapter) => Effect.orElseSucceed(effect, () => adapter),
+);
+
+/** When it was last asked to stop. */
+const stopAskedAt = Effect.fnUntraced(function* (store: Store, target: ComputeSandboxTarget) {
+  const receipts = yield* store.operations.ofTarget(target.targetId);
+  return receipts.find(({ value }) => value.verb === "stop")?.value.updatedAtMs ?? 0;
+});
+
+/** Answers whether the provider said what it runs. */
+export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   ports: ControllerPorts,
-  adapter: ComputeAdapter,
+  known: ComputeAdapter,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+  saved?: ReadonlyArray<ComputeTargetRef>,
 ) {
   const { store } = ports;
-  const known = yield* store.targets.forAdapter(adapter.adapterId);
+  const adapter = yield* relinked(ports, known);
+  const targets = yield* store.targets.forAdapter(adapter.adapterId);
   const incoming = yield* transport(ports, adapter.environmentId)
-    .inventory(route(adapter, authority, operationId()))
+    .inventory(
+      route(adapter, authority, operationId()),
+      saved?.filter((ref) => targets.some(({ value }) => sameTarget(value, ref))),
+    )
     .pipe(
       Effect.timeout("15 seconds"),
       Effect.orElseSucceed(() => null),
     );
   const receivedAtMs = yield* Clock.currentTimeMillis;
-  yield* store.transaction(
+  return yield* store.transaction(
     Effect.gen(function* () {
       const current = (yield* store.adapters.get(adapter.adapterId))?.value;
-      if (!current?.enabled || current.revision !== adapter.revision) return;
+      if (!current?.enabled || current.revision !== adapter.revision) return false;
       const found = new Set<string>();
       for (const target of incoming ?? []) {
         if (found.has(target.targetId)) return yield* failure("unavailable", "protocol");
         found.add(target.targetId);
-        const before = known.find((row) => row.value.targetId === target.targetId);
+        const before = targets.find((row) => row.value.targetId === target.targetId);
         const row = yield* store.targets.get(target.targetId);
         if (row?.version !== before?.version) continue;
-        if (row?.value.status === "stopping" && target.status === "running") continue;
+        if (
+          row?.value.status === "stopping" &&
+          target.status === "running" &&
+          receivedAtMs - (yield* stopAskedAt(store, row.value)) < STOP_FAILED_MS
+        ) {
+          const listed = { ...row.value, listedAtMs: receivedAtMs };
+          yield* written(yield* store.targets.replace(listed, row.version));
+          continue;
+        }
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
-      for (const { value, version } of known) {
+      for (const { value, version } of targets) {
         if (found.has(value.targetId) || value.status === "deleted") continue;
         // A listing is complete or fails. One that failed says nothing about a sandbox or its jobs.
         const next: ComputeSandboxTarget = incoming
@@ -213,6 +310,8 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
             };
         if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
+      if (incoming) yield* reserveOverrun(store, adapter.adapterId, receivedAtMs);
+      return incoming !== null;
     }),
   );
 });
@@ -222,6 +321,7 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
   ports: ControllerPorts,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
   target?: ComputeTargetRef,
+  saved?: ReadonlyArray<ComputeTargetRef>,
 ) {
   const { store } = ports;
   const only = target && (yield* store.targets.get(target.targetId))?.value.adapterId;
@@ -231,10 +331,11 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
       value.capabilities.includes("inventory") &&
       (!only || value.adapterId === only),
   );
-  yield* Effect.forEach(adapters, ({ value }) => refreshAdapter(ports, value, authority), {
+  yield* Effect.forEach(adapters, ({ value }) => refreshAdapter(ports, value, authority, saved), {
     concurrency: 4,
     discard: true,
   });
+  yield* settleEnded(store);
 }, publicResult);
 
 /** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */

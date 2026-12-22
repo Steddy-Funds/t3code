@@ -1,9 +1,10 @@
 import {
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import { takesNew } from "@t3tools/client-runtime/state/compute-start";
 import {
   type ComputeAdapterId,
   type ComputeBudget,
@@ -42,7 +43,6 @@ import {
   parseLines,
   RAW_ACCESS_OPERATIONS,
   type RawAccess,
-  takesNew,
 } from "./sandbox.logic";
 import { DurationField, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
@@ -283,7 +283,7 @@ export function GrantForm({
   const items = [
     ...sandboxes.map(({ target }) => ({
       value: target.targetId as string,
-      label: `${computeShortName(target.name)} · ${computeProviderName(target.provider, m)} · ${hostName(target.environmentId)}`,
+      label: `${computeShortName(target.name)} · ${computeTargetProvider(target, m)} · ${hostName(target.environmentId)}`,
     })),
     ...products.map((rate) => ({
       value: createKey(rate),

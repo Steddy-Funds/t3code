@@ -9,6 +9,7 @@ import {
   ComputeWorkspaceId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeSandboxTarget,
   type ComputeWorkerRequest,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -23,8 +24,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ComputeStore from "../compute/ComputeStore.ts";
-import { failure, fingerprint, operationId } from "../compute/Core.ts";
-import type { ComputeAuthority, ComputeTransport } from "../compute/ComputePorts.ts";
+import { failure, fingerprint, lentAdapterId, operationId } from "../compute/Core.ts";
+import type { ComputeAuthority, ComputeLender, ComputeTransport } from "../compute/ComputePorts.ts";
 import { rawTarget } from "../compute/Policy.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Relay from "./PeerComputeRelay.ts";
@@ -32,7 +33,10 @@ import { routes } from "./computeHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const box = descriptorOf("adapter-box", "Box", { computeAdapterV1: true });
+const box = descriptorOf("adapter-box", "Box", {
+  computeAdapterV1: true,
+  computeLendsV1: true,
+});
 const { environmentId } = box;
 const targetId = ComputeTargetId.make("worker");
 const adapter: ComputeAdapter = {
@@ -46,10 +50,28 @@ const adapter: ComputeAdapter = {
   revision: 1,
   capabilities: ["inventory", "create", "stop"],
 };
+const made: ComputeSandboxTarget = {
+  kind: "sandbox",
+  targetId: ComputeTargetId.make("made"),
+  generation: 1,
+  adapterId: adapter.adapterId,
+  environmentId,
+  provider: "boat",
+  resourceId: "made",
+  name: "Made",
+  product: "small",
+  status: "running",
+  channelReady: true,
+  lastPingAtMs: null,
+  expiresAtMs: 60_000,
+  sample: null,
+  cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: 60_000 },
+};
 
 const pair = Effect.fn(function* (peerBox = box) {
   const calls: string[] = [];
   const finished = yield* Deferred.make<void>();
+  const hub = yield* Deferred.make<ComputeStore.ComputeStore["Service"]>();
   const drivers: ComputeTransport = {
     enrolled: () => Effect.succeed(adapter),
     inventory: () =>
@@ -57,12 +79,18 @@ const pair = Effect.fn(function* (peerBox = box) {
         calls.push("list");
         return [];
       }),
-    create: () => Effect.die("unexpected provisioning"),
-    recover: () => Effect.die("unexpected provisioning"),
-    stop: () =>
+    create: () =>
       Effect.sync(() => {
-        calls.push("stop");
-      }).pipe(Effect.andThen(Deferred.await(finished))),
+        calls.push("create");
+        return made;
+      }),
+    recover: () => Effect.die("unexpected provisioning"),
+    stop: (_, { targetId }) =>
+      targetId === "refused"
+        ? Effect.fail(failure("denied", "permission"))
+        : Effect.sync(() => {
+            calls.push("stop");
+          }).pipe(Effect.andThen(Deferred.await(finished))),
     extend: (_, { targetId }, validUntilMs) =>
       Effect.sync(() => {
         calls.push(`extend ${targetId} ${validUntilMs}`);
@@ -70,15 +98,25 @@ const pair = Effect.fn(function* (peerBox = box) {
       }),
     channel: () => Effect.die("unexpected worker access"),
   };
+  const lender: ComputeLender = {
+    transport: () => ({
+      ...drivers,
+      enrolled: () => Effect.succeed({ ...adapter, adapterId: lentAdapterId(environmentId) }),
+    }),
+    older: () => drivers,
+    lent: (link) => Effect.succeed({ link, allowed: false, providers: [] }),
+  };
   const peer = yield* servePeer(
     peerBox,
     Layer.empty,
     routes(
       Effect.gen(function* () {
+        const store = yield* ComputeStore.ComputeStore;
+        yield* Deferred.succeed(hub, store);
         return {
           environmentId,
-          store: yield* ComputeStore.ComputeStore,
-          drivers,
+          store,
+          lender,
           raw: () =>
             Effect.succeed({
               request: ({ command }) => {
@@ -108,6 +146,7 @@ const pair = Effect.fn(function* (peerBox = box) {
     peer,
     calls,
     finished,
+    store: Deferred.await(hub),
     links: Context.get(ctx, PeerLinks.PeerLinks),
     relay: Context.get(ctx, Relay.PeerComputeRelay),
   };
@@ -118,7 +157,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { peer, calls, finished, links, relay } = yield* pair();
+        const { peer, calls, finished, store: peerStore, links, relay } = yield* pair();
         yield* linkTo(links, peer, "full-access");
         const enrolled = yield* relay.enrolled(environmentId, adapter.adapterId);
         assert.isString(enrolled.linkId);
@@ -162,10 +201,56 @@ it.effect(
           (yield* relay.stop(stop, { ...target, generation: 2 }).pipe(Effect.flip)).code,
           "request_conflict",
         );
+        const auto = { ...stop, operationId: operationId(), runtimeMode: "auto" as const };
+        yield* relay.stop(auto, target);
+        assert.deepEqual(calls, ["list", "stop", "stop"]);
+        // An older peer refuses Auto as a permission. Only its update helps.
+        const old = { ...target, targetId: ComputeTargetId.make("refused") };
+        for (const [runtimeMode, code] of [
+          ["auto", "unsupported_surface"],
+          ["full-access", "denied"],
+        ] as const)
+          assert.equal(
+            (yield* relay
+              .stop({ ...stop, operationId: operationId(), runtimeMode }, old)
+              .pipe(Effect.flip)).code,
+            code,
+          );
+        const store = yield* peerStore;
+        const make = () => {
+          const id = operationId();
+          return relay.create(
+            { ...route, operationId: id },
+            {
+              operationId: id,
+              adapterId: adapter.adapterId,
+              product: "small",
+              resources: { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 },
+              ttlSeconds: 60,
+              maxCostMicros: 1,
+              validUntilMs: 60_000,
+              policyRevision: 1,
+            },
+          );
+        };
+        yield* store.adapters.insert(adapter);
+        assert.deepEqual(yield* make(), made);
+        const lent = yield* store.operations.lent(adapter.adapterId, 0);
+        assert.deepEqual(
+          lent.map(({ value }) => [value.createdTarget?.name, value.lentTo?.machine]),
+          [["Made", "Main"]],
+        );
+        yield* store.adapters.replace({ ...adapter, off: true }, 1);
+        assert.equal((yield* make().pipe(Effect.flip)).code, "unsupported_surface");
+        assert.deepEqual(calls, ["list", "stop", "stop", "create"]);
+        assert.lengthOf(yield* store.operations.lent(adapter.adapterId, 0), 1);
         yield* links.unlink(environmentId);
+        // Nothing is there for this machine any more, which isn't the same as no answer.
+        assert.isNull(yield* relay.linkId(environmentId));
+        assert.deepEqual(yield* relay.inventory(route), []);
         yield* linkTo(links, peer, "full-access");
         assert.equal((yield* relay.inventory(route).pipe(Effect.flip)).code, "denied");
-        assert.deepEqual(calls, ["list", "stop"]);
+        assert.deepEqual(calls, ["list", "stop", "stop", "create"]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -255,7 +340,7 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("rejects an ordinary link before adapter discovery", () =>
+it.effect("lets an ordinary link use what the machine lends, and discover no other adapter", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { peer, calls, links, relay } = yield* pair();
@@ -264,7 +349,38 @@ it.effect("rejects an ordinary link before adapter discovery", () =>
         (yield* relay.enrolled(environmentId, adapter.adapterId).pipe(Effect.flip)).reason,
         "link",
       );
-      assert.deepEqual(calls, []);
+      const lent = yield* relay.enrolled(environmentId, lentAdapterId(environmentId));
+      assert.isFalse((yield* relay.lent(lent)).allowed);
+      const route = {
+        adapter: lent,
+        operationId: operationId(),
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      assert.deepEqual(yield* relay.inventory(route), []);
+      assert.deepEqual(calls, ["list"]);
+      const { url, token } = yield* links.resolve(environmentId);
+      const { adapter: _, ...rest } = route;
+      const refused = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+        HttpClientRequest.bodyJsonUnsafe({
+          ...rest,
+          version: 1,
+          environmentId,
+          adapterId: adapter.adapterId,
+          command: { kind: "inventory" },
+        }),
+        HttpClient.execute,
+        Effect.provide(FetchHttpClient.layer),
+      );
+      assert.equal(refused.status, 403);
+      assert.deepEqual(calls, ["list"]);
+      const [session] = yield* peer.linkedSessions;
+      yield* peer.auth.revokeSession(session!.sessionId);
+      assert.deepEqual(yield* relay.inventory(route), []);
+      assert.isNull(yield* relay.linkId(environmentId));
+      assert.deepEqual(calls, ["list"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -16,11 +16,14 @@ import type {
   ComputeGrantScope,
   ComputeInlineOperation,
   ComputeJobEvent,
+  ComputeLentProviders,
   ComputeMachine,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
+  ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxTarget,
   ComputeSkillSource,
@@ -34,15 +37,18 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  ModelSelection,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
+  SandboxSize,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+import type { ComputeSavedValue } from "./SavedValues.ts";
 import type { JobUser } from "./workspace/Git.ts";
 
 type Result<A> = Effect.Effect<A, ComputeFailure>;
@@ -83,7 +89,31 @@ export interface ComputeAuthority {
   readonly grants: ReadonlyArray<ComputeGrant>;
   /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
   readonly own?: boolean;
+  /** Someone else can write in it, or in one it came from: a guest or another server. */
+  readonly foreign?: boolean;
+  /** A thread it came from is gone, which makes it `foreign` too. */
+  readonly orphaned?: boolean;
+  /** It is a task in a narrower mode than the thread that started it, or below such a task. */
+  readonly narrowed?: boolean;
+  /** Whether a person sets its modes, and not the thread that started it. */
+  readonly ownModes?: boolean;
 }
+
+export interface ProjectSandbox {
+  readonly docker: boolean;
+  readonly size: SandboxSize;
+}
+
+/** What a run was asked to do. */
+export interface ComputeRunRequest {
+  readonly text: string;
+  /** How many files came with the message. */
+  readonly attachments: number;
+  readonly modelSelection: ModelSelection;
+}
+
+/** Whether an administrator lets a link's threads and machine use what is here, or that it is over. */
+export type ComputeLinkState = "allowed" | "not_allowed" | "ended";
 
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */
@@ -92,13 +122,27 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** What its project asks for the sandboxes T3 makes for it. */
+  readonly projectSandbox: (threadId: ThreadId) => Result<ProjectSandbox>;
+  /** From the thread's own records, so it is gone with the thread. */
+  readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
+  /** The titles of the threads it started that are in a turn in the same files it works in. */
+  readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
   /** Null for a thread that is not known here. */
   readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
   readonly isSideChat: (threadId: ThreadId) => Result<boolean>;
+  /**
+   * Whether a person started the thread or waits for an answer in it. Its agent and T3 act for them
+   * there. A task, a thread an agent or a schedule started and a linked machine's are nobody's own.
+   */
+  readonly isPersons: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
-  readonly machines: (
-    authority: ComputeAuthority,
-  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
+  readonly machines: (authority: ComputeAuthority) => Result<{
+    readonly mayAsk: boolean;
+    /** Whether its agent may take the whole thread to one. */
+    readonly maySwitch: boolean;
+    readonly machines: ReadonlyArray<ComputeMachine>;
+  }>;
 }
 
 export interface ComputeRoute {
@@ -123,7 +167,11 @@ export interface ComputeTransport {
     environmentId: EnvironmentId,
     adapterId: ComputeAdapterId,
   ) => Result<ComputeAdapter>;
-  readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
+  /** `saved` tells a linked machine that lends its providers which of them hold no unsaved work. */
+  readonly inventory: (
+    route: ComputeRoute,
+    saved?: ReadonlyArray<ComputeTargetRef>,
+  ) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   /**
    * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
@@ -144,10 +192,27 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
+  /** The id of the link to a machine now, which linking again changes. Null once it has ended. */
+  readonly linkId: (environmentId: EnvironmentId) => Result<string | null>;
+  /** Whether a link was made in place of that earlier one while it still counted. */
+  readonly renews: (linkId: string, before: string) => boolean;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,
   ) => Result<ComputeWorkerChannel>;
+  /** What the machine lends, once it has counted what is `moved` to its budget. */
+  readonly lent: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "linkId">,
+    moved?: ComputeMovedSpending,
+  ) => Result<ComputeLentProviders>;
+}
+
+/** Lends this machine's own providers to one linked machine, named by its link. */
+export interface ComputeLender {
+  readonly transport: (link: string) => ComputeTransport;
+  /** The providers by their own ids, which machines added in an earlier version. */
+  readonly older: (link: string) => ComputeTransport;
+  readonly lent: (link: string, moved?: ComputeMovedSpending) => Result<ComputeLentProviders>;
 }
 
 type ReadWorkspace = {
@@ -238,6 +303,8 @@ export interface ComputeWorkspacePort {
     file: "log" | "instructions",
   ) => Result<{ readonly path: string; readonly sizeBytes: number } | null>;
   readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
+  /** Those of the thread's project, also the ones its agents may not use. */
+  readonly savedValues: (threadId: ThreadId) => Result<ReadonlyArray<ComputeSavedValue>>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
@@ -260,6 +327,14 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     commits: { readonly branch: string; readonly head: string; readonly pack: ComputeDigest },
   ) => Result<string | null>;
+  /**
+   * The commits that `from` has on this machine after `start` and `tip`. `ahead` is null where it
+   * doesn't come after `start`, and a pack is missing where there are none or too many.
+   */
+  readonly machineCommits: (
+    threadId: ThreadId,
+    commits: { readonly start: string; readonly tip: string | null; readonly from: string },
+  ) => Result<Omit<Extract<ComputeWorkerResult, { readonly kind: "commits" }>, "kind">>;
   /** A free branch name from `name` or the thread's title. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (
@@ -277,6 +352,12 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeWorkspace>;
   /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
   readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
+  /** Puts what a run left there too. Returns where jobs find it. */
+  readonly attachRunFile: (
+    access: ComputeWorkspaceAccess,
+    run: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) => Result<string>;
   readonly context: (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,

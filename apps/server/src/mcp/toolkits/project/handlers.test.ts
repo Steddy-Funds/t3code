@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  GitRefName,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -19,13 +20,18 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import type { ComputeService } from "../../../compute/ComputeService.ts";
+import { layerStub } from "../../../compute/ComputeService.testkit.ts";
+import { failure } from "../../../compute/Core.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import { SandboxRunError } from "../../../orchestration-v2/SandboxThreadStart.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -45,6 +51,7 @@ const clientLaunchHarness = (input: {
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
+  readonly agentTaskMachineMode?: RuntimeMode;
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
@@ -57,9 +64,13 @@ const clientLaunchHarness = (input: {
   readonly hostedAppUrl?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
+  /** A server with sandboxes, whose runs these are. */
+  readonly runs?: Pick<ComputeService["Service"], "runRequest"> &
+    Pick<ThreadLaunch.ThreadLaunchService["Service"], "checkRun">;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
+  readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
@@ -87,6 +98,7 @@ const clientLaunchHarness = (input: {
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
+      ...(input.agentTaskMachineMode && { agentTaskMachineMode: input.agentTaskMachineMode }),
       ...(input.defaultThreadEnvMode === undefined
         ? {}
         : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
@@ -158,6 +170,12 @@ const clientLaunchHarness = (input: {
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
+        isNonGitProject: () => Effect.succeed(input.isNonGitProject ?? false),
+        ...(input.runs && {
+          checkRun: input.runs.checkRun,
+          placeOf: ({ place = "machine" }) => Effect.succeed({ place }),
+          threadStart: () => Effect.succeed({ default: "machine" }),
+        }),
         launch: (launch) => {
           input.launched.push(launch);
           if (input.refusedByCeiling) {
@@ -246,6 +264,7 @@ const clientLaunchHarness = (input: {
     layerWrappedProjects,
     layerWrappedManagedFolders,
     layerWrappedImport,
+    input.runs === undefined ? Layer.empty : layerStub({ runRequest: input.runs.runRequest }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "client:session-1",
@@ -311,9 +330,17 @@ it.effect(
           readonly overrideModel?: ModelSelection;
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
+          readonly agentTaskMachineMode?: RuntimeMode;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const {
+          targeted,
+          overrideModel,
+          hostedAppUrl,
+          refusedByCeiling,
+          agentTaskMachineMode,
+          ...input
+        } = params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         return yield* Effect.scoped(
           Effect.gen(function* () {
@@ -324,6 +351,7 @@ it.effect(
               ...(overrideModel === undefined ? {} : { overrideModel }),
               ...(hostedAppUrl === undefined ? {} : { hostedAppUrl }),
               ...(refusedByCeiling === undefined ? {} : { refusedByCeiling }),
+              ...(agentTaskMachineMode === undefined ? {} : { agentTaskMachineMode }),
             });
             const result = yield* call(
               "t3_thread_launch",
@@ -394,6 +422,16 @@ it.effect(
         runtimeMode: "auto",
       });
       expect(requested.launched[0]?.runtimeMode).toBe("auto");
+
+      const limited = yield* launchWith("full-access", "full-access", {
+        title: "Fix",
+        runtimeMode: "full-access",
+        agentTaskMachineMode: "auto-accept-edits",
+      });
+      expect(limited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
+      expect(limited.result).toMatchObject({
+        runtimeModeReason: expect.stringContaining("to Auto-accept edits"),
+      });
 
       const escalated = yield* launchWith("auto-accept-edits", "auto-accept-edits", {
         title: "Fix",
@@ -543,6 +581,187 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    }),
+  ),
+);
+
+it.effect("a thread starts another from a run it may read, with that run's message and model", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const caller = ThreadId.make("thread:retro");
+      const earlier = ThreadId.make("thread:parser");
+      const model = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-then" };
+      const run = (runId: string) => ({ threadId: earlier, runId: RunId.make(runId) });
+      let kept = true;
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: {
+          ...liveThreadShell(caller, {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            activeRunId: RunId.make("run:retro"),
+          }),
+          projectId: ProjectId.make("project:client-target"),
+        },
+        runs: {
+          runRequest: (actor, { runId }) => {
+            expect(actor).toEqual({ kind: "thread", threadId: caller });
+            if (runId === "run:foreign") return Effect.fail(failure("denied", "permission"));
+            return Effect.succeed({
+              text:
+                runId === "run:files"
+                  ? "![a.png](t3-context://v1/image/ctx_1)"
+                  : "Fix the parser [Terminal](t3-context://v1/terminal/ctx_2)",
+              attachments: 2,
+              modelSelection: model,
+            });
+          },
+          checkRun: () =>
+            kept
+              ? Effect.void
+              : Effect.fail(new SandboxRunError({ reason: "removed", commit: "c".repeat(40) })),
+        },
+      });
+      const launch = (
+        fromRun: ReturnType<typeof run>,
+        input: {
+          readonly workspaceStrategy?: Schema.Json;
+          readonly message?: string;
+          readonly modelSelection?: ModelSelection;
+          readonly place?: "machine";
+          readonly environmentId?: EnvironmentId;
+          readonly clientRequestId?: string;
+        } = {},
+      ) =>
+        Effect.map(
+          call("t3_thread_launch", {
+            projectId,
+            title: "Parser again",
+            workspaceStrategy: { type: "root", fromRun },
+            ...input,
+          }),
+          (results) => results.at(-1)?.result,
+        );
+
+      expect(yield* launch(run("run:1"))).toMatchObject({
+        place: "sandbox",
+        attachmentsLeft: 2,
+        modelSelection: model,
+        startedFrom: "the files and skills that run run:1 of thread thread:parser started with",
+      });
+      expect(launched[0]).toMatchObject({
+        place: "sandbox",
+        modelSelection: model,
+        workspaceStrategy: { type: "root", fromRun: run("run:1") },
+      });
+      expect(launched[0]?.initialMessage?.text).toBe("Fix the parser");
+
+      const changed = yield* launch(run("run:1"), { message: "Fix the lexer", modelSelection });
+      expect(changed).not.toHaveProperty("attachmentsLeft");
+      expect(launched[1]).toMatchObject({ modelSelection });
+      expect(launched[1]?.initialMessage?.text).toBe("Fix the lexer");
+
+      // Agents see one merged object and write the run beside any type.
+      for (const type of ["worktree", "existing_worktree"] as const) {
+        const other = yield* launch(run("run:1"), {
+          workspaceStrategy: { type, fromRun: run("run:1") },
+        });
+        expect(other).toMatchObject({
+          place: "sandbox",
+          startedFrom: expect.stringContaining("run run:1 of thread thread:parser"),
+        });
+        expect(launched.at(-1)?.workspaceStrategy).toEqual({
+          type: "root",
+          fromRun: run("run:1"),
+        });
+      }
+
+      const refused = [
+        yield* launch(run("run:foreign")),
+        yield* launch(run("run:files")),
+        // An older server would start from today's commit without a word.
+        yield* launch(run("run:1"), {
+          environmentId: EnvironmentId.make("elsewhere"),
+          workspaceStrategy: { type: "worktree", fromRun: run("run:1") },
+        }),
+        yield* launch(run("run:1"), {
+          workspaceStrategy: {
+            type: "worktree",
+            fromRun: run("run:1"),
+            baseRef: GitRefName.make("main"),
+            startFromOrigin: false,
+          },
+        }),
+      ];
+      kept = false;
+      refused.push(yield* launch(run("run:1")));
+      expect(refused).toMatchObject([
+        { code: "capability_denied" },
+        { code: "invalid_request", message: expect.stringContaining("only files") },
+        { code: "invalid_request", message: expect.stringContaining("Omit environmentId") },
+        { code: "invalid_request", message: expect.stringContaining("combined with baseRef.") },
+        {
+          code: "invalid_request",
+          message: expect.stringContaining(`baseRef: "${"c".repeat(40)}"`),
+        },
+      ]);
+      expect(launched).toHaveLength(4);
+
+      // The key's first launch asked for no run, and its thread is what comes back.
+      kept = true;
+      const clientRequestId = "again";
+      yield* launch(run("run:1"), { workspaceStrategy: { type: "root" }, clientRequestId });
+      expect(yield* launch(run("run:1"), { clientRequestId })).toMatchObject({
+        startedFrom: expect.stringMatching(/^not the files of run run:1/),
+      });
+    }),
+  ),
+);
+
+it.effect("a launch says what its files are only as far as it knows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const startedFrom = Effect.fn("test.startedFrom")(function* (
+        input: Schema.JsonObject,
+        project: "git" | "scratch" | "folder" = "git",
+      ) {
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: [],
+          isScratchProject: () => project === "scratch",
+          isNonGitProject: project === "folder",
+          runs: { runRequest: () => Effect.die("unexpected"), checkRun: () => Effect.void },
+        });
+        const results = yield* call("t3_thread_launch", {
+          projectId,
+          title: "Parser",
+          message: "Fix the parser",
+          ...input,
+        });
+        const result = results.at(-1)?.result;
+        expect(result).toHaveProperty("threadId");
+        return (result as { readonly startedFrom?: string }).startedFrom;
+      });
+      const commit = "c".repeat(40);
+      // A commit is the same on the remote, which the default setting asks for.
+      expect(yield* startedFrom({ workspaceStrategy: { type: "worktree", baseRef: commit } })).toBe(
+        `${commit}, without uncommitted changes`,
+      );
+      expect(yield* startedFrom({ workspaceStrategy: { type: "worktree", baseRef: "main" } })).toBe(
+        "main, as on its remote if it is there, without uncommitted changes",
+      );
+      expect(
+        yield* startedFrom({
+          workspaceStrategy: { type: "root", branch: "t3/parser" },
+          place: "sandbox",
+        }),
+      ).toBe("the project's commit on the branch t3/parser, without uncommitted changes");
+      expect(yield* startedFrom({}, "scratch")).toBe("a new Scratch folder of its own");
+      // Each repository in a plain folder starts from a branch of its own.
+      const worktree = { type: "worktree", baseRef: "main" };
+      expect(yield* startedFrom({ workspaceStrategy: worktree }, "folder")).toBeUndefined();
     }),
   ),
 );

@@ -500,6 +500,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           Effect.suspend(() => state.whileComparing),
           () => ({ files: [], patch: state.patch, truncated: false, withheld: 0 }),
         ),
+      commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed("/src"),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>

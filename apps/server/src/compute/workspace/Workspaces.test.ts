@@ -757,7 +757,7 @@ it.effect("shows what one commit of a sandbox changed, and the same from its las
       const workspaces = yield* ComputeWorkspaces;
       git(root, "mv", "both.txt", "renamed.txt");
       write(root, "same.txt", "one\r\n");
-      write(root, ".env", "TOKEN=stays\n");
+      write(root, "new/.env.local", "TOKEN=stays\n");
       const first = commitAll(root, "First\n\nparent of all that follows");
       write(root, "same.txt", "two\r\n");
       const second = commitAll(root, "Second");

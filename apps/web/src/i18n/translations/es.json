@@ -12436,6 +12436,7 @@
   "2a318dcf1e4415f9": [["error"], " Haz clic para reintentarlo."],
   "2610f6db57c5e312": ["Archivos de ", ["projectName"]],
   "bb60a3700a8053c6": "Hay más coincidencias. Afina la búsqueda.",
+  "2f623f564fe8fe7d": "Una carpeta contiene más archivos de los que aparecen en la lista.",
   "ffe1f2305d0a274d": "Cargando archivos…",
   "723d88a5fa7e2fdd": "No hay archivos que coincidan.",
   "4f35510f82831e79": "Explorador de archivos",
@@ -25230,6 +25231,16 @@
     ["disk"],
     " GB de disco"
   ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cambio sin commit viene con el hilo"],
+        "other": [["shown"], " cambios sin commit vienen con el hilo"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker en los sandboxes",
   "0a37868469e2e5e8": "Los sandboxes nuevos pueden ejecutar Docker y Docker Compose. Cada uno lo usan solo un hilo y sus subagentes.",
   "74633a9dd0d1c31d": "Tamaño del sandbox",
@@ -25279,7 +25290,10 @@
   "7d88f241238273b2": "A ese sandbox le queda muy poca CPU, memoria o disco.",
   "8eb23ae337df4f44": "Ese sandbox se detiene antes. Elige un tiempo más corto.",
   "e9126b5898ae73a6": "Ningún sandbox en ejecución tiene espacio.",
+  "6589c488037af854": "Git no pudo cambiar el worktree del hilo. Es posible que parte del trabajo ya esté en él.",
+  "94080c06096dcd23": "Algo salió mal en el sandbox. Inténtalo de nuevo.",
   "14ed568fe04bc717": "No se puede acceder al sandbox.",
+  "b1d4ba4967c3c897": "Este sandbox se inició antes de una actualización y no puede mostrar qué cambió un solo commit.",
   "4ebc9c1e94089f19": "Este agente no puede ejecutarse en un sandbox. Cambia el hilo a Codex o Claude.",
   "98fb5afec156ce31": "Eso no funciona en un sandbox.",
   "123bea1f28ffe878": "El sandbox del hilo cambió mientras tanto. Compruébalo e inténtalo de nuevo.",
@@ -25294,6 +25308,8 @@
   "31c298ab0227d43d": "Todavía se está ejecutando algo en el sandbox. Detenlo primero.",
   "42533f0c8982170a": "Hay hilos que todavía usan ese sandbox.",
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
+  "3dbcfd7ae32bab5a": "No se pueden mostrar los cambios: el commit en el que empezó este hilo no se guardó con sus archivos.",
+  "15d9609f0f761c59": "No se puede mostrar qué cambió este commit porque falta el commit anterior.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
   "cf66581e95952b35": "Mientras este hilo esté en un sandbox, su navegador solo funciona en las apps de escritorio y móvil.",
@@ -25309,6 +25325,9 @@
   "1e49d200deca1618": "Ese archivo no existe en el sandbox.",
   "0cb5783755999c85": "Este archivo está en el sandbox. Ves su primer megabyte y no puedes editarlo aquí.",
   "23651cfb1f57ec45": "Este archivo está en el sandbox. No puedes editarlo aquí.",
+  "0ad6e26fba455611": "Archivos modificados",
+  "203cce80de2f9441": "No ha cambiado nada desde que se inició este sandbox.",
+  "475244c6df9d6132": "Archivos guardados",
   "a37b291e95377c9a": ["No se pudieron leer los sandboxes: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastados o reservados"],
   "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
@@ -25420,6 +25439,7 @@
   "32960d3c4af89549": "Usar skills de un repositorio",
   "866cecc561d501f9": "Commit, el hash completo",
   "ba0d621ecf6c2e7c": "Skills y los archivos que necesitan, uno por línea",
+  "0dca8b60ddd19a51": "Commit de fusión, comparado con su primer padre",
   "9fd54c29e5b693b2": "La API del portapapeles no está disponible al copiar el nombre del sandbox.",
   "ccfd0a44b154efd4": "No se pudo copiar el nombre del sandbox al portapapeles.",
   "1985556666eb4e8a": "Ejecutar en un sandbox",
@@ -25457,7 +25477,88 @@
   "e817682762f1387d": "¿Guardar también estos archivos?",
   "9e8cbc760cea2b39": "Mover a un sandbox que elijas",
   "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo con credenciales"],
+        "other": [["count"], " archivos con credenciales"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo se quedó en el sandbox"],
+        "other": [["count"], " archivos se quedaron en el sandbox"]
+      }
+    ]
+  ],
   "556e58b8567a34ff": ["Volver a ", ["machine"]],
+  "794ff79e07ca8623": "El worktree del hilo tiene commits que el sandbox no tiene",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo del worktree del hilo lo impide"],
+        "other": [["count"], " archivos del worktree del hilo lo impiden"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit pasa al worktree del hilo."],
+        "other": [["count"], " commits pasan al worktree del hilo."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["El hilo continúa en su worktree en ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " archivo sin commit de ese worktree se reemplaza por la versión del hilo."
+        ],
+        "other": [
+          ["count"],
+          " archivos sin commit de ese worktree se reemplazan por la versión del hilo."
+        ]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit pasa a ", ["branch"], ", en un worktree nuevo."],
+        "other": [["count"], " commits pasan a ", ["branch"], ", en un worktree nuevo."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["El hilo continúa en ", ["branch"], ", en un worktree nuevo."],
+  "96fba5956b3c8f0a": ["El hilo continúa en ", ["machine"], "."],
+  "ed358f58864443b7": ["El hilo continúa con sus archivos en ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Llevar ", ["count"], " archivo sin commit"],
+        "other": ["Llevar ", ["count"], " archivos sin commit"]
+      }
+    ]
+  ],
   "672685c2763f1515": "Los comandos y cambios de archivos del agente y las terminales de este hilo pasan al sandbox. La conversación se queda aquí.",
   "88839b88ef94c075": "Acceso",
   "fd2ebf595561d0f1": "Usar este sandbox",
@@ -25532,6 +25633,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Llevar ", ["count"], " cambio sin commit"],
+        "other": ["Llevar ", ["shown"], " cambios sin commit"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " viene con el hilo"],
+        "other": [["shown"], " vienen con el hilo"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -25543,6 +25664,7 @@
     ]
   ],
   "6c9406b241807a97": ["y ", ["rest"], " más"],
+  "9874524ff8e97104": "Se quedan aquí: los archivos nuevos de más de 32 MB, los que por su nombre parecen contener credenciales, los enlaces duros, los enlaces que salen del proyecto y los repositorios Git que contiene.",
   "7b3629da2f6dd16d": "Haz commit para llevarlos.",
   "12a2866108b77a09": "Finalizado",
   "929a1ae45397cfb5": "Conectando",
@@ -25702,6 +25824,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ese sandbox ya contiene los archivos de otro hilo.",
+  "bb23253eb8b9565a": "Un trabajo de este hilo dejó archivos en ese sandbox y no se pudieron guardar. Elige otro sandbox.",
   "ae2f6df44eb584eb": "Nuevo sandbox",
   "04e197f161eedb0d": ["Nuevo sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -25889,6 +26012,22 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
+  "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
+  "e6b7152efc124781": "No se sabe cuánto es.",
+  "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
+  "482710c129d4d1c9": "Si vuelves sin ellos, esto se pierde cuando el sandbox se detiene",
+  "2c316ae29d4972f5": "Sus commits. No se sabe cuántos.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -25898,6 +26037,35 @@
         "other": [["count"], " archivos sin commit"]
       }
     ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo no puede ir a un worktree nuevo"],
+        "other": [["count"], " archivos no pueden ir a un worktree nuevo"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["«", ["title"], "» está trabajando en el worktree del hilo"],
+  "1df3b42363f35c4f": ["git ", ["command"], " no ha terminado en el worktree del hilo"],
+  "c448ad1f7e2b56a0": [
+    "El worktree del hilo ya no está en ninguna rama. Estaba en ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "El worktree del hilo está ahora en ",
+    ["now"],
+    ". No estaba en ninguna rama."
+  ],
+  "cbfadc34725ac43a": [
+    "El worktree del hilo está ahora en ",
+    ["now"],
+    ". Estaba en ",
+    ["before"],
+    "."
   ],
   "20bf98d0d72fad93": "Commits del sandbox",
   "515e2f0c2463f4c6": [
@@ -25911,13 +26079,27 @@
     ]
   ],
   "6a9b0023221920d3": "Cargando commits",
+  "abd97531f23366a6": ["Hacer commit y traer a ", ["machine"]],
   "a58daaf61fb23163": ["Traer a ", ["machine"]],
+  "7764a5efa1b959c0": ["Hacer commit y push a ", ["git"]],
   "8681280df55ea9d4": ["Hacer push a ", ["git"]],
   "183f730e10aa2148": ["De los últimos archivos guardados (", ["time"], ")"],
+  "7526be85991bf68c": "Este commit no cambia ningún archivo.",
   "4aac3df10e042338": "Todo está subido.",
   "0767caf4e3351687": ["Todo está en ", ["machine"], "."],
   "dfa4280847af3996": "El sandbox no tiene commits nuevos.",
   "a85b47a3f605095c": "Commits",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit va como un commit"],
+        "other": [["count"], " archivos sin commit van en un solo commit"]
+      }
+    ]
+  ],
+  "53158875ff4da837": ["En ", ["machine"]],
   "7b41e8631090473c": [
     [
       "count",
@@ -25928,6 +26110,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Mensaje del commit",
   "240350cb4788fb61": ["No se pudo hacer push de ", ["branch"]],
   "e33bd2957b95b10e": ["No se pudo traer ", ["branch"]],
   "8edf502f870f3691": "Pedir un pull request",
@@ -25975,6 +26158,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Hacer commit…",
   "331f1df296094ced": "Pedir al agente que haga commit",
   "ce1c953e4161d880": "Pedir un pull request",
   "8e6085787a409721": "No se pudieron leer los commits",
@@ -26093,6 +26277,11 @@
   "faf237b54074b663": ["Sandbox en ", ["host"]],
   "4d412d5b56660278": "No se pudo leer el sandbox",
   "1a92f659204eb689": ["Archivos guardados: ", ["time"]],
+  "55f1c79aeee5a68a": "Lo que cambió el hilo. Los demás archivos están como en el commit del que parte.",
+  "ccec8ea1345d32db": "Aún no hay nada guardado.",
+  "d96b5895f9db2e98": "Estos se quedan en el sandbox",
+  "217a52bd13c1d836": "No había cambiado nada.",
+  "58a56cb3f0905132": "Mostrar más",
   "000484be9e4ee623": "Un hilo que no está cargado aquí",
   "b640ef8bf9d50222": "Elegir un sandbox…",
   "2733a9f1c29c513b": "Nuevo sandbox…",
@@ -26142,6 +26331,12 @@
   "441e9e95d412c9c9": "El hilo continúa con los últimos archivos guardados. Se traslada la rama actual con sus últimos 100 commits. También se trasladan las demás ramas locales y los stashes.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "4f74c6359e7a50b8": "Volver sin ellos",
+  "aa6259452b23c975": "El trabajo del sandbox no se puede traer",
+  "0020ecd80f39f857": "Ver por qué",
+  "b51cd3bbc970bded": "No se cambió nada. Un worktree nuevo conserva ambos.",
+  "d3cdfb87d690de50": "Los archivos que Git ignora, las demás ramas y los stashes no se trasladan. Se pierden cuando el sandbox se detiene.",
+  "775f55eefafab661": "Estos archivos tampoco se trasladan:",
   "09f8b9ac3c89668c": "El proveedor se está vaciando y no acepta sandboxes nuevos.",
   "41b8518bb202867b": "Vaciando",
   "1d943aa083cb9b14": "El proveedor se está vaciando",
@@ -26210,6 +26405,30 @@
   "8b49f164b0d03301": ["Leer archivos en ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Guardado: ", ["time"]],
+  "0581c1496edac18d": "Algunos cambios son demasiado grandes para mostrarlos.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " archivo modificado con credenciales se queda en el sandbox."],
+        "other": [["withheld"], " archivos modificados con credenciales se quedan en el sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " archivo no está en el último guardado, así que no se compara."],
+        "other": [["leftOut"], " archivos no están en el último guardado, así que no se comparan."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Los archivos con credenciales no están en el último guardado, así que no se comparan.",
+  "4d0f5ba31dba7824": [["path"], " (eliminado)"],
+  "7b735cdc1c24c6dd": [["path"], " (enlace)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -26251,6 +26470,7 @@
   "fb92f9a8a382751e": [["path"], " (pertenece a otro usuario del sandbox)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
   "8399de6a2107ddae": ["Sin guardar: ", ["files"]],
+  "286ab4766c2af1ea": ["Se quedó en ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Un archivo grande se guarda también cuando cambia más adelante. Cualquier otro se guarda solo tal como está ahora.",
   "58f04cd10c2f65f4": "Sin guardar",
   "fa7a39a18dfb8a18": "Aún no se ha guardado nada.",
@@ -26259,6 +26479,7 @@
   "f59da688682937ad": "El proyecto tiene un submódulo.",
   "6ccebdb1e3937eaf": "Han cambiado más de 2 GB.",
   "3a553710af340ba5": "El guardado sigue fallando.",
+  "e9eae1e098996ec3": ["hasta ", ["time"]],
   "f154d53a81b76a58": "En la web o el escritorio, el hilo puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
   "c8d4315ff2c615c6": [
     [

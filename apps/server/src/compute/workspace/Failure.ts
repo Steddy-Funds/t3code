@@ -6,8 +6,11 @@ import { failure } from "../Core.ts";
 
 export const isFailure = Schema.is(ComputeFailure);
 
-/** Runs file or Git work. Anything but a named failure reads as an unavailable workspace. */
-export const attempt = <A>(run: () => Promise<A>) =>
+/**
+ * Runs file or Git work. Anything but a named failure reads as an unavailable workspace. The signal
+ * aborts once nobody waits for the result.
+ */
+export const attempt = <A>(run: (signal: AbortSignal) => Promise<A>) =>
   Effect.tryPromise({
     try: run,
     catch: (error) => (isFailure(error) ? error : failure("unavailable", "workspace")),

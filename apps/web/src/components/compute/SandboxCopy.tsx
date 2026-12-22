@@ -4,15 +4,23 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { BoxIcon } from "lucide-react";
+import { BoxIcon, LaptopIcon } from "lucide-react";
 import { lazy, type ReactNode } from "react";
 
 import { useSandboxHostName, useThreadCompute, useOpenThreadSandboxed } from "~/state/compute";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "../ui/empty";
+import { FileSurfaceAction } from "../files/fileSurfaceChrome";
+import type { FileTabMode } from "~/rightPanelStore";
 
 const SandboxFile = lazy(() => import("./SandboxFile"));
+const SandboxFiles = lazy(() =>
+  import("./SandboxPanels").then((module) => ({ default: module.SandboxFiles })),
+);
+const SandboxChanges = lazy(() =>
+  import("./SandboxPanels").then((module) => ({ default: module.SandboxChanges })),
+);
 
 /** Whether a sandboxed thread's panels show its own machine's files, which the thread never changes. */
 const hostCopyAtom = Atom.family((threadKey: string) =>
@@ -27,14 +35,19 @@ interface CopyProps {
 function OpenHostCopy({
   threadRef,
   size,
-}: Pick<CopyProps, "threadRef"> & { readonly size: "xs" | "sm" }) {
+}: Pick<CopyProps, "threadRef"> & { readonly size: "xs" | "sm" | "icon" }) {
   const gt = useGT();
   const { environmentId } = threadRef;
   const machine = useSandboxHostName(environmentId)(environmentId);
   const show = useAtomSet(hostCopyAtom(scopedThreadKey(threadRef)));
-  return (
+  const label = gt`Open ${{ machine }}’s copy`;
+  return size === "icon" ? (
+    <FileSurfaceAction label={label} onPress={() => show(true)}>
+      <LaptopIcon className="size-3.5" />
+    </FileSurfaceAction>
+  ) : (
     <Button size={size} variant="outline" onClick={() => show(true)}>
-      {gt`Open ${{ machine }}’s copy`}
+      {label}
     </Button>
   );
 }
@@ -79,18 +92,46 @@ function HostCopy({
   );
 }
 
-/** The files or changes of a thread. A sandboxed thread's are not here, so these wait for a click. */
+interface PanelProps {
+  readonly view: "files" | "changes";
+  /** Changes when the thread may have changed files. */
+  readonly activity: string | null;
+  readonly onOpenFile: (path: string, tabMode?: FileTabMode) => void;
+  readonly children: ReactNode;
+}
+
+/**
+ * The files or changes of a thread. A sandboxed thread's come from its sandbox, unless this
+ * machine's copy is open. `children` is this machine's.
+ */
 export function SandboxCopyGate({
   threadRef,
-  children,
-}: {
-  readonly threadRef: ScopedThreadRef | null;
-  readonly children: ReactNode;
-}) {
+  ...panel
+}: PanelProps & { readonly threadRef: ScopedThreadRef | null }) {
   return useOpenThreadSandboxed(threadRef) && threadRef ? (
-    <HostCopy threadRef={threadRef}>{children}</HostCopy>
+    <Sandboxed {...panel} threadRef={threadRef} />
   ) : (
-    children
+    panel.children
+  );
+}
+
+function Sandboxed({ threadRef, view, activity, onOpenFile, children }: PanelProps & CopyProps) {
+  const [shown] = useAtom(hostCopyAtom(scopedThreadKey(threadRef)));
+  const status = useThreadCompute(threadRef);
+  // While it is being made, the sandbox has nothing to show.
+  if (shown || !status?.binding) return <HostCopy threadRef={threadRef}>{children}</HostCopy>;
+  const panel = {
+    threadRef,
+    status,
+    binding: status.binding,
+    activity,
+    hostCopy: <OpenHostCopy threadRef={threadRef} size="icon" />,
+    elsewhere: <OpenHostCopy threadRef={threadRef} size="xs" />,
+  };
+  return view === "files" ? (
+    <SandboxFiles {...panel} onOpenFile={onOpenFile} />
+  ) : (
+    <SandboxChanges {...panel} />
   );
 }
 
@@ -110,8 +151,9 @@ export function SandboxFileOr({
   readonly revealRequestId: number;
 }) {
   const [shown] = useAtom(hostCopyAtom(scopedThreadKey(threadRef)));
-  const binding = useThreadCompute(threadRef)?.binding ?? null;
-  if (binding === null) return children;
+  const status = useThreadCompute(threadRef);
+  if (!status?.binding) return children;
+  const { binding } = status;
   const there = binding.roots.some((root) => workspaceRelativeFilePath(path, root) !== null);
   const gated = (reason?: ReactNode) => (
     <HostCopy threadRef={threadRef} reason={reason}>
@@ -123,6 +165,7 @@ export function SandboxFileOr({
     <SandboxFile
       {...view}
       threadRef={threadRef}
+      status={status}
       binding={binding}
       path={there ? path : `${binding.roots[0]}/${path}`}
       missing={there ? null : gated(<T>The sandbox has no such file.</T>)}

@@ -1,14 +1,12 @@
-import {
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-  withMessageSenderNote,
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
-import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
+import { isSlashCommandMessage, messageTextForProvider } from "./ContextHandoffDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { mergedTurnText } from "./QueuedRunOrder.ts";
@@ -60,17 +58,8 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             )
             .toSorted((a, b) => a.ordinal - b.ordinal)
         : [];
-    const renderPart = (
-      part: Parameters<typeof withMessageSenderNote>[0] &
-        Pick<OrchestrationV2ConversationMessage, "text" | "context">,
-    ) =>
-      withMessageSenderNote(
-        part,
-        projectComposerContextForProvider(
-          { text: part.text, records: part.context?.records ?? [] },
-          { reviewReplies: input.reviewReplies },
-        ),
-      );
+    const renderPart = (part: Parameters<typeof messageTextForProvider>[0]) =>
+      messageTextForProvider(part, { reviewReplies: input.reviewReplies });
     const promptMessages = [...carriedSteers, providerMessage];
     const promptText = promptMessages
       .map((part, index) => {

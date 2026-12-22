@@ -1,4 +1,3 @@
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
   MessageId,
@@ -9,7 +8,6 @@ import {
   ProviderTurnId,
   RunAttemptId,
   ThreadId,
-  withMessageSenderNote,
 } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
@@ -23,7 +21,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { typedLengthOf } from "./ContextHandoffDelivery.ts";
+import { messageTextForProvider, typedLengthOf } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -461,13 +459,7 @@ export const layer: Layer.Layer<
             );
           const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(serverSettings);
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
-          const text = withMessageSenderNote(
-            message,
-            projectComposerContextForProvider(
-              { text: message.text, records: message.context?.records ?? [] },
-              { reviewReplies },
-            ),
-          );
+          const text = messageTextForProvider(message, { reviewReplies });
           const typedLength = typedLengthOf(message, text);
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,

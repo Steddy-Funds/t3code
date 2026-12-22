@@ -145,3 +145,19 @@ export function normalizeThreadSearchQuery(query: string): string {
   end = graphemeCutIndex(characters, end);
   return trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "");
 }
+
+/** Claude Code opens a file named as `@path` before its agent reads the text; the word joiner stops it. */
+export const breakFileReferences = (text: string) => text.replace(/(?<!\w)@/gu, "@\u2060");
+
+// `/name` alone between spaces or marks such as `，`. With a second slash it is a path.
+const COMMAND = String.raw`(?<=^|\s|(?![!-~])[\p{P}\p{S}])\/(?=[^\s/]+(?:\s|$|(?![!-~])[\p{P}\p{S}]))`;
+// Codex reads `$skill` in the middle of a word too.
+const SKILL_OR_COMMAND = String.raw`\p{Sc}(?=[\w:-])|${COMMAND}`;
+const MENTION = new RegExp(String.raw`(?<!\w)@|${SKILL_OR_COMMAND}`, "gu");
+const MENTION_IN_NAME = new RegExp(String.raw`(?<=[^\x21-\x7E][*~]*)@|${SKILL_OR_COMMAND}`, "gu");
+
+/** For text its sender didn't write: neither `@path` nor `$skill` nor `/skill` does anything. */
+export const breakMentions = (text: string) => text.replace(MENTION, "$&\u2060");
+
+/** The same for a path, URL or branch. An agent copies those, so an `@` changes only where it counts. */
+export const breakMentionsInName = (name: string) => name.replace(MENTION_IN_NAME, "$&\u2060");

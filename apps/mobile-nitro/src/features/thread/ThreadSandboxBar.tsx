@@ -15,6 +15,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSavedFiles,
   computeSavedWayOn,
   computeSaveProblemLabel,
   computeSharedLabel,
@@ -43,6 +44,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeSnapshotPage,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -52,7 +54,12 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeAdminAtom, computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import {
+  computeAdminAtom,
+  computeEnvironment,
+  computeReturnAtom,
+  useThreadCompute,
+} from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -70,7 +77,7 @@ import {
   SandboxSheetButton,
   useThreadMachineName,
 } from "./SandboxSheet.tsx";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch.tsx";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch.tsx";
 
 /** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in or left, and nothing on other threads. */
 export function ThreadSandboxBar({
@@ -187,15 +194,18 @@ function SandboxNote({
   const { connection, continues = false } = status;
   const theme = useTheme();
   const m = useMessages();
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const lost = connection === "stopped" || connection === "unreachable";
+  const again = startsAgain && connection === "stopped" && !status.cannotContinue;
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
+  const wayOn = again ? null : computeSavedWayOn(binding, status, m);
   return note ? (
     <View>
       <View layout={{ gap: 2, paddingLeft: 20 }}>
         <Detail color={theme.foreground}>{note.title}</Detail>
         <Detail color={theme.muted}>{note.detail}</Detail>
         {wayOn ? <Detail color={theme.muted}>{wayOn}</Detail> : null}
+        <StartSandboxAgain threadRef={threadRef} status={status} />
       </View>
       {lost && !continues ? <ReturnFromSandbox threadRef={threadRef} tone="text" compact /> : null}
     </View>
@@ -395,7 +405,7 @@ function SandboxDetails({
       ? null
       : computeEnvironment.snapshot({
           environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
+          input: { threadId, digest, offset: 0, limit: SAVED_FILES_SHOWN },
         }),
   );
   const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
@@ -440,6 +450,7 @@ function SandboxDetails({
       {binding.failure ? (
         <Detail color={theme.danger}>{computeFailureCopy(binding.failure, m)}</Detail>
       ) : null}
+      {page && page.entries.length > 0 ? <SavedFiles page={page} /> : null}
       {page && page.snapshot.withheldCount > 0 ? (
         <Detail color={theme.warningForeground}>
           {computeWithheldLabel(
@@ -524,6 +535,38 @@ function SandboxActions({
         <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
       </View>
     </>
+  );
+}
+
+const SAVED_FILES_SHOWN = 20;
+
+/** What the thread had changed at its last save. The web and desktop list all of a long one. */
+function SavedFiles({ page: { entries, snapshot } }: { readonly page: ComputeSnapshotPage }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const files = computeSavedFiles(entries, m);
+  const rest = snapshot.pathCount - entries.length;
+  return (
+    <View layout={{ gap: 4 }}>
+      <Pressable
+        onPress={() => setOpen(!open)}
+        layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+      >
+        <Detail color={theme.muted}>{m(msg("Saved files"))}</Detail>
+        <Icon name={open ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
+      </Pressable>
+      {open
+        ? files.map(({ key, label }) => (
+            <Detail key={key} color={theme.muted}>
+              {label}
+            </Detail>
+          ))
+        : null}
+      {open && rest > 0 ? (
+        <Detail color={theme.muted}>{m(msg`and ${{ rest }} more`)}</Detail>
+      ) : null}
+    </View>
   );
 }
 

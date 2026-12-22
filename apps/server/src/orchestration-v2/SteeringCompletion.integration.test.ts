@@ -3469,7 +3469,7 @@ it.effect.each(["steers", "restarts"])(
             commandId: CommandId.make(`edit:${createdBy}`),
             threadId,
             runId: queuedRunId,
-            text: `changed by ${createdBy ?? "user"}`,
+            text: `$deploy by ${createdBy ?? "user"}`,
             ...(createdBy === undefined ? {} : { createdBy }),
           });
         yield* orchestrator.dispatch({
@@ -3481,7 +3481,7 @@ it.effect.each(["steers", "restarts"])(
         });
         yield* worker.drain();
         const message = steers ? delivered[0] : started[1]?.message;
-        assert.equal(message?.text, "changed by user");
+        assert.equal(message?.text, "$\u2060deploy by user");
         assert.equal(message?.typedLength, 0);
         assert.isUndefined(started[0]!.message.typedLength);
       }).pipe(Effect.provide(layer));

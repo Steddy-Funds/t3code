@@ -1121,21 +1121,39 @@ export function createGuardedEnvironmentRpcQueryAtomFamily<
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly refreshIntervalMs?: number;
+    /** For an answer that can leave out what the `previous` one had. */
+    readonly since?: {
+      readonly ask: (
+        input: EnvironmentRpcInput<TTag>,
+        previous: EnvironmentRpcSuccess<TTag>,
+      ) => EnvironmentRpcInput<TTag>;
+      readonly complete: (
+        answer: EnvironmentRpcSuccess<TTag>,
+        previous: EnvironmentRpcSuccess<TTag>,
+      ) => EnvironmentRpcSuccess<TTag>;
+    };
   },
 ) {
-  const { tag, ...query } = options;
+  const { tag, since, ...query } = options;
   const permissions = createCommandPermissions(runtime, tag);
   return createEnvironmentQueryAtomFamily(runtime, {
     ...query,
-    execute: (input: EnvironmentRpcInput<TTag>) =>
-      Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
-        requestGuarded(tag, input).pipe(
+    execute: (
+      input: EnvironmentRpcInput<TTag>,
+      _emit: (value: EnvironmentRpcSuccess<TTag>) => Effect.Effect<void>,
+      previous: Option.Option<EnvironmentRpcSuccess<TTag>>,
+    ) => {
+      const known = since && Option.isSome(previous) ? previous.value : undefined;
+      return Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+        requestGuarded(tag, since && known ? since.ask(input, known) : input).pipe(
+          Effect.map((answer) => (since && known ? since.complete(answer, known) : answer)),
           Effect.provideService(RpcPermissionGuard, {
             authorize: (environmentId, _method, payload) =>
               permissions.authorize(registry, environmentId, payload),
           }),
         ),
-      ),
+      );
+    },
   });
 }
 

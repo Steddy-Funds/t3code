@@ -19,6 +19,19 @@ import {
   sandboxWanted,
   takesNew,
 } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeReturnClashTitle,
+  computeReturnFailure,
+  computeReturnLoss,
+  computeReturnNote,
+  type ComputeReturnRefusal,
+  computeReturnState,
+  computeStayedNotice,
+} from "@t3tools/client-runtime/state/compute-work";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeAdapterId,
   ComputeBinding,
@@ -27,6 +40,7 @@ import type {
   ComputeEligibility,
   ComputeInventory,
   ComputeMoveTo,
+  ComputeReturnResult,
   ComputeSandboxTarget,
   ComputeStartChoice,
   EnvironmentId,
@@ -39,32 +53,38 @@ import { useEffect, useEffectEvent, useState } from "react";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   sandboxDialog,
   type SandboxDialogStep,
   useNewSandboxOffer,
   useSandboxHostName,
 } from "~/state/compute";
-import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { DialogWindow } from "../DialogWindow";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCard, SandboxStanding } from "./SandboxCard";
 import { SandboxCommits } from "./SandboxCommits";
+import { SandboxSaved } from "./SandboxSaved";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { Reservations, useTargets } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
-import { Fact, SandboxName, SandboxView } from "./SandboxView";
+import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -82,6 +102,7 @@ type Step =
   | { readonly kind: "new" }
   | { readonly kind: "move" }
   | { readonly kind: "return" }
+  | { readonly kind: "saved" }
   | { readonly kind: "commits" };
 
 const stepOf = (step: SandboxDialogStep): Step =>
@@ -176,6 +197,7 @@ function SandboxStep({
 }) {
   const { status, threadRef, go } = props;
   const { binding } = status;
+  const bringsWork = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const back = () => go({ kind: "overview" });
   switch (step.kind) {
     case "access":
@@ -226,8 +248,22 @@ function SandboxStep({
       return <NewSandbox {...props} binding={binding} />;
     case "move":
       return <MoveSandbox {...props} binding={binding} created={created} />;
+    case "saved":
+      return (
+        <SandboxSaved
+          threadRef={threadRef}
+          binding={binding}
+          savedAtMs={status.savedAtMs}
+          onBack={back}
+          onClose={props.onClose}
+        />
+      );
     case "return":
-      return <LeaveSandbox {...props} binding={binding} />;
+      return bringsWork ? (
+        <LeaveSandbox {...props} binding={binding} />
+      ) : (
+        <UnbindSandbox {...props} binding={binding} />
+      );
     case "commits":
       return <SandboxCommits {...props} binding={binding} />;
   }
@@ -1126,7 +1162,8 @@ function LeftBehind({
   );
 }
 
-function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
+/** The return on a server without `compute.return`: nothing comes along. */
+function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
   const machine = useSandboxHostName(environmentId)(environmentId);
@@ -1170,6 +1207,202 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
             ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along. The sandbox stops once no thread uses it, and they are lost then.`
             : gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along. The sandbox stops soon after, and they are lost then.`}
       </p>
+    </SandboxView>
+  );
+}
+
+function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const m = useMessages();
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const machine = useSandboxHostName(environmentId)(environmentId);
+  const ownWorktree = useQuietThreadShell(threadRef)?.worktreePath != null;
+  const allowed = useAtomValue(computeEnvironment.returnToMachine.permissionAtom(environmentId));
+  const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
+  const returnToMachine = useAtomCommand(computeEnvironment.returnToMachine, {
+    reportFailure: false,
+  });
+  const { pending, error, send } = useSandboxRequest();
+  const input = { threadId, bindingRevision: binding.revision };
+  const query = useEnvironmentQuery(computeEnvironment.commits({ environmentId, input }));
+  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
+  const [changes, setChanges] = useState(true);
+  const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
+
+  const unread = query.error !== null;
+  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
+    query.data,
+    refused,
+    unread,
+  );
+  const savedAt =
+    found?.savedAtMs === undefined
+      ? undefined
+      : formatDayAwareTimestamp(
+          new Date(found.savedAtMs).toISOString(),
+          format,
+          undefined,
+          undefined,
+          m,
+        );
+  const loss = computeReturnLoss(
+    found,
+    {
+      leftOut: status.leftOut,
+      withheldCount: page?.snapshot.withheldCount,
+      withheld: page?.withheld.map(({ path }) => path),
+      savedAt,
+    },
+    m,
+  );
+  const title = gt`Return to ${{ machine }}?`;
+
+  const onReturned = (result: ComputeReturnResult) => {
+    if (result.kind !== "returned") return setRefused(result);
+    const stayed = computeStayedNotice(result, m);
+    if (stayed)
+      toastManager.add(
+        stackedThreadToast({ type: "warning", title: stayed.title, description: stayed.detail }),
+      );
+    onClose();
+  };
+  const bringBack = async () => {
+    const result = await send(
+      returnToMachine({
+        environmentId,
+        input: {
+          ...input,
+          changes,
+          ...(newWorktree && { newWorktree }),
+          ...(found?.savedAtMs !== undefined && { fromLastSave: true }),
+        },
+      }),
+      onReturned,
+    );
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    const failed = computeReturnFailure(squashAtomCommandFailure(result));
+    if (failed) setRefused(failed);
+  };
+
+  return (
+    <SandboxView
+      title={title}
+      error={error}
+      onBack={() => go({ kind: "overview" })}
+      footer={
+        <>
+          {canLeaveIt ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => void send(unbind({ environmentId, input }), onClose)}
+            >
+              <T>Return without them</T>
+            </Button>
+          ) : null}
+          {next === "see_why" ? (
+            <Button size="sm" onClick={() => go({ kind: "commits" })}>
+              <T>See why</T>
+            </Button>
+          ) : next === "read_again" ? (
+            <Button size="sm" disabled={pending} onClick={query.refresh}>
+              <T>Try again</T>
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={!allowed || pending || found === null}
+              onClick={() => void bringBack()}
+            >
+              {pending ? <Spinner size="xs" /> : null}
+              {next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {next === "see_why" || next === "read_again" ? (
+        <Alert variant="error">
+          <AlertTitle>
+            <T>The sandbox’s work can’t come along</T>
+          </AlertTitle>
+          {found === null ? <AlertDescription>{query.error}</AlertDescription> : null}
+        </Alert>
+      ) : found === null ? (
+        <div role="status" aria-label={gt`Loading commits`} className="flex flex-col gap-2">
+          <Skeleton className="h-5" />
+          <Skeleton className="h-5" />
+        </div>
+      ) : (
+        <>
+          {clash ? (
+            <Alert variant="warning">
+              <AlertTitle>{computeReturnClashTitle(clash, m)}</AlertTitle>
+              <AlertDescription>
+                <SandboxFiles files={clash.files} count={clash.count} />
+                {clash.inNewWorktree ? null : (
+                  <T>Nothing was changed. A new worktree keeps both.</T>
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {savedAt === undefined || canLeaveIt ? null : (
+            <p className="text-muted-foreground">
+              {gt`From the last saved files (${{ time: savedAt }})`}
+            </p>
+          )}
+          <p>
+            {computeReturnNote(
+              found,
+              { changes, inOwnWorktree: ownWorktree && !newWorktree },
+              machine,
+              m,
+            )}
+          </p>
+          {found.uncommitted > 0 ? (
+            <label className="flex items-center gap-2">
+              <Checkbox
+                checked={changes}
+                disabled={pending}
+                onCheckedChange={(checked) => {
+                  setChanges(checked);
+                  setRefused(null);
+                }}
+              />
+              {gt`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`}
+            </label>
+          ) : null}
+          {canLeaveIt ? null : (
+            <p className="text-muted-foreground">
+              <T>
+                Files Git ignores, other branches and stashes don’t come along. They are lost when
+                the sandbox stops.
+              </T>
+              {page ? <Withheld page={page} /> : null}
+            </p>
+          )}
+          {status.leftOut && !canLeaveIt ? (
+            <div className="flex flex-col gap-1">
+              <p>
+                <T>These files don’t come along either:</T>
+              </p>
+              <LeftOutFiles leftOut={status.leftOut} roots={binding.roots} />
+            </div>
+          ) : null}
+        </>
+      )}
+      {canLeaveIt ? (
+        <Alert variant="warning">
+          <AlertTitle>{loss.title}</AlertTitle>
+          <AlertDescription>
+            {loss.lines.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </SandboxView>
   );
 }

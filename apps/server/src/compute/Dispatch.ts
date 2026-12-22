@@ -104,7 +104,7 @@ export function dispatches(
       ({ value }) => value.verb === "create" && value.target && sameTarget(value.target, target),
     )?.value;
     // A job keeps its sandbox in use, which then gets more time, and it ends with that anyway.
-    const latest = (create && latestEnd((yield* store.budget.get(1))?.value.policy, create)) ?? 0;
+    const latest = (create && latestEnd((yield* store.budget.get(1))?.value, create)) ?? 0;
     if (cost.kind === "included" && sample && !request.holdId) {
       yield* reconcileHolds(store);
       const holds = (yield* store.holds.forTarget(target.targetId)).map((row) => row.value);

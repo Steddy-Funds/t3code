@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import type { Store } from "./Core.ts";
-import { FIRST_TTL_SECONDS, LEAST, SHARED_SIZE } from "./Limits.ts";
+import { FIRST_TTL_SECONDS, LEAST, OWN_SIZE, SHARED_SIZE } from "./Limits.ts";
 import { dimensions, providerRank } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
@@ -117,12 +117,16 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
       reason: "no_room",
       quota: { asked: least, inUse, limit: limits.quota, sandboxes },
     });
-  return { plan: { resources, ttlSeconds, maxCostMicros } };
+  const roomBeside = (["cpuMillicores", "memoryBytes"] as const).every(
+    (key) => limits.quota[key] - inUse[key] - resources[key] >= OWN_SIZE[key],
+  );
+  return { plan: { resources, ttlSeconds, maxCostMicros }, roomBeside };
 });
 
 /**
  * What T3 would make at this provider now, or which limit is in the way. Where the limits don't
- * allow the full size, that is about the smaller one, so no room is made for the larger.
+ * allow the full size, that is about the smaller one, so no room is made for the larger. T3's own
+ * choice of `SHARED_SIZE` is also smaller where it would leave no room for another project.
  */
 export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
@@ -131,10 +135,14 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   { adapter, rate, smaller }: ComputeChoice,
 ) {
   const full = yield* allowanceFor(store, size, budget, adapter, rate);
-  if ("plan" in full) return { rate, plan: full.plan };
-  if (!smaller) return full;
-  const less = yield* allowanceFor(store, size, budget, adapter, smaller);
-  return "plan" in less ? { rate: smaller, plan: less.plan } : less;
+  const made = "plan" in full ? { rate, plan: full.plan } : full;
+  const isOwnChoice = size === SHARED_SIZE;
+  if ("plan" in full ? full.roomBeside || !isOwnChoice : !smaller) return made;
+  const lessRate = smaller ?? rate;
+  const lessSize = isOwnChoice ? OWN_SIZE : size;
+  const less = yield* allowanceFor(store, lessSize, budget, adapter, lessRate);
+  if ("plan" in less) return { rate: lessRate, plan: less.plan };
+  return "plan" in made ? made : less;
 });
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */

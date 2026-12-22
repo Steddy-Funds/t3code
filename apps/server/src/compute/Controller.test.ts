@@ -1304,11 +1304,21 @@ it.effect.each([
     { quota: { cpuMillicores: 3000, memoryBytes: 8 * GIB, diskBytes: 100 * GIB } },
     "small",
   ],
+  [
+    "two projects",
+    { quota: { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 100 * GIB } },
+    "small",
+  ],
+  [
+    "three projects",
+    { quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB } },
+    "default",
+  ],
 ] as const)(
   "makes a sandbox for several threads, or a smaller one where the limits need it: %s",
-  ([, limits, product]) =>
+  ([why, limits, product]) =>
     Effect.gen(function* () {
-      const { service, start, state, store } = yield* roomy;
+      const { service, start, state, store, calls } = yield* roomy;
       state.sizedAsAsked = true;
       const { policy } = (yield* store.budget.get(1))!.value;
       const { adapterId } = boat;
@@ -1329,16 +1339,32 @@ it.effect.each([
       // An agent's own has the smaller size, since no other thread is sent there.
       const { new: own } = yield* service.advise(owner, { threadId });
       assert.deepInclude(own, { product: "small" });
-      yield* start(threadId);
-      const [made] = yield* store.operations.provisions(now);
-      assert.equal(made?.value.product, product);
-      if (product === "small") return;
       state.inTurn = true;
+      if (why === "two projects") {
+        // The one that is made has no room for the second thread, which doesn't wait for it.
+        const answer = yield* Deferred.make<void>();
+        state.whileCreating = Effect.andThen(Deferred.await(answer), state.whileCreating);
+        const both = yield* Effect.forkChild(
+          Effect.forEach([threadId, thirdId], start, { concurrency: "unbounded" }),
+        );
+        const made = () => calls.filter((call) => call === "create").length;
+        yield* eventually(Effect.sync(() => made() === 2));
+        yield* Deferred.succeed(answer, undefined);
+        assert.sameMembers(yield* Fiber.join(both), ["box 1", "box 2"]);
+      } else yield* start(threadId);
+      const products = Effect.map(store.operations.provisions(now), (rows) =>
+        rows.map(({ value }) => value.product).toSorted(),
+      );
+      assert.deepEqual(yield* products, why === "two projects" ? ["small", "small"] : [product]);
+      if (product === "small") return;
       const names = yield* Effect.forEach(["second", "third", "fourth"], (id) =>
         start(ThreadId.make(id)),
       );
       // Boat itself takes the room of the fourth.
       assert.deepEqual(names, ["box 1", "box 1", "box 2"]);
+      if (why === "whole") return;
+      assert.equal(yield* start(ThreadId.make("fifth")), "box 3");
+      assert.deepEqual(yield* products, ["default", "small", "small"]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2588,7 +2614,7 @@ it.effect.each([
       const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
       return [(value.expiresAtMs! - now) / hour, committedMicros, reservedMicros];
     });
-    const work = Effect.fnUntraced(function* (clientRequestId: string) {
+    const work = Effect.fnUntraced(function* (clientRequestId: string, endsAfter = longest) {
       const time = yield* Clock.currentTimeMillis;
       const { value, version } = (yield* store.targets.get(target.targetId))!;
       const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
@@ -2601,7 +2627,7 @@ it.effect.each([
         operation: { kind: "exec", cwd: ".", command: "build" },
       });
       const { command } = requests.at(-1)!;
-      assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + longest * hour });
+      assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + endsAfter * hour });
     });
     if (how !== "quiet") yield* work("first");
     if (how === "settled") {
@@ -2657,9 +2683,13 @@ it.effect.each([
     if (how === "without an answer") {
       assert.deepEqual(after, [4, 10, 0]);
       state.unknown = false;
+      // It may have the hour already, so a refusal now gives nothing back.
+      state.providerRefuses = failure("unavailable", "quota");
+      assert.deepEqual(yield* at(2.2), [4, 10, 0]);
+      state.providerRefuses = null;
     }
-    assert.deepEqual(yield* at(2.2), [5, 10, 0]);
-    assert.lengthOf(asked(), paid ? 1 : 2);
+    assert.deepEqual(yield* at(2.3), [5, 10, 0]);
+    assert.lengthOf(asked(), paid ? 1 : how === "refused" ? 2 : 4);
     assert.notProperty(yield* told, "cannotExtend");
     if (!paid) return;
     assert.deepEqual(yield* at(4.5), [7, 14, 0]);
@@ -2672,9 +2702,13 @@ it.effect.each([
     );
     if (how !== "allowed a day") return;
     // It was made under the earlier limit.
-    yield* raise({ maxTtlSeconds: 240 * 3600 });
+    yield* raise({ maxTtlSeconds: 30 * 3600 });
     assert.deepEqual(yield* at(24 - 0.05), [26, 52, 0]);
     assert.notProperty(yield* told, "cannotExtend");
+    // What starts now can run longer, though no more time is due yet.
+    yield* raise({ maxTtlSeconds: 240 * 3600 });
+    assert.deepEqual(yield* at(24 - 0.04), [26, 52, 0]);
+    yield* work("after more was allowed", 7 * 24);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -3384,6 +3418,12 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
 it.effect("starts a task from its parent's files, in a sandbox of what is left", () =>
   Effect.gen(function* () {
     const { service, start, state, store } = yield* bySetting();
+    const allow = Effect.fnUntraced(function* (cpuMillicores: number, memoryBytes: number) {
+      const { value, version } = (yield* store.budget.get(1))!;
+      const quota = { ...value.policy.quota, cpuMillicores, memoryBytes };
+      yield* store.budget.replace({ ...value, policy: { ...value.policy, quota } }, version);
+    });
+    yield* allow(3000, 6 * GIB);
     yield* start;
     assert.isNull(yield* service.parentFiles(otherId));
     yield* store.delegations.insert({
@@ -3426,13 +3466,10 @@ it.effect("starts a task from its parent's files, in a sandbox of what is left",
       });
       sizes.push(receipt?.value.quote?.resources.cpuMillicores);
     }
-    assert.deepEqual(sizes, [4000, 1000]);
+    assert.deepEqual(sizes, [2000, 1000]);
 
     // A thread of the user's that starts from a run has the same files, but no parent.
-    const row = (yield* store.budget.get(1))!;
-    const quota = { ...row.value.policy.quota, cpuMillicores: 7000, memoryBytes: 14 * GIB };
-    const policy = { ...row.value.policy, quota };
-    yield* store.budget.replace({ ...row.value, policy }, row.version);
+    yield* allow(7000, 14 * GIB);
     state.createdName = "again";
     yield* service.startSandbox({
       threadId: thirdId,

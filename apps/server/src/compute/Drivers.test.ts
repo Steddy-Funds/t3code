@@ -768,6 +768,12 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         extended[0]!,
         /^boat --no-update --json extend bx_aaaaaaa2 --ttl 7(?:200|1\d\d)$/,
       );
+      // It may have the time after these, so what was paid for it stays paid.
+      for (const lost of [`{"event":"error","status":502}`, "gone"]) {
+        yield* write("refusal", lost);
+        const error = yield* failed(drivers.extend(route, target, untilMs + 1000));
+        assert.equal(error.code, "outcome_unknown");
+      }
       yield* write("refusal", `{"event":"error","status":402}`);
       assert.deepEqual(yield* failed(drivers.extend(route, target, untilMs + 1000)), {
         code: "unavailable",

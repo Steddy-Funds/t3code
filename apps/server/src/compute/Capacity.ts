@@ -299,7 +299,7 @@ export function capacity(
             Effect.orElseSucceed(() => undefined),
           );
           if (grant) {
-            const latest = latestEnd((yield* store.budget.get(1))?.value.policy, receipt);
+            const latest = latestEnd((yield* store.budget.get(1))?.value, receipt);
             yield* written(
               yield* store.grants.insert({
                 grantId: ComputeGrantId.make(operationId),

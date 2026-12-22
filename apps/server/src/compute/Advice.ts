@@ -35,7 +35,8 @@ const reasonOf = ({ shared, distinctThreads }: ComputeEligibility, current: bool
 const fullBecause = (why: Shortage) => {
   if (!why.short) return "As many threads work there as it has room for.";
   const amount = AMOUNT[why.short];
-  const free = `${Math.round(amount(why.free) * 10) / 10} of ${amount(why.total)} ${UNIT[why.short]}`;
+  // Rounded down, since 1.97 isn't the 2 it needs.
+  const free = `${Math.floor(amount(why.free) * 10) / 10} of ${amount(why.total)} ${UNIT[why.short]}`;
   return `Only ${free} are free there, and another thread needs ${amount(why.needs)}.`;
 };
 

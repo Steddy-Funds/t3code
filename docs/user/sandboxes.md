@@ -57,7 +57,7 @@ To stop using a provider without cutting anyone off, turn on **Empty Docker Sand
 
 T3 Code starts a sandbox with 4 CPU and 8 GB of memory. With Docker Sandboxes that is room for four threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for three. A thread that waits for you counts as a quarter, and a finished task doesn't count, so ten threads usually need one or two sandboxes.
 
-When your limits don't allow that size, the sandbox is smaller, down to what one thread needs. On Boat, 4 CPU and 8 GB is the kind `default`, which costs twice as much an hour as `small`. T3 Code uses `small`, with 2 CPU and 4 GB for one thread, when `default` has no price in the settings or doesn't fit your limits. A sandbox an agent creates itself also has 2 CPU and 4 GB, because T3 Code sends no other thread there.
+When your limits don't allow that size, the sandbox is smaller, down to what one thread needs. It has 2 CPU and 4 GB when the larger one would leave less than that for another sandbox, so limits of 4 CPU and 8 GB hold two projects. On Boat, 4 CPU and 8 GB is the kind `default`, which costs twice as much an hour as `small`. T3 Code uses `small`, with 2 CPU and 4 GB for one thread, when `default` has no price in the settings or doesn't fit your limits. A sandbox an agent creates itself also has 2 CPU and 4 GB, because T3 Code sends no other thread there.
 
 A new thread joins a running sandbox when T3 Code started that one for the same project, it lasts at least another hour, and 1 CPU, 2 GB of memory, and disk for the project's copy plus 3 GB are free. For CPU and memory, the average of the last 5 minutes counts, so a short install doesn't send the next thread elsewhere. T3 Code fills the fullest one first, so that few run. When one is full, agents see why.
 
@@ -65,7 +65,7 @@ Each thread has its own account in the sandbox, with its own home folder, projec
 
 Some things are shared:
 
-- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and 6.2 of 8 GB in its `default`. One that takes more is stopped.
+- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and up to 6.2 of 8 GB in its `default`. When they reach that limit, the largest one is ended, which can be another thread's.
 - **Ports.** When two dev servers want the same port, the second one can't start there. The agent picks another. Commands of one thread can reach a server that another one runs.
 - **What runs.** Commands can list the other threads' processes with their command lines, and see the sandbox's load.
 
@@ -83,7 +83,7 @@ While other threads keep a sandbox running, T3 Code makes room on its disk. 5 mi
 
 A folder with anything that is neither in the snapshot nor ignored by Git stays until the sandbox ends: a file that was [too large to save or held back for its name](#snapshots), such as a new `.env` that Git doesn't ignore, or a tag, a hook, or a remote the agent added. What the agent wrote outside the project folder stays too, except for package caches.
 
-In the last 15 minutes, the cube in the thread's header shows the time left. When a sandbox in use can't get more time, for example because the spending cap is reached, the cube shows it in the last hour, and why. Raise the cap or the time limit before it ends, and the sandbox runs on.
+In the last 15 minutes, the cube in the thread's header shows the time left. When a sandbox in use can't get more time, for example because the spending cap is reached, the cube shows it in the last hour, and why. Raise the cap or the time limit before it ends, and the sandbox runs on. A command that already runs keeps the end it started with, and later ones can run longer.
 
 If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or what's in the way of a new one. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 

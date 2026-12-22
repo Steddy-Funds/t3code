@@ -4,7 +4,7 @@
 import {
   ComputeGrantId,
   ComputeHoldId,
-  type ComputeBudgetPolicy,
+  type ComputeBudget,
   type ComputeFailure,
   type ComputeSandboxTarget,
   type ComputeStartProblem,
@@ -40,15 +40,17 @@ export const refusalKey = (target: ComputeTargetRef) => fingerprint(ref(target))
 
 /** How long a sandbox may run at most, or null for one whose end somebody chose. */
 export const latestEnd = (
-  policy: ComputeBudgetPolicy | undefined,
+  budget: ComputeBudget | undefined,
   { adapterId, clientRequestId, createdAtMs }: ComputeReceipt,
-) =>
-  policy &&
-  adapterId &&
-  clientRequestId.startsWith(START) &&
-  policy.createWithoutAsking?.includes(adapterId)
+) => {
+  const policy = budget?.policy;
+  return policy &&
+    adapterId &&
+    clientRequestId.startsWith(START) &&
+    policy.createWithoutAsking?.includes(adapterId)
     ? Math.min(createdAtMs + Math.min(LONGEST, policy.maxTtlSeconds * 1000), policy.endsAtMs)
     : null;
+};
 
 const quoteUntil = (quote: ComputeQuote, createdAtMs: number, validUntilMs: number) => {
   const ttlSeconds = Math.ceil((validUntilMs - createdAtMs) / 1000);
@@ -66,6 +68,20 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
       row && row.value.state !== "released" ? row : null,
     );
 
+  /**
+   * A right the setting gave follows the limits, which may have been raised since. It does so before
+   * more time is due, since a command ends with the right it was started by.
+   */
+  const follow = Effect.fn("ComputeExtension.follow")(function* (receipt: ComputeReceipt) {
+    const right = yield* store.grants.get(ComputeGrantId.make(receipt.operationId));
+    if (right?.value.issuer !== "setting" || right.value.revokedAtMs !== null) return;
+    const latest = latestEnd((yield* store.budget.get(1))?.value, receipt);
+    if (latest && right.value.expiresAtMs < latest)
+      yield* written(
+        yield* store.grants.replace({ ...right.value, expiresAtMs: latest }, right.version),
+      );
+  });
+
   /** Pays for more time, or says what is in the way. Null for one whose end somebody chose. */
   const pay = Effect.fn("ComputeExtension.pay")(function* (
     target: ComputeSandboxTarget,
@@ -75,10 +91,9 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     const { value: budget } = yield* required(yield* store.budget.get(1), "policy");
     const right = yield* store.grants.get(ComputeGrantId.make(operationId));
     const { quote, createdAtMs, namespace } = receipt;
-    const latest = latestEnd(budget.policy, receipt);
+    const latest = latestEnd(budget, receipt);
     if (!quote || !latest || !target.expiresAtMs || !right || right.value.revokedAtMs !== null)
       return null;
-    // A right the setting gave follows the limits, which may have been raised since.
     const grant = right.value;
     const rightEndsAtMs = grant.issuer === "setting" ? Infinity : grant.expiresAtMs;
     const hold = yield* holdOf(receipt);
@@ -99,28 +114,25 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
       yield* charge(store, added, "commit");
       yield* written(yield* store.operations.replace({ ...receipt, quote: next }, version));
     }
-    if (grant.expiresAtMs < untilMs)
-      yield* written(yield* store.grants.replace({ ...grant, expiresAtMs: latest }, right.version));
     const adapter = yield* getAdapter(store, target.adapterId, "create");
     const rights = {
       namespace,
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    return { untilMs, route: route(adapter, rights, operationId) };
+    return { untilMs, before: quote, route: route(adapter, rights, operationId) };
   });
 
+  /** Only what this try paid. An earlier one may have worked, though its answer was lost. */
   const giveBack = Effect.fn("ComputeExtension.giveBack")(function* (
-    { targetId }: ComputeTargetRef,
     { operationId }: ComputeReceipt,
+    before: ComputeQuote,
   ) {
     const { value: receipt, version } = yield* required(yield* store.operations.get(operationId));
-    const endsAtMs = (yield* store.targets.get(targetId))?.value.expiresAtMs;
-    const { quote, createdAtMs } = receipt;
-    if (!quote || !endsAtMs || quote.validUntilMs <= endsAtMs) return;
-    const next = quoteUntil(quote, createdAtMs, endsAtMs);
-    yield* charge(store, quote.reservedMicros - next.reservedMicros, "refund");
-    yield* written(yield* store.operations.replace({ ...receipt, quote: next }, version));
+    const { quote } = receipt;
+    if (!quote || quote.validUntilMs <= before.validUntilMs) return;
+    yield* charge(store, quote.reservedMicros - before.reservedMicros, "refund");
+    yield* written(yield* store.operations.replace({ ...receipt, quote: before }, version));
   });
 
   const record = Effect.fn("ComputeExtension.record")(function* (
@@ -144,7 +156,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
   ) {
     const paid = yield* store.transaction(pay(target, receipt));
     if (!paid || "problem" in paid) return paid?.problem ?? null;
-    const { untilMs, route } = paid;
+    const { untilMs, before, route } = paid;
     yield* transport(ports, target.environmentId)
       .extend(route, ref(target), untilMs)
       .pipe(
@@ -153,7 +165,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
           orElse: () => Effect.fail(failure("outcome_unknown", "provider")),
         }),
         Effect.tapError((error) =>
-          refused(error) ? store.transaction(giveBack(target, receipt)) : Effect.void,
+          refused(error) ? store.transaction(giveBack(receipt, before)) : Effect.void,
         ),
       );
     yield* store.transaction(record(target, receipt, untilMs));
@@ -167,6 +179,15 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
   ) {
     const now = yield* Clock.currentTimeMillis;
     const key = refusalKey(target);
+    if (target.expiresAtMs !== null && target.expiresAtMs <= now) return;
+    yield* store.transaction(follow(receipt)).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Right to a sandbox kept its end", {
+          targetId: target.targetId,
+          cause,
+        }),
+      ),
+    );
     if (target.expiresAtMs === null || target.expiresAtMs - now >= LEFT_IN_USE) {
       refusals.delete(key);
       return;

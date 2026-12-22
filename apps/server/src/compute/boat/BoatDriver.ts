@@ -54,6 +54,10 @@ const readListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
 const readLimits = Schema.decodeEffect(Schema.fromJsonString(Limits));
 const readRefusal = Schema.decodeEffect(Schema.fromJsonString(Refusal));
 
+/** Boat did nothing then. After any other status, or none, it may have. */
+const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && status !== 408 && status !== 409;
+
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   init: "starting",
   provisioning: "starting",
@@ -106,8 +110,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       );
     if (code === 0) return stdout;
     const refusal = yield* readRefusal(stdout.trim()).pipe(Effect.option);
-    const signedOut = Option.isSome(refusal) && refusal.value.status === 401;
-    return yield* failure("unavailable", signedOut ? "signed_out" : "provider");
+    const status = Option.isSome(refusal) ? refusal.value.status : 0;
+    if (status === 401) return yield* failure("unavailable", "signed_out");
+    return yield* isRefusal(status) ? failure("unavailable", "provider") : late;
   });
 
   const list = Effect.gen(function* () {
@@ -185,8 +190,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         const { status } = refusal.value;
         if (status === 401) return yield* failure("unavailable", "signed_out");
         if (status === 429) return yield* failure("busy", "rate");
-        if (status >= 400 && status < 500 && status !== 408 && status !== 409)
-          return yield* failure("unavailable", "quota");
+        if (isRefusal(status)) return yield* failure("unavailable", "quota");
       }
       // Nobody else knows the label, no sandbox had it before, and a fork doesn't inherit it. So the
       // only one that has it is the one asked for, whatever became of the answer.

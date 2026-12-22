@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { observe } from "./Accounting.ts";
+import { nextSandbox } from "./Allowance.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
@@ -77,6 +78,8 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
     {
       readonly project: ProjectId | null;
       readonly ready: Deferred.Deferred<void>;
+      /** How many threads can work in the one that is made. */
+      readonly room: number;
       expected: number;
     }
   >();
@@ -242,16 +245,19 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
           }
           const other = [...opening.values()].find(
             (one) =>
-              looks &&
-              project !== null &&
-              one.project === project &&
-              one.expected < roomFor(SHARED_SIZE),
+              looks && project !== null && one.project === project && one.expected + 1 <= one.room,
           );
           if (other) {
             other.expected++;
             return { wait: other };
           }
-          opening.set(threadId, { project, ready: yield* Deferred.make<void>(), expected: 1 });
+          const next = yield* nextSandbox(store);
+          const room =
+            next && "plan" in next
+              ? roomFor(next.plan.resources, next.adapter.provider)
+              : roomFor(SHARED_SIZE);
+          const ready = yield* Deferred.make<void>();
+          opening.set(threadId, { project, ready, room, expected: 1 });
           return { target: null };
         }),
       );

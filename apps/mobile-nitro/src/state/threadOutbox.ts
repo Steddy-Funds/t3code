@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   pendingThreadCreationShell,
@@ -77,6 +78,8 @@ const QueuedNewChat = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** Where the thread runs; absent leaves it to the server. */
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
+  /** The run whose files a sandbox starts with. */
+  fromRun: Schema.optional(DraftFromRun),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
   /** Context chips the first message carries, such as the pull request it is about. */
@@ -361,6 +364,9 @@ async function deliver(chat: QueuedNewChat) {
               branch: workspace.branch,
               worktreePath: workspace.worktreePath,
               ...(chat.place === undefined ? {} : { place: chat.place }),
+              ...(chat.fromRun === undefined
+                ? {}
+                : { fromRun: { threadId: chat.fromRun.threadId, runId: chat.fromRun.runId } }),
               createdAt: chat.createdAt,
             },
             ...(isWorktree

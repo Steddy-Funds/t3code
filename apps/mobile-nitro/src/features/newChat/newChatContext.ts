@@ -213,19 +213,26 @@ export function useNewChatContext(draft: NewChatDraft) {
   );
   const chosenPlace = draft.place ?? undefined;
   const picksWorktree = draft.pullRequestReference !== undefined;
-  const place = placeOffer ? computePlace(placeOffer, chosenPlace, picksWorktree) : null;
-  const placeBlocked = placeOffer
-    ? computePlaceBlocked(placeOffer, chosenPlace, picksWorktree)
-    : undefined;
+  const { fromRun } = draft;
+  const place = fromRun
+    ? "sandbox"
+    : placeOffer
+      ? computePlace(placeOffer, chosenPlace, picksWorktree)
+      : null;
+  const placeBlocked =
+    placeOffer && !fromRun
+      ? computePlaceBlocked(placeOffer, chosenPlace, picksWorktree)
+      : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
-  const workspaceMode =
-    place === "sandbox"
+  const workspaceMode = fromRun
+    ? "local"
+    : place === "sandbox"
       ? "worktree"
       : canWorktree
         ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
         : "local";
   // A new worktree starts from the default branch, as apps/mobile's fillNewTaskWorkspaceBranch.
-  const baseBranch = draft.baseBranch ?? defaultBranch ?? currentBranch;
+  const baseBranch = fromRun ? null : (draft.baseBranch ?? defaultBranch ?? currentBranch);
   const startFromOrigin =
     isGitRepo &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);

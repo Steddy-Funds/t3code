@@ -615,14 +615,15 @@ export function NewTaskFlowProvider(
   const selectedBranchName = workspaceSelection.branch;
   const selectedWorktreePath = workspaceSelection.worktreePath;
   const place = placeOf(selectedProjectDraft.workspaceSelection);
-  const placeBlocked = placeOffer
-    ? computePlaceBlocked(
-        placeOffer,
-        draftPlace,
-        picksWorktree(selectedProjectDraft.workspaceSelection),
-      )
-    : undefined;
   const { fromRun } = workspaceSelection;
+  const placeBlocked =
+    placeOffer && !fromRun
+      ? computePlaceBlocked(
+          placeOffer,
+          draftPlace,
+          picksWorktree(selectedProjectDraft.workspaceSelection),
+        )
+      : undefined;
   const uncommitted =
     place === "sandbox" && !fromRun
       ? computeUncommitted(projectGitStatus.data, selectedBranchName) : null;

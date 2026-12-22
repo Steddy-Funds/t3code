@@ -48,6 +48,7 @@ import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
 import { RunDetailsSheet } from "../features/thread/RunDetailsSheet.tsx";
+import { SandboxSheet } from "../features/thread/SandboxSheet.tsx";
 import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
@@ -333,6 +334,18 @@ export function detailScreens(m: MessageResolver) {
         name="NativeChildWork"
         component={NativeChildWorkSheet}
         options={{ title: m(msg("Subagent work")) }}
+      />
+      <DetailStack.Screen
+        name="ThreadSandbox"
+        component={SandboxSheet}
+        options={({ route: { params } }) => ({
+          title:
+            params.step === "commits"
+              ? m(msg("Commits from the sandbox"))
+              : params.step === "new"
+                ? m(msg("Go on in a new sandbox?"))
+                : m(msg`Return to ${{ machine: params.machine }}?`),
+        })}
       />
       <DetailStack.Screen
         name="RunDetails"

@@ -13,6 +13,7 @@ import {
   computeFailureCopy,
   computeFailureOf,
   computeGiB,
+  computeLinkedOf,
   computeProviderName,
   formatHourly,
   formatMicros,
@@ -267,6 +268,17 @@ export function computeProviderFailureCopy(
 ): string | null {
   const failure = computeFailureOf(error);
   if (failure === null) return null;
+  const linked = computeLinkedOf(error);
+  if (linked) {
+    const sandboxes = linked
+      .map(({ machine, name }) =>
+        name === undefined
+          ? resolve(msg`one still being made (${{ machine }})`)
+          : `${name} (${machine})`,
+      )
+      .join(", ");
+    return resolve(msg`Stop these on the machine that made them first: ${{ sandboxes }}`);
+  }
   const name = computeProviderName(provider, resolve);
   switch (failure.reason) {
     case "signed_out":

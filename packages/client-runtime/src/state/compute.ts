@@ -1056,6 +1056,10 @@ export const computeFailureOf = (error: unknown) => (carriesComputeFailure(error
 export const computeUnsavedOf = (error: unknown) =>
   isComputeFailure(error) && error.unsaved?.length ? error.unsaved : null;
 
+/** The sandboxes only a linked machine can stop, or null for any other error. */
+export const computeLinkedOf = (error: unknown) =>
+  isComputeFailure(error) && error.linked?.length ? error.linked : null;
+
 export function computeErrorCopy(error: unknown, resolve: M): string | null {
   return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;
 }

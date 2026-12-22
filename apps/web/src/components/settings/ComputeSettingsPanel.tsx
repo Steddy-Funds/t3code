@@ -215,7 +215,7 @@ function NewThreads({
     />
   );
   return (
-    <SettingsSection title={<T>New threads</T>}>
+    <SettingsSection title={<T>Threads</T>}>
       <SettingsRow
         title={gt`Start new threads in a sandbox`}
         status={error ? <ComputeError>{error}</ComputeError> : null}
@@ -228,6 +228,18 @@ function NewThreads({
               label={gt`Turn on Create without asking for a provider first.`}
             />
           )
+        }
+      />
+      <SettingsRow
+        title={gt`Move threads to another sandbox when needed`}
+        description={gt`When their sandbox ends soon and gets no more time, or its provider is being emptied.`}
+        control={
+          <Switch
+            aria-label={gt`Move threads to another sandbox when needed`}
+            checked={policy.moveByItself !== false}
+            disabled={pending}
+            onCheckedChange={(moveByItself) => save({ moveByItself })}
+          />
         }
       />
     </SettingsSection>

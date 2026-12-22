@@ -61,6 +61,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   AskAgain,
   LastSaved,
+  MovesByItself,
   OtherProviders,
   SandboxMoveActions,
   SandboxSwitchActions,
@@ -335,7 +336,7 @@ export function SandboxCard({
   const provider = computeProviderName(binding.provider, m, status.adapterName);
   const place = `${provider} · ${hostName(binding.environmentId)}`;
   const formatTime = useSandboxTime();
-  const move = computeMoveNote(status, hostName(environmentId), m);
+  const move = computeMoveNote(status, hostName(environmentId), formatTime, m);
   const change = computeSwitchNote(status, hostName(environmentId), formatTime, m);
   const switches = change !== null && move?.kind !== "moving";
   const going = switches ? change : move;
@@ -396,6 +397,7 @@ export function SandboxCard({
           binding={binding}
           onReserve={(option) => onShow({ kind: "reserve", option })}
         />
+        <MovesByItself threadRef={threadRef} status={status} binding={binding} />
         {going ? (
           <div className="flex flex-col gap-1">
             <div role="status" className="flex flex-col gap-0.5">

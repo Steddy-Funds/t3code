@@ -94,6 +94,21 @@ export type ComputeSnapshotEntry = typeof ComputeSnapshotEntry.Type;
 
 export const ComputeWithheldFile = Schema.Struct({ root: NonNegativeInt, path: ComputePath });
 
+const Names = Schema.Struct({
+  count: NonNegativeInt,
+  /** The first of them. */
+  names: Schema.Array(ComputePath).check(Schema.isMaxLength(20)),
+});
+
+/** What only the sandbox has, so that a move leaves it behind. Older workers don't say. */
+export const ComputeBehind = Schema.Struct({
+  /** What Git ignores, at the top of each folder. */
+  ignored: Names,
+  /** Files made or changed there that are withheld for their names, and that Git does not ignore. */
+  withheld: Names,
+});
+export type ComputeBehind = typeof ComputeBehind.Type;
+
 export const ComputeSnapshotManifest = Schema.Struct({
   digest: ComputeDigest,
   workspaceId: ComputeWorkspaceId,
@@ -113,6 +128,7 @@ export const ComputeSnapshotManifest = Schema.Struct({
   /** Other branches and stashes that did not fit. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  behind: Schema.optionalKey(ComputeBehind),
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotManifest = typeof ComputeSnapshotManifest.Type;
@@ -125,6 +141,7 @@ export const ComputeSnapshotSummary = Schema.Struct({
   withheldCount: NonNegativeInt,
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  behind: Schema.optionalKey(ComputeBehind),
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotSummary = typeof ComputeSnapshotSummary.Type;

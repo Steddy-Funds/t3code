@@ -348,6 +348,8 @@ export const ComputeMoveInput = Schema.Struct({
    * the thread. Without a running sandbox it does only that: the next one is made there.
    */
   to: Schema.NullOr(ComputeMoveTo),
+  /** With null: whether the thread stays in this sandbox until that ends. */
+  stays: Schema.optionalKey(Schema.Boolean),
   /** The `leftOut` a person was shown and gives up. The move fails if a save leaves out more. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),
 });

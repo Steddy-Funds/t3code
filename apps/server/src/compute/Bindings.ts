@@ -244,10 +244,7 @@ export function bindings(
     const context = yield* ports.workspaces.context(access, current, userInstructions);
     const live = yield* policy.resolve(actor, threadId);
     yield* checkBound(ports, live, status.revision);
-    if (
-      live.policyRevision !== authority.policyRevision ||
-      context.skillDigest !== current.skillDigest
-    )
+    if (context.skillDigest !== current.skillDigest)
       return yield* failure("stale_binding", "policy");
     // After a restart, nothing has asked yet whether the thread's jobs still run.
     yield* notRunning(yield* store.jobs.forThread(threadId));
@@ -432,7 +429,7 @@ export function bindings(
     workspace: ComputeWorkspace,
     skillDigest: string | null,
   ) {
-    const { next, revision, authority, receipt, snapshot, after, planned } = state;
+    const { next, revision, receipt, snapshot, after, planned } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
     const { row, status } = yield* readBinding(store, next.threadId, revision);
@@ -442,11 +439,7 @@ export function bindings(
       (status.binding.state !== "preparing" && status.binding.state !== "replacing")
     )
       return yield* failure("stale_binding", "workspace");
-    if (
-      live.policyRevision !== authority.policyRevision ||
-      !sandboxScope(live, next.target, "bind")
-    )
-      return yield* failure("denied", "grant");
+    if (!sandboxScope(live, next.target, "bind")) return yield* failure("denied", "grant");
     yield* verifyAccess(ports, live, next.target);
     const before = planned ? status : after;
     const saved = snapshot && before ? yield* lastSave(store, before) : null;

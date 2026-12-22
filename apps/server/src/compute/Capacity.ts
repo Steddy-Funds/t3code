@@ -34,10 +34,12 @@ import { productSize } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import {
   failure,
+  fingerprint,
   isFailure,
   lineage,
   newReceipt,
   openThread,
+  operationId,
   publicResult,
   readBinding,
   ref,
@@ -498,16 +500,11 @@ export function capacity(
     );
   }, publicResult);
 
-  const stop = Effect.fn("ComputeService.stop")(function* (
-    actor: ComputeActor,
+  const stopAs = Effect.fnUntraced(function* (
     input: ComputeStopInput,
+    allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
   ) {
     const { threadId, target } = input;
-    const allowed = Effect.gen(function* () {
-      const authority = yield* policy.resolve(actor, threadId);
-      if (!sandboxScope(authority, target, "stop")) return yield* failure("denied", "grant");
-      return authority;
-    });
     yield* allowed;
     const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
@@ -552,5 +549,30 @@ export function capacity(
     if (state) yield* stopTarget(ports, state, target);
   }, publicResult);
 
-  return { list, place: allocate, lease: allocate, release, create, recoverCreate, stop };
+  const stop = Effect.fn("ComputeService.stop")(function* (
+    actor: ComputeActor,
+    input: ComputeStopInput,
+  ) {
+    const allowed = Effect.gen(function* () {
+      const authority = yield* policy.resolve(actor, input.threadId);
+      if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
+      return authority;
+    });
+    yield* stopAs(input, allowed);
+  });
+
+  /** T3 ends one it made for the thread by itself, whatever the thread may still do. */
+  const discard = Effect.fn("ComputeController.discard")(function* (
+    threadId: ThreadId,
+    target: ComputeTargetRef,
+  ) {
+    const rights = {
+      namespace: fingerprint(["thread", threadId]),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    } as const;
+    yield* stopAs({ threadId, target, clientRequestId: operationId() }, Effect.succeed(rights));
+  });
+
+  return { list, place: allocate, lease: allocate, release, create, recoverCreate, stop, discard };
 }

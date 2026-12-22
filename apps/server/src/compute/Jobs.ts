@@ -391,11 +391,7 @@ export function jobs(ports: ControllerPorts) {
     const { connection, request } = yield* connect(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {
       const live = yield* access(actor, input, previewPort);
-      if (
-        complete(live.job) ||
-        live.authority.policyRevision !== authority.policyRevision ||
-        fingerprint(live.scope) !== fingerprint(scope)
-      )
+      if (complete(live.job) || fingerprint(live.scope) !== fingerprint(scope))
         return yield* failure("denied", "grant");
       const { status } = yield* readBinding(store, job.threadId, job.bindingRevision);
       // A thread that is moving still has its jobs here until the move is published.

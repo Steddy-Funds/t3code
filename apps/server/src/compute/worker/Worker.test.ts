@@ -788,7 +788,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         { code: "busy", reason: "job" },
       );
       const folders = ["/tmp", "/var/tmp", "/dev/shm"];
-      yield* output(one, `echo secret > a.txt; for at in ${folders.join(" ")}; do echo x > $at/x; done`);
+      yield* output(
+        one,
+        `echo secret > a.txt; for at in ${folders.join(" ")}; do echo x > $at/x; done`,
+      );
       const pid = (yield* output(one, "cat pid")).trim();
       for (const attempt of [
         `cat ${one.root}/a.txt`,
@@ -804,17 +807,20 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           attempt,
         );
       assert.equal(yield* output(other, `ls -A ${folders.join(" ")} | grep x`), "");
-      assert.equal(yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`), "x\nx\nx\n");
+      assert.equal(
+        yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`),
+        "x\nx\nx\n",
+      );
       const inspect = one.message({ kind: "inspect", jobId: running.jobId });
       assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
 
       const read = { kind: "read", path: `${one.root}/a.txt`, offset: 0 } as const;
       const dispatch = { kind: "dispatch", operation: read } as const;
       for (const roots of [[other.root], [one.root, other.root], ["/home/t3-0000000a"]])
-        assert.deepInclude(
-          yield* Effect.flip(channel.request(one.message(dispatch, { roots }))),
-          { code: "denied", reason: "roots" },
-        );
+        assert.deepInclude(yield* Effect.flip(channel.request(one.message(dispatch, { roots }))), {
+          code: "denied",
+          reason: "roots",
+        });
       assert.equal((yield* channel.request(one.message(dispatch))).kind, "content");
 
       yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);

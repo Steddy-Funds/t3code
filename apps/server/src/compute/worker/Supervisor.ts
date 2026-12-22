@@ -376,18 +376,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         : operation.kind === "terminal"
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
-    let plain = account
-      ? asAccount(account, ["env", `PATH=${account.path}`, ...wanted])
-      : wanted;
+    let plain = account ? asAccount(account, ["env", `PATH=${account.path}`, ...wanted]) : wanted;
     // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
     if (account && operation.kind === "terminal")
-      plain = [
-        "sh",
-        "-c",
-        'chown "$0" "$(tty)" && exec "$@"',
-        String(account.uid),
-        ...plain,
-      ];
+      plain = ["sh", "-c", 'chown "$0" "$(tty)" && exec "$@"', String(account.uid), ...plain];
     if (resources)
       plain = yield* Effect.tryPromise({
         try: async () => {

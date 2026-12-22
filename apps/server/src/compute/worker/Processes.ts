@@ -131,8 +131,24 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
   };
 }
 
-const OWN_TEMPORARY =
-  'mount --bind "$0/tmp" /tmp && mount --bind "$0/var" /var/tmp && mount --bind "$0/shm" /dev/shm && exec "$@"';
+/** Shell for root. The image of Docker's sandboxes has no `mount`, but it has Python. */
+export const MOUNTS = `bind() { mount --bind "$1" "$2"; }
+tmpfs() { mount -t tmpfs -o nosuid,nodev t3-shm "$1"; }
+if ! command -v mount > /dev/null; then
+  call() {
+    python3 -I -c 'import ctypes, sys
+source, target, kind, flags = (arg.encode() for arg in sys.argv[1:])
+sys.exit(ctypes.CDLL(None).mount(source, target, kind, ctypes.c_ulong(int(flags)), None) != 0)' "$@"
+  }
+  bind() { call "$1" "$2" none 4096; }
+  tmpfs() { call t3-shm "$1" tmpfs 6; }
+fi
+`;
+const OWN_TEMPORARY = `${MOUNTS}set -e
+bind "$0/tmp" /tmp
+bind "$0/var" /var/tmp
+bind "$0/shm" /dev/shm
+exec "$@"`;
 
 /** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
 export const asAccount = ({ uid, gid, temporary }: JobAccount, command: Command): Command => [

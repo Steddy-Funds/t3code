@@ -5,6 +5,7 @@ import {
   type ComputeBudget,
   type ComputeDigest,
   type ComputeFailure,
+  ComputeGrantId,
   type ComputeQuotaUse,
   ComputeSandboxStart,
   type ComputeSandboxTarget,
@@ -23,7 +24,7 @@ import * as Schema from "effect/Schema";
 
 import { allowance, capProblem, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
-import { CREATED_ROOT, type capacity } from "./Capacity.ts";
+import type { capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
@@ -33,13 +34,16 @@ import {
   readBinding,
   ref,
   refused,
+  required,
   sameTarget,
   START,
+  threadRoot,
   updateReceipt,
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import type { sharing } from "./Sharing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
@@ -200,6 +204,7 @@ export function starts(
     leave,
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
   { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
+  { choose, opened, arrived }: ReturnType<typeof sharing>,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -252,6 +257,8 @@ export function starts(
       const { state, quote, adapterId, operationId } = receipt;
       if (state === "failed" || (!receipt.target && (quote?.validUntilMs ?? 0) <= now)) continue;
       const made = yield* recoverCreate(operationId).pipe(Effect.option);
+      const right = (yield* store.grants.get(ComputeGrantId.make(operationId)))?.value.scope;
+      const roots = right?.kind === "sandbox" ? right.roots : [threadRoot(threadId)];
       if (Option.isNone(made)) {
         if (!receipt.target && adapterId) silent.add(adapterId);
       } else if (
@@ -259,7 +266,7 @@ export function starts(
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
         usable(made.value) &&
-        !(yield* isTaken(store, threadId, made.value, [CREATED_ROOT]))
+        !(yield* isTaken(store, threadId, made.value, roots))
       )
         target = made.value;
     }
@@ -317,7 +324,7 @@ export function starts(
           firstRefusal ??= no({ reason: "no_answer" });
           continue;
         }
-        const allowed = yield* allowance(store, threadId, found.budget, adapter, rate).pipe(
+        const allowed = yield* allowance(store, found.budget, adapter, rate).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {
@@ -389,24 +396,19 @@ export function starts(
     );
   });
 
-  /** The sandbox T3 made for the thread before, or a new one. */
-  const obtain = Effect.fn("ComputeStart.obtain")(function* (
-    input: MakeInput,
+  /** The last sandbox T3 made for the thread, once what an earlier start left has ended. */
+  const earlier = Effect.fn("ComputeStart.earlier")(function* (
+    threadId: ThreadId,
     start: ComputeSandboxStart,
-    restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
     usable?: (target: ComputeSandboxTarget) => boolean,
   ) {
-    const { threadId } = input;
     const ending = endings.get(threadId);
-    if (ending) yield* restore(Fiber.await(ending));
+    if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
-    const { target, silent } = yield* restore(latest(threadId, usable)).pipe(
+    return yield* latest(threadId, usable).pipe(
       logged(threadId, "latest"),
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
-    return target
-      ? { target, start: { ...start, provider: target.provider } }
-      : yield* makeOrEnd(input, start, silent, restore);
   });
 
   const connect = Effect.fn("ComputeStart.connect")(function* (
@@ -497,53 +499,95 @@ export function starts(
     return {};
   }, publicResult);
 
-  const startSandbox = Effect.fn("ComputeService.startSandbox")(function* (
+  /** Where the thread already works, while that runs. A start can end after it was bound. */
+  const worksIn = Effect.fn("ComputeStart.worksIn")(function* (threadId: ThreadId) {
+    const { binding } = (yield* readBinding(store, threadId)).status;
+    const target =
+      binding?.state === "bound" && (yield* store.targets.get(binding.target.targetId));
+    return target &&
+      connectionOf(target.value, binding.target, yield* Clock.currentTimeMillis) !== "stopped"
+      ? target.value
+      : null;
+  }, publicResult);
+
+  const enter = Effect.fn("ComputeStart.enter")(function* (
     input: ComputeStartInput,
+    target: ComputeSandboxTarget,
+    start: ComputeSandboxStart,
+    connected: Effect.Effect<void> = Effect.void,
   ) {
-    const { threadId, source, onProgress } = input;
-    const commit: ComputeSandboxStart =
-      source && "commit" in source ? { commit: source.commit } : {};
-    return yield* Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        const { target, start } = yield* obtain(input, commit, restore);
-        const here: ComputeSandboxStart = { ...start, targetName: target.name };
-        const { status } = yield* readBinding(store, threadId).pipe(
-          Effect.mapError(() => cannotStart({ reason: "other" }, here)),
-        );
-        if (status.binding?.state === "bound" && sameTarget(status.binding.target, target))
-          return here;
-        return yield* restore(
-          Effect.gen(function* () {
-            yield* onProgress("create", here);
-            yield* connect(threadId, target).pipe(
-              logged(threadId, "connect"),
-              Effect.mapError(() => cannotStart({ reason: "no_answer" }, here)),
-            );
-            yield* onProgress("copy", here);
-            const filled = yield* fill(input, target).pipe(
-              logged(threadId, "copy"),
-              Effect.mapError(({ reason }) =>
-                cannotStart({ reason: reason === "channel" ? "no_answer" : "copy" }, here),
-              ),
-            );
-            yield* giveUp(threadId).pipe(Effect.ignore);
-            return { ...here, ...filled };
-          }),
-        ).pipe(Effect.onError(() => endLater(threadId, target)));
-      }),
+    const { threadId, onProgress } = input;
+    const here: ComputeSandboxStart = { ...start, targetName: target.name };
+    yield* onProgress("create", here);
+    yield* connect(threadId, target).pipe(
+      logged(threadId, "connect"),
+      Effect.mapError(() => cannotStart({ reason: "no_answer" }, here)),
     );
+    yield* connected;
+    yield* onProgress("copy", here);
+    const filled = yield* fill(input, target).pipe(
+      logged(threadId, "copy"),
+      Effect.mapError(({ reason }) =>
+        cannotStart({ reason: reason === "channel" ? "no_answer" : "copy" }, here),
+      ),
+    );
+    yield* giveUp(threadId).pipe(Effect.ignore);
+    return { ...here, ...filled };
   });
+
+  /** Null where it found none with room, or could not start there. Others work there, so it stays. */
+  const join = Effect.fn("ComputeStart.join")(
+    function* (input: ComputeStartInput, start: ComputeSandboxStart) {
+      const chosen = yield* choose(input.threadId).pipe(logged(input.threadId, "choose"));
+      if (!chosen) return null;
+      const { value: target } = yield* required(yield* store.targets.get(chosen.targetId));
+      return yield* enter(input, target, { ...start, provider: target.provider });
+    },
+    (effect, { threadId }) => Effect.catch(effect, () => Effect.as(arrived(threadId), null)),
+  );
+
+  const startSandbox = Effect.fn("ComputeService.startSandbox")(
+    function* (input: ComputeStartInput) {
+      const { threadId, source } = input;
+      const commit: ComputeSandboxStart =
+        source && "commit" in source ? { commit: source.commit } : {};
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const before = yield* restore(earlier(threadId, commit));
+          const current = yield* worksIn(threadId).pipe(
+            Effect.mapError(() => cannotStart({ reason: "other" }, commit)),
+          );
+          if (current) return { ...commit, provider: current.provider, targetName: current.name };
+          if (!before.target) {
+            const joined = yield* restore(join(input, commit));
+            if (joined) return joined;
+          }
+          const { target, start } = before.target
+            ? { target: before.target, start: { ...commit, provider: before.target.provider } }
+            : yield* makeOrEnd(input, commit, before.silent, restore);
+          return yield* restore(enter(input, target, start, opened(threadId, target))).pipe(
+            Effect.onError(() => endLater(threadId, target)),
+          );
+        }),
+      );
+    },
+    (effect, { threadId }) => Effect.ensuring(effect, arrived(threadId)),
+  );
 
   /** One for a thread that still works in `current`, connected. The caller ends it if it isn't used. */
   const makeBeside = (threadId: ThreadId, adapterId: ComputeAdapterId, current: ComputeTargetRef) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const { target } = yield* obtain(
-          { threadId, onProgress: () => Effect.void, only: adapterId },
-          {},
-          restore,
-          (made) => made.adapterId === adapterId && !sameTarget(made, current),
+        const before = yield* restore(
+          earlier(
+            threadId,
+            {},
+            (made) => made.adapterId === adapterId && !sameTarget(made, current),
+          ),
         );
+        const input = { threadId, onProgress: () => Effect.void, only: adapterId };
+        const target =
+          before.target ?? (yield* makeOrEnd(input, {}, before.silent, restore)).target;
         yield* restore(connect(threadId, target)).pipe(
           logged(threadId, "connect"),
           Effect.mapError(() => cannotStart({ reason: "no_answer" })),

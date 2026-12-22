@@ -11,14 +11,12 @@ import * as Effect from "effect/Effect";
 
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
-import { taskParent, type Store } from "./Core.ts";
+import type { Store } from "./Core.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
-const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
-/** A thread that does one task for another. */
-const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 5 * GIB };
+export const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
@@ -71,7 +69,6 @@ export const capProblem = (
 /** What T3 would make for the thread now, or which limit is in the way. */
 export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
-  threadId: ThreadId,
   budget: ComputeBudget,
   { provider }: Pick<ComputeAdapter, "provider">,
   { hourlyMicros, product }: ComputeBudget["policy"]["rates"][number],
@@ -90,7 +87,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   const overCap = capProblem(budget, maxCostMicros);
   if (overCap) return no(overCap);
   const size = productSize(provider, product);
-  const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
+  const wanted = { ...WANTED, ...size };
   const least = { ...LEAST, ...size };
   const { inUse, sandboxes } = yield* quotaUse(store, now);
   const resources = { ...wanted };
@@ -115,7 +112,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
-    const allowed = yield* allowance(store, threadId, found.budget, adapter, rate);
+    const allowed = yield* allowance(store, found.budget, adapter, rate);
     if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
     first ??= allowed.problem;
   }

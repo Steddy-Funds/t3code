@@ -135,6 +135,13 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
+/**
+ * Where a thread works in a sandbox that T3 made. The home folder names the account that its
+ * commands run as, so no other thread there may have the same.
+ */
+export const threadRoot = (threadId: ThreadId) =>
+  `/home/t3-${fingerprint(threadId).slice(0, 8)}/project`;
+
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";
 

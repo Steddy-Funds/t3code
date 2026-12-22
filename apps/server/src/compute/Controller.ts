@@ -18,6 +18,7 @@ import { connectionOf } from "./Placement.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
+import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -29,12 +30,14 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
   const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
   const saved = snapshots(ports);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
+  const arrivals: Arrivals = new Map();
+  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
+    sharing(ports, arrivals),
   );
   const { startPlace, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(

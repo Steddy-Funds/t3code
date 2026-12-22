@@ -34,6 +34,7 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
@@ -91,6 +92,8 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** Null for a thread that is not known here. */
+  readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,

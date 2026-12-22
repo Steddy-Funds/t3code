@@ -196,6 +196,12 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("unavailable", "storage")),
       );
 
+  const projectOf = (threadId: ThreadId) =>
+    threads.findThread(threadId).pipe(
+      Effect.map((thread) => thread?.projectId ?? null),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -278,6 +284,7 @@ const make = Effect.gen(function* () {
     resolve,
     grantScope,
     inTurn,
+    projectOf,
     machines,
   });
 });

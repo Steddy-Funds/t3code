@@ -40,7 +40,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import { delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
+import { fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -322,60 +322,66 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("gives a thread a folder of its own in another's sandbox, and a fork its source's", () =>
-  Effect.gen(function* () {
-    const { create, remove, resolve, store } = yield* family;
-    const [source, joined] = [ThreadId.make("source"), ThreadId.make("joined")];
-    yield* create(source, null);
-    yield* create(joined, null);
-    yield* store.grants.insert({
-      ...grant,
-      grantId: ComputeGrantId.make("made"),
-      threadId: source,
-      issuer: "setting",
-      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind"] },
-    });
-    const binding = {
-      threadId: source,
-      revision: 1,
-      state: "bound" as const,
-      target: ref(target),
-      provider: "sbx" as const,
-      environmentId,
-      workspaceId: ComputeWorkspaceId.make("workspace"),
-      roots,
-      policyRevision: 1,
-      snapshotDigest: null,
-      skillDigest: null,
-    };
-    yield* store.bindings.insert({ threadId: source, revision: 1, binding });
-    const lineage = {
-      rootThreadId: source,
-      parentThreadId: source,
-      relationshipToParent: "fork" as const,
-    };
-    const [fork, elsewhere] = [ThreadId.make("fork"), ThreadId.make("elsewhere")];
-    yield* create(fork, source, true, { lineage });
-    yield* create(elsewhere, source, true, { lineage, worktreePath: "/other" });
-    const folder = (id: ThreadId) =>
-      resolve(id).pipe(
-        Effect.map(({ grants }) => sandboxScope({ grants }, ref(target), "bind")?.roots[0]),
+it.effect(
+  "gives a thread an account of its own in another's sandbox, and a fork its source's",
+  () =>
+    Effect.gen(function* () {
+      const { create, remove, resolve, store } = yield* family;
+      const [source, joined] = [ThreadId.make("source"), ThreadId.make("joined")];
+      yield* create(source, null);
+      yield* create(joined, null);
+      yield* store.grants.insert({
+        ...grant,
+        grantId: ComputeGrantId.make("made"),
+        threadId: source,
+        issuer: "setting",
+        scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind"] },
+      });
+      // It was made before threads had accounts, so nobody else comes in.
+      assert.isEmpty((yield* resolve(joined)).grants);
+      const made = (yield* store.grants.get(ComputeGrantId.make("made")))!;
+      const own = [threadRoot(source)];
+      const scope = { ...made.value.scope, roots: own };
+      yield* store.grants.replace({ ...made.value, scope } as ComputeGrant, made.version);
+      const binding = {
+        threadId: source,
+        revision: 1,
+        state: "bound" as const,
+        target: ref(target),
+        provider: "sbx" as const,
+        environmentId,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots: own,
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      };
+      yield* store.bindings.insert({ threadId: source, revision: 1, binding });
+      const lineage = {
+        rootThreadId: source,
+        parentThreadId: source,
+        relationshipToParent: "fork" as const,
+      };
+      const [fork, elsewhere] = [ThreadId.make("fork"), ThreadId.make("elsewhere")];
+      yield* create(fork, source, true, { lineage });
+      yield* create(elsewhere, source, true, { lineage, worktreePath: "/other" });
+      const folder = (id: ThreadId) =>
+        resolve(id).pipe(
+          Effect.map(({ grants }) => sandboxScope({ grants }, ref(target), "bind")?.roots[0]),
+        );
+      const [first, second, third, fourth] = yield* Effect.forEach(
+        [source, joined, fork, elsewhere],
+        folder,
       );
-    const [first, second, third, fourth] = yield* Effect.forEach(
-      [source, joined, fork, elsewhere],
-      folder,
-    );
-    assert.deepEqual([first, third], ["/work", "/work"]);
-    assert.match(second ?? "", /^\/work-[0-9a-f]{8}$/);
-    assert.match(fourth ?? "", /^\/work-[0-9a-f]{8}$/);
-    assert.notEqual(second, fourth);
-    yield* remove(source);
-    assert.deepEqual(yield* Effect.forEach([joined, fork, elsewhere], folder), [
-      second,
-      third,
-      fourth,
-    ]);
-  }).pipe(Effect.provide(layer)),
+      assert.deepEqual([first, third], [own[0], own[0]]);
+      assert.deepEqual([second, fourth], [threadRoot(joined), threadRoot(elsewhere)]);
+      yield* remove(source);
+      assert.deepEqual(yield* Effect.forEach([joined, fork, elsewhere], folder), [
+        second,
+        third,
+        fourth,
+      ]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("a parent's ended access or deletion takes nothing from its children", () =>
@@ -510,6 +516,53 @@ it.effect("lets full-access threads create without a grant only while the budget
     const parent = yield* resolve(launched);
     yield* store.delegations.insert(delegation(parent, yield* create(helper, launched), 1_000));
     assert.deepEqual(yield* scopes(helper), [allowed]);
+
+    // A task may join a sandbox of another thread as well, with an account of its own.
+    const others: ComputeGrant = {
+      ...grant,
+      grantId: ComputeGrantId.make("others"),
+      threadId: fork,
+      issuer: "setting",
+      scope: {
+        kind: "sandbox",
+        target: ref(target),
+        roots: [threadRoot(fork)],
+        operations: ["bind", "exec", "stop"],
+      },
+    };
+    yield* store.grants.insert(others);
+    const place = (id: ThreadId, operations: string[]) => ({
+      kind: "sandbox",
+      target: ref(target),
+      roots: [threadRoot(id)],
+      operations,
+    });
+    assert.deepEqual(yield* scopes(helper), [place(helper, ["bind", "exec"]), allowed]);
+    assert.deepEqual(yield* scopes(limited), []);
+    // Where it works already, it stays: in a narrower mode, and without the setting.
+    for (const id of [limited, helper])
+      yield* store.bindings.insert({
+        threadId: id,
+        revision: 1,
+        binding: {
+          threadId: id,
+          revision: 1,
+          state: "bound",
+          target: ref(target),
+          provider: "sbx",
+          environmentId,
+          workspaceId: ComputeWorkspaceId.make(id),
+          roots: [threadRoot(id)],
+          policyRevision: 1,
+          snapshotDigest: null,
+          skillDigest: null,
+        },
+      });
+    yield* setTo([]);
+    assert.deepEqual(yield* scopes(limited), [place(limited, ["bind"])]);
+    assert.deepEqual(yield* scopes(helper), [place(helper, ["bind", "exec"])]);
+    yield* setTo([adapterId]);
+    yield* store.grants.replace({ ...others, revokedAtMs: 1 }, 1);
 
     yield* store.grants.insert({
       ...grant,

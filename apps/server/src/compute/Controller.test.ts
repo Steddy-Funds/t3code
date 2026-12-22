@@ -67,10 +67,11 @@ import {
   recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
-import { failure, fingerprint, publicResult, ref } from "./Core.ts";
+import { failure, fingerprint, publicResult, ref, threadRoot } from "./Core.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
+import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { reclaim, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
@@ -246,6 +247,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
     createdName: "created",
+    createdSample: sample,
+    projects: new Map<ThreadId, ProjectId>(),
     stops: false,
     skills: null as ComputeSkillSource | null,
     keptBytes: 1 as number | null,
@@ -316,6 +319,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         const created: ComputeSandboxTarget = {
           ...target(state.createdName, provider),
           expiresAtMs: validUntilMs,
+          sample: state.createdSample,
           ...(hourlyMicros !== null && {
             cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
           }),
@@ -432,6 +436,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
+      projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -830,7 +835,7 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
     assert.deepEqual(access?.scope, {
       kind: "sandbox",
       target: ref(first),
-      roots: ["/home/t3-job/project"],
+      roots: [threadRoot(threadId)],
       operations: [
         "bind",
         "read",
@@ -922,9 +927,9 @@ it.effect.each(["free", "hourly"] as const)(
         target,
         source: bind.source,
       });
-      const [folder] = binding.roots;
       const [own] = offered?.roots ?? [];
-      assert.match(own ?? "", new RegExp(`^${folder}-[0-9a-f]{8}$`));
+      assert.equal(own, threadRoot(guestId));
+      assert.notEqual(own, binding.roots[0]);
       const run = (cwd = own ?? "") =>
         service.dispatch(guest, {
           threadId: guestId,
@@ -1071,6 +1076,121 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
       (yield* store.targets.get(ComputeTargetId.make("late")))?.value.status,
       "stopping",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+/** The first thread's sandbox has room for two that work, and lasts for hours. */
+const roomy = Effect.gen(function* () {
+  const made = yield* bySetting();
+  const { service, state } = made;
+  yield* service.setBudget(admin, {
+    ...nextBudget,
+    policy: {
+      ...nextBudget.policy,
+      capMicros: 1000,
+      endsAtMs: now + 24 * 3_600_000,
+      maxTtlSeconds: 4 * 3600,
+      quota: { cpuMillicores: 20_000, memoryBytes: 40 * GIB, diskBytes: 100 * GIB },
+    },
+  });
+  const size = { cpuMillicores: 2000, memoryBytes: 3.8 * GIB, diskBytes: 10 * GIB };
+  const whole = mapResources((key) => Math.floor(size[key]));
+  state.createdSample = { ...sample, total: whole, available: whole };
+  let boxes = 0;
+  state.whileCreating = Effect.sync(() => {
+    state.createdName = `box ${++boxes}`;
+  });
+  const start = (id: ThreadId) =>
+    service
+      .startSandbox({
+        threadId: id,
+        source: { commit: "a".repeat(40) },
+        onProgress: () => Effect.void,
+      })
+      .pipe(Effect.map(({ targetName }) => targetName));
+  return { ...made, start };
+});
+const fourthId = ThreadId.make("fourth");
+
+it.effect(
+  "starts threads of a project in one sandbox while it has room, each in its own folder",
+  () =>
+    Effect.gen(function* () {
+      const { service, start, state } = yield* roomy;
+      state.inTurn = true;
+      // Two that start together share the one that the first of them makes.
+      const together = [threadId, thirdId, fourthId];
+      const names = yield* Effect.forEach(together, start, { concurrency: "unbounded" });
+      assert.deepEqual(names.toSorted(), ["box 1", "box 1", "box 2"]);
+      for (const id of together) {
+        const { binding } = yield* service.binding(
+          { kind: "thread", threadId: id },
+          { threadId: id },
+        );
+        assert.deepEqual(binding?.roots, [threadRoot(id)]);
+      }
+      const [fifth, sixth, seventh] = ["fifth", "sixth", "seventh"].map((id) => ThreadId.make(id));
+      assert.equal(yield* start(fifth!), "box 2");
+      assert.equal(yield* start(sixth!), "box 3");
+      // Threads that wait for their next message leave room. The fullest is filled first.
+      state.inTurn = false;
+      assert.oneOf(yield* start(seventh!), ["box 1", "box 2"]);
+      assert.equal(
+        yield* start(seventh!),
+        (yield* service.binding({ kind: "thread", threadId: seventh! }, { threadId: seventh! }))
+          .targetName,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["other project", "full", "ends soon", "unsaved", "before accounts"] as const)(
+  "gives a new thread a sandbox of its own beside one that is no place for it: %s",
+  (why) =>
+    Effect.gen(function* () {
+      const { service, start, state, store } = yield* roomy;
+      yield* start(threadId);
+      if (why === "other project") state.projects.set(thirdId, ProjectId.make("another"));
+      if (why === "full") {
+        const { total } = state.createdSample;
+        const available = { ...total, memoryBytes: GIB };
+        state.targets = state.targets.map((row) => ({
+          ...row,
+          sample: { sampledAtMs: now + 1, receivedAtMs: now, total, available },
+        }));
+      }
+      if (why === "ends soon")
+        state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+      if (why === "unsaved") {
+        const { value, version } = (yield* store.bindings.get(threadId))!;
+        const saveProblem = { reason: "other" as const, sinceMs: now };
+        yield* store.bindings.replace({ ...value, saveProblem }, version);
+      }
+      if (why === "before accounts") {
+        const [made] = yield* store.grants.bySetting(now);
+        const { scope } = made!.value;
+        if (scope.kind !== "sandbox") return assert.fail("expected the right to the sandbox");
+        const old = { ...scope, roots: ["/home/t3-job/project"] };
+        yield* store.grants.replace({ ...made!.value, scope: old }, made!.version);
+      }
+      yield* service.list(owner, { threadId });
+      assert.equal(yield* start(thirdId), "box 2");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("makes a sandbox for a thread that can't start in a shared one, which stays", () =>
+  Effect.gen(function* () {
+    const { service, start, state, calls } = yield* roomy;
+    yield* start(threadId);
+    state.fail = true;
+    state.whileCreating = Effect.sync(() => {
+      state.fail = false;
+      state.createdName = "own";
+    });
+    assert.equal(yield* start(thirdId), "own");
+    assert.notInclude(calls, "stop");
+    const { connection, sharedWith } = yield* service.binding(owner, { threadId });
+    assert.equal(connection, "ready");
+    assert.isUndefined(sharedWith);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2542,7 +2662,7 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
+it.effect("starts a task from its parent's files, in a sandbox of what is left", () =>
   Effect.gen(function* () {
     const { service, start, state, store } = yield* bySetting();
     yield* start;

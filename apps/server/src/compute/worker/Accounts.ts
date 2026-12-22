@@ -9,7 +9,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { failure } from "../Core.ts";
 import { makeFileHelper } from "./FileHelper.ts";
-import { asAccount, prepareJobGroups, type JobAccount } from "./Processes.ts";
+import { asAccount, MOUNTS, prepareJobGroups, type JobAccount } from "./Processes.ts";
 import type { JobHome } from "./Supervisor.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -19,7 +19,7 @@ const SHARED = "t3-job";
 const HOME = /^\/home\/(t3-(?:job|[0-9a-f]{8}))\/./;
 const TEMPORARY = "/var/lib/t3-tmp";
 
-const MAKE = `set -eu
+const MAKE = `${MOUNTS}set -eu
 id "$0" > /dev/null 2>&1 ||
   useradd --create-home --home-dir "/home/$0" --user-group --shell /bin/bash "$0"
 chmod 0700 "/home/$0"
@@ -28,7 +28,7 @@ if [ "$0" != ${SHARED} ]; then
   at=${TEMPORARY}/$0
   install -d -m 0700 -o "$0" -g "$0" $at $at/tmp $at/var
   mkdir -p $at/shm
-  mountpoint -q $at/shm || mount -t tmpfs -o nosuid,nodev t3-shm $at/shm
+  grep -q " $at/shm " /proc/mounts || tmpfs $at/shm
   chown "$0:$0" $at/shm
   chmod 0700 $at/shm
 fi

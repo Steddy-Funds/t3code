@@ -381,8 +381,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     }
   };
 
-  const workspace: ComputeGuestWorkspace = (request, user) =>
-    attempt(() => run(request, user));
+  const workspace: ComputeGuestWorkspace = (request, user) => attempt(() => run(request, user));
 
   /** Serves `skill` operations from the bundle installed for this workspace. */
   const skill = Effect.fn("GuestWorkspace.skill")(function* (

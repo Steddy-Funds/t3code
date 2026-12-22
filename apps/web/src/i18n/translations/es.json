@@ -25844,5 +25844,9 @@
   "10c3638d0c60eb2d": "Sin sandbox",
   "d45e37ea292f15a2": "Cada modelo empieza en su propio sandbox.",
   "ed2a49ba479f0c69": "Cada modelo empieza en su propio sandbox, o en su propio worktree si su agente no puede ejecutarse en uno.",
-  "6da7fbd1a94d55d5": "Hilos en este sandbox"
+  "6da7fbd1a94d55d5": "Hilos en este sandbox",
+  "b2f0b69f3005fa52": "No se puede volver a iniciar desde aquí.",
+  "0a4b085e95686882": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos si es posible, lo que puede tardar dos minutos.",
+  "16d131ad0de999e7": "Detener sandbox",
+  "ecbe1d22c00cc6cf": "No con varios repositorios"
 }

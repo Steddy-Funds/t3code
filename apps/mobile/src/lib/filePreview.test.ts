@@ -206,6 +206,7 @@ vi.mock("../state/entities", () => ({
 }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
+vi.mock("../features/browser/useOpenLocalPreview", () => ({ useOpenLocalPreview: () => vi.fn() }));
 vi.mock("../features/threads/HandoffRequestCard", () => ({ HandoffRequestCard: () => null }));
 vi.mock("../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: null }),
@@ -347,6 +348,8 @@ vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare:
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/InlineMachineCard", () => ({ InlineMachineCard: () => null }));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
+vi.mock("../features/threads/MachineRequestCard", () => ({ MachineRequestCard: () => null }));
+vi.mock("../features/threads/sandbox-start-card", () => ({ SandboxStartCard: () => null }));
 vi.mock("../features/threads/worktree-setup-card", () => ({}));
 vi.mock("../features/threads/CopyTextButton", () => ({ CopyTextButton: () => null }));
 vi.mock("../features/threads/thread-work-log", () => ({ THREAD_DISCLOSURE_TRANSITION_MS: 100 }));

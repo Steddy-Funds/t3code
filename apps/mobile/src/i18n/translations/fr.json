@@ -15588,5 +15588,10 @@
   "6556a9510af2abd8": ["S’arrête : ", ["time"]],
   "aa45e138e873a9ef": ["jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "9ce5b65e946b7361": ["jusqu’au ", ["until"]],
-  "10c3638d0c60eb2d": "Pas de bac à sable"
+  "10c3638d0c60eb2d": "Pas de bac à sable",
+  "b2f0b69f3005fa52": "Il ne peut pas être relancé d’ici.",
+  "0a4b085e95686882": "L’arrêt met fin à ce que ces fils y exécutent. Leurs fichiers sont d’abord enregistrés si possible, ce qui peut prendre deux minutes.",
+  "16d131ad0de999e7": "Arrêter le bac à sable",
+  "2de369b3318ad385": ["Arrêter ", ["sandbox"], " ?"],
+  "ecbe1d22c00cc6cf": "Pas avec plusieurs dépôts"
 }

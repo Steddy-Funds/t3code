@@ -25646,5 +25646,9 @@
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "d45e37ea292f15a2": "Varje modell startar i sin egen sandlåda.",
   "ed2a49ba479f0c69": "Varje modell startar i sin egen sandlåda, eller i sin egen worktree om dess agent inte kan köras i en.",
-  "6da7fbd1a94d55d5": "Trådar i den här sandlådan"
+  "6da7fbd1a94d55d5": "Trådar i den här sandlådan",
+  "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
+  "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
+  "16d131ad0de999e7": "Stoppa sandlådan",
+  "ecbe1d22c00cc6cf": "Inte med flera repon"
 }

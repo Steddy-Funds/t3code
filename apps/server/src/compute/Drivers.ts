@@ -49,6 +49,8 @@ const KEEP_ENDED_MS = 7 * 24 * 60 * 60 * 1000;
 const CONNECTING_MS = 60_000;
 const MAX_RETRY_MS = 30_000;
 const SILENT_MS = 15_000;
+/** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
+export const STOP_AHEAD_MS = 2 * 60_000;
 const ENDED = new Set(["stopping", "stopped", "failed", "deleted"]);
 
 /** A sandbox this server created. The provider's own name for it is never proof of that. */
@@ -226,7 +228,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     { expiresAtMs }: { readonly expiresAtMs: number },
     stop: Effect.Effect<void, ComputeFailure>,
   ) {
-    yield* Effect.sleep(Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis)));
+    const left = Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis));
+    yield* Effect.sleep(left - Math.min(STOP_AHEAD_MS, left / 10));
     yield* stop.pipe(
       Effect.retry({ times: 60, schedule: Schedule.spaced("1 minute") }),
       Effect.ignore,

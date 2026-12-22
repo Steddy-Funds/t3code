@@ -103,6 +103,7 @@ export class ComputeStore extends Context.Service<
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
+      /** Creates whose sandboxes may still run. */
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
       readonly unsettled: () => Rows<ComputeReceipt>;
       /** Creates that came over a link, whose sandboxes may still run. */
@@ -326,7 +327,8 @@ export const make = Effect.gen(function* () {
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
-        AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.quote.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.unsettled') = 1)`),
       unsettled: () => operations.select(sql`json_extract(record_json, '$.unsettled') = 1`),
       lent: (id, now) =>
         operations.select(sql`

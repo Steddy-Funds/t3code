@@ -11,7 +11,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { settleEnded } from "./Accounting.ts";
+import { reserveOverrun, settleEnded } from "./Accounting.ts";
 import type {
   ComputeActor,
   ComputeAuthority,
@@ -169,6 +169,15 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   );
 });
 
+/** How long a listing may still say `running` after a stop, before the stop has failed. */
+const STOP_FAILED_MS = 5 * 60_000;
+
+/** When it was last asked to stop. */
+const stopAskedAt = Effect.fnUntraced(function* (store: Store, target: ComputeSandboxTarget) {
+  const receipts = yield* store.operations.ofTarget(target.targetId);
+  return receipts.find(({ value }) => value.verb === "stop")?.value.updatedAtMs ?? 0;
+});
+
 /** Answers whether the provider said what it runs. */
 export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   ports: ControllerPorts,
@@ -195,7 +204,12 @@ export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(func
         const before = known.find((row) => row.value.targetId === target.targetId);
         const row = yield* store.targets.get(target.targetId);
         if (row?.version !== before?.version) continue;
-        if (row?.value.status === "stopping" && target.status === "running") continue;
+        if (
+          row?.value.status === "stopping" &&
+          target.status === "running" &&
+          receivedAtMs - (yield* stopAskedAt(store, row.value)) < STOP_FAILED_MS
+        )
+          continue;
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
       for (const { value, version } of known) {
@@ -212,6 +226,7 @@ export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(func
             };
         if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
+      if (incoming) yield* reserveOverrun(store, adapter.adapterId, receivedAtMs);
       return incoming !== null;
     }),
   );

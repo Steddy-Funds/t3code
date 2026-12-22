@@ -127,6 +127,21 @@ const reservations = Effect.fnUntraced(function* (store: Store) {
   );
 });
 
+/** How much of the reserved money is for the time from then on, or all of it. */
+export const reservedSince = Effect.fnUntraced(function* (store: Store) {
+  const open = yield* reservations(store);
+  return (countsFromMs?: number, adapterId?: ComputeAdapterId) =>
+    open
+      .filter((one) => adapterId === undefined || one.adapterId === adapterId)
+      .reduce(
+        (sum, { receipt }) =>
+          sum +
+          (receipt.quote?.reservedMicros ?? 0) -
+          (countsFromMs === undefined ? 0 : costUntil(receipt, countsFromMs)),
+        0,
+      );
+});
+
 /**
  * The budget now, and the only way to read what is spent. The first look in a new month starts it,
  * however long T3 was off: what was spent is gone, and of what is reserved only the time from then on
@@ -143,15 +158,7 @@ export const currentBudget = Effect.fn("ComputeController.currentBudget")(functi
       const row = yield* required(yield* store.budget.get(1), "cap");
       if (!isDue(row)) return row;
       const { value, version } = row;
-      const open = yield* reservations(store);
-      const reservedFrom = (countsFromMs: number, adapterId?: ComputeAdapterId) =>
-        open
-          .filter((one) => adapterId === undefined || one.adapterId === adapterId)
-          .reduce(
-            (sum, { receipt }) =>
-              sum + (receipt.quote?.reservedMicros ?? 0) - countedBefore(receipt, { countsFromMs }),
-            0,
-          );
+      const reservedFrom = yield* reservedSince(store);
       const start = monthDue(value, now);
       const next: ComputeBudget = {
         ...value,
@@ -175,11 +182,12 @@ export const currentBudget = Effect.fn("ComputeController.currentBudget")(functi
   );
 });
 
-/** Reserves what a request may cost at most. Nothing else lets spending grow. */
+/** Reserves what a request may cost at most, or what it costs past its time. */
 export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
   adapterId: ComputeAdapterId,
   amount: number,
+  overrun = false,
 ) {
   if (amount === 0) return;
   const { value, version } = yield* required(yield* currentBudget(store), "cap");
@@ -187,7 +195,7 @@ export const charge = Effect.fn("ComputeController.charge")(function* (
   if (
     !Number.isSafeInteger(reservedMicros + value.committedMicros) ||
     reservedMicros + value.committedMicros > value.policy.capMicros ||
-    isOverOwnCap(value, adapterId, amount)
+    (!overrun && isOverOwnCap(value, adapterId, amount))
   )
     return yield* failure("budget_exceeded", "cap");
   const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) =>
@@ -229,7 +237,7 @@ export const conclude = Effect.fn("ComputeController.conclude")(function* (
  * Counts the time from a request to its end, at most what was reserved for it, and gives back the
  * rest. Providers bill by the second, and a part of one counts as a whole one here.
  */
-export const settle = Effect.fn("ComputeController.settle")(function* (
+const settle = Effect.fn("ComputeController.settle")(function* (
   store: Store,
   { operationId }: Pick<ComputeReceipt, "operationId">,
   endedAtMs: number,
@@ -242,10 +250,51 @@ export const settle = Effect.fn("ComputeController.settle")(function* (
   yield* written(yield* store.operations.replace(settled, version));
 });
 
+/** How a sandbox is listed that still costs money. */
+const COSTS = new Set<string>(["starting", "running", "stopping"]);
+/** Reserved ahead for one that runs past its time. The next look comes within it. */
+const NEXT_LOOK_MS = 60_000;
+
+/**
+ * Reserves more for what a listing just showed past its time, over its provider's own limit too, but
+ * never over the total, which the table refuses. Nothing new starts by then. Only a listing does so,
+ * as one that no longer comes says nothing about how long it ran.
+ */
+export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(function* (
+  store: Store,
+  adapterId: ComputeAdapterId,
+  now: number,
+) {
+  for (const { value, version } of yield* store.operations.unsettled()) {
+    const { verb, quote, target, createdAtMs } = value;
+    if (verb !== "create" || !quote || !target || quote.validUntilMs > now) continue;
+    const made = (yield* store.targets.get(target.targetId))?.value;
+    if (made?.adapterId !== adapterId || !COSTS.has(made.status)) continue;
+    const seconds = Math.ceil((now + NEXT_LOOK_MS - createdAtMs) / 1000);
+    const { value: budget } = yield* required(yield* currentBudget(store), "cap");
+    const more = Math.min(
+      costMicros(quote.hourlyMicros, seconds) - quote.reservedMicros,
+      budget.policy.capMicros - budget.reservedMicros - budget.committedMicros,
+    );
+    if (more <= 0) continue;
+    yield* charge(store, adapterId, more, true);
+    const next = { ...value, quote: { ...quote, reservedMicros: quote.reservedMicros + more } };
+    yield* written(yield* store.operations.replace(next, version));
+  }
+});
+
+/** Whether a sandbox was last listed as running, by a provider that is still asked. */
+const mayStillRun = Effect.fnUntraced(function* (store: Store, { verb, target }: ComputeReceipt) {
+  const made = verb === "create" && target && (yield* store.targets.get(target.targetId))?.value;
+  if (!made || !COSTS.has(made.status)) return false;
+  return (yield* store.adapters.get(made.adapterId))?.value.enabled === true;
+});
+
 /**
  * Settles what has verifiably ended. Only a listing that shows a sandbox as stopped proves that. The
  * answer to a stop and a lost line don't, nor does one that is missing: the provider's command may be
- * signed in to another account by now. Without that proof all of it counts once its time is up.
+ * signed in to another account by now. Without that proof all of it counts once its time is up,
+ * unless it was last listed as running.
  */
 export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* (store: Store) {
   const now = yield* Clock.currentTimeMillis;
@@ -257,7 +306,8 @@ export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* 
       made?.status === "running" &&
       made.connection !== "lost" &&
       (yield* store.holds.get(ComputeHoldId.make(value.operationId)))?.value.state === "released";
-    if (!stopped && !released && value.quote && value.quote.validUntilMs > now) continue;
+    const hasTime = value.quote && value.quote.validUntilMs > now;
+    if (!stopped && !released && (hasTime || (yield* mayStillRun(store, value)))) continue;
     yield* store
       .transaction(settle(store, value, now))
       .pipe(Effect.catch((error) => Effect.logWarning("Could not count what was used", { error })));

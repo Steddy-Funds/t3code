@@ -25651,6 +25651,8 @@
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
   "025a19ff3bac49c1": [["provider"], " läuft nicht"],
   "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
+  "c279957cf44f0ac5": "Die neue Sandbox hat nicht geantwortet",
+  "7e20f0bd77fe754d": "Sie wurde gestoppt. Versuche es erneut, um eine andere zu bekommen.",
   "bddb7f75d22eff64": [["provider"], " hat nicht geantwortet"],
   "01ae4bc2f6ea0a9e": [["provider"], " braucht eine Einstellung"],
   "58d3be25954cfaee": ["Führe dies auf ", ["machine"], " aus:"],

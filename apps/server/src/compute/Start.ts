@@ -97,6 +97,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
     const { reason = "other", startsAgainAtMs } = this.start.problem ?? {};
+    if (reason === "no_answer" && this.start.targetName)
+      return "The new sandbox didn't answer, so it was stopped. Trying again makes another one.";
     return reason === "no_starts" ? noStartsText(startsAgainAtMs) : TEXT[reason];
   }
 }

@@ -293,7 +293,11 @@ export function sandboxStartCopy(
         line: resolve(msg`Start it on ${{ machine }}.`),
       });
     case "no_answer":
-      return copy(resolve(msg`${{ provider }} didn’t answer`));
+      return sandbox.targetName === undefined
+        ? copy(resolve(msg`${{ provider }} didn’t answer`))
+        : copy(resolve(msg("The new sandbox didn’t answer")), {
+            line: resolve(msg("It was stopped. Try again to get another one.")),
+          });
     case "needs_setting":
       return copy(resolve(msg`${{ provider }} needs a setting`), {
         line: resolve(msg`Run this on ${{ machine }}:`),

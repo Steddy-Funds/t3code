@@ -25244,6 +25244,8 @@
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
   "7c9f325323cb5878": ["Start it on ", ["machine"], "."],
+  "c279957cf44f0ac5": "The new sandbox didn’t answer",
+  "7e20f0bd77fe754d": "It was stopped. Try again to get another one.",
   "bddb7f75d22eff64": [["provider"], " didn’t answer"],
   "01ae4bc2f6ea0a9e": [["provider"], " needs a setting"],
   "58d3be25954cfaee": ["Run this on ", ["machine"], ":"],

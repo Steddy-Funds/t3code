@@ -1503,6 +1503,16 @@ it.effect("leaves its earlier sandbox to the fork that works there", () =>
       onProgress: () => Effect.void,
     });
     assert.equal(next.targetName, "next");
+
+    const { revision: atNext } = yield* service.binding(owner, { threadId });
+    const leave = { threadId, bindingRevision: atNext, clientRequestId: "leave" };
+    const { revision: expectedRevision } = yield* service.unbind(admin, leave);
+    const beside = yield* service.bind(owner, {
+      ...bind,
+      expectedRevision,
+      target: binding.target,
+    });
+    assert.deepEqual(beside.binding?.roots, binding.roots);
   }).pipe(Effect.provide(layer)),
 );
 

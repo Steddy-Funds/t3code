@@ -3,6 +3,7 @@ import {
   savedValueNameProblem,
   type ChatAttachment,
   type ComputeBinding,
+  type ComputeChanges,
   type ComputeCommitProblem,
   type ComputeCommits,
   type ComputeDigest,
@@ -26,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
@@ -79,6 +81,7 @@ import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
 import { forgetRetiredValues } from "./RetiredValues.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
+import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 import { headEntries } from "./Tree.ts";
 
@@ -350,13 +353,13 @@ const make = Effect.gen(function* () {
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
     branch: string,
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
-    { threadId, apply, expectedHead, packed, uncommitted }: ComputeCommitsRequest,
+    { threadId, apply, expectedHead, packed, uncommitted, start: since }: ComputeCommitsRequest,
   ) {
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
       "workspace",
     );
-    const start = workspace.startCommit;
+    const start = since ?? workspace.startCommit;
     // It was filled by its worker, so nothing here says where its history belongs.
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const cwd = yield* projectFolder(threadId);
@@ -372,7 +375,7 @@ const make = Effect.gen(function* () {
     const result =
       "request" in from
         ? yield* sent(from)
-        : yield* attempt(() => savedCommits(from, blobs, inherited?.value.entries));
+        : yield* attempt(() => savedCommits(from, blobs, inherited?.value));
     const { head, packs } = result;
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
@@ -393,6 +396,91 @@ const make = Effect.gen(function* () {
       ),
     );
     return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
+  });
+
+  const opened = Effect.fnUntraced(function* (snapshot: ComputeSnapshotManifest) {
+    const scratch = yield* storage(
+      fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }),
+    );
+    return yield* attempt(() => openSave(scratch, snapshot, blobs));
+  });
+  const fromSave = Effect.fn("ComputeWorkspaces.fromSave")(function* <A>(
+    snapshot: ComputeSnapshotManifest,
+    read: (save: Effect.Success<ReturnType<typeof opened>>) => Promise<A>,
+  ) {
+    return yield* Effect.scoped(
+      Effect.flatMap(opened(snapshot), (save) =>
+        attempt((signal) => read({ ...save, repository: { ...save.repository, signal } })),
+      ),
+    );
+  });
+
+  const root = ({ roots: [root, ...others] }: ComputeWorkspaceAccess) =>
+    root && !others.length ? Effect.succeed(root) : failure("unsupported_surface", "roots");
+
+  const files = Effect.fn("ComputeWorkspaces.files")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    folder: string,
+  ) {
+    if (!("request" in from)) return yield* fromSave(from, (save) => savedFiles(save, folder));
+    const operation = { kind: "list", path: path.join(yield* root(from), folder) } as const;
+    const result = yield* from.request({ kind: "dispatch", operation });
+    if (result.kind !== "entries") return yield* failure("unavailable", "protocol");
+    const { entries, truncated } = result;
+    return {
+      entries: entries.map((entry) => ({ name: path.basename(entry.path), kind: entry.type })),
+      truncated,
+    };
+  });
+
+  const file = Effect.fn("ComputeWorkspaces.file")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    name: string,
+  ) {
+    if (!("request" in from)) return yield* fromSave(from, (save) => savedFile(save, name));
+    const operation = { kind: "read", path: path.join(yield* root(from), name) } as const;
+    const result = yield* from.request({ kind: "dispatch", operation });
+    if (result.kind !== "content") return yield* failure("unavailable", "protocol");
+    const { content, digest, truncated } = result;
+    return { content, digest, truncated };
+  });
+
+  const compared = new Map<string, ComputeChanges>();
+  const comparing = yield* Semaphore.make(1);
+  /** Writes all changed files of a save once more, and never has another result. */
+  const savedChangesOf = (from: ComputeSnapshotManifest, start: string | undefined) => {
+    const key = fingerprint([from.digest, start]);
+    const unlessKnown = (otherwise: typeof compare) =>
+      Effect.suspend(() => {
+        const found = compared.get(key);
+        return found ? Effect.succeed(found) : otherwise;
+      });
+    const compare = fromSave(from, (save) => savedChanges(save, start)).pipe(
+      Effect.tap((found) =>
+        Effect.sync(() => {
+          compared.set(key, found);
+          for (const oldest of compared.keys()) if (compared.size > 8) compared.delete(oldest);
+        }),
+      ),
+    );
+    return unlessKnown(comparing.withPermit(unlessKnown(compare)));
+  };
+
+  const changes = Effect.fn("ComputeWorkspaces.changes")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+  ) {
+    const start = (yield* storage(store.workspaces.get(from.workspaceId)))?.value.startCommit;
+    if (!("request" in from)) {
+      const found = yield* savedChangesOf(from, start);
+      return {
+        ...found,
+        ...(from.leftOut && { leftOut: from.leftOut.count }),
+        ...(from.withheldCount > 0 && { withheldUnknown: true as const }),
+      };
+    }
+    const result = yield* from.request({ kind: "changes", ...(start && { start }) });
+    if (result.kind !== "changes") return yield* failure("unavailable", "protocol");
+    return result.changes;
   });
 
   const commits = Effect.fn("ComputeWorkspaces.commits")(function* (
@@ -728,6 +816,9 @@ const make = Effect.gen(function* () {
     prepare,
     capture,
     commits,
+    files,
+    file,
+    changes,
     projectFolder,
     receive,
     machineCommits,

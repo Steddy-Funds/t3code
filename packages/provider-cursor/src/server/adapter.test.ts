@@ -1890,8 +1890,9 @@ describe("CursorAdapter", () => {
         }
 
         const turn = yield* thread.startTurn("Review the code.");
-        yield* turn.steer("$review Look at the tests instead.");
-        assert.deepEqual(steered, ["/review Look at the tests instead."]);
+        const attached = '\n\n<t3_context version="1">\n$review /grill-me $grill-me\n</t3_context>';
+        yield* turn.steer(`$review Look at the tests instead.${attached}`);
+        assert.deepEqual(steered, [`/review Look at the tests instead.${attached}`]);
         assert.equal(cancelled, 0);
 
         yield* turn.steer("$grill-me My plan.");

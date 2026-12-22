@@ -301,7 +301,19 @@ export function SandboxCard({
       <div className="flex flex-col divide-y divide-border/65 *:py-2 *:first:pt-0 *:last:pb-0">
         <div className="flex min-w-0 flex-col gap-0.5">
           {targetName ? (
-            <SharedTooltipTrigger label={targetName} render={<span className="truncate" />}>
+            <SharedTooltipTrigger
+              label={
+                <>
+                  {targetName}
+                  {binding.roots.map((root) => (
+                    <span key={root} className="block font-mono">
+                      {root}
+                    </span>
+                  ))}
+                </>
+              }
+              render={<span className="truncate" />}
+            >
               {place}
             </SharedTooltipTrigger>
           ) : (
@@ -506,7 +518,7 @@ function WaysOn({
           <ChevronDownIcon aria-hidden className="size-3" />
         </MenuTrigger>
         <MenuPopup align="start">
-          <MenuItem disabled={!moves} onClick={() => onShow("move")}>
+          <MenuItem onClick={() => onShow("move")}>
             <T>Move to a sandbox I choose…</T>
           </MenuItem>
           {admin ? (

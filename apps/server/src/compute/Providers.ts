@@ -278,6 +278,7 @@ export function providers(
     if (existing && given && !isOwn(existing.value))
       return yield* failure("invalid_request", "provider");
 
+    if (input.closeBrowser) yield* local.closeBrowser(provider);
     const account = given ?? (existing ? null : { by: "machine" as const });
     const check = account && (yield* local.test(provider, account));
     if (account) {

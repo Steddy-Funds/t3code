@@ -86,6 +86,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
     ),
     check: (id) => checkOf(accounts.get(id) ?? "machine"),
     test: (_, account) => checkOf(named(account)),
+    closeBrowser: () => Effect.void,
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
     use: (id, _, account) =>
       Effect.sync(() => {

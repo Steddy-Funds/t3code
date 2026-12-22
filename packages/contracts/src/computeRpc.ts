@@ -227,6 +227,11 @@ export const ComputeSaveProviderInput = Schema.Struct({
     }),
   ).check(Schema.isMaxLength(64)),
   createWithoutAsking: Schema.Boolean,
+  /**
+   * Also turns off the provider's setting that lets sandboxes open pages in the browser of its
+   * machine, which none is made with. Only with a person's yes: it holds for all sandboxes there.
+   */
+  closeBrowser: Schema.optionalKey(Schema.Literal(true)),
   capMicros: Schema.optionalKey(NonNegativeInt),
   /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two

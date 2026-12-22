@@ -152,10 +152,19 @@ const layerRoutes = (receiver: Receiver) => {
             contentType: tunnel !== undefined ? "application/octet-stream" : "application/x-ndjson",
           });
         }
-        const outcome = yield* receive(receiver, caller.sessionId, message).pipe(Effect.result);
-        return HttpServerResponse.jsonUnsafe(response(message, outcome), {
-          headers: outgoingHeaders,
-        });
+        // A create can take minutes. Blank lines before the reply carry the headers at once and
+        // keep the connection open through proxies.
+        const reply = receive(receiver, caller.sessionId, message).pipe(
+          Effect.result,
+          Effect.map((outcome) => JSON.stringify(response(message, outcome))),
+        );
+        return HttpServerResponse.stream(
+          Stream.fromEffectSchedule(Effect.succeed("\n"), Schedule.spaced("15 seconds")).pipe(
+            Stream.merge(Stream.fromEffect(reply), { haltStrategy: "right" }),
+            Stream.encodeText,
+          ),
+          { headers: outgoingHeaders, contentType: "application/json" },
+        );
       }).pipe(
         Effect.catch((error) =>
           Effect.succeed(refuse(error._tag === "ComputeFailure" ? 403 : 400)),

@@ -2,9 +2,12 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { ComputeAdapterId, ComputeTargetId, type ComputeAdapter } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ComputeStore from "../compute/ComputeStore.ts";
 import { failure, fingerprint, operationId } from "../compute/Core.ts";
@@ -30,6 +33,7 @@ const adapter: ComputeAdapter = {
 
 const pair = Effect.gen(function* () {
   const calls: string[] = [];
+  const finished = yield* Deferred.make<void>();
   const drivers: ComputeTransport = {
     enrolled: () => Effect.succeed(adapter),
     inventory: () =>
@@ -41,7 +45,7 @@ const pair = Effect.gen(function* () {
     stop: () =>
       Effect.sync(() => {
         calls.push("stop");
-      }),
+      }).pipe(Effect.andThen(Deferred.await(finished))),
     channel: () => Effect.die("unexpected worker access"),
   };
   const peer = yield* servePeer(
@@ -67,6 +71,7 @@ const pair = Effect.gen(function* () {
   return {
     peer,
     calls,
+    finished,
     links: Context.get(ctx, PeerLinks.PeerLinks),
     relay: Context.get(ctx, Relay.PeerComputeRelay),
   };
@@ -77,7 +82,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { peer, calls, links, relay } = yield* pair;
+        const { peer, calls, finished, links, relay } = yield* pair;
         yield* linkTo(links, peer, "full-access");
         const enrolled = yield* relay.enrolled(environmentId, "boat");
         assert.isString(enrolled.linkId);
@@ -92,7 +97,24 @@ it.effect(
         assert.deepEqual(calls, ["list"]);
         const stop = { ...route, operationId: operationId() };
         const target = { targetId: ComputeTargetId.make("worker"), generation: 1 };
-        yield* relay.stop(stop, target);
+        // The peer answers at once and sends the result later, however long the provider takes.
+        const { url, token } = yield* links.resolve(environmentId);
+        const { adapter: _, ...rest } = stop;
+        const early = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+          HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+          HttpClientRequest.bodyJsonUnsafe({
+            ...rest,
+            version: 1,
+            environmentId,
+            adapterId: adapter.adapterId,
+            command: { kind: "stop", target },
+          }),
+          HttpClient.execute,
+          Effect.provide(FetchHttpClient.layer),
+        );
+        assert.equal(early.status, 200);
+        yield* Deferred.succeed(finished, undefined);
+        assert.deepInclude(yield* early.json, { kind: "result", result: { kind: "stopping" } });
         yield* relay.stop(stop, target);
         assert.deepEqual(calls, ["list", "stop"]);
         assert.equal(

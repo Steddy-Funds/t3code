@@ -281,7 +281,15 @@ export function dispatches(
         policyRevision: authority.policyRevision,
       },
     };
+    // The caller can go away before the answer, and nothing says later what became of a write.
+    const abandoned =
+      "jobId" in command
+        ? recordStatus(store, command.jobId, { state: "unknown" })
+        : mutation
+          ? unknownOutcome(store, operationId)
+          : Effect.void;
     const result = yield* worker.request(request).pipe(
+      Effect.onInterrupt(() => abandoned.pipe(Effect.ignore)),
       Effect.catch((error) => {
         if (mutation && refused(error))
           return (

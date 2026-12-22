@@ -29,12 +29,14 @@ import {
   refused,
   replay,
   required,
+  sameTarget,
   sandboxScope,
   type Store,
   unknownOutcome,
   updateReceipt,
   written,
 } from "./Core.ts";
+import { closeTarget, type jobs } from "./Jobs.ts";
 import { budgetQuote, placements } from "./Placement.ts";
 import {
   getAdapter,
@@ -77,7 +79,10 @@ const providerFailed =
           .pipe(Effect.andThen(Effect.fail(error)))
       : unknownOutcome(store, id);
 
-export function capacity(ports: ControllerPorts) {
+export function capacity(
+  ports: ControllerPorts,
+  notRunning: ReturnType<typeof jobs>["notRunning"],
+) {
   const { store, policy } = ports;
   const readHold = Effect.fn("ComputeController.readHold")(function* (
     authority: ComputeAuthority,
@@ -289,9 +294,13 @@ export function capacity(ports: ControllerPorts) {
     yield* store
       .transaction(
         Effect.gen(function* () {
-          if (yield* store.targets.get(target.targetId))
+          // A listing during the create may have recorded it already. Another create must not have.
+          const now = yield* Clock.currentTimeMillis;
+          const others = yield* store.operations.provisions(now);
+          if (others.some(({ value }) => value.target && sameTarget(value.target, target)))
             return yield* failure("request_conflict", "generation");
-          yield* recordTarget(store, adapter, target, yield* Clock.currentTimeMillis);
+          yield* recordTarget(store, adapter, target, now);
+          yield* getTarget(store, target);
           yield* charge(store, quote.reservedMicros, "commit");
           // Revoked or switched off while the provider was creating: nothing more comes from it.
           const stillAllowed = yield* policy.resolve(actor, threadId).pipe(
@@ -314,10 +323,16 @@ export function capacity(ports: ControllerPorts) {
     input: ComputeStopInput,
   ) {
     const { threadId, target } = input;
+    const allowed = Effect.gen(function* () {
+      const authority = yield* policy.resolve(actor, threadId);
+      if (!sandboxScope(authority, target, "stop")) return yield* failure("denied", "grant");
+      return authority;
+    });
+    yield* allowed;
+    const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
       Effect.gen(function* () {
-        const authority = yield* policy.resolve(actor, threadId);
-        if (!sandboxScope(authority, target, "stop")) return yield* failure("denied", "grant");
+        const authority = yield* allowed;
         const receipt = yield* newReceipt(authority.namespace, "stop", input);
         if (yield* replay(store, receipt)) return null;
         const { value, version } = yield* required(
@@ -331,7 +346,9 @@ export function capacity(ports: ControllerPorts) {
           (yield* store.holds.forTarget(target.targetId)).some(
             ({ value: hold }) => hold.threadId !== threadId,
           ) ||
-          (yield* store.jobs.forTarget(target.targetId)).length ||
+          (yield* store.jobs.forTarget(target.targetId)).some(
+            ({ value: job }) => !over.has(job.jobId),
+          ) ||
           (yield* store.bindings.forTarget(target.targetId)).length
         )
           return yield* failure("busy", "lease");
@@ -356,8 +373,7 @@ export function capacity(ports: ControllerPorts) {
       .pipe(Effect.catch(providerFailed(store, operationId, undo)));
     yield* store.transaction(
       Effect.gen(function* () {
-        for (const hold of yield* store.holds.forTarget(target.targetId))
-          yield* releaseAllocation(store, hold);
+        yield* closeTarget(store, target);
         yield* updateReceipt(store, operationId, { state: "succeeded" });
       }),
     );

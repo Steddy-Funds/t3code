@@ -9,16 +9,17 @@ import { capacity } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
-import { jobs } from "./Jobs.ts";
+import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 
 export function makeController(ports: ControllerPorts) {
-  const { access, deliverCancel, job, cancel, terminal, jobEvents, tunnel, service } = jobs(ports);
+  const { access, deliverCancel, notRunning, job, cancel, terminal, jobEvents, tunnel, service } =
+    jobs(ports);
   return ComputeService.of({
     ...administration(ports, deliverCancel),
-    ...capacity(ports),
-    ...bindings(ports),
+    ...capacity(ports, notRunning),
+    ...bindings(ports, notRunning),
     ...snapshots(ports),
     job,
     cancel,
@@ -31,6 +32,7 @@ export function makeController(ports: ControllerPorts) {
 }
 
 // A crash can leave a preparation without its publication transaction. It ends as a failure would.
+// Nothing sent before it is still under way, so it no longer counts as running.
 export const recoverPreparations = Effect.fn("ComputeController.recoverPreparations")(function* (
   store: Store,
 ) {
@@ -40,7 +42,14 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
       yield* updateReceipt(store, receipt.operationId, { state: "failed", failure: error });
     if (receipt.verb === "bind" || receipt.verb === "replace")
       yield* abandon(store, receipt.operationId, error);
+    if (receipt.state === "dispatched" && receipt.verb !== "create" && !receipt.jobId)
+      yield* updateReceipt(store, receipt.operationId, {
+        state: "unknown",
+        failure: failure("outcome_unknown"),
+      });
   }
+  for (const { value: job } of yield* store.jobs.active())
+    if (job.state === "dispatching") yield* recordStatus(store, job.jobId, { state: "unknown" });
 }, publicResult);
 
 export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
@@ -49,8 +58,10 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   const { store } = ports;
   const { settle } = jobs(ports);
   yield* store.transaction(reconcileHolds(store));
+  yield* closeEnded(store);
   const active = yield* store.jobs.active();
-  if (!active.length && !(yield* store.bindings.active()).length) return;
+  const used = [...active, ...(yield* store.bindings.active()), ...(yield* store.holds.active())];
+  if (!used.length) return;
   yield* refresh(ports, {
     namespace: fingerprint(["compute-monitor", ports.environmentId]),
     runtimeMode: "approval-required",

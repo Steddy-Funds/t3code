@@ -35,7 +35,12 @@ import type { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
-import { nextMessageIds, switchAs, switchRequestId, withdrawNext } from "../compute/SwitchMessage.ts";
+import {
+  nextMessageIds,
+  switchAs,
+  switchRequestId,
+  withdrawNext,
+} from "../compute/SwitchMessage.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";

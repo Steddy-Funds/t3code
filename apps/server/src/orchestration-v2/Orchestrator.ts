@@ -10333,6 +10333,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
         ...(freshContext ? { freshContext: true } : {}),
+        // The run drops its `workspacePreparation` once the files are there; the message keeps this.
+        ...(run.workspacePreparation?.type === "root" && run.workspacePreparation.fromRun
+          ? { fromRun: run.workspacePreparation.fromRun }
+          : {}),
         ...(run.contextHandoffId === null ? modelSwitchSince(projection, modelSelection) : {}),
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =

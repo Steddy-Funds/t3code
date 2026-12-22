@@ -1083,8 +1083,9 @@ it.effect("starts a thread with what a run started with, or says before it that 
       }),
       place: "sandbox",
     });
-    yield* awaitRunStatus(threadId, "starting");
+    const { turnItems: shown } = yield* awaitRunStatus(threadId, "starting");
     assert.deepEqual(sources, [{ commit: "a".repeat(40) }, { snapshotDigest: digest }]);
+    assert.deepInclude(shown[0], { type: "user_message", fromRun: workspaceStrategy.fromRun });
 
     const elsewhere = ProjectId.make("project:elsewhere");
     kept = false;

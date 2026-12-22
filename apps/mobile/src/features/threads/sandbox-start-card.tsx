@@ -10,13 +10,13 @@ import {
   sandboxStageLabel,
   sandboxStartCopy,
 } from "@t3tools/client-runtime/state/compute-start";
-import { computeShortName, savedAtLabel } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeInventoryItem,
-  ComputeSandboxStart,
-  ComputeStartPlace,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import {
+  type ComputeSandboxItem,
+  computeShortName,
+  computeThreadsLabel,
+  savedAtLabel,
+} from "@t3tools/client-runtime/state/compute";
+import type { ComputeSandboxStart, ComputeStartPlace, EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -24,7 +24,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { computeAdminAtom, computeEnvironment, useThreadAgentName } from "../../state/compute";
+import { allSandboxesAtom, computeAdminAtom, useThreadAgentName } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { ReturnFromSandbox, useThreadMachineName } from "./SandboxSheet";
@@ -122,11 +122,8 @@ export function SandboxStartCard({
               />
             </View>
           ) : null}
-          {noRoom && admin ? <SandboxesInUse environmentId={environmentId} /> : null}
-          {noRoom && !admin && problem.quota ? (
-            <Text className="text-xs text-foreground-secondary">
-              {computeUsedUpLabel(problem.quota.sandboxes, m)}
-            </Text>
+          {noRoom ? (
+            <SandboxesInUse environmentId={environmentId} count={problem.quota?.sandboxes} />
           ) : null}
           {fix && !admin ? (
             <Text className="text-xs text-foreground-secondary">
@@ -161,12 +158,22 @@ export function SandboxStartCard({
   );
 }
 
-/** For administrators only: it names other people's threads. */
-function SandboxesInUse({ environmentId }: { readonly environmentId: EnvironmentId }) {
+/** `count`: how many there are, for a server that doesn't list them to everyone. */
+function SandboxesInUse({
+  environmentId,
+  count,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly count: number | undefined;
+}) {
   const gt = useGT();
-  const { data: inventory } = useEnvironmentQuery(computeEnvironment.inventory(environmentId));
-  if (!inventory) return null;
-  const takers = computeRoomTakers(inventory);
+  const m = useMessages();
+  const { data: seen } = useEnvironmentQuery(allSandboxesAtom(environmentId));
+  if (!seen)
+    return count === undefined ? null : (
+      <Text className="text-xs text-foreground-secondary">{computeUsedUpLabel(count, m)}</Text>
+    );
+  const takers = computeRoomTakers(seen);
   const more = takers.length - SHOWN_SANDBOXES;
   return (
     <View className="gap-2">
@@ -175,7 +182,7 @@ function SandboxesInUse({ environmentId }: { readonly environmentId: Environment
           key={item.target.targetId}
           item={item}
           environmentId={environmentId}
-          nowMs={inventory.observedAtMs}
+          nowMs={seen.observedAtMs}
         />
       ))}
       {more > 0 ? (
@@ -190,23 +197,21 @@ function SandboxInUse({
   environmentId,
   nowMs,
 }: {
-  readonly item: ComputeInventoryItem;
+  readonly item: ComputeSandboxItem;
   readonly environmentId: EnvironmentId;
   readonly nowMs: number;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const { target, threadIds } = item;
   const [threadId] = threadIds;
   const thread = useThreadShell(threadId ? { environmentId, threadId } : null);
   const title = thread?.title ?? computeShortName(target.name);
-  const others = threadIds.length - 1;
   const size = computeSizeLabel(item, m);
   const activity = computeActivityLabel(item, nowMs, m);
   return (
     <View>
       <Text className="text-xs text-foreground" numberOfLines={1}>
-        {others > 0 ? gt`${{ title }} and ${{ others }} more` : title}
+        {computeThreadsLabel(title, threadIds.length, m)}
       </Text>
       <Text className="text-xs text-foreground-secondary" numberOfLines={1}>
         {size === null ? activity : `${size} · ${activity}`}

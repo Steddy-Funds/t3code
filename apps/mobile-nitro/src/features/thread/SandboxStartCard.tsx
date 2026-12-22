@@ -10,13 +10,13 @@ import {
   sandboxStageLabel,
   sandboxStartCopy,
 } from "@t3tools/client-runtime/state/compute-start";
-import { computeShortName, savedAtLabel } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeInventoryItem,
-  ComputeSandboxStart,
-  ComputeStartPlace,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import {
+  type ComputeSandboxItem,
+  computeShortName,
+  computeThreadsLabel,
+  savedAtLabel,
+} from "@t3tools/client-runtime/state/compute";
+import type { ComputeSandboxStart, ComputeStartPlace, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -24,7 +24,7 @@ import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
-import { computeAdminAtom, computeEnvironment, useThreadAgentName } from "../../state/compute.ts";
+import { allSandboxesAtom, computeAdminAtom, useThreadAgentName } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -146,9 +146,8 @@ export function SandboxStartCard({
               <Button label={m(msg("Copy"))} compact onPress={() => copyText(command)} />
             </View>
           ) : null}
-          {noRoom && admin ? <SandboxesInUse environmentId={environmentId} /> : null}
-          {noRoom && !admin && problem.quota ? (
-            <Line color={theme.secondary}>{computeUsedUpLabel(problem.quota.sandboxes, m)}</Line>
+          {noRoom ? (
+            <SandboxesInUse environmentId={environmentId} count={problem.quota?.sandboxes} />
           ) : null}
           {fix && !admin ? (
             <Line color={theme.secondary}>{computeAdministratorLabel(machine, m)}</Line>
@@ -181,16 +180,22 @@ export function SandboxStartCard({
   );
 }
 
-/** For administrators only: it names other people's threads. */
-function SandboxesInUse({ environmentId }: { readonly environmentId: EnvironmentId }) {
+/** `count`: how many there are, for a server that doesn't list them to everyone. */
+function SandboxesInUse({
+  environmentId,
+  count,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly count: number | undefined;
+}) {
   const theme = useTheme();
   const m = useMessages();
-  const inventory = AsyncResult.getOrElse(
-    useAtomValue(computeEnvironment.inventory(environmentId)),
-    () => null,
-  );
-  if (inventory === null) return null;
-  const takers = computeRoomTakers(inventory);
+  const seen = AsyncResult.getOrElse(useAtomValue(allSandboxesAtom(environmentId)), () => null);
+  if (seen === null)
+    return count === undefined ? null : (
+      <Line color={theme.secondary}>{computeUsedUpLabel(count, m)}</Line>
+    );
+  const takers = computeRoomTakers(seen);
   const more = takers.length - SHOWN_SANDBOXES;
   return (
     <View layout={{ gap: 8 }}>
@@ -199,7 +204,7 @@ function SandboxesInUse({ environmentId }: { readonly environmentId: Environment
           key={item.target.targetId}
           item={item}
           environmentId={environmentId}
-          nowMs={inventory.observedAtMs}
+          nowMs={seen.observedAtMs}
         />
       ))}
       {more > 0 ? <Line color={theme.secondary}>{m(msg`${{ more }} more`)}</Line> : null}
@@ -212,7 +217,7 @@ function SandboxInUse({
   environmentId,
   nowMs,
 }: {
-  readonly item: ComputeInventoryItem;
+  readonly item: ComputeSandboxItem;
   readonly environmentId: EnvironmentId;
   readonly nowMs: number;
 }) {
@@ -224,14 +229,11 @@ function SandboxInUse({
     threadId ? environmentThreadShells.threadShellAtom({ environmentId, threadId }) : null,
   );
   const title = thread?.title ?? computeShortName(target.name);
-  const others = threadIds.length - 1;
   const size = computeSizeLabel(item, m);
   const activity = computeActivityLabel(item, nowMs, m);
   return (
     <View layout={{ gap: 2 }}>
-      <Line color={theme.foreground}>
-        {others > 0 ? m(msg`${{ title }} and ${{ others }} more`) : title}
-      </Line>
+      <Line color={theme.foreground}>{computeThreadsLabel(title, threadIds.length, m)}</Line>
       <Line color={theme.secondary}>{size === null ? activity : `${size} · ${activity}`}</Line>
     </View>
   );

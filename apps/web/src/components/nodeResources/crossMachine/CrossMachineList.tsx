@@ -1,5 +1,6 @@
 import { type Msg, msg, part, plural, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
+import { fleetBudgetLabel, fleetErrorLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import { Fragment, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -10,9 +11,10 @@ import { FleetSection } from "../primitives/FleetSection";
 import { CrossMachineRow, type TopConsumerBy } from "./CrossMachineRow";
 import { LinkedMachineRow } from "./LinkedMachineRow";
 import { CROSS_MACHINE_GROUPS, type CrossMachineGroup } from "./crossMachineModel";
-import { FLEET_ROW_GRID, FleetRow } from "./FleetRow";
+import { FLEET_ROW_GRID } from "./FleetRow";
 import { orderedMachinesAtom } from "./fleetOrder";
-import { fleetSandboxesAtom } from "./fleetSandboxes";
+import { sandboxFleetAtom } from "./fleetSandboxes";
+import { SandboxRow } from "./SandboxRow";
 
 const TOP_BY = [
   { value: "thread", label: msg("Thread") },
@@ -64,7 +66,7 @@ export function CrossMachineList() {
 
   const [topBy, setTopBy] = useState<TopConsumerBy>("thread");
   const machines = useAtomValue(orderedMachinesAtom);
-  const sandboxes = useAtomValue(fleetSandboxesAtom);
+  const { sandboxes, budgets, errors } = useAtomValue(sandboxFleetAtom);
   const count = machines.length;
   const boxes = sandboxes.length;
   return (
@@ -139,12 +141,25 @@ export function CrossMachineList() {
           );
         })}
         {boxes === 0 ? null : (
-          <li className="mt-1 border-t px-3.5 pt-3 pb-1 text-2xs font-semibold text-muted-foreground">
-            {gt`Sandboxes`} · {boxes}
+          <li className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 border-t px-3.5 pt-3 pb-1 text-2xs font-semibold text-muted-foreground">
+            <span>
+              {gt`Sandboxes`} · {boxes}
+            </span>
+            {budgets.map(({ label, budget }) => (
+              <span key={label} className="font-normal tabular-nums">
+                {budgets.length > 1 ? `${label}: ` : null}
+                {fleetBudgetLabel(budget, m)}
+              </span>
+            ))}
           </li>
         )}
-        {sandboxes.map(({ source, row }) => (
-          <FleetRow key={source.id} {...row} />
+        {sandboxes.map((sandbox) => (
+          <SandboxRow key={sandbox.source.id} sandbox={sandbox} />
+        ))}
+        {errors.map(({ label, error }) => (
+          <li key={label} role="alert" className="px-3.5 py-2 text-xs text-destructive">
+            {label} · {fleetErrorLabel(error, m)}
+          </li>
         ))}
       </ul>
     </FleetSection>

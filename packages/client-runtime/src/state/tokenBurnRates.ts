@@ -138,6 +138,8 @@ export function createTokenBurnRateAtoms<R, E>(
   return {
     /** Tokens per minute in each thread's agent tree, by thread key; idle trees are absent. */
     treeRatesAtom,
+    /** Each thread's own tokens per minute, without its children's, by thread key. */
+    ownRatesAtom,
     /** Tokens per minute across every connected environment. */
     totalRateAtom,
     /** Tokens per minute across one environment's threads. */

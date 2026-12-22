@@ -167,6 +167,7 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
+import { useThreadSandboxed } from "../state/compute";
 import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
@@ -835,9 +836,12 @@ function useChatMarkdownState(
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  // This machine has at most an older copy of a sandboxed thread's files.
+  const sandboxed = useThreadSandboxed(threadRef ?? null);
   const downloadFile = useFileDownload(environmentId);
   const canUseShellActions =
     canOperateHost &&
+    !sandboxed &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
   const openMarkdownMedia = (
     source: string,
@@ -1356,7 +1360,7 @@ function useChatMarkdownState(
         }
         revealLabel={revealInFileManagerLabel}
         onDownload={
-          downloadFile && cwd && !isAppBundle
+          downloadFile && cwd && !isAppBundle && !sandboxed
             ? () =>
                 downloadFile(
                   cwd,

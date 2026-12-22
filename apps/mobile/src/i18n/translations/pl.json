@@ -16620,5 +16620,56 @@
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
   "6c0f803ddd9a0880": "Aby kontynuować, przenieś lub przywróć wątek w T3 Code w przeglądarce lub na komputerze.",
-  "478c57c99bcac1a1": "Przygotowanie piaskownicy"
+  "478c57c99bcac1a1": "Przygotowanie piaskownicy",
+  "19df0160cfbbce63": "Uruchamianie",
+  "a21501dbf35f2d7b": "Działa",
+  "4231d44ca8366ed8": "Zatrzymywanie",
+  "fcd03c07807a6e6f": "Zatrzymana",
+  "6e4244c979b3a465": "Niepowodzenie",
+  "a897e40be854c3fb": "Usunięta",
+  "5549da51d591aa97": "Nieznany",
+  "ebc709db9d69dce2": "Bezczynna",
+  "529562804f87ab7e": "Współdzielona",
+  "e4a99ebc172fefa6": "Zarezerwowana",
+  "d397b4c987d030bb": "Nie odpowiada",
+  "14ec9a682dc943c7": ["widziana ", ["age"], " temu"],
+  "202796bbf78e8e80": ["współdzieli ", ["host"]],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "one": [["count"], " wątek"],
+        "other": [["count"], " wątku"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " działające zadania"],
+        "many": [["count"], " działających zadań"],
+        "one": [["count"], " działające zadanie"],
+        "other": [["count"], " działającego zadania"]
+      }
+    ]
+  ],
+  "171154da713a0ed3": ["Wydano lub zarezerwowano ", ["spent"], " z ", ["cap"]],
+  "a37b291e95377c9a": ["Nie udało się odczytać piaskownic: ", ["reason"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " z ", ["total"]],
+  "b75d5a80b26637e6": ["Pamięć ", ["used"], " z ", ["total"], " GB"],
+  "6422410c3a862339": ["Dysk ", ["used"], " z ", ["total"], " GB"],
+  "53ed0f6261917a93": "Nigdy nie odpowiedziała",
+  "bb1d195de06bdbc8": ["Ostatnia odpowiedź ", ["age"], " temu"],
+  "cde0a1933c345337": ["Wspólne użycie do ", ["until"], ", najwyżej ", ["price"]],
+  "36b9ee9c264e76c4": ["Zarezerwowana przez jeden wątek do ", ["until"], ", najwyżej ", ["price"]],
+  "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
+  "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
+  "9ce5b65e946b7361": ["do ", ["until"]],
+  "10c3638d0c60eb2d": "Bez piaskownicy"
 }

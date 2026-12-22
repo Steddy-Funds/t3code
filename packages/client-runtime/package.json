@@ -952,6 +952,10 @@
       "types": "./src/state/compute.ts",
       "default": "./src/state/compute.ts"
     },
+    "./state/compute-fleet": {
+      "types": "./src/state/computeFleet.ts",
+      "default": "./src/state/computeFleet.ts"
+    },
     "./state/compute-start": {
       "types": "./src/state/computeStart.ts",
       "default": "./src/state/computeStart.ts"

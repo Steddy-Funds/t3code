@@ -8,6 +8,7 @@ import {
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -43,7 +44,6 @@ import { Dialog, DialogPopup } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
-import { SandboxTargetStatus } from "./SandboxInventory";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { SandboxNote, SandboxState, useSandboxSnapshot } from "./SandboxStatus";
@@ -472,6 +472,7 @@ function StartingSandboxes({
   readonly hostName: (environmentId: EnvironmentId) => string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   if (starting.length === 0) return null;
   return (
     <ul className="flex flex-col gap-2" aria-label={gt`Starting sandboxes`}>
@@ -480,7 +481,7 @@ function StartingSandboxes({
           <SandboxPlace target={target} hostName={hostName} />
           <Badge variant="secondary" size="sm">
             <Spinner size="xs" />
-            <SandboxTargetStatus status="starting" />
+            {computeTargetStatusLabel("starting", m)}
           </Badge>
         </li>
       ))}

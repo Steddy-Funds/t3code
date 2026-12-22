@@ -78,8 +78,10 @@ import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import {
   type DraftPlace,
   SandboxBlockedIcon,
+  SandboxBlockedNote,
   SandboxItemContent,
   UncommittedNote,
+  useEachModelStarts,
 } from "./BranchToolbarSandbox";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
@@ -290,6 +292,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const activeEnvironment =
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
   const inSandbox = draftPlace?.place === "sandbox";
+  const eachModelStarts = useEachModelStarts(draftPlace);
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
@@ -335,8 +338,8 @@ const RunContextSelector = memo(function RunContextSelector({
       render={<span className="inline-flex shrink-0" />}
       label={
         isPanel
-          ? forceNewWorktree && !inSandbox
-            ? gt`Each model starts in its own worktree.`
+          ? forceNewWorktree
+            ? eachModelStarts
             : (workspacePath ?? workspaceLabel)
           : workspaceLabel
       }
@@ -389,7 +392,7 @@ const RunContextSelector = memo(function RunContextSelector({
       {(mode === "machine" ? !offersWorkspaceModes : inSandbox && showEnvironmentIndicator)
         ? workspaceIcon
         : null}
-      {draftPlace && (mode !== "machine" || !offersWorkspaceModes) ? (
+      {draftPlace && isPanel && (mode !== "machine" || !offersWorkspaceModes) ? (
         <SandboxBlockedIcon {...draftPlace} />
       ) : null}
     </>
@@ -1026,6 +1029,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           offersBaseBranch={!showBranchControls}
         />
       ) : null}
+      {draftPlace ? <SandboxBlockedNote {...draftPlace} /> : null}
       {inSandbox ? (
         <UncommittedNote
           environmentId={environmentId}

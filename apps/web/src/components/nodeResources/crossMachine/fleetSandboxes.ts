@@ -1,16 +1,26 @@
-import type { ClusterSource } from "@t3tools/client-runtime/state/machineCluster";
+import { createSandboxFleetAtom } from "@t3tools/client-runtime/state/compute-fleet";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
-import type { FleetRowProps } from "./FleetRow";
+import { computeAdminAtom, computeEnvironment } from "~/state/compute";
+import { machineIndicator } from "~/state/machineResources";
 
-export interface FleetSandbox {
-  /** What it adds to the cluster's total; its id also keys the row. */
-  readonly source: ClusterSource;
-  /** Keep the object while nothing in it changed: the row then stays as it is. */
-  readonly row: FleetRowProps;
-}
+import { capableMachinesAtom } from "../capableMachines";
+import { documentVisibleAtom } from "../documentVisible";
 
-/** The table's rows below the machines. Nothing in the app fills it yet, so it is empty. */
-export const fleetSandboxesAtom = Atom.make<ReadonlyArray<FleetSandbox>>([]).pipe(
-  Atom.withLabel("web-fleet-sandboxes"),
+/** The table's rows below the machines, with what they may cost. */
+export const sandboxFleetAtom = createSandboxFleetAtom({
+  serversAtom: capableMachinesAtom,
+  asks: Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(documentVisibleAtom) && get(computeAdminAtom(environmentId))),
+  ),
+  unreachable: Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(machineIndicator.machineIndicatorAtom(environmentId)).unreachable),
+  ),
+  inventory: computeEnvironment.inventory,
+});
+
+/** The sandbox whose dialog is open, by its row's id. */
+export const openFleetSandboxAtom = Atom.make<string | null>(null).pipe(
+  Atom.withLabel("web-open-fleet-sandbox"),
 );

@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import {
   computeNewSandboxLabel,
+  computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
 import type {
@@ -15,7 +16,7 @@ import type {
   EnvironmentId,
   RuntimeMode,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { BoxIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 
 import { useEnvironmentQueryData } from "~/state/query";
@@ -30,8 +31,19 @@ export interface DraftPlace {
   readonly runtimeMode: RuntimeMode;
   /** Why the draft fell back to the machine although a sandbox is the default. */
   readonly blocked: ComputeStartProblem | undefined;
+  /** Whether it was picked for this draft, rather than the server's default. */
+  readonly chosen: boolean;
   /** The branch it starts from, or null for whatever the checkout is on. */
   readonly base: string | null;
+}
+
+/** Several models were asked at once: where each of them starts. */
+export function useEachModelStarts(draftPlace: DraftPlace | undefined) {
+  const gt = useGT();
+  if (draftPlace?.place !== "sandbox") return gt`Each model starts in its own worktree.`;
+  return draftPlace.chosen
+    ? gt`Each model starts in its own sandbox.`
+    : gt`Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.`;
 }
 
 export function SandboxItemContent({
@@ -62,11 +74,35 @@ export function SandboxBlockedIcon({ blocked, runtimeMode }: DraftPlace) {
   return blocked ? (
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
-      label={computePlaceReason(blocked, runtimeMode, m)}
+      label={computePlaceBlockedLabel(blocked, runtimeMode, m)}
     >
       <InfoIcon className="size-3" />
     </SharedTooltipTrigger>
   ) : null;
+}
+
+/** Said before sending: a sandbox is the default, and this thread can't have one. */
+export function SandboxBlockedNote({ blocked, runtimeMode }: DraftPlace) {
+  const m = useMessages();
+  if (blocked === undefined) return null;
+  const label = computePlaceBlockedLabel(blocked, runtimeMode, m);
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="status"
+          aria-label={label}
+          tabIndex={0}
+          className="inline-flex h-7 min-w-0 items-center gap-1.5 px-1.75 sm:h-6"
+          data-composer-context-control
+        />
+      }
+      label={label}
+    >
+      <InfoIcon className="size-3 shrink-0" />
+      <ComposerContextLabel>{label}</ComposerContextLabel>
+    </SharedTooltipTrigger>
+  );
 }
 
 /** Said before sending: a sandbox starts from a commit, so edits in the checkout stay behind. */

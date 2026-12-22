@@ -52,7 +52,7 @@ export type TopConsumerBy = "thread" | "bucket" | "process";
 /** Shared by the row and the view's ordering, so both read one stream per machine. */
 export function crossMachineSnapshotAtom(
   environmentId: EnvironmentId,
-  view: MachineIndicatorView,
+  view: Pick<MachineIndicatorView, "unreachable">,
   visible: boolean,
 ): Atom.Atom<SnapshotResult> {
   // An unreachable machine is never subscribed, as the indicator never opens a dead link.

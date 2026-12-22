@@ -15484,5 +15484,52 @@
   "6520d0d272ea69a0": ["Inactivo ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactivo ", ["hours"], " h"],
   "6c0f803ddd9a0880": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
-  "478c57c99bcac1a1": "Preparación del sandbox"
+  "478c57c99bcac1a1": "Preparación del sandbox",
+  "19df0160cfbbce63": "Iniciando",
+  "a21501dbf35f2d7b": "En ejecución",
+  "4231d44ca8366ed8": "Deteniendo",
+  "fcd03c07807a6e6f": "Detenido",
+  "6e4244c979b3a465": "Falló",
+  "a897e40be854c3fb": "Eliminado",
+  "5549da51d591aa97": "Desconocido",
+  "ebc709db9d69dce2": "Inactivo",
+  "529562804f87ab7e": "Compartido",
+  "e4a99ebc172fefa6": "Reservado",
+  "d397b4c987d030bb": "No responde",
+  "14ec9a682dc943c7": ["visto hace ", ["age"]],
+  "202796bbf78e8e80": ["comparte ", ["host"]],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo"],
+        "other": [["count"], " hilos"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarea en ejecución"],
+        "other": [["count"], " tareas en ejecución"]
+      }
+    ]
+  ],
+  "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastados o reservados"],
+  "a37b291e95377c9a": ["No se pudieron leer los sandboxes: ", ["reason"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
+  "b75d5a80b26637e6": ["Memoria ", ["used"], " de ", ["total"], " GB"],
+  "6422410c3a862339": ["Disco ", ["used"], " de ", ["total"], " GB"],
+  "53ed0f6261917a93": "Nunca ha respondido",
+  "bb1d195de06bdbc8": ["Última respuesta hace ", ["age"]],
+  "cde0a1933c345337": ["Uso compartido hasta ", ["until"], ", máximo ", ["price"]],
+  "36b9ee9c264e76c4": ["Reservado por un hilo hasta ", ["until"], ", máximo ", ["price"]],
+  "29bdcddd899ad270": ["Reservado por un hilo hasta ", ["until"]],
+  "6556a9510af2abd8": ["Se detiene: ", ["time"]],
+  "aa45e138e873a9ef": ["hasta ", ["until"], ", máximo ", ["price"]],
+  "9ce5b65e946b7361": ["hasta ", ["until"]],
+  "10c3638d0c60eb2d": "Sin sandbox"
 }

@@ -1,7 +1,10 @@
 import {
+  createSandboxFleetAtom,
+  fleetSandboxSources,
+} from "@t3tools/client-runtime/state/compute-fleet";
+import {
   type Cluster,
   CLUSTER_HISTORY_MS,
-  type ClusterSource,
   foldCluster,
   machineSource,
   sleepingWorkers,
@@ -17,10 +20,10 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { computeAdminAtom, computeEnvironment } from "../../state/compute";
 import { machineIndicator, machineResources } from "../../state/machineResources";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { environmentThreadShells } from "../../state/threads";
-import type { FleetCardProps } from "./FleetCard";
 import {
   loadPerCore,
   type MachineGroup,
@@ -123,16 +126,19 @@ export const orderedMachinesAtom = Atom.make((get): ReadonlyArray<OrderedMachine
   ),
 ).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-ordered-machines"));
 
-export interface FleetSandbox {
-  /** What it adds to the cluster's total; its id also keys the card. */
-  readonly source: ClusterSource;
-  /** Keep the object while nothing in it changed: the card then stays as it is. */
-  readonly card: FleetCardProps;
-}
+/** The cards below the machines, with what they may cost. */
+export const sandboxFleetAtom = createSandboxFleetAtom({
+  serversAtom: capableMachinesAtom,
+  asks: computeAdminAtom,
+  unreachable: Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(machineIndicator.machineIndicatorAtom(environmentId)).unreachable),
+  ),
+  inventory: computeEnvironment.inventory,
+});
 
-/** The cards below the machines. Nothing in the app fills it yet, so it is empty. */
-export const fleetSandboxesAtom = Atom.make<ReadonlyArray<FleetSandbox>>([]).pipe(
-  Atom.withLabel("mobile-fleet-sandboxes"),
+/** The sandbox whose sheet is open, by its card's id. */
+export const openFleetSandboxAtom = Atom.make<string | null>(null).pipe(
+  Atom.withLabel("mobile-open-fleet-sandbox"),
 );
 
 /**
@@ -169,7 +175,7 @@ export const fleetClusterAtom = Atom.make((get): Cluster => {
       const { unreachable } = get(machineIndicator.machineIndicatorAtom(machine.id));
       return machineSource(machine, unreachable, get(machineSampleAtom(machine.id, unreachable)));
     }),
-    ...get(fleetSandboxesAtom).map((sandbox) => sandbox.source),
+    ...fleetSandboxSources(get(sandboxFleetAtom)),
     ...sleepingWorkers(
       get(workerHubsAtom).map((hub) => hub.status),
       listed,

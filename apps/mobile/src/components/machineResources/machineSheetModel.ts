@@ -150,3 +150,7 @@ export function bucketRulesText(
     })
     .join(" or ");
 }
+
+const GIB = 1024 ** 3;
+export const poolText = (usedBytes: number, totalBytes: number) =>
+  `${Math.round(usedBytes / GIB)}/${Math.round(totalBytes / GIB)} G`;

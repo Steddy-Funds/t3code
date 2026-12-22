@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { fleetBudgetLabel, fleetErrorLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import {
   formatAge,
   formatMachineReason,
@@ -14,7 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { cn } from "../../lib/cn";
@@ -31,17 +32,20 @@ import {
   loadPerCore,
   MACHINE_GROUPS,
   type MachineGroup,
+  poolText,
   topConsumer,
   vramTotal,
 } from "./machineSheetModel";
 import {
-  fleetSandboxesAtom,
   machineSampleAtom,
   machineThreadsAtom,
   machineTopProcessesAtom,
   orderedMachinesAtom,
   type OrderedMachine,
+  sandboxFleetAtom,
 } from "./machineSheetState";
+import { SandboxCard } from "./SandboxCard";
+import { SandboxSheet } from "./SandboxSheet";
 import { WorkersButton } from "./WorkersButton";
 
 const NO_PROCESSES: Atom.Atom<AsyncResult.AsyncResult<MachineProcessTable, unknown>> = Atom.make(
@@ -49,10 +53,14 @@ const NO_PROCESSES: Atom.Atom<AsyncResult.AsyncResult<MachineProcessTable, unkno
 );
 
 /** The cluster's total, every machine that reports resources, worst first, then the sandboxes. */
-export function AllMachines(props: { readonly onSelect: (machine: OrderedMachine) => void }) {
+export function AllMachines(props: {
+  readonly onSelect: (machine: OrderedMachine) => void;
+  readonly onClose: () => void;
+}) {
   const gt = useGT();
+  const m = useMessages();
   const machines = useAtomValue(orderedMachinesAtom);
-  const sandboxes = useAtomValue(fleetSandboxesAtom);
+  const { sandboxes, budgets, errors } = useAtomValue(sandboxFleetAtom);
   const groupLabels: Record<MachineGroup, (count: number) => string> = {
     stressed: (count) => gt`Stressed · ${{ count }}`,
     lastSeenStressed: (count) => gt`Unreachable · last seen stressed · ${{ count }}`,
@@ -89,21 +97,31 @@ export function AllMachines(props: { readonly onSelect: (machine: OrderedMachine
       })}
       {count === 0 ? null : (
         <View className="gap-2 border-t border-border pt-3">
-          <Text className="px-1 text-xs font-t3-bold text-foreground-muted">
-            {gt`Sandboxes · ${{ count }}`}
-          </Text>
-          {sandboxes.map(({ source, card }) => (
-            <FleetCard key={source.id} {...card} />
+          <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 px-1">
+            <Text className="text-xs font-t3-bold text-foreground-muted">
+              {gt`Sandboxes · ${{ count }}`}
+            </Text>
+            {budgets.map(({ label, budget }) => (
+              <Text key={label} className="text-xs tabular-nums text-foreground-muted">
+                {budgets.length > 1 ? `${label}: ` : null}
+                {fleetBudgetLabel(budget, m)}
+              </Text>
+            ))}
+          </View>
+          {sandboxes.map((sandbox) => (
+            <SandboxCard key={sandbox.source.id} sandbox={sandbox} />
           ))}
         </View>
       )}
+      {errors.map(({ label, error }) => (
+        <Text key={label} accessibilityRole="alert" className="text-sm text-danger-foreground">
+          {label} · {fleetErrorLabel(error, m)}
+        </Text>
+      ))}
+      <SandboxSheet onOpenThread={props.onClose} />
     </>
   );
 }
-
-const GIB = 1024 ** 3;
-const poolText = (usedBytes: number, totalBytes: number) =>
-  `${Math.round(usedBytes / GIB)}/${Math.round(totalBytes / GIB)} G`;
 
 function MachineSummary(props: { readonly machine: OrderedMachine; readonly onPress: () => void }) {
   const { environmentId, label } = props.machine;

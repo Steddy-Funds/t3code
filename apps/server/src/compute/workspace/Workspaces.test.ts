@@ -1528,6 +1528,37 @@ it.effect("lets a file keep a saved value the project already had there, but not
   }).pipe(Effect.scoped),
 );
 
+it.effect("saves a file that came along with a saved value in it, until it gets another", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const project = NodePath.join(dir, "project");
+      repository(project);
+      yield* addThread(project);
+      const token = "npm_0123456789abcdef";
+      write(project, "local.txt", `${token}\n`);
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        projectSavedValues: { [ProjectId.make("project")]: { NPM_TOKEN: { value: token } } },
+      });
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const { access, root } = sandbox(dir, "work-a");
+      const source = { kind: "revision", commit: "HEAD" } as const;
+      yield* store.workspaces.insert(yield* workspaces.prepare(access, source, true));
+      const leftOut = workspaces
+        .capture(access, {})
+        .pipe(Effect.map((saved) => snapshotOf(saved).leftOut?.files.map(({ path }) => path)));
+      assert.isUndefined(yield* leftOut);
+      write(root, "local.txt", `more\n${token}\n`);
+      write(root, "copy.txt", token);
+      assert.deepEqual(yield* leftOut, ["copy.txt"]);
+      write(root, "local.txt", `${token}\n${token}\n`);
+      assert.deepEqual(yield* leftOut, ["copy.txt", "local.txt"]);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("forgets a removed saved value once no sandbox or save can still hold it", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

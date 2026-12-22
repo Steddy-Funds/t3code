@@ -342,6 +342,16 @@ function ownChanges(
   };
 }
 
+/** How many files that came along are uncommitted and still as they were. */
+export function untouchedFiles(
+  snapshot: ComputeSnapshotManifest,
+  started: readonly ComputeSnapshotEntry[],
+) {
+  const count = (entries: readonly ComputeSnapshotEntry[]) =>
+    new Set(entries.map(({ path }) => path)).size;
+  return count(snapshot.entries) - count(ownChanges(snapshot, started).changes);
+}
+
 async function undoneChanges(
   { since, paths }: NonNullable<CommitImport["received"]["gone"]>,
   head: string,

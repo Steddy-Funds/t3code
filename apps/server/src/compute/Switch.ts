@@ -1,6 +1,7 @@
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeDigest,
   ComputeFailure,
   ComputeOnMachine,
   ComputeSwitch,
@@ -35,6 +36,7 @@ import type { moves } from "./Moves.ts";
 import { isSpare } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+import { untouchedFiles } from "./workspace/Commits.ts";
 
 type Reason = ComputeSwitchProblem["reason"];
 type Service = ComputeService["Service"];
@@ -165,6 +167,19 @@ export function switches(
     return (yield* policy.machines(authority)).maySwitch;
   }, publicResult);
 
+  /** How many of the user's uncommitted files a save still has as they are on their machine. */
+  const untouchedIn = Effect.fn("ComputeSwitch.untouchedIn")(function* (
+    { workspaceId }: ComputeBinding,
+    save: ComputeDigest | null | undefined,
+  ) {
+    const { changesFrom, parentSnapshot } =
+      (yield* store.workspaces.get(workspaceId))?.value ?? {};
+    if (!save || !changesFrom || !parentSnapshot) return 0;
+    const started = (yield* store.snapshots.get(parentSnapshot))?.value;
+    const saved = (yield* store.snapshots.get(save))?.value;
+    return started && saved ? untouchedFiles(saved, started.entries) : 0;
+  });
+
   /**
    * What the thread's agent would leave for good, where T3 can't make a sandbox to come back to.
    * Null where it can.
@@ -175,15 +190,23 @@ export function switches(
     const none = { why, uncommitted: 0, commitsLeft: false };
     const { binding } = (yield* readBinding(store, threadId)).status;
     if (!binding || (yield* isGone(store, binding))) return none;
-    return yield* commits(
-      { kind: "t3", threadId },
-      { threadId, bindingRevision: binding.revision },
-    ).pipe(
-      Effect.map(({ uncommitted, problems }) => ({
-        why,
-        uncommitted,
-        commitsLeft: problems.length > 0,
-      })),
+    const actor = { kind: "t3", threadId } as const;
+    const bound = { threadId, bindingRevision: binding.revision };
+    /** What can't be told apart counts. */
+    const untouched = Effect.gen(function* () {
+      const workspace = (yield* store.workspaces.get(binding.workspaceId))?.value;
+      if (!workspace?.changesFrom) return 0;
+      const saved = yield* capture(actor, { ...bound, clientRequestId: operationId() });
+      return saved.kind === "captured" ? yield* untouchedIn(binding, saved.snapshot.digest) : 0;
+    }).pipe(Effect.orElseSucceed(() => 0));
+    return yield* commits(actor, bound).pipe(
+      Effect.flatMap(({ uncommitted, problems }) =>
+        Effect.map(uncommitted ? untouched : Effect.succeed(0), (same) => ({
+          why,
+          uncommitted: Math.max(0, uncommitted - same),
+          commitsLeft: problems.length > 0,
+        })),
+      ),
       // Its worker filled it, so its commits have no place in the project.
       Effect.catchIf(
         ({ code }) => code === "unsupported_surface",
@@ -333,10 +356,13 @@ export function switches(
     // One that ended before its first save left nothing to come back to.
     const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
     const left = (yield* store.targets.get(binding.target.targetId))?.value;
+    // Nothing leads back for them, and the machine has the user's own.
+    const uncommitted =
+      (out?.uncommitted ?? 0) - (isLast ? yield* untouchedIn(binding, saved) : 0);
     const record = {
       name: yield* policy.thisMachine,
       sinceMs: yield* Clock.currentTimeMillis,
-      ...(out?.uncommitted && { uncommitted: out.uncommitted }),
+      ...(uncommitted > 0 && { uncommitted }),
       ...(withheldCount && { withheldCount }),
       ...(left?.docker && { docker: left.docker }),
       ...(saved && commitsLeft && { commitsLeft: true as const }),

@@ -155,7 +155,9 @@ function SandboxRow({
         return (
           <span key={hold.holdId} className="text-muted-foreground tabular-nums">
             {hold.kind === "exclusive"
-              ? gt`Reserved by one thread until ${{ until }}, up to ${{ price }}`
+              ? hold.reservedMicros > 0
+                ? gt`Reserved by one thread until ${{ until }}, up to ${{ price }}`
+                : gt`Reserved by one thread until ${{ until }}`
               : gt`Shared use until ${{ until }}, up to ${{ price }}`}
           </span>
         );

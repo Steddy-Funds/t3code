@@ -610,7 +610,9 @@ function Reservation({
           {name === undefined ? null : (
             <span className="block truncate font-medium">{computeShortName(name)}</span>
           )}
-          {gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`}
+          {hold.reservedMicros > 0
+            ? gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`
+            : gt`Reserved until ${{ until }}`}
         </span>
         <Button
           variant="outline"

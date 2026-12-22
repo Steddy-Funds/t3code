@@ -287,6 +287,11 @@ export function sandboxStartCopy(
         line: resolve(msg`Run this on ${{ machine }}:`),
         command: problem.command ?? null,
       });
+    case "not_allowed":
+      return copy(resolve(msg`${{ provider }} doesn’t lend to ${{ machine }} yet`), {
+        fix: "settings",
+        line: resolve(msg`Allow ${{ machine }} there, in Settings → Compute.`),
+      });
     case "copy":
       return copy(
         sandbox.continues

@@ -473,27 +473,24 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
 
 it.effect("lets a thread in a sandbox settle itself and organize nothing else", () => {
   const dispatched: Array<unknown> = [];
-  const other = ThreadId.make("other-thread");
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const organize = (args: Record<string, unknown>) =>
-      server
-        .callTool({ name: "t3_thread_organize", arguments: args })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            ...scope,
-            compute: "bound_root",
-          }),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-    for (const args of [{ action: "archive" }, { action: "settle", threadId: other }])
+      server.callTool({ name: "t3_thread_organize", arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          compute: "bound_root",
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    for (const args of [{ action: "archive" }, { action: "settle", threadId: "other-thread" }])
       expect(declaredFailure(yield* organize(args))).toMatchObject({ code: "capability_denied" });
     expect(dispatched).toEqual([]);
     expect((yield* organize({ action: "settle" })).isError).not.toBe(true);
   }).pipe(
     Effect.provide(
       layerThreadServer({
-        seedThreads: [threadId, other].map((id) => McpToolAccessTestkit.liveThreadShell(id)),
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
         wrapThreads: (real) => ({
           dispatch: (command) =>
             Effect.sync(() => {

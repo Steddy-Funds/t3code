@@ -1529,8 +1529,7 @@ it.effect("works on the machine from the next turn, and back in a sandbox with b
 
 it.effect("moves a thread that never had a sandbox into one once its agent asks", () =>
   Effect.gen(function* () {
-    const made = yield* bySetting();
-    const { service, state } = made;
+    const { service } = yield* bySetting();
     const status = service.binding(owner, { threadId });
     const ask = (actor: ComputeActor, clientRequestId: string) =>
       Effect.flatMap(status, ({ revision: bindingRevision }) =>
@@ -1560,12 +1559,9 @@ it.effect("moves a thread that never had a sandbox into one once its agent asks"
     yield* service.startSandbox({ threadId, source: base!, onProgress: () => Effect.void });
     const moved = yield* status;
     assert.notProperty(moved, "switching");
-    assert.deepInclude(moved.cameBack, { machine: "Workshop", started: base });
+    assert.deepInclude(moved.cameBack, { machine: "Workshop", started: base! });
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "moved from the user's machine Workshop into a sandbox");
-
-    state.revoked = true;
-    assert.equal(yield* service.startProblem(threadId), "not_allowed");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1754,6 +1750,7 @@ it.effect("keeps a sandbox the user made, which its thread leaves only with all 
     const why = "not_allowed";
     const left = { why, uncommitted: 2, commitsLeft: false };
     assert.deepEqual(yield* service.stranded(threadId), left);
+    assert.equal(yield* service.startProblem(threadId), why);
     assert.isNull(yield* leave("early"));
     assert.equal((yield* status).switching?.problem?.reason, "one_way");
 

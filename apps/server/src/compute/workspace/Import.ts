@@ -92,7 +92,7 @@ export async function readDivergence(
     (await gitLine(["rev-list", "--count", ...range, "--"], options)) || "0";
   const names = [
     baseRef && `refs/remotes/${baseRef}`,
-    branch && `refs/heads/${branch}@{upstream}`,
+    branch && `${branch}@{upstream}`,
     "refs/remotes/origin/HEAD",
   ];
   for (const name of names) {

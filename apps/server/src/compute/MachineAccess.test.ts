@@ -453,6 +453,12 @@ it.live("asks only for a machine and folders it could be given", () =>
     });
     assert.equal((yield* projections.findThread(threadId))?.runtimeMode, "auto-accept-edits");
     assert.equal(yield* refusal({}), "denied policy");
+    const chosen = { environmentId, level: "read", durationMs: HOUR } as const;
+    const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
+    assert.equal(
+      service.startAccessProblem({ ...modes, chosen: { ...chosen, folders: [`${home}/.ssh`] } }),
+      "folders",
+    );
     assert.deepEqual(yield* cards, []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

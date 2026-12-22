@@ -166,6 +166,8 @@ export const makeWorkers = Effect.gen(function* () {
   const state = {
     revoked: false,
     down: new Set<string>(),
+    /** Runs while a worker prepares the workspace of a thread that enters it. */
+    preparing: Effect.void as Effect.Effect<void, ComputeFailure>,
     /** Runs while the second worker restores a moved workspace. */
     restoring: (_: ComputeWorkspaceAccess): Effect.Effect<void, ComputeFailure> => Effect.void,
   };
@@ -299,7 +301,9 @@ export const makeWorkers = Effect.gen(function* () {
       savedValues: () => Effect.succeed([]),
       withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
       prepare: ({ workspaceId, target }) =>
-        Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
+        Effect.suspend(() => state.preparing).pipe(
+          Effect.as({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
+        ),
       attach: () => Effect.void,
       attachRunFile: () => Effect.succeed("/attached"),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
@@ -331,8 +335,8 @@ export const makeWorkers = Effect.gen(function* () {
     sessionId: AuthSessionId.make("client"),
     scopes: AuthAdministrativeClientScopes,
   };
-  const bind = (threadId: ThreadId) =>
-    service.bind(client, {
+  const bind = (threadId: ThreadId, actor: ComputeActor = client) =>
+    service.bind(actor, {
       threadId,
       expectedRevision: 0,
       clientRequestId: `bind ${threadId}`,

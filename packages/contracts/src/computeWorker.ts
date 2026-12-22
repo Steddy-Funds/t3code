@@ -160,6 +160,11 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  Schema.Struct({
+    kind: Schema.Literal("connect"),
+    host: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    port: PortSchema,
+  }),
   ComputeWorkspaceCommand,
 ]);
 export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;

@@ -98,9 +98,11 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
       ? {
           title: m(msg`${{ environment: environmentName }} doesn't share its localhost`),
           detail: m(
-            msg(
-              "The preview tunnel is off there, so its local servers only open in the streamed browser.",
-            ),
+            service
+              ? msg("The preview tunnel is off there.")
+              : msg(
+                  "The preview tunnel is off there, so its local servers only open in the streamed browser.",
+                ),
           ),
         }
       : unsupported !== null

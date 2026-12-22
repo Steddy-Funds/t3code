@@ -103,7 +103,9 @@ A cube in the header shows that the thread is in a sandbox. It turns amber when 
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits for it. A sandbox that stopped doesn't come back itself, but the thread can go on in a new one with its saved files: see [When a sandbox ends](#when-a-sandbox-ends).
 
-Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
+Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md), as long as the [preview tunnel](./remote-access.md) is on. In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
+
+Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. If you or the page go to another site in a tab, the agent can't see the tab until it is back on a page of the sandbox. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
 
 ## Let agents move themselves
 
@@ -133,7 +135,7 @@ When a thread goes on to a linked machine, only its commits come along. If its s
 - **Your machine's copy stays as it was.** The **Files** and **Changes** panels show the thread's own files instead, read-only: those in the sandbox while it runs, and those of the last save once it has ended or doesn't answer, with the time. **Changes** compares them with the commit the thread began at. Files that are left out of the last save can't be compared then, and **Changes** says so. Files that hold credentials are never shown. Both panels also open your machine's copy. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo`, so install tools inside the project or your home folder there. Docker works only in a [sandbox that was made with it](#docker-and-larger-sandboxes). T3 Code tells the agent which versions of Node and the package manager your project asks for, and how to get them.
 - **A copy of the Git history.** It holds at most the last 100 commits of a branch and has no remote, so the agent can't fetch or look further back.
-- **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
+- **A separate browser on the web.** On the web, each browser tab of a thread in a sandbox starts signed out, whatever profile you pick. It opens the sandbox's pages and public sites, but no files from your machine and no sites on your private network. Everything it loads goes through the sandbox, so your Docker Sandboxes network policy applies to it too, and public sites can load more slowly. If the sandbox runs on a linked machine, public sites open only once T3 Code is up to date there too. Moving a thread into or out of a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
 

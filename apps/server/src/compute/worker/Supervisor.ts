@@ -42,6 +42,7 @@ import {
   outOfMemoryText,
   sameTarget,
 } from "../Core.ts";
+import { publicRoute } from "../../htmlRender/publicProxy.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
@@ -193,8 +194,8 @@ export interface SupervisorOptions {
   readonly account?: JobAccount;
   /** The version of the image's own Node. */
   readonly node?: string | undefined;
-  /** Serves file operations instead of this process, which may hold more rights than a job. */
-  readonly files?: ComputeWorkerChannel["request"];
+  /** Serves files and connections instead of this process, which may hold more rights than a job. */
+  readonly helper?: Pick<ComputeWorkerChannel, "request" | "tunnel">;
   /** Handles capture, restore, blobs and skill installation. */
   readonly workspace?: ComputeGuestWorkspace;
   /** Reads from the skill bundle installed for the request's workspace. */
@@ -616,7 +617,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           if (operation.kind !== "skill")
             // Served here only by the file helper, which has just a job's rights.
             return yield* (
-              options.files?.(message) ??
+              options.helper?.request(message) ??
               files(context.roots, operation, {
                 jobRights: true,
                 attachments: attachmentsDirectory,
@@ -654,6 +655,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }
         case "events":
         case "tunnel":
+        case "connect":
           return yield* failure("invalid_request", "protocol");
         default:
           if (!options.workspace) return yield* failure("unsupported_surface", "workspace");
@@ -683,21 +685,28 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }),
       );
 
+    const reach = Effect.fnUntraced(function* (message: ComputeWorkerRequest) {
+      const { command } = message;
+      if (command.kind === "connect") return yield* connectPublic(command.host, command.port);
+      if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
+      const job = yield* own(message, command.serviceJobId);
+      if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");
+      return yield* connect(command.port);
+    });
+
     const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
       Stream.unwrap(
         Effect.gen(function* () {
           yield* admit(message);
-          const { command } = message;
-          if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
-          const job = yield* own(message, command.serviceJobId);
-          if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");
-          const socket = yield* connect(command.port);
+          if (message.command.kind === "connect" && options.helper)
+            return options.helper.tunnel(message, outgoing);
+          const socket = yield* reach(message);
           yield* outgoing.pipe(
             Stream.runForEach((chunk) => socket.writer.write(chunk)),
             Effect.ignore,
             Effect.forkScoped,
           );
-          return Stream.paginate(undefined, () =>
+          const incoming = Stream.paginate(undefined, () =>
             socket.reader.pull.pipe(
               Effect.map(
                 (chunks) =>
@@ -712,6 +721,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               Effect.orElseSucceed(() => [[], Option.none<undefined>()] as const),
             ),
           );
+          return message.command.kind === "connect"
+            ? Stream.concat(Stream.make(CONNECTED), incoming)
+            : incoming;
         }),
       );
 
@@ -721,13 +733,33 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   return { channel };
 });
 
+const dial = Effect.fnUntraced(function* (to: Parameters<typeof NodeSocket.makeNet>[0]) {
+  const socket = yield* NodeSocket.makeNet({ ...to, openTimeout: "5 seconds" });
+  return { reader: yield* socket.reader, writer: yield* socket.writer };
+});
+
 const connect = Effect.fn("ComputeWorker.connect")(
   function* (port: number) {
-    const dial = Effect.fnUntraced(function* (host: string) {
-      const socket = yield* NodeSocket.makeNet({ host, port, openTimeout: "5 seconds" });
-      return { reader: yield* socket.reader, writer: yield* socket.writer };
-    });
-    return yield* dial("127.0.0.1").pipe(Effect.catch(() => dial("::1")));
+    return yield* dial({ host: "127.0.0.1", port }).pipe(
+      Effect.catch(() => dial({ host: "::1", port })),
+    );
   },
   Effect.mapError(() => failure("unavailable", "job")),
+);
+
+const CONNECTED = Uint8Array.of(0);
+
+const connectPublic = Effect.fn("ComputeWorker.connectPublic")(
+  function* (host: string, port: number) {
+    const route = yield* Effect.promise(() => publicRoute(host));
+    if (!route) return yield* failure("denied", "permission");
+    return yield* dial({ ...route, port }).pipe(
+      Effect.mapError(() => failure("unavailable", "channel")),
+    );
+  },
+  // Ends before the file helper is taken for frozen: a slow name server says nothing about it.
+  Effect.timeoutOrElse({
+    duration: "10 seconds",
+    orElse: () => Effect.fail(failure("unavailable", "channel")),
+  }),
 );

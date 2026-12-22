@@ -672,7 +672,8 @@ export function bindings(
         );
         return store.transaction(abandon(store, receipt.operationId, error));
       },
-    );
+      // Again once it is over, since a failed bind leaves the thread unbound.
+    ).pipe(announce(input.threadId));
   }, publicResult);
 
   /** Fails while work is known to run, which a person stops first. */

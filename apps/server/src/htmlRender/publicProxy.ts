@@ -1,3 +1,4 @@
+import type * as NodeDns from "node:dns";
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -11,10 +12,17 @@ for (const [network, prefix] of [
   ["10.0.0.0", 8],
   ["100.64.0.0", 10],
   ["127.0.0.0", 8],
+  // Azure's virtual public address for its host agent.
+  ["168.63.129.16", 32],
   ["169.254.0.0", 16],
   ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
   ["224.0.0.0", 3],
 ] as const) {
   LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv4");
@@ -22,10 +30,16 @@ for (const [network, prefix] of [
 // Block IPv4-carrying IPv6 ranges that translators may route without checking.
 for (const [network, prefix] of [
   ["::", 96],
+  ["::ffff:0:0:0", 96],
   ["64:ff9b:1::", 48],
-  ["2001::", 32],
+  ["100::", 64],
+  ["2001::", 23],
+  ["2001:db8::", 32],
+  ["3fff::", 20],
+  ["5f00::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
+  ["fec0::", 10],
   ["ff00::", 8],
 ] as const) {
   LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv6");
@@ -66,10 +80,17 @@ const embeddedIPv4 = (address: string) => {
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 };
 
-const ownAddresses = (networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>) => {
+/** The networks this machine is on, whose other devices may hold public addresses too. */
+const ownNetworks = (networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>) => {
   const own = new NodeNet.BlockList();
   for (const entry of Object.values(networkInterfaces()).flat()) {
-    if (entry) own.addAddress(entry.address, entry.family === "IPv6" ? "ipv6" : "ipv4");
+    if (!entry) continue;
+    const { address, internal } = entry;
+    const prefix = Number(entry.cidr?.split("/")[1] ?? 128);
+    if (entry.family === "IPv4") own.addSubnet(address, Math.min(prefix, 32), "ipv4");
+    // DHCPv6 hands out single addresses of a network that is a /64 all the same. Not so ::1,
+    // whose /64 holds every IPv4 address.
+    else own.addSubnet(address, internal ? prefix : Math.min(prefix, 64), "ipv6");
   }
   return own;
 };
@@ -80,10 +101,7 @@ const isLocal = (
   networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>,
 ): boolean => {
   const type = family === 6 ? "ipv6" : "ipv4";
-  if (
-    LOCAL_ADDRESSES.check(address, type) ||
-    ownAddresses(networkInterfaces).check(address, type)
-  ) {
+  if (LOCAL_ADDRESSES.check(address, type) || ownNetworks(networkInterfaces).check(address, type)) {
     return true;
   }
   const embedded = family === 6 ? embeddedIPv4(address) : undefined;
@@ -117,13 +135,29 @@ const publicAddresses = async (
 export const resolvesPublicly = async (host: string) =>
   (await publicAddresses(host, new Map(), NodeOS.networkInterfaces)) !== undefined;
 
+const pinned = (host: string, addresses: ReadonlyArray<NodeDns.LookupAddress>) => ({
+  host,
+  // Try all checked addresses so broken IPv6 routes do not block IPv4 access.
+  autoSelectFamily: true,
+  lookup: ((_host, options, callback) =>
+    options.all
+      ? callback(null, [...addresses])
+      : callback(null, addresses[0]!.address, addresses[0]!.family)) as NodeNet.LookupFunction,
+});
+
+/** How this machine connects to `host`, or undefined unless all its addresses are public. */
+export const publicRoute = async (host: string) => {
+  const addresses = await publicAddresses(host, new Map(), NodeOS.networkInterfaces);
+  return addresses && pinned(host, addresses);
+};
+
 // SOCKS5 (RFC 1928) replies: success, refused by rule, host unreachable, command unsupported.
-const reply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);
+export const socksReply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);
 
 const MAX_EARLY_BYTES = 64 * 1024;
 
-const refuse = (client: NodeNet.Socket, code: number) => {
-  client.end(reply(code), () => client.destroy());
+export const refuse = (client: NodeNet.Socket, code: number) => {
+  client.end(socksReply(code), () => client.destroy());
 };
 
 const readRequest = (data: Buffer) => {
@@ -144,8 +178,23 @@ const readRequest = (data: Buffer) => {
   return { command: data[1], host, port: data.readUInt16BE(end - 2), rest: data.subarray(end) };
 };
 
-/** Covers requests Chrome's Local Network Access misses, including speculation prefetches. */
-export const publicProxy = Effect.gen(function* () {
+/** Takes over a client that asked for `host` and answers its request. */
+type Carry = (
+  client: NodeNet.Socket,
+  request: { readonly host: string; readonly port: number; readonly rest: Buffer },
+) => void;
+
+/**
+ * Reaches public addresses only. `admits` decides on each connection before it is answered. With
+ * `carry` this machine connects to nothing itself.
+ */
+export const makePublicProxy = Effect.fn("publicProxy.make")(function* ({
+  admits,
+  carry,
+}: {
+  readonly admits?: (client: NodeNet.Socket) => Promise<boolean>;
+  readonly carry?: Carry;
+} = {}) {
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   return yield* Effect.acquireRelease(
     Effect.callback<
@@ -185,6 +234,7 @@ export const publicProxy = Effect.gen(function* () {
           if (request === undefined || request.command !== 1 || request.port === 0) {
             return refuse(client, 7);
           }
+          if (carry) return carry(client, request);
           const early: Array<Buffer> = [request.rest];
           let earlyBytes = request.rest.length;
           const holdEarly = (chunk: Buffer) => {
@@ -198,20 +248,18 @@ export const publicProxy = Effect.gen(function* () {
             client.off("data", holdEarly);
             if (addresses === undefined) return refuse(client, 2);
             client.pause();
-            // Try all checked addresses so broken IPv6 routes do not block IPv4 access.
             const upstream = track(
-              NodeNet.connect({
-                host: request.host,
-                port: request.port,
-                autoSelectFamily: true,
-                lookup: (_host, options, callback) =>
-                  options.all
-                    ? callback(null, addresses)
-                    : callback(null, addresses[0]!.address, addresses[0]!.family),
-              }),
+              NodeNet.connect({ ...pinned(request.host, addresses), port: request.port }),
             );
             upstream.once("connect", () => {
-              client.write(reply(0));
+              const { remoteAddress = "" } = upstream;
+              const family = NodeNet.isIP(remoteAddress);
+              // This machine may have joined another network since the name was looked up.
+              if (family === 0 || isLocal(remoteAddress, family, networkInterfaces)) {
+                refuse(client, 2);
+                return void upstream.destroy();
+              }
+              client.write(socksReply(0));
               for (const chunk of early) upstream.write(chunk);
               upstream.pipe(client);
               client.pipe(upstream);
@@ -220,7 +268,11 @@ export const publicProxy = Effect.gen(function* () {
             client.on("close", () => upstream.destroy());
           });
         };
-        client.on("data", onData);
+        if (!admits) return void client.on("data", onData);
+        void admits(client).then(
+          (admitted) => (admitted ? client.on("data", onData) : client.destroy()),
+          () => client.destroy(),
+        );
       });
       let listening = false;
       server.on("error", (error) => {
@@ -244,3 +296,6 @@ export const publicProxy = Effect.gen(function* () {
     }),
   );
 });
+
+/** Covers requests Chrome's Local Network Access misses, including speculation prefetches. */
+export const publicProxy = makePublicProxy();

@@ -99,7 +99,7 @@ import type { ReviewCommentThread } from "@t3tools/shared/reviewNote";
 import { buildReviewThreadReply } from "~/reviewNotes";
 import { assetEnvironment } from "~/state/assets";
 import { useFileDownload } from "./useFileDownload";
-import { usePreviewAvailable } from "~/browser/previewRuntime";
+import { useFilePreviewAvailable } from "~/browser/previewRuntime";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
@@ -1596,7 +1596,7 @@ function FilePreviewPanelContent({
     (config) => config?.shellRevealInFileManager === true,
   );
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const previewAvailable = usePreviewAvailable(threadRef);
+  const previewAvailable = useFilePreviewAvailable(threadRef);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,

@@ -44,6 +44,8 @@ export class PreviewManager extends Context.Service<
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
         readonly openerTabId?: string;
+        /** Opens nothing unless the thread is still in a sandbox, or still not, as given here. */
+        readonly sandboxed?: boolean;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -132,7 +134,8 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
     },
   });
 
-const loopbackUrl = (rawUrl: string) => {
+/** The URL, if it names loopback in any way a browser takes for it. */
+export const loopbackUrl = (rawUrl: string) => {
   const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
   if (!url || !/^https?:$/.test(url.protocol)) return null;
   // Browsers send every name under `localhost` to loopback.
@@ -145,9 +148,22 @@ const loopbackUrl = (rawUrl: string) => {
   return local ? url : null;
 };
 
+/** The page of a dev server on `port`, as the thread that runs it names it. */
+export const localPageUrl = (target: {
+  readonly port: number;
+  readonly protocol?: "http" | "https" | undefined;
+  readonly path?: string | undefined;
+}) => {
+  const path = target.path ?? "";
+  return `${target.protocol ?? "http"}://localhost:${target.port}${path.startsWith("/") || path === "" ? path : `/${path}`}`;
+};
+
 const SANDBOX_HOST = "sandbox.invalid";
 
-/** A client that knows no sandboxes would load its own localhost, so it gets a dead host. */
+/**
+ * A client that knows no sandboxes would load its own localhost, so it gets a dead host. A server
+ * tab keeps its address, since clients only stream it.
+ */
 const sandboxUrl = (rawUrl: string) => {
   const url = loopbackUrl(rawUrl);
   if (!url) return rawUrl;
@@ -167,10 +183,10 @@ const withUrl = (status: PreviewNavStatus, map: (url: string) => string): Previe
 
 /** The page's own error only says that a connection failed, so a refused localhost page says why. */
 const sandboxNavStatus = (
-  { service }: PreviewSessionSnapshot,
+  { service, runtime }: PreviewSessionSnapshot,
   status: PreviewNavStatus,
 ): PreviewNavStatus => {
-  const shown = withUrl(status, sandboxUrl);
+  const shown = runtime === "server" ? status : withUrl(status, sandboxUrl);
   const url = status._tag === "LoadFailed" && loopbackUrl(status.url);
   if (shown._tag !== "LoadFailed" || !url || (service && urlPort(url) === service.port))
     return shown;
@@ -178,7 +194,7 @@ const sandboxNavStatus = (
     ...shown,
     description: service
       ? `This thread's sandbox runs no service this tab may open on port ${urlPort(url)}.`
-      : "This thread runs in a sandbox, so its tabs can't open localhost on your machine or on the T3 Code server. Run the server in the sandbox as a service and open its port.",
+      : "This thread runs in a sandbox, so its tabs can't open localhost on your machine or on the T3 Code server. Run the server in the sandbox as a service and open its port, with the preview tunnel turned on in this T3 Code server's settings.",
   };
 };
 
@@ -278,8 +294,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       Effect.tapError(({ message }) => Effect.logWarning("binding unreadable", { message })),
       Effect.mapError(() => new PreviewSandboxedError({ reason: "unknown" })),
     );
-    if (sandboxed && runtime === "server")
-      return yield* new PreviewSandboxedError({ reason: "bound" });
+    if (input.sandboxed !== undefined && input.sandboxed !== sandboxed)
+      return yield* new PreviewSandboxedError({ reason: "moved" });
     const service = sandboxed && url ? yield* findService(input.threadId, url) : undefined;
     // Persisted client surfaces must not bind to a different tab after a server restart.
     const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
@@ -288,7 +304,11 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       threadId: input.threadId,
       tabId,
       navStatus: url
-        ? { _tag: "Loading", url: sandboxed ? sandboxUrl(url) : url, title: "" }
+        ? {
+            _tag: "Loading",
+            url: sandboxed && runtime !== "server" ? sandboxUrl(url) : url,
+            title: "",
+          }
         : { _tag: "Idle" },
       canGoBack: false,
       canGoForward: false,
@@ -504,6 +524,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const closeTabs = Effect.fn("PreviewManager.closeTabs")(function* (input: {
     threadId: string;
     tabId?: string | undefined;
+    only?: (snapshot: PreviewSessionSnapshot) => boolean;
     reason?: "sandboxed";
   }) {
     // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
@@ -513,7 +534,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           (entry): entry is PreviewSessionState => entry !== undefined,
         )
       : sessionsForThread(current, input.threadId).filter(
-          ({ snapshot }) => !input.reason || snapshot.runtime === "server",
+          ({ snapshot }) => input.only?.(snapshot) ?? true,
         );
     yield* Effect.forEach(
       [...beforeClose],
@@ -594,7 +615,13 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       return sandboxed;
     }).pipe(bindingLock.withPermits(1));
     // Outside the lock: a page that opens a popup while it unloads must not wait on its own close.
-    if (sandboxed) yield* closeTabs({ threadId, reason: "sandboxed" });
+    // A server tab's browser context reaches either this host or one sandbox, for good.
+    yield* closeTabs({
+      threadId,
+      only: (snapshot) =>
+        snapshot.runtime === "server" && (sandboxed || snapshot.sandboxed === true),
+      ...(sandboxed ? { reason: "sandboxed" } : {}),
+    });
   });
   yield* compute.onBindingChange(followBinding);
 

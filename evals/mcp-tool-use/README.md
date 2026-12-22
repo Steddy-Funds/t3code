@@ -160,7 +160,7 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 ## Sandbox cases
 
-`cases/sandboxes.ndjson` covers T3's sandboxes: a refused one, a thread that works in one and switches to the user's machine for what only that has, and back, where a new thread or task runs, what a child gets and gives back, joining another thread's sandbox, coming back from one, and the user's own instructions in a sandbox.
+`cases/sandboxes.ndjson` covers T3's sandboxes: a refused one, a thread that works in one and switches to the user's machine for what only that has, and back, where a new thread or task runs, what a child gets and gives back, joining another thread's sandbox, coming back from one, looking at a page it serves, and the user's own instructions in a sandbox.
 
 `setup.sandboxes` says what the thread may do. `offered` and `open` are threads on the machine that may create a sandbox. `switched` is one that left its sandbox for the machine, and `setup.returned.switched` is what T3 recorded of it. `bound` and `bound_root` work in one: T3 builds their prompt and tools from nothing, so they need no captured template, and they run on Claude only (`setup.harness`). Their `compute_*` calls that run or touch files go to the shell simulator, so `shellMust` and `shellMustNot` grade them too. A `compute_exec` without a `target` runs in the sandbox; `world.machine` tells the simulator what each side has.
 

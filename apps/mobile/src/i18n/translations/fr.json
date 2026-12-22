@@ -287,6 +287,7 @@
   "4cf9eaf8ed18f1b3": "Ce fil travaille maintenant dans un sandbox",
   "8704f39d281db71e": "Ouvrez à nouveau la page pour la charger depuis celui-ci.",
   "b55a46e7bc8068f6": [["environment"], " ne partage pas son localhost"],
+  "c7c97ea02df4e108": "Le tunnel d’aperçu y est désactivé.",
   "82bcca755b3375da": "Le tunnel d’aperçu y est désactivé, ses serveurs locaux ne s’ouvrent donc que dans le navigateur diffusé.",
   "02149a5e94cf92b9": "Cet appareil ne peut pas ouvrir les pages localhost",
   "01e9eeba94f16e47": [

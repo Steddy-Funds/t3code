@@ -8,6 +8,9 @@ export const PREVIEW_ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = Obj
   ERR_CONNECTION_REFUSED: msg("Connection refused"),
   // Another environment's localhost tab, when its tunnel or the port on that machine is unreachable.
   ERR_SOCKS_CONNECTION_FAILED: msg("Could not reach this port on the environment"),
+  // Public sites in a tab of a thread in a sandbox.
+  ERR_SANDBOX_CONNECTION_FAILED: msg("The sandbox could not connect to this site"),
+  ERR_LINKED_MACHINE_OUTDATED: msg("Update T3 Code on the linked machine that runs this sandbox"),
   ERR_CONNECTION_RESET: msg("Connection was reset"),
   ERR_CONNECTION_CLOSED: msg("Connection was closed"),
   ERR_CONNECTION_TIMED_OUT: msg("Connection timed out"),

@@ -22,6 +22,8 @@ vp i
 vp run dev
 ```
 
+If `node -v` shows another version than `package.json` pins, run `vp env on` first, so `vp` stops using the system's Node.
+
 Open the pairing URL printed by the dev runner (the bare origin does not authenticate a new browser). Prefer a container? See [Dev container](./01_devcontainer.md).
 
 ## Forge mirror (optional)

@@ -4,6 +4,7 @@ import {
   type AuthSessionState,
   ComputeBinding,
   ComputeFailure,
+  ComputeProviderInstanceId,
   EnvironmentId,
   ThreadId,
   WS_METHODS,
@@ -155,7 +156,13 @@ it.effect("shows a setting this client changed without waiting for the next inve
     yield* shown(false);
     yield* compute.configureAdapter.run(registry, {
       environmentId,
-      input: { expectedRevision: 0, environmentId, provider: "sbx", enabled: true },
+      input: {
+        expectedRevision: 0,
+        environmentId,
+        provider: "sbx",
+        instanceId: ComputeProviderInstanceId.make("sbx"),
+        enabled: true,
+      },
     });
     yield* shown(true);
   }),

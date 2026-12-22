@@ -3,6 +3,7 @@ import type {
   AuthEnvironmentScope,
   AuthSessionId,
   ComputeAdapter,
+  ComputeAdapterId,
   ComputeBinding,
   ComputeCaptureExceptions,
   ComputeCaptureInput,
@@ -15,7 +16,6 @@ import type {
   ComputeJobEvent,
   ComputeOperation,
   ComputeOperationId,
-  ComputeProvider,
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
@@ -104,7 +104,7 @@ export interface ComputeWorkerChannel {
 export interface ComputeTransport {
   readonly enrolled: (
     environmentId: EnvironmentId,
-    provider: ComputeProvider,
+    adapterId: ComputeAdapterId,
   ) => Result<ComputeAdapter>;
   readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;

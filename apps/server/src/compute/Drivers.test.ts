@@ -117,6 +117,7 @@ const host = Effect.fn(function* () {
       limits)
         printf '%s|%s|%s\n' "$BOAT_API_KEY" "$XDG_CONFIG_HOME" "$BOAT_ORG" >> accounts
         [ -e signedOut ] && cat signedOut && exit 1
+        [ -e frees ] && [ "$(date +%s%3N)" -ge "$(cat frees)" ] && cp after.json limits.json
         cat limits.json ;;
       status) printf '{"account":{"signedIn":true,"identifier":"%s"}}' "\${BOAT_API_KEY:-machine}" ;;
       new)
@@ -1156,25 +1157,21 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     Effect.gen(function* () {
       const { start, write, calls } = yield* host();
       const starts = { unlimited: false, day: { limit: 1408, remaining: 900 } };
+      const freesAt = (yield* Clock.currentTimeMillis) + 900;
+      yield* write("frees", String(freesAt));
+      yield* write("after.json", { nextStartDollars: 0, starts });
       yield* write("limits.json", {
         nextStartDollars: 0.03,
         starts,
         keepGoing: { mode: "wallet", enabled: false },
         wallet: { balanceDollars: 50 },
-        startWindowFull: { freesAt: DateTime.formatIso(yield* DateTime.now) },
+        startWindowFull: { freesAt: DateTime.formatIso(DateTime.makeUnsafe(freesAt)) },
       });
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "boat");
       const asked: boolean[] = [];
       const pay = (_: NoStarts, reserve: boolean) =>
-        Effect.suspend(() => {
-          asked.push(reserve);
-          return write("limits.json", { nextStartDollars: 0, starts }).pipe(
-            Effect.delay("500 millis"),
-            Effect.forkDetach,
-            Effect.asVoid,
-          );
-        });
+        Effect.sync(() => void asked.push(reserve));
       yield* drivers.create(route, yield* provision("boat"), pay);
       assert.deepEqual(asked, [false]);
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);

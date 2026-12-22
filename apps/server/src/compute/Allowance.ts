@@ -429,7 +429,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     if ("plan" in allowed) {
       const maxStartMicros = mostForStart(budget, adapter.adapterId);
       const next = { adapter, docker, ...allowed, ...(maxStartMicros && { maxStartMicros }) };
-      if (!problem) return next;
+      if (!problem) return { ...next, startMicros: undefined };
       const startMicros = priceOf(problem);
       if (startMicros !== undefined) {
         const costMicros = allowed.plan.maxCostMicros + startMicros;

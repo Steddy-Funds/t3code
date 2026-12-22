@@ -84,8 +84,7 @@ export const machineRequestAdministratorLabel = (machine: string, resolve: M) =>
 
 export function machineRequestFailureMessage(error: unknown, resolve: M): string {
   const failure = computeFailureOf(error);
-  if (failure?.code === "request_conflict")
-    return resolve(msg("This request was already answered."));
+  if (failure?.code === "request_conflict") return resolve(msg("This request is no longer open."));
   if (failure?.code === "denied" && failure.reason === "permission")
     return resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
   return computeErrorMessage(error, resolve);

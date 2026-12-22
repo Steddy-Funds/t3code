@@ -72,7 +72,7 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText } from "../../apps/server/src/compute/Launch.ts";
-import { refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -639,7 +639,8 @@ const decodeMode = Schema.decodeUnknownOption(
 );
 /**
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
- * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
+ * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent,
+ * and `{"$startedFrom": "Laptop"}`, for a sandbox that work from that linked machine can't have.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
  * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
@@ -647,6 +648,10 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   if (!isRecord(mock)) return { mock };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
+  if (typeof mock.$startedFrom === "string") {
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    return { mock, failed: `${why} Nothing was started.` };
+  }
   if (isRecord(mock.$computeFailure)) {
     const failure = decodeComputeFailure({
       _tag: "ComputeFailure",

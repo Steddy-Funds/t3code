@@ -133,7 +133,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
-import { refusal } from "../compute/Refusals.ts";
+import { linkRefusal, refusal } from "../compute/Refusals.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -3659,7 +3659,9 @@ const make = Effect.gen(function* () {
               },
               (yield* mayCreateSandbox(parent.thread.id))
                 ? undefined
-                : "This thread may not make a sandbox for a task.",
+                : parent.thread.linkOrigin
+                  ? linkRefusal(parent.thread.linkOrigin, yield* compute.thisMachine, "this")
+                  : "This thread may not make a sandbox for a task.",
             ).pipe(
               Effect.mapError((error) =>
                 sandboxed

@@ -401,6 +401,23 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
     }),
   );
 
+  it.effect("says why a thread from a link gets no sandbox, and what helps", () =>
+    Effect.gen(function* () {
+      const refused = yield* call(trusted, "t3_thread_launch", {
+        projectId,
+        title: "In a sandbox",
+        modelSelection: { instanceId, model: "gpt-5" },
+        message: "Do the work.",
+        place: "sandbox",
+      });
+      assert.isTrue(refused.isError);
+      assert.include(
+        JSON.stringify(refused.content),
+        "Threads started from trusted can't use the sandboxes on Workshop. A thread started on Workshop can.",
+      );
+    }),
+  );
+
   it.effect("names the linked thread that delegated a task in its first message", () =>
     Effect.gen(function* () {
       const sender = {

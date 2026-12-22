@@ -24,7 +24,6 @@ const why = (problem: ComputeStartProblem) => cannotStart(problem).message;
 
 const OBSTACLES = {
   message: "A thread without a first message starts on the machine.",
-  link: "Work for another machine's agent runs on this machine.",
   folder: "A sandbox can't use a folder of the machine.",
 } as const;
 
@@ -47,10 +46,10 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   onlyMachine?: string,
 ): Effect.fn.Return<AgentThreadPlace, OrchestratorMcpFailure> {
   const { place: asked } = input;
-  const { place, rule, problem } = onlyMachine
+  const { place, rule, problem, linkRefusal } = onlyMachine
     ? { place: "machine" as const }
     : yield* launches.placeOf(input);
-  const obstacle = onlyMachine ?? (rule && OBSTACLES[rule]);
+  const obstacle = onlyMachine ?? linkRefusal ?? (rule && rule !== "link" && OBSTACLES[rule]);
   const threadStart = launches
     .threadStart({ ...input, providerInstanceId: input.modelSelection.instanceId })
     .pipe(Effect.orElseSucceed(() => null));

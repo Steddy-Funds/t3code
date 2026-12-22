@@ -3,13 +3,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  CheckpointId,
-  CheckpointRef,
-  CheckpointScopeId,
   ComputeTargetId,
   ComputeWorkspaceId,
   EventId,
-  NodeId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -205,52 +201,6 @@ const addThread = Effect.fn(function* (project: string, id = threadId, projectId
     },
   });
   return { store, now };
-});
-
-const addCheckpoint = Effect.fn(function* (cwd: string, ref: string) {
-  const { store, now } = yield* addThread(cwd);
-  const scopeId = CheckpointScopeId.make("scope");
-  const nodeId = NodeId.make("node");
-  const id = CheckpointId.make("checkpoint");
-  const event = { threadId, nodeId, occurredAt: now };
-  yield* store.apply({
-    ...event,
-    id: EventId.make("event-scope"),
-    type: "checkpoint-scope.created",
-    payload: {
-      id: scopeId,
-      threadId,
-      runId: null,
-      nodeId,
-      parentScopeId: null,
-      providerThreadId: null,
-      kind: "root_run",
-      ordinalWithinParent: 0,
-      advancesAppRunCount: true,
-      cwd,
-      createdAt: now,
-    },
-  });
-  yield* store.apply({
-    ...event,
-    id: EventId.make("event-checkpoint"),
-    type: "checkpoint.captured",
-    payload: {
-      id,
-      threadId,
-      scopeId,
-      runId: null,
-      nodeId,
-      parentCheckpointId: null,
-      ordinalWithinScope: 0,
-      appRunOrdinal: null,
-      ref: CheckpointRef.make(ref),
-      status: "ready",
-      files: [],
-      capturedAt: now,
-    },
-  });
-  return id;
 });
 
 const snapshotOf = (result: object) => {
@@ -451,27 +401,19 @@ describe("ComputeWorkspaces", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("imports a revision or checkpoint without touching the project's checkout", () =>
+  it.effect("imports a revision without touching the project's checkout", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
       const project = NodePath.join(dir, "project");
       repository(project);
       const commit = git(project, "rev-parse", "HEAD").trim();
-      write(project, "run.sh", "echo from the checkpoint\n");
-      git(project, "rm", "-q", "--cached", "gone.txt");
-      NodeFS.rmSync(NodePath.join(project, "gone.txt"));
-      git(project, "add", "run.sh");
-      const tree = git(project, "write-tree").trim();
-      const checkpoint = git(project, "commit-tree", tree, "-p", "HEAD", "-m", "saved").trim();
-      git(project, "update-ref", "refs/t3/checkpoint", checkpoint);
       write(project, "run.sh", "echo host only\n");
       write(project, "loose.md", "host only\n");
       const before = status(project);
 
       yield* Effect.gen(function* () {
         const workspaces = yield* ComputeWorkspaces;
-        const store = yield* ComputeStore.ComputeStore;
-        const checkpointId = yield* addCheckpoint(project, "refs/t3/checkpoint");
+        yield* addThread(project);
         const revision = sandbox(dir, "work-a", { root: NodePath.join(dir, "from-revision") });
         const chosen = { kind: "revision", commit: "HEAD", branch: "topic/chosen" } as const;
         const invalid = yield* workspaces
@@ -484,17 +426,6 @@ describe("ComputeWorkspaces", () => {
         assert.strictEqual(text(revision.root, "run.sh"), "echo hi\n");
         assert.isFalse(exists(revision.root, "loose.md"));
         assert.isFalse(exists(revision.root, ".env"));
-
-        const saved = sandbox(dir, "work-b", { root: NodePath.join(dir, "from-checkpoint") });
-        const workspace = yield* workspaces.prepare(saved.access, {
-          kind: "checkpoint",
-          checkpointId,
-        });
-        assert.strictEqual(git(saved.root, "rev-parse", "HEAD").trim(), commit);
-        assert.strictEqual(text(saved.root, "run.sh"), "echo from the checkpoint\n");
-        assert.isFalse(exists(saved.root, "gone.txt"));
-        const snapshot = yield* store.snapshots.get(workspace.snapshotDigest ?? "");
-        assert.strictEqual(snapshot?.value.checkpointId, checkpointId);
       }).pipe(Effect.provide(layerMain(dir)));
       assert.strictEqual(status(project), before);
       assert.strictEqual(text(project, "run.sh"), "echo host only\n");

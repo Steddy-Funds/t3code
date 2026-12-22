@@ -419,7 +419,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
           workspaceId: access.workspaceId,
           revision: 2,
           policyRevision: access.policyRevision,
-          checkpointId: null,
           bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
           entries: [
             {
@@ -2087,7 +2086,6 @@ it.effect(
           workspaceId: access.workspaceId,
           revision,
           policyRevision: 1,
-          checkpointId: null,
           bases: [{ root: "/src", commit: null, treeDigest: "e".repeat(64) }],
           entries: files,
           withheld: [],

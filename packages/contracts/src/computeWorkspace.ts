@@ -33,7 +33,6 @@ export const ComputeWorkspaceSource = Schema.Union([
     /** The branch to be on there. Without one, only `HEAD` keeps its branch. */
     branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
   }),
-  Schema.Struct({ kind: Schema.Literal("checkpoint"), checkpointId: CheckpointId }),
 ]);
 export type ComputeWorkspaceSource = typeof ComputeWorkspaceSource.Type;
 
@@ -89,7 +88,6 @@ export const ComputeSnapshotManifest = Schema.Struct({
   workspaceId: ComputeWorkspaceId,
   revision: PositiveInt,
   policyRevision: PositiveInt,
-  checkpointId: Schema.NullOr(CheckpointId),
   bases: Schema.Array(
     Schema.Struct({
       root: ComputePath,
@@ -111,7 +109,6 @@ export const ComputeSnapshotSummary = Schema.Struct({
   digest: ComputeDigest,
   workspaceId: ComputeWorkspaceId,
   revision: PositiveInt,
-  checkpointId: Schema.NullOr(CheckpointId),
   pathCount: NonNegativeInt,
   withheldCount: NonNegativeInt,
   refsLeft: Schema.optionalKey(NonNegativeInt),

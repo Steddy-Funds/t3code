@@ -46,14 +46,13 @@ import {
 } from "./WorkspaceAccess.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
-  const { digest, workspaceId, revision, checkpointId, withheldCount, verifiedAtMs } = manifest;
+  const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
   const { refsLeft } = manifest;
   return {
     ...(refsLeft && { refsLeft }),
     digest,
     workspaceId,
     revision,
-    checkpointId,
     withheldCount,
     verifiedAtMs,
     pathCount: manifest.entries.length,

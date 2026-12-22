@@ -187,7 +187,6 @@ layer("ComputeStore", (it) => {
         workspaceId: ComputeWorkspaceId.make("capture"),
         revision: 2,
         policyRevision: 1,
-        checkpointId: null,
         bases: [{ root: "/work", commit: null, treeDigest: "a".repeat(64) }],
         entries: [
           {

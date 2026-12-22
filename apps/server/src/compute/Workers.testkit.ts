@@ -234,7 +234,6 @@ export const makeWorkers = Effect.gen(function* () {
           workspaceId,
           revision: 2,
           policyRevision,
-          checkpointId: null,
           bases: [{ root, commit: null, treeDigest: "e".repeat(64) }],
           entries: [],
           withheld: [],

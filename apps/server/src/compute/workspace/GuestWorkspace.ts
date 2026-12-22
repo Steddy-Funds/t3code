@@ -187,7 +187,6 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         workspaceId: context.workspaceId,
         revision: command.revision,
         policyRevision: context.policyRevision,
-        checkpointId: null,
         bases: roots.map((root, at) => ({
           root,
           commit: bases[at]?.commit ?? null,

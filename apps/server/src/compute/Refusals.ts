@@ -274,7 +274,7 @@ function explainPort({ code, reason }: Refused) {
       );
     case "busy quota":
       return forAgent(
-        "This thread has used 8 numbers on `localhost`, the most it can have. Close a port it no longer needs with compute_close_port, and pass that `localPort` here.",
+        "This thread has used 8 numbers on `localhost`, the most it can have. A closed port keeps its number. Pass the `localPort` of one it closed, or close one it no longer needs with compute_close_port first.",
       );
     case "busy job":
       return forAgent(

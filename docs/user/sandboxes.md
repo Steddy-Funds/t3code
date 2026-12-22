@@ -156,11 +156,11 @@ Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on
 
 Ask the agent, for example, "run the migrations against the database on my-mac, port 5432". T3 Code connects that port of the machine to `localhost` in the sandbox, over the connection it already has. The machine can be the one T3 Code runs on or a [linked one](./remote-access.md). Only ports of that machine itself can be opened. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
 
-The thread details list the open ports, on phones and tablets above the composer. Choose **Close** there to cut one off. It then stays closed until you write to the thread again, and the agent is told that you closed it. A port also closes when T3 Code restarts, when the thread leaves the sandbox, and when it may no longer use the machine. A thread can have up to 8 at once.
+The thread details list the open ports, on phones and tablets above the composer. Choose **Close** there to cut one off. It then stays closed until you write to the thread again. The agent is told so if it tries to open it. A port also closes when T3 Code restarts, when the thread leaves the sandbox, and when it may no longer use the machine. A thread can use up to 8 numbers on `localhost`. A closed port keeps its number until the thread leaves the sandbox, and the agent can use that number again for another port.
 
 - For the machine, these connections come from T3 Code on it. A program that lets anyone on that machine in without a login, as many databases do, lets this thread in too.
 - Other threads in the sandbox don't reach the port, except tasks that work in the same folder. If one of those may not use the machine, T3 Code closes the port.
-- With Docker, threads in a sandbox can't be kept apart. There a port opens only while no other thread works in the sandbox, tasks included, and closes when one joins.
+- With Docker, threads in a sandbox can't be kept apart. There a port opens only while no other thread works in the sandbox, tasks included, and closes within seconds when one joins. A container that a task left running can still reach it.
 - Logins stay as they are. For SSH, the sandbox needs a key of its own, and a certificate still names the real host instead of `localhost`.
 - It carries TCP only. T3 Code itself can't be reached this way, and neither can Windows machines yet.
 - Everything passes through the machine T3 Code runs on, so large files into a Boat sandbox can take long. The ports of a sandbox share a small part of that connection, so that commands and saves don't wait for them. With a linked machine, a connection that stays silent for 5 minutes is cut.

@@ -43,6 +43,11 @@ const MOST_CONNECTIONS = 64;
 /** Of one thread. Each keeps some calls open and is checked again every few seconds. */
 const MOST_PORTS = 8;
 const recheck = Schedule.spaced("5 seconds");
+/**
+ * About 90 seconds. After a break between two servers the other one keeps the old call, and the
+ * number with it, until its next byte fails to arrive. It sends one every minute.
+ */
+const MOST_REFUSALS = 18;
 
 /** Keeps the number in the sandbox for this account, also once closed, until the thread leaves. */
 interface Held {
@@ -87,7 +92,7 @@ export function machinePorts(ports: ControllerPorts) {
       const { threadId, binding: other } = value;
       if (!other || threadId === binding.threadId || !sameTarget(other.target, binding.target))
         continue;
-      // Any of them can be root there, or left a container that is.
+      // Any of them can be root there.
       if (sandbox?.docker || sandbox?.unshared) return yield* failure("busy", "workspace");
       if (homeOf(other) !== homeOf(binding)) continue;
       const works =
@@ -113,11 +118,11 @@ export function machinePorts(ports: ControllerPorts) {
     if (localPort < 1024) return yield* failure("invalid_request", "job");
     const key = keyOf({ threadId, localPort });
 
-    const check = Effect.fn("ComputeController.checkPort")(function* () {
+    const check = Effect.fn("ComputeController.checkPort")(function* (to = machine) {
       const authority = yield* policy.resolve(actor, threadId);
       const binding = yield* checkBound(ports, authority, bindingRevision);
-      const right = yield* rightTo(actor, { threadId, machine }, binding);
-      yield* checkSharers(binding, machine);
+      const right = yield* rightTo(actor, { threadId, machine: to }, binding);
+      yield* checkSharers(binding, to);
       return { authority, binding, right };
     }, publicResult);
     type Checked = Effect.Success<ReturnType<typeof check>>;
@@ -150,7 +155,8 @@ export function machinePorts(ports: ControllerPorts) {
     ) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const checked = yield* check();
+          // The number can lead to another machine by now than when it was first held.
+          const checked = yield* check(held.get(key)?.environmentId);
           const { target } = checked.binding;
           const sandbox = yield* channel(ports, checked.authority, target, operationId());
           return sandbox.tunnel(request(checked, target, command), outgoing);
@@ -179,9 +185,16 @@ export function machinePorts(ports: ControllerPorts) {
         const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
         if (!binding || (yield* isGone(store, binding))) return yield* failure("stale_binding");
       }).pipe(Effect.repeat(recheck));
+      let refusals = 0;
       const holding: Fiber.Fiber<void> = yield* listen.pipe(
         // Another program can take the number while the sandbox is out of reach.
-        Effect.repeat({ schedule: recheck, until: (last) => Option.contains(last, false) }),
+        Effect.repeat({
+          schedule: recheck,
+          until: (last) => {
+            refusals = Option.contains(last, false) ? refusals + 1 : 0;
+            return refusals > MOST_REFUSALS;
+          },
+        }),
         Effect.raceFirst(left),
         Effect.ignore,
         Effect.ensuring(

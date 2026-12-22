@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ComputeFailure,
   ComputeJobId,
   ComputeOperationId,
   ComputeTargetId,
@@ -570,6 +571,55 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       yield* reply({ kind: "received", version, target, operationId, sequence });
       assert.equal((yield* nextData).kind, "data");
       assert.equal(yield* Queue.size(sent), 0);
+    }),
+  );
+
+  it.effect("counts what a cut connection of a port has already sent", () =>
+    Effect.gen(function* () {
+      const requests = yield* Queue.unbounded<Uint8Array>();
+      const written = yield* Queue.unbounded<ComputeWorkerFrame>();
+      const ask = (frame: ComputeWorkerFrame) =>
+        encodeFrame(frame).pipe(Effect.flatMap((bytes) => Queue.offer(requests, bytes)));
+      const channel: ComputeWorkerChannel = {
+        request: () => Effect.succeed({ kind: "ack" }),
+        events: () => Stream.empty,
+        tunnel: () => Stream.forever(Stream.make(Uint8Array.of(1))),
+      };
+      yield* serveWorker({
+        incoming: Stream.fromQueue(requests),
+        // Takes each frame at once, but the line is too slow for the port's bytes to get through.
+        send: (frame) =>
+          Queue.offer(written, frame).pipe(
+            Effect.andThen(frame.kind === "data" ? Effect.never : Effect.void),
+          ),
+        target,
+        channel,
+      }).pipe(Effect.forkScoped);
+      const { message } = client(channel, "/");
+      assert.equal((yield* Queue.take(written)).kind, "ready");
+      const calls = [1, 2, 3, 4].map((port) => message({ kind: "accept", port }));
+      yield* Effect.forEach(calls, (call) => ask({ kind: "request", ...call }));
+      const sent = [yield* Queue.take(written), yield* Queue.take(written)];
+      sent.push(yield* Queue.take(written));
+      for (const { version, operationId } of calls.slice(0, 3))
+        yield* ask({
+          kind: "failure",
+          version,
+          operationId,
+          target,
+          failure: new ComputeFailure({ code: "unavailable" }),
+        });
+      yield* ask({ kind: "request", ...message({ kind: "sample" }) });
+      assert.equal((yield* Queue.take(written)).kind, "result");
+      const [first] = sent;
+      assert(first?.kind === "data");
+      const { version, operationId, sequence } = first;
+      yield* ask({ kind: "received", version, target, operationId, sequence });
+      assert.deepInclude(yield* Queue.take(written), {
+        kind: "data",
+        operationId: calls[3]?.operationId,
+      });
+      assert.equal(yield* Queue.size(written), 0);
     }),
   );
 

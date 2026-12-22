@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -91,6 +92,7 @@ const frameKey = ({ operationId, sequence }: DataFrame | ReceivedFrame) =>
  * program that stops reading would hold up the other ports.
  */
 export const makePortLane = Effect.fnUntraced(function* (send: FrameSink) {
+  const scope = yield* Effect.scope;
   const room = yield* Semaphore.make(PORT_FRAMES);
   const onTheWay = new Set<string>();
   const answers = yield* Queue.dropping<ReceivedFrame>(PORT_FRAMES);
@@ -98,12 +100,18 @@ export const makePortLane = Effect.fnUntraced(function* (send: FrameSink) {
   const received = (frame: DataFrame | ReceivedFrame) =>
     Effect.suspend(() => (onTheWay.delete(frameKey(frame)) ? room.release(1) : Effect.void));
   return {
+    /** A call that is cut off doesn't wait here. Its frame may be out already, so it keeps its room. */
     send: (frame: DataFrame) =>
       Effect.uninterruptibleMask((restore) =>
         restore(room.take(1)).pipe(
           Effect.andThen(Effect.sync(() => onTheWay.add(frameKey(frame)))),
-          Effect.andThen(restore(send({ ...frame, awaited: true }))),
-          Effect.onError(() => received(frame)),
+          Effect.andThen(
+            send({ ...frame, awaited: true }).pipe(
+              Effect.tapError(() => received(frame)),
+              Effect.forkIn(scope),
+            ),
+          ),
+          Effect.flatMap((sending) => restore(Fiber.join(sending))),
         ),
       ),
     received,

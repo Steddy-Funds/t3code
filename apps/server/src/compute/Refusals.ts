@@ -58,7 +58,7 @@ function explain(failure: Refused) {
           );
         case "policy":
           return forAgent(
-            "Only a top-level thread with full access can get a machine. Do that part in such a thread, or tell the user.",
+            "Only a thread the user started, with full access and outside plan mode, can work on a machine itself. Go on without it, or tell the user what is left undone.",
           );
         case "provider":
           return forUser(
@@ -158,7 +158,7 @@ function explain(failure: Refused) {
     case "not_found":
       if (reason === "link")
         return forAgent(
-          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can ask for.",
+          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can use.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":
@@ -189,7 +189,15 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
   return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
+const NO_SWITCH: Record<string, string> = {
+  switch_to_machine: "This thread already works on a machine.",
+  return_to_sandbox:
+    "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
+};
+
 function message(tool: string, failure: Refused, mode?: Mode) {
+  const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
+  if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);

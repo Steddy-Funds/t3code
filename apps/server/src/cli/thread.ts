@@ -1156,7 +1156,7 @@ const threadStartCommand = Command.make("start", {
     Flag.optional,
   ),
   place: Flag.Literals("place", ComputeStartPlace.literals).pipe(
-    Flag.withDescription("Run in a sandbox or on this machine. Defaults to the server's setting."),
+    Flag.withDescription("Run in a sandbox, or on this machine from the start. Defaults to the server's setting."),
     Flag.optional,
   ),
   outputSchema: outputSchemaFlag,

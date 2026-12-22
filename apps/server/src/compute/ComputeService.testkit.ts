@@ -81,6 +81,7 @@ const untouched: ComputeService["Service"] = {
   move: unexpected,
   switchTo: unexpected,
   applySwitch: unexpected,
+  maySwitch: unexpected,
   returning: unexpected,
   settled: unexpected,
   turnStopped: unexpected,

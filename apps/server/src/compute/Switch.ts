@@ -5,6 +5,7 @@ import type {
   ComputeSwitch,
   ComputeSwitchInput,
   ComputeSwitchProblem,
+  EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -131,17 +132,18 @@ export function switches(
 ) {
   const { store, policy } = ports;
 
-  const maySwitch = Effect.fn("ComputeSwitch.maySwitch")(function* (threadId: ThreadId) {
+  const maySwitch = Effect.fn("ComputeService.maySwitch")(function* (threadId: ThreadId) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
     return (yield* policy.machines(authority)).mayAsk;
-  });
+  }, publicResult);
 
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
     { threadId, bindingRevision, clientRequestId, to, reason }: ComputeSwitchInput,
+    onwardTo?: EnvironmentId,
   ) {
     yield* policy.resolve(actor, threadId);
-    if (actor.kind !== "client" && !(yield* maySwitch(threadId)))
+    if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
       return yield* failure("denied", "policy");
     const requestedAtMs = yield* Clock.currentTimeMillis;
     return yield* store.transaction(
@@ -160,7 +162,13 @@ export function switches(
         const next: ComputeBindingStatus = to
           ? {
               ...rest,
-              switching: { clientRequestId, to, requestedAtMs, ...(reason && { reason }) },
+              switching: {
+                clientRequestId,
+                to,
+                requestedAtMs,
+                ...(reason && { reason }),
+                ...(onwardTo && { onwardTo }),
+              },
             }
           : rest;
         yield* written(yield* store.bindings.replace(next, row.version));
@@ -253,10 +261,26 @@ export function switches(
   });
 
   /** Called where a turn starts. One that can't be done leaves the thread where it is and says why. */
-  const applySwitch = Effect.fn("ComputeService.applySwitch")(function* (threadId: ThreadId) {
+  const applySwitch = Effect.fn("ComputeService.applySwitch")(function* (
+    threadId: ThreadId,
+    onward = false,
+  ) {
     yield* settled(threadId);
-    const wanted = (yield* readBinding(store, threadId)).status.switching;
+    const { status } = yield* readBinding(store, threadId);
+    const wanted = status.switching;
     if (wanted?.to !== "machine" || wanted.problem) return;
+    if (wanted.onwardTo && !onward) {
+      yield* switchTo(
+        { kind: "t3", threadId },
+        {
+          threadId,
+          bindingRevision: status.revision,
+          clientRequestId: operationId(),
+          to: null,
+        },
+      );
+      return;
+    }
     const reason = yield* toMachine(threadId, wanted).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not switch a thread to the machine", { threadId, error }).pipe(
@@ -283,5 +307,5 @@ export function switches(
     return binding === null && switching?.to === "sandbox";
   }, publicResult);
 
-  return { switchTo, applySwitch, returning };
+  return { switchTo, maySwitch, applySwitch, returning };
 }

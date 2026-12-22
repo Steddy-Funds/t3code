@@ -416,6 +416,8 @@ const makeLaptop = (
         layerStub({
           bound: (id) => Effect.sync(() => sandboxed.has(id)),
           working: (id) => Effect.sync(() => working.has(id)),
+          maySwitch: () => Effect.succeed(false),
+          returned: () => Effect.succeed({ machine: laptop.label }),
         }),
       ),
       Layer.provide(handoffGit),

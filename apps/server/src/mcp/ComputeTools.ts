@@ -23,9 +23,10 @@ import {
   isBoundTool,
   isComputeTool,
   isDelegationTool,
-  isEntryTool,
+  isListedTool,
 } from "../compute/Tools.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
@@ -68,13 +69,17 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
       return yield* failure("stale_binding");
     const authority = yield* service.authority(caller, { threadId });
     if (!authority.own || !isFull(authority)) return { compute: "bound" };
-    // Work there can run anything, so the right to read a folder is not enough.
-    const machines = authority.grants.flatMap(({ scope }) =>
-      scope.kind === "raw" && scope.operations.includes("exec") ? [scope.target.environmentId] : [],
-    );
-    return { compute: "bound_root", machines };
+    const machines = yield* service
+      .machines(caller, { threadId })
+      .pipe(Effect.orElseSucceed(() => []));
+    return {
+      compute: "bound_root",
+      machines: machines.map(({ environmentId }) => environmentId),
+    };
   }
   if (computeRevision !== undefined) return yield* failure("stale_binding");
+  if (status?.onMachine && !(yield* store.delegations.get(threadId)))
+    return { compute: "switched" };
   const now = yield* Clock.currentTimeMillis;
   const above: ComputeGrant[] = [];
   let granted = false;
@@ -120,7 +125,7 @@ export const permitted = (access: Access, method: string, name: string) => {
     return (
       access !== undefined &&
       access !== "restricted" &&
-      (access !== "offered" || method !== "tools/list" || isEntryTool(name))
+      (method !== "tools/list" || isListedTool(access, name))
     );
   if (!Invocation.isComputeConfined(access)) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
@@ -143,7 +148,8 @@ const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringi
 export const registrations = Effect.gen(function* () {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
-  const queue = (threadId: ThreadId) => (requestId: string, text: string) => {
+  const handoffs = yield* ThreadHandoff;
+  const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) => {
     const id = `mcp:${encodeURIComponent(threadId)}:bind-compute:${encodeURIComponent(requestId)}`;
     return threads
       .dispatch({
@@ -153,6 +159,13 @@ export const registrations = Effect.gen(function* () {
         threadId,
         text,
         attachments: [],
+        ...(summary && {
+          notification: {
+            source: { kind: "background_task" as const },
+            outcome: "completed" as const,
+            summary,
+          },
+        }),
         dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "mcp",
@@ -160,7 +173,7 @@ export const registrations = Effect.gen(function* () {
       .pipe(
         Effect.as(true),
         Effect.catchCause((cause) =>
-          Effect.logWarning("Could not continue a thread in its sandbox", { threadId, cause }).pipe(
+          Effect.logWarning("Could not continue a thread that moves", { threadId, cause }).pipe(
             Effect.as(false),
           ),
         ),
@@ -205,6 +218,11 @@ export const registrations = Effect.gen(function* () {
             return invoke(service, actor, payload, {
               next: queue(threadId),
               ask: (input) => askForMachine(threads, service, actor, input),
+              move: (input) =>
+                handoffs.propose(current, input).pipe(
+                  Effect.as(null),
+                  Effect.catch(({ message }) => Effect.succeed(message)),
+                ),
             }).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>

@@ -639,6 +639,8 @@ export const ComputeSwitch = Schema.Struct({
   requestedAtMs: NonNegativeInt,
   /** What for, in the agent's words. Absent where a person asked. */
   reason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
+  /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
+  onwardTo: Schema.optionalKey(EnvironmentId),
   /** It failed, and the thread goes on where it was. */
   problem: Schema.optionalKey(ComputeSwitchProblem),
 });

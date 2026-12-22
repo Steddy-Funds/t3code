@@ -1,4 +1,9 @@
-import type { ComputeLeftOut, ComputeSessionContext, ThreadId } from "@t3tools/contracts";
+import type {
+  ComputeLeftOut,
+  ComputeOnMachine,
+  ComputeSessionContext,
+  ThreadId,
+} from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
@@ -98,7 +103,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
-      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
+      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh`, `orch` or Docker, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user, and comes back with return_to_sandbox. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
       : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
@@ -111,7 +116,14 @@ export function computeInstructions(context: ComputeSessionContext) {
 
 /** What changed under the agent since its last turn, said once. */
 export const newsText = (context: ComputeSessionContext) =>
-  [continuedText(context), leftOutText(context), saveProblemText(context), endedJobsText(context)]
+  [
+    continuedText(context),
+    cameBackText(context),
+    leftOutText(context),
+    saveProblemText(context),
+    switchProblemText(context),
+    endedJobsText(context),
+  ]
     .filter(Boolean)
     .join("\n\n");
 
@@ -206,16 +218,77 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     .join(" ");
 }
 
+const files = (count: number) => (count === 1 ? "1 changed file" : `${count} changed files`);
+
+/** Said once, on the first turn in a sandbox after the thread worked on the machine. */
+function cameBackText({ cameBack, binding }: ComputeSessionContext) {
+  if (!cameBack) return "";
+  const { machine, branches, uncommitted, commitsLeft, restored } = cameBack;
+  return [
+    `This thread worked on the user's machine ${machine} and is back in a sandbox, a new one. Your files are in ${binding.roots.join(", ")}.`,
+    restored
+      ? "It has the files, commits and stashes the last sandbox had, uncommitted changes included. What Git ignores, such as node_modules, did not come along, and nothing that ran there still runs."
+      : "It started from the project's commit, since nothing of an earlier sandbox could be put back.",
+    branches.length
+      ? `The commits made on ${machine} are on ${branches.map((name) => `\`${name}\``).join(" and ")} here. Merge what this work needs.`
+      : "",
+    uncommitted
+      ? `${files(uncommitted)} in the project's folder on ${machine} stayed there, because they are in no commit. They can be the user's own.`
+      : "",
+    commitsLeft
+      ? `Some commits made on ${machine} could not be brought along. They are still there. Tell the user if this work needs them.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const switchProblems = {
+  unsaved:
+    "because not everything in this sandbox could be saved, and leaving would lose it. Finish or abort an unfinished merge or rebase. Commit what belongs to the project, let Git ignore what can be made again, and call switch_to_machine again if the work still needs the machine.",
+  no_answer: "because the sandbox did not answer. Try once more if the work still needs the machine.",
+  denied: "because it no longer has full access. Tell the user what is left undone.",
+  other: "because T3 could not take it out of the sandbox. Tell the user.",
+};
+
+const switchProblemText = ({ switchProblem }: ComputeSessionContext) =>
+  switchProblem
+    ? `This thread did not switch to the machine, ${switchProblems[switchProblem.reason]} It still works in the sandbox, and nothing was lost.`
+    : "";
+
+function switchedText({ uncommitted, withheldCount, commitsLeft, reason }: ComputeOnMachine) {
+  return [
+    commitsLeft
+      ? "Not all of its commits could be brought to this repository. They are saved with the sandbox's files."
+      : "",
+    uncommitted
+      ? `${files(uncommitted)} there, in no commit, are saved and are back once you call return_to_sandbox.`
+      : "",
+    withheldCount
+      ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out of that save for a name that suggests credentials.`
+      : "",
+    "The project's folder can hold the user's own changes: leave those alone, and commit only your own, by name.",
+    reason ? "When what needed this machine is done and work is left, call return_to_sandbox." : "",
+  ];
+}
+
 /** Said once, on the first turn on this machine after one in a sandbox, which may be gone. */
 export const returnedText = (
-  { machine, branch }: { readonly machine: string; readonly branch?: string },
+  {
+    machine,
+    branch,
+    switched,
+  }: { readonly machine: string; readonly branch?: string; readonly switched?: ComputeOnMachine },
   cwd: string | null,
 ) =>
   [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
     `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
+    ...(switched ? switchedText(switched) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
-  ].join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** Said once, on the first turn after they ended. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {

@@ -259,7 +259,7 @@ export const computeTools = [
     (s, a, i) =>
       s
         .bringOffloadWork(a, i)
-        .pipe(Effect.map((work) => (work.branch || work.problem ? work : { changes: "none" }))),
+        .pipe(Effect.map((work) => (Object.keys(work).length ? work : { changes: "none" }))),
   ),
   tool(
     "list_compute_runs",

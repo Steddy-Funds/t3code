@@ -967,6 +967,7 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       write(parent.root, "parent.md", "committed in the parent only\n");
       const from = commitAll(parent.root, "the parent's own");
       write(parent.root, "run.sh", "echo the parent goes on\n");
+      write(parent.root, "draft.md", "not committed\n");
       const began = snapshotOf(yield* workspaces.capture(parent.access, {}));
 
       const child = sandbox(dir, "work-b", { root: NodePath.join(dir, "child") });
@@ -1025,6 +1026,22 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       ]);
       assert.strictEqual(git(parent.root, "show", `${own}:one.md`), "changed again\n");
       assert.strictEqual(git(child.root, "rev-parse", "HEAD").trim(), head);
+      // The same files again are the same commit, and not a second branch.
+      assert.deepEqual(yield* give(true), all);
+
+      // No commit can bring what became of files that the parent has not committed.
+      const undone = Effect.gen(function* () {
+        const saved = snapshotOf(yield* workspaces.capture(child.access, {}));
+        return (yield* workspaces.commits(saved, { ...wanted, start: from })).undone;
+      });
+      assert.isUndefined(yield* undone);
+      NodeFS.renameSync(
+        NodePath.join(child.root, "draft.md"),
+        NodePath.join(child.root, "renamed.md"),
+      );
+      git(child.root, "checkout", "-q", "--", "run.sh");
+      assert.deepEqual(yield* undone, { deleted: ["draft.md"], restored: ["run.sh"] });
+      NodeFS.rmSync(NodePath.join(child.root, "renamed.md"));
 
       write(child.root, "run.sh", "echo the child goes on\n");
       assert.strictEqual(yield* uncommitted, 4);

@@ -15,7 +15,7 @@ import type { ComputeStoreError } from "./ComputeStore.ts";
 import { failure, publicResult, readBinding, required, sameTarget, written } from "./Core.ts";
 import { complete, type jobs } from "./Jobs.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { problemText } from "./workspace/Commits.ts";
+import { problemText, undoneText } from "./workspace/Commits.ts";
 import { approvedIn } from "./workspace/Manifest.ts";
 import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
 
@@ -141,7 +141,8 @@ export const offloadWork = (
     const { threadId } = input;
     const { authority, job } = yield* jobAccess(actor, input);
     if (!job.sourceSnapshotDigest) return yield* failure("invalid_request", "job");
-    if (!job.exit) return yield* failure("busy", "job");
+    if (!complete(job)) return yield* failure("busy", "job");
+    if (!job.exit) return { problem: "The job never started, so it changed nothing." };
     // Without it, the thread's own uncommitted files would pass for the job's.
     const { value: source } = yield* required(
       yield* store.snapshots.get(job.sourceSnapshotDigest),
@@ -153,15 +154,18 @@ export const offloadWork = (
       .saved(actor, authority, binding, job, source, "offload")
       .pipe(files.alone({ threadId, target: job.target }));
     const own = (yield* workspaces.branchName(threadId)).replace(/^t3\//, "t3-offload/");
-    const found = yield* workspaces.commits(saved, {
-      threadId,
-      bindingRevision,
-      own,
-      apply: false,
-      packed: true,
-      uncommitted: true,
-    });
-    const { head, pack } = found;
+    const read = (start: string | null | undefined) =>
+      workspaces.commits(saved, {
+        threadId,
+        bindingRevision,
+        own,
+        apply: false,
+        packed: true,
+        uncommitted: true,
+        ...(start && { start }),
+      });
+    // The thread's own commits before that are not the job's.
+    const found = yield* read(source.bases[0]?.commit);
     const [problem] = found.problems;
     const left = saved.leftOut?.files.map(({ path }) => path) ?? [];
     const work: ComputeOffloadWork = {
@@ -170,15 +174,22 @@ export const offloadWork = (
         left.length > 0 && {
           problem: `T3 could not take these files along: ${left.join(", ")}. Have a job print or shrink them.`,
         }),
+      ...(found.undone && { note: undoneText(found.undone) }),
     };
-    if (!pack) return work;
-    // A capture there would clear what is only half sent.
-    const branch = yield* lockOf(binding.workspaceId).withPermit(
-      workspaces.receive(workspaceAccess(ports, actor, authority, binding, "bind"), {
-        branch: own,
-        head,
-        pack,
-      }),
+    const give = Effect.fnUntraced(function* ({ head, pack }: typeof found) {
+      if (!pack) return null;
+      const access = workspaceAccess(ports, actor, authority, binding, "bind");
+      // A capture there would clear what is only half sent.
+      return yield* lockOf(binding.workspaceId).withPermit(
+        workspaces.receive(access, { branch: own, head, pack }),
+      );
+    });
+    const branch = yield* give(found).pipe(
+      // The thread's sandbox no longer has the commit the job started from.
+      Effect.catchIf(
+        ({ code, reason }) => code === "not_found" && reason === "expired",
+        () => Effect.flatMap(read(null), give),
+      ),
     );
     return { ...work, ...(branch && { branch }) };
   }, publicResult);

@@ -238,13 +238,13 @@ const make = Effect.gen(function* () {
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
     branch: string,
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
-    { threadId, apply, expectedHead, packed, uncommitted }: ComputeCommitsRequest,
+    { threadId, apply, expectedHead, packed, uncommitted, start: since }: ComputeCommitsRequest,
   ) {
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
       "workspace",
     );
-    const start = workspace.startCommit;
+    const start = since ?? workspace.startCommit;
     // It was filled by its worker, so nothing here says where its history belongs.
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const cwd = yield* projectFolder(threadId);
@@ -260,7 +260,7 @@ const make = Effect.gen(function* () {
     const result =
       "request" in from
         ? yield* sent(from)
-        : yield* attempt(() => savedCommits(from, blobs, inherited?.value.entries));
+        : yield* attempt(() => savedCommits(from, blobs, inherited?.value));
     const { head, packs } = result;
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");

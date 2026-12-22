@@ -45,6 +45,8 @@ import type {
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+import type { UndoneChanges } from "./workspace/Commits.ts";
+
 type Result<A> = Effect.Effect<A, ComputeFailure>;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
 
@@ -185,6 +187,8 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly uncommitted?: boolean;
   /** Adds the checked commits as a pack. */
   readonly packed?: boolean;
+  /** The commit its work began at, where that is not the one its sandbox started from. */
+  readonly start?: string;
 }
 
 export interface ComputeBringRequest
@@ -209,12 +213,15 @@ export interface ComputeChildWork {
   /** Changed files that are not on the branch. */
   readonly uncommitted?: number;
   readonly problem?: string;
-  /** Says how old the work is where the sandbox itself could not be asked. */
+  /**
+   * Says how old the work is where the sandbox itself could not be asked, and what a branch can't
+   * bring.
+   */
   readonly note?: string;
 }
 
 /** What an offloaded job changed. Without a branch it changed nothing. */
-export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem">;
+export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem" | "note">;
 
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
@@ -239,7 +246,7 @@ export interface ComputeWorkspacePort {
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
-  ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
+  ) => Result<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }>;
   /** A folder of the thread's, a file or all changes, from its sandbox or from what that had saved. */
   readonly files: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,

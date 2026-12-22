@@ -120,6 +120,12 @@ export const withIndex = (options: GitOptions, index: string): GitOptions => ({
   env: { ...environment, GIT_INDEX_FILE: index },
 });
 
+/** Commits it makes have this date, so that the same content makes the same commit. */
+export const withDate = (options: GitOptions, date: string): GitOptions => ({
+  ...options,
+  env: { ...environment, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+});
+
 /** Passes on the output until `take` has enough of it. */
 export async function gitUntil(
   args: readonly string[],

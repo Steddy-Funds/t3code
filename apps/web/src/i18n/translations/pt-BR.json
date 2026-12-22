@@ -26012,6 +26012,8 @@
   "aa6259452b23c975": "O trabalho do sandbox não pode vir junto",
   "0020ecd80f39f857": "Ver o motivo",
   "b51cd3bbc970bded": "Nada foi alterado. Um novo worktree mantém os dois.",
+  "d3cdfb87d690de50": "Arquivos ignorados pelo Git, outras branches e stashes não são levados. Eles se perdem quando o sandbox para.",
+  "775f55eefafab661": "Estes arquivos também não são levados:",
   "09f8b9ac3c89668c": "O provedor está sendo esvaziado e não aceita novos sandboxes.",
   "41b8518bb202867b": "Esvaziando",
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",

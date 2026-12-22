@@ -25651,6 +25651,8 @@
   "aa6259452b23c975": "The sandbox’s work can’t come along",
   "0020ecd80f39f857": "See why",
   "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",
+  "d3cdfb87d690de50": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
+  "775f55eefafab661": "These files don’t come along either:",
   "09f8b9ac3c89668c": "The provider is being emptied and takes no new sandboxes.",
   "41b8518bb202867b": "Emptying",
   "1d943aa083cb9b14": "The provider is being emptied",

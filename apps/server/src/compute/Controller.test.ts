@@ -2726,7 +2726,10 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     const commit = { ...work, expectedHead: "b".repeat(40), message: "Mine" };
-    assert.equal((yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code, "unavailable");
+    assert.equal(
+      (yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code,
+      "unavailable",
+    );
     // Whoever reads an ended child's work is content with what was saved.
     assert.equal((yield* service.bringCommits(owner, { ...work, orSaved: true })).savedAtMs, now);
     state.unknown = false;

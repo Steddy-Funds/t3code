@@ -25811,6 +25811,8 @@
   "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
   "0020ecd80f39f857": "Visa varför",
   "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
+  "d3cdfb87d690de50": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
+  "775f55eefafab661": "De här filerna följer inte heller med:",
   "09f8b9ac3c89668c": "Leverantören töms och tar inte emot nya sandlådor.",
   "41b8518bb202867b": "Töms",
   "1d943aa083cb9b14": "Leverantören töms",

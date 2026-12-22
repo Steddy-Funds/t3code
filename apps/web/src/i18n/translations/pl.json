@@ -27768,6 +27768,8 @@
   "aa6259452b23c975": "Nie można przenieść pracy z piaskownicy",
   "0020ecd80f39f857": "Zobacz dlaczego",
   "b51cd3bbc970bded": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
+  "d3cdfb87d690de50": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
+  "775f55eefafab661": "Te pliki też nie są przenoszone:",
   "09f8b9ac3c89668c": "Dostawca jest opróżniany i nie przyjmuje nowych piaskownic.",
   "41b8518bb202867b": "Opróżnianie",
   "1d943aa083cb9b14": "Dostawca jest opróżniany",

@@ -51,7 +51,8 @@ export const make = Effect.gen(function* () {
     let used: string | null = null;
     const result = yield* compute.returnToMachine(actor, input, {
       // One that was removed can't take the work, so that gets a new one.
-      own: worktreePath && (yield* unavailable(fileSystem.exists(worktreePath))) ? worktreePath : null,
+      own:
+        worktreePath && (yield* unavailable(fileSystem.exists(worktreePath))) ? worktreePath : null,
       use: ({ path, branch }: ComputeReturnFolder) =>
         (path === worktreePath && branch === thread.branch
           ? Effect.void

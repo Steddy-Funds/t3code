@@ -561,7 +561,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
     "closes a thread's tabs in the server's browser when it enters or leaves a sandbox",
     () =>
       Effect.gen(function* () {
-        const { compute, client, bind, binding, manager } = yield* setup;
+        const { compute, client, bind, binding, manager, state } = yield* setup;
         const threadId = ThreadId.make("bound later");
         const other = ThreadId.make("never bound");
         const url = "https://example.com/";
@@ -570,6 +570,14 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         const before = yield* openOnServer(threadId, "http://localhost:3000/");
         const kept = yield* openOnServer(other, url);
         const own = yield* manager.open({ threadId, url: "http://localhost:3000/" });
+        const stays = ThreadId.make("failed to bind");
+        const here = yield* manager.open({ threadId: stays, url: "http://localhost:3000/" });
+        state.preparing = Effect.fail(failure("unavailable", "workspace"));
+        yield* bind(stays, { kind: "thread", threadId: stays }).pipe(Effect.flip);
+        state.preparing = Effect.void;
+        const [unmoved] = (yield* manager.list({ threadId: stays })).sessions;
+        assert.deepInclude(unmoved, { tabId: here.tabId, sandboxed: false });
+        assert.deepInclude(unmoved?.navStatus, { url: "http://localhost:3000/" });
         const events = yield* manager.subscribeEvents;
 
         const { revision } = yield* bind(threadId);

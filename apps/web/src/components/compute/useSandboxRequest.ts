@@ -23,6 +23,7 @@ export function useSandboxRequest() {
     if (result._tag === "Success") onDone?.(result.value);
     else if (!isAtomCommandInterrupted(result))
       setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+    return result;
   };
   return { pending, error, send };
 }

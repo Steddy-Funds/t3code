@@ -13194,6 +13194,129 @@
   "32960d3c4af89549": "Utiliser les skills d’un dépôt",
   "866cecc561d501f9": "Commit, le hash complet",
   "ba0d621ecf6c2e7c": "Skills et fichiers dont ils ont besoin, un par ligne",
+  "0b9ef2fedfa06934": ["Pousser ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Récupérer ", ["count"], " commit…"],
+        "other": ["Récupérer ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pousser ", ["count"], " commit…"],
+        "other": ["Pousser ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité"],
+        "other": [["count"], " fichiers non commités"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits du bac à sable",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit du bac à sable"],
+        "other": [["count"], " commits du bac à sable"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Chargement des commits",
+  "a58daaf61fb23163": ["Récupérer sur ", ["machine"]],
+  "d7d8811687d95cf2": ["Pousser vers ", ["remote"]],
+  "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
+  "4aac3df10e042338": "Tout est poussé.",
+  "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
+  "dfa4280847af3996": "Le bac à sable n’a pas de nouveaux commits.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité reste dans le bac à sable"],
+        "other": [["count"], " fichiers non commités restent dans le bac à sable"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": ["Impossible de pousser ", ["branch"]],
+  "e33bd2957b95b10e": ["Impossible de récupérer ", ["branch"]],
+  "8edf502f870f3691": "Demander une pull request",
+  "873a5052f9f4472c": "Ouvrir dans un worktree",
+  "222755476f7e0bc8": [["branch"], " poussée"],
+  "62e56510442c59bc": [["branch"], " est sur ", ["machine"]],
+  "d5628089e372e490": [["git"], " a refusé le push"],
+  "67033087f8728b3e": [["machine"], " ne peut pas se connecter à ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " n’arrive pas à joindre ", ["git"]],
+  "0bfb7a6de9751845": ["La branche est sur ", ["machine"], "."],
+  "b74b9d4e24645978": "Ces commits remplacent des commits déjà récupérés",
+  "deca23a29e5f35ef": "La branche du fil est extraite dans un dossier",
+  "fc54f84ccdcf7155": [
+    "La branche précédente reste telle quelle. Ces commits vont dans ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Un fichier",
+  "4f6a209486e62341": ["Il se trouve dans le commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " contient d’autres commits"],
+  "f81f53bc93592045": "Choisissez un autre nom.",
+  "38bb5aaf837a0719": [["branch"], " est extraite dans un dossier"],
+  "3fcd0106ae7013c0": "Plus de 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "100 au maximum à la fois.",
+  "ae35d955f05b7424": "Demander à l’agent de les regrouper",
+  "421195a8ef8c5cf3": "Les changements de sous-modules ne peuvent pas être récupérés",
+  "009ec8347c5e1e51": "Demander à l’agent de l’annuler",
+  "e12208045c0e9010": "Les nouveaux fichiers LFS ne peuvent pas être récupérés",
+  "43930697f52876b0": "Ces commits ne peuvent pas être récupérés",
+  "4c93797b1f24ef99": "Ils ne s’appuient plus sur le commit de départ du bac à sable.",
+  "f6627b01b1ddb97f": "La vérification de Git les refuse.",
+  "4528bd231a5c0cee": "Demander à l’agent de les refaire",
+  "1d942e60f0d7ba72": [["file"], " ne peut pas quitter le bac à sable"],
+  "8c7776a79b30ed03": "Demander à l’agent de le retirer",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Et ", ["count"], " autre du même genre."],
+        "other": ["Et ", ["count"], " autres du même genre."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Demander à l’agent de commiter",
+  "ce1c953e4161d880": "Demander une pull request",
+  "8e6085787a409721": "Impossible de lire les commits",
+  "057a3b6e8e2a5bcc": "Fermer",
+  "5da7502a46c1d75d": "Récupération",
+  "0fbd6d01c7d5c1d6": "Envoi",
+  "d909cc1335ca7bb0": "Branche",
+  "232f6f5fc157165f": "Les hooks Git ne s’exécutent pas.",
+  "0d77317043269532": "Ouvrir les paramètres",
+  "e0685fd9688a1419": ["Ouvrir la copie de ", ["machine"]],
+  "edc384b3e5fab116": [
+    "Voici les fichiers de ",
+    ["machine"],
+    ". Ceux de ce fil sont dans son bac à sable."
+  ],
+  "d95c0ec500affcbd": "Masquer",
+  "a6659f0381292ed3": "Les fichiers de ce fil sont dans son bac à sable.",
+  "0c4d5cb2ebc1f038": "Le bac à sable ne contient pas ce fichier.",
   "1985556666eb4e8a": "Exécuter dans un bac à sable",
   "c2e60f56d82c0c52": "Aucun bac à sable n’est actif.",
   "7e7c36c9d3a8ee40": "Aucun bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
@@ -13219,6 +13342,16 @@
   "eeab50854085cc43": "Passer à un autre bac à sable",
   "a24ebe6d3068cc24": ["Revenir à ", ["machine"], " ?"],
   "556e58b8567a34ff": ["Revenir à ", ["machine"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit reste dans le bac à sable."],
+        "other": [["count"], " commits restent dans le bac à sable."]
+      }
+    ]
+  ],
   "375363f10c25d4ae": [
     "Le fil continue avec ses fichiers sur ",
     ["machine"],
@@ -13236,7 +13369,6 @@
   "6449dae5aecc19fd": "Arrêter…",
   "27b769c70e767413": "Créer un bac à sable…",
   "7b5c76d217b7e4da": "Pour en créer un, activez d’abord un fournisseur et enregistrez des limites de dépenses.",
-  "0d77317043269532": "Ouvrir les paramètres",
   "fbef88b9aac20aa4": "Dossiers",
   "9e3146a978674bd9": "Libérer",
   "3fb1e5934faa3b86": "État",
@@ -13256,6 +13388,8 @@
   "86a08e8d5a67fad3": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "08eee758a857280b": "Seule la branche actuelle est transférée, avec ses 100 derniers commits. Les autres branches et les stashs restent sur place.",
   "98b33cb86baa13d8": "Perdre les modifications faites depuis cet instantané",
+  "d8c3e5c650d93e02": "Les pousser d’abord",
+  "f5be9300a44952d7": "Les récupérer d’abord",
   "537ec701af9e7cd6": "Copier le contenu",
   "ed8a4521c09af687": "Seuls les fichiers texte du bac à sable peuvent être affichés.",
   "1e49d200deca1618": "Ce fichier n’existe pas dans le bac à sable.",
@@ -13345,7 +13479,6 @@
   "da9fc3b3f4c44b57": ["Tourne dans un bac à sable : ", ["provider"], " sur ", ["host"]],
   "c5d1815fceeb6de9": ["Bac à sable : ", ["state"]],
   "b640ef8bf9d50222": "Choisir un bac à sable…",
-  "a2f9a0558c324178": "Les fichiers de ce fil sont dans son bac à sable. Ceux-ci sont ceux de la machine principale.",
   "5e21f3a8755f865d": "Gérer",
   "bca1d5056c6db56d": [["resources"], " libres"],
   "c64ef5b624fb8d22": "Jusqu’à son arrêt",

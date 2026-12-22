@@ -42,6 +42,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
+import { SandboxCommits } from "./SandboxCommits";
 import { SandboxTargetStatus } from "./SandboxInventory";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
@@ -59,7 +60,8 @@ type Step =
   | { readonly kind: "create"; readonly back: Step }
   | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }
   | { readonly kind: "move" }
-  | { readonly kind: "return" };
+  | { readonly kind: "return" }
+  | { readonly kind: "commits" };
 
 interface StepProps {
   readonly threadRef: ScopedThreadRef;
@@ -90,7 +92,7 @@ function SandboxDialog({
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly initial: "overview" | "move" | "return";
+  readonly initial: "overview" | "move" | "return" | "commits";
   readonly onClose: () => void;
 }) {
   const { environmentId, threadId } = threadRef;
@@ -198,6 +200,8 @@ function SandboxStep({
       return <MoveSandbox {...props} binding={binding} created={created} />;
     case "return":
       return <LeaveSandbox {...props} binding={binding} />;
+    case "commits":
+      return <SandboxCommits {...props} binding={binding} />;
   }
 }
 
@@ -1018,6 +1022,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const machine = useSandboxHostName(environmentId)(environmentId);
   const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
+  const count = status.work?.newCommits ?? 0;
   return (
     <SandboxView
       title={gt`Return to ${{ machine }}?`}
@@ -1038,6 +1043,16 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
         </Button>
       }
     >
+      {count > 0 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="min-w-0 flex-1">
+            {gt`${plural({ count }, { one: part`${{ count }} commit stays in the sandbox.`, other: part`${{ count }} commits stay in the sandbox.` })}`}
+          </span>
+          <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
+            {status.work?.remote ? <T>Push them first</T> : <T>Get them first</T>}
+          </Button>
+        </div>
+      ) : null}
       <p>
         {status.connection === "stopped"
           ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along.`

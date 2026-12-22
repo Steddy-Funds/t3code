@@ -25,6 +25,7 @@ export default function SandboxFile({
   revealLine,
   revealRequestId,
   missing,
+  elsewhere,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly binding: ComputeBinding;
@@ -35,6 +36,8 @@ export default function SandboxFile({
   readonly revealRequestId: number;
   /** Shown when the sandbox has no such file. */
   readonly missing: ReactNode;
+  /** Beside “Try again” when the sandbox can't be read. */
+  readonly elsewhere: ReactNode;
 }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -99,6 +102,7 @@ export default function SandboxFile({
         <FileSurfaceFailure
           message={reason?.code === "not_found" ? gt`The sandbox has no such file.` : error}
           onRetry={refresh}
+          actions={elsewhere}
         />
       ) : (
         <FileSurfaceLoading />

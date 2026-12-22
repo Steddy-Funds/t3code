@@ -69,7 +69,7 @@ export function computePlaceReason(
         ? resolve(msg("Needs a newer Codex"))
         : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
     case "agent_login":
-      return resolve(msg("Needs an API key or token for Claude"));
+      return resolve(msg("Needs an API key or a token"));
     case "access_mode":
       return resolve(msg`Not in ${{ mode: runtimeModeName(runtimeMode, resolve) }}`);
     case "interaction_mode":
@@ -80,6 +80,8 @@ export function computePlaceReason(
       return resolve(msg("Needs a first commit"));
     case "submodules":
       return resolve(msg("Not with Git submodules"));
+    case "subfolder":
+      return resolve(msg("Only a repository’s top folder"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -89,11 +91,18 @@ export function computePlaceReason(
   }
 }
 
-/** CPU and memory, for a line that has room for no more. */
-export const computeSizeLabel = (resources: ComputeResources, resolve: M) =>
-  resolve(
-    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB`,
-  );
+/**
+ * The CPU and memory a sandbox was made with, which is what counts against the limits. It measures
+ * a little less itself.
+ */
+export function computeSizeLabel({ holds, target }: ComputeInventoryItem, resolve: M) {
+  const size = holds.find(({ kind }) => kind === "exclusive")?.resources ?? target.sample?.total;
+  return size === undefined
+    ? null
+    : resolve(
+        msg`${{ cpu: Number((size.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(size.memoryBytes) }} GB`,
+      );
+}
 
 const providerName = ({ provider, adapterName }: ComputeSandboxStart, resolve: M) =>
   provider === undefined
@@ -250,10 +259,12 @@ export function sandboxStartCopy(
     case "agent_login":
       return copy(resolve(msg`${{ agent }} can’t run in a sandbox`), {
         line: resolve(
-          msg(
-            "Its sign-in is in the Mac’s Keychain, which a sandbox can’t use. Add an API key or a token to it in Settings.",
-          ),
+          msg("Its sign-in can’t go into a sandbox. Add an API key or a token to it in Settings."),
         ),
+      });
+    case "subfolder":
+      return copy(resolve(msg("The sandbox wasn’t created")), {
+        line: resolve(msg("Only a repository’s top folder can go into a sandbox yet.")),
       });
     default:
       return copy(resolve(msg("The sandbox wasn’t created")), {
@@ -293,7 +304,8 @@ export function computeActivityLabel(
   resolve: M,
 ): string {
   if (idleSinceMs === undefined) return resolve(msg({ context: "sandbox activity" })`Working`);
-  const minutes = Math.max(1, Math.floor((nowMs - idleSinceMs) / 60_000));
+  const minutes = Math.floor((nowMs - idleSinceMs) / 60_000);
+  if (minutes < 1) return resolve(msg({ context: "sandbox activity" })`Idle`);
   return minutes < 60
     ? resolve(msg`Idle ${{ minutes }} min`)
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);

@@ -287,6 +287,7 @@ function SandboxInUse({
   const thread = useThreadShell(threadId ? { environmentId, threadId } : null);
   const title = thread?.title ?? computeShortName(target.name);
   const others = threadIds.length - 1;
+  const size = computeSizeLabel(item, m);
   const label = others > 0 ? gt`${{ title }} and ${{ others }} more` : title;
   return (
     <li className="flex min-w-0 items-baseline gap-4">
@@ -301,9 +302,7 @@ function SandboxInUse({
       ) : (
         <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
       )}
-      {target.sample ? (
-        <span className="shrink-0 tabular-nums">{computeSizeLabel(target.sample.total, m)}</span>
-      ) : null}
+      {size === null ? null : <span className="shrink-0 tabular-nums">{size}</span>}
       <span className="shrink-0 tabular-nums">{computeActivityLabel(item, nowMs, m)}</span>
     </li>
   );

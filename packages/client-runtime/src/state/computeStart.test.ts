@@ -14,7 +14,12 @@ import {
   resolveVisibleWorktreeSetup,
   sandboxStartRun,
 } from "../worktreeSetup.ts";
-import { computePlace, computeSandboxesLeft, sandboxStartCopy } from "./computeStart.ts";
+import {
+  computeActivityLabel,
+  computePlace,
+  computeSandboxesLeft,
+  sandboxStartCopy,
+} from "./computeStart.ts";
 import type { ThreadStructureTurnItem } from "./models.ts";
 
 const GiB = 1024 ** 3;
@@ -99,4 +104,10 @@ it("says what all sandboxes together may use when there is no room", () => {
     fix: "limits",
     canRetry: true,
   });
+});
+
+it("counts how long a sandbox is idle in whole minutes", () => {
+  const idle = (ms: number) => computeActivityLabel({ idleSinceMs: 1 }, 1 + ms, mFallback);
+  expect(idle(59_000)).toBe("Idle");
+  expect(idle(60_000)).toBe("Idle 1 min");
 });

@@ -1,12 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
+import {
+  awaitBound,
+  createComputeEnvironmentAtoms,
+  createOpenThreadSandboxedAtom,
+} from "@t3tools/client-runtime/state/compute";
 import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthComputeAdminScope,
   type ComputeThreadStart,
   type ComputeThreadStartInput,
   type EnvironmentId,
+  type OrchestrationV2Run,
+  RunId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -23,6 +29,7 @@ import { environmentSummaries } from "./presentation";
 import { useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
 import { environmentSession } from "./session";
+import { environmentThreadDetails } from "./threads";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
   newId: randomUUID,
@@ -87,6 +94,20 @@ export function useSandboxHostName(environmentId: EnvironmentId) {
     gt`Another machine`;
 }
 
+type StartRun = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
+const NO_RUNS: ReadonlyArray<StartRun> = [];
+const SENT_RUNS: ReadonlyArray<StartRun> = [
+  { id: RunId.make("sent"), status: "preparing", startedAt: null, place: "sandbox" },
+];
+
+/** The last thread sent to a sandbox here, whose run this client may not have heard of yet. */
+const sentToSandboxAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("compute:sent-to-sandbox"),
+);
+export const noteSentToSandbox = (threadRef: ScopedThreadRef) =>
+  appAtomRegistry.set(sentToSandboxAtom, scopedThreadKey(threadRef));
+
 const threadSandboxedAtom = Atom.family((threadKey: string) =>
   Atom.make((get) => {
     const ref = parseScopedThreadKey(threadKey);
@@ -115,6 +136,22 @@ export const confirmThreadSandboxed = async ({ environmentId, threadId }: Scoped
 export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(threadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
 
+const openThreadSandboxedAtom = createOpenThreadSandboxedAtom({
+  supported: computeSupportedAtom,
+  binding: ({ environmentId, threadId }) =>
+    computeEnvironment.binding({ environmentId, input: { threadId } }),
+  runs: (ref) =>
+    Atom.make(
+      (get) =>
+        get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs ??
+        (get(sentToSandboxAtom) === scopedThreadKey(ref) ? SENT_RUNS : NO_RUNS),
+    ),
+});
+
+/** `useThreadSandboxed` for a thread that is open, also while its sandbox is being made. */
+export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
+  useAtomValue(openThreadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
+
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
 export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   const supported = useAtomValue(computeSupportedAtom(environmentId));
@@ -141,5 +178,7 @@ export function useNewThreadPlace(
   return useEnvironmentQueryData(thread !== null && supported ? threadStartAtom(thread) : null);
 }
 
-export const sandboxDialog = createThreadDialog<"move" | "return">("compute:dialog-thread");
+export const sandboxDialog = createThreadDialog<"move" | "return" | "commits">(
+  "compute:dialog-thread",
+);
 export const openSandboxDialog = sandboxDialog.open;

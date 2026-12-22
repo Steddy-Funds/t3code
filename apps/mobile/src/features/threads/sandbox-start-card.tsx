@@ -218,6 +218,7 @@ function SandboxInUse({
   const thread = useThreadShell(threadId ? { environmentId, threadId } : null);
   const title = thread?.title ?? computeShortName(target.name);
   const others = threadIds.length - 1;
+  const size = computeSizeLabel(item, m);
   const activity = computeActivityLabel(item, nowMs, m);
   return (
     <View>
@@ -225,7 +226,7 @@ function SandboxInUse({
         {others > 0 ? gt`${{ title }} and ${{ others }} more` : title}
       </Text>
       <Text className="text-xs text-foreground-secondary" numberOfLines={1}>
-        {target.sample ? `${computeSizeLabel(target.sample.total, m)} · ${activity}` : activity}
+        {size === null ? activity : `${size} · ${activity}`}
       </Text>
     </View>
   );

@@ -30,6 +30,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
+import { BehindSandbox } from "../thread/SandboxCopy.tsx";
 import {
   ancestorDirectories,
   buildFileTree,
@@ -207,13 +208,28 @@ function initialExpandedSet(
   return expanded;
 }
 
-function ThreadFilesBrowser(props: {
+interface FilesBrowserProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly initialDirectory: string;
   readonly selectedPath?: string | null;
   readonly onOpenFile: (path: string) => void;
-}) {
+}
+
+function ThreadFilesBrowser(props: FilesBrowserProps) {
+  const { environmentId, threadId } = props;
+  const m = useMessages();
+  return (
+    <BehindSandbox
+      threadRef={{ environmentId, threadId }}
+      title={m(msg({ context: "screen title, workspace files" })`Files`)}
+    >
+      <FilesBrowser {...props} />
+    </BehindSandbox>
+  );
+}
+
+function FilesBrowser(props: FilesBrowserProps) {
   const theme = useTheme();
   const inspectorPane = useInspectorPane();
   const insets = useSafeArea("left", "right");

@@ -238,15 +238,14 @@ function SandboxInUse({
   );
   const title = thread?.title ?? computeShortName(target.name);
   const others = threadIds.length - 1;
+  const size = computeSizeLabel(item, m);
   const activity = computeActivityLabel(item, nowMs, m);
   return (
     <View layout={{ gap: 2 }}>
       <Line color={theme.foreground}>
         {others > 0 ? m(msg`${{ title }} and ${{ others }} more`) : title}
       </Line>
-      <Line color={theme.secondary}>
-        {target.sample ? `${computeSizeLabel(target.sample.total, m)} · ${activity}` : activity}
-      </Line>
+      <Line color={theme.secondary}>{size === null ? activity : `${size} · ${activity}`}</Line>
     </View>
   );
 }

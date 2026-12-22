@@ -111,6 +111,7 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
+import { noteSentToSandbox } from "../../state/compute";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
@@ -1574,10 +1575,11 @@ export function useComposerSend(input: ComposerSendInput) {
             ? "foreground"
             : submissionIntent,
       });
+      const sentThread = { environmentId: activeThread.environmentId, threadId: threadIdForSend };
+      const toSandbox = multipleModelSelections === null && place === "sandbox";
+      if (toSandbox) noteSentToSandbox(sentThread);
       beginWorktreeSetup(
-        multipleModelSelections === null && (preparesWorktree || place === "sandbox")
-          ? { environmentId: activeThread.environmentId, threadId: threadIdForSend }
-          : null,
+        toSandbox || (multipleModelSelections === null && preparesWorktree) ? sentThread : null,
       );
     }
 

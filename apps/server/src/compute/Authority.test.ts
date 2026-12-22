@@ -41,7 +41,6 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
-import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
@@ -366,13 +365,10 @@ it.effect("only the user's own threads with full access read the runs of any thr
         },
       }),
     ];
-    const { runs: list } = runs({
-      store,
-      policy: {
-        resolve: (actor: ComputeActor, id: ThreadId) =>
-          effectiveAuthority(store, threads, actor, id),
-      },
-    } as ControllerPorts);
+    const policy: Pick<ControllerPorts["policy"], "resolve"> = {
+      resolve: (actor, id) => effectiveAuthority(store, threads, actor, id),
+    };
+    const { runs: list } = runs({ store, policy } as ControllerPorts);
     const read = (threadId: ThreadId, from: ThreadId) =>
       list({ kind: "thread", threadId }, { threadId: from }).pipe(Effect.result);
     assert.isTrue(Result.isSuccess(yield* read(owner, unrelated)));

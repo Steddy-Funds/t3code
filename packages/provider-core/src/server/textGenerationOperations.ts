@@ -12,6 +12,7 @@ import {
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildThreadRecordPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -244,7 +245,19 @@ export function fromRunner(
     });
   });
 
+  const generateThreadRecord: ProviderTextGeneration["generateThreadRecord"] = Effect.fn(
+    `${name}.generateThreadRecord`,
+  )(function* (input) {
+    return yield* run({
+      operation: "generateThreadRecord",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildThreadRecordPrompt(input),
+    });
+  });
+
   return {
+    generateThreadRecord,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

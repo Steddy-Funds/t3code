@@ -1,0 +1,156 @@
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
+import * as ServerSettings from "../serverSettings.ts";
+
+const API = "https://api.cloudflare.com/client/v4/accounts";
+const NAMESPACE = "t3-threads";
+const ACCOUNT_ID = /^[0-9a-f]{32}$/;
+// Only what may go in a header: no space, CR or LF.
+const API_TOKEN = /^[A-Za-z0-9._~+/=-]{20,512}$/;
+const REQUEST_TIMEOUT = "20 seconds";
+const PUSH_TOKEN_TTL_SECONDS = 600;
+const NOT_FOUND = 404;
+const NO_BODY = Effect.succeed(null);
+
+export class CloudflareArtifactsError extends Schema.TaggedError<CloudflareArtifactsError>()(
+  "CloudflareArtifactsError",
+  {
+    operation: Schema.Literals(["getRepo", "createRepo", "createToken"]),
+    /** Cloudflare's HTTP status, or null when no usable answer came. */
+    status: Schema.NullOr(Schema.Number),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    if (this.status === null) return "Could not reach Cloudflare.";
+    return this.status === 401 || this.status === 403
+      ? "Cloudflare refused the account ID or token."
+      : `Cloudflare answered ${this.status}.`;
+  }
+}
+
+export interface ArtifactsRemote {
+  readonly url: string;
+  readonly token: string;
+}
+
+export class CloudflareArtifacts extends Context.Service<
+  CloudflareArtifacts,
+  {
+    /** Whether an account and a token are saved; says nothing about whether Cloudflare takes them. */
+    readonly connected: Effect.Effect<boolean>;
+    /** The thread's repo, created on first use, with a short-lived token that can push to it. */
+    readonly remote: (input: {
+      readonly repo: string;
+      readonly description: string;
+    }) => Effect.Effect<Option.Option<ArtifactsRemote>, CloudflareArtifactsError>;
+  }
+>()("t3/threadRecords/CloudflareArtifacts") {}
+
+const decodeRepo = Schema.decodeUnknownEffect(
+  Schema.Struct({ result: Schema.Struct({ remote: Schema.String }) }),
+);
+const decodeToken = Schema.decodeUnknownEffect(
+  Schema.Struct({ result: Schema.Struct({ plaintext: Schema.String }) }),
+);
+
+const make = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const resolver = yield* SecretResolver.SecretResolver;
+  const httpClient = yield* HttpClient.HttpClient;
+
+  const credentials = Effect.gen(function* () {
+    const { threadRecords } = yield* settings.getSettings;
+    const accountId = threadRecords.accountId.toLowerCase();
+    if (!ACCOUNT_ID.test(accountId) || threadRecords.apiToken === "") return Option.none();
+    const token = (yield* requireSettingsSecret(resolver, threadRecords.apiToken)).trim();
+    return API_TOKEN.test(token) ? Option.some({ accountId, token }) : Option.none();
+  }).pipe(Effect.orElseSucceed(() => Option.none()));
+
+  /** Sends one request and returns the answer's JSON body. */
+  const send = Effect.fnUntraced(function* (
+    operation: CloudflareArtifactsError["operation"],
+    request: HttpClientRequest.HttpClientRequest,
+  ) {
+    const answer = yield* HttpClient.withScope(httpClient)
+      .execute(request)
+      .pipe(
+        Effect.flatMap((response) =>
+          Effect.map(
+            response.status >= 200 && response.status < 300 ? response.json : NO_BODY,
+            (body) => ({
+              status: response.status,
+              body,
+            }),
+          ),
+        ),
+        Effect.scoped,
+        // Spans would carry the account in the URL and the token in the headers.
+        Effect.withTracerEnabled(false),
+        Effect.timeout(REQUEST_TIMEOUT),
+        Effect.mapError(
+          (cause) => new CloudflareArtifactsError({ operation, status: null, cause }),
+        ),
+      );
+    if (answer.status < 200 || answer.status >= 300) {
+      return yield* new CloudflareArtifactsError({ operation, status: answer.status });
+    }
+    return answer.body;
+  });
+  const unreadable = (operation: CloudflareArtifactsError["operation"]) => (cause: unknown) =>
+    new CloudflareArtifactsError({ operation, status: null, cause });
+
+  return CloudflareArtifacts.of({
+    connected: credentials.pipe(Effect.map(Option.isSome)),
+    remote: Effect.fn("CloudflareArtifacts.remote")(function* ({ repo, description }) {
+      const current = yield* credentials;
+      if (Option.isNone(current)) return Option.none();
+      const { accountId, token } = current.value;
+      const base = `${API}/${accountId}/artifacts/namespaces/${NAMESPACE}`;
+      const authorized = HttpClientRequest.bearerToken(token);
+      const { result } = yield* send(
+        "getRepo",
+        HttpClientRequest.get(`${base}/repos/${repo}`).pipe(authorized),
+      ).pipe(
+        Effect.catchTags({
+          CloudflareArtifactsError: (error) =>
+            error.status === NOT_FOUND
+              ? send(
+                  "createRepo",
+                  HttpClientRequest.post(`${base}/repos`).pipe(
+                    authorized,
+                    HttpClientRequest.bodyJsonUnsafe({
+                      name: repo,
+                      description,
+                      default_branch: "main",
+                    }),
+                  ),
+                )
+              : Effect.fail(error),
+        }),
+        Effect.flatMap((body) => decodeRepo(body).pipe(Effect.mapError(unreadable("createRepo")))),
+      );
+      const minted = yield* send(
+        "createToken",
+        HttpClientRequest.post(`${base}/tokens`).pipe(
+          authorized,
+          HttpClientRequest.bodyJsonUnsafe({ repo, scope: "write", ttl: PUSH_TOKEN_TTL_SECONDS }),
+        ),
+      ).pipe(
+        Effect.flatMap((body) =>
+          decodeToken(body).pipe(Effect.mapError(unreadable("createToken"))),
+        ),
+      );
+      return Option.some({ url: result.remote, token: minted.result.plaintext });
+    }),
+  });
+});
+
+export const layer = Layer.effect(CloudflareArtifacts, make);

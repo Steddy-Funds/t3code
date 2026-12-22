@@ -318,6 +318,8 @@ function createTextGeneration(
         title: "Update workflow",
       }),
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
+    generateThreadRecord: () =>
+      Effect.succeed({ goal: null, asks: [], decisions: [], questions: [] }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     ...overrides,
@@ -368,6 +370,7 @@ function createTextGeneration(
             }),
         ),
       ),
+    generateThreadRecord: (input) => implementation.generateThreadRecord(input),
     generateReviewGuide: (input) => implementation.generateReviewGuide(input),
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),

@@ -5,6 +5,7 @@ import type {
   ProjectId,
   PullRequestReviewGuide,
   TextGenerationError,
+  ThreadRecordChanges,
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
@@ -121,7 +122,21 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface ThreadRecordGenerationInput {
+  cwd: string;
+  threadTitle: string;
+  /** The record so far, as Markdown. */
+  record: string;
+  /** What happened since, oldest first, each message under its own `[m1]` label. */
+  messages: string;
+  modelSelection: ModelSelection;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateThreadRecord: (
+    input: ThreadRecordGenerationInput,
+  ) => Effect.Effect<ThreadRecordChanges, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

@@ -1120,6 +1120,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "thread-records",
+    title: msg("Thread records"),
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: [
+      msg("asks decisions tracker memory notes goals Cloudflare Artifacts account token"),
+    ],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",

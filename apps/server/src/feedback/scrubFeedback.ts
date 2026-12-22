@@ -129,3 +129,35 @@ export const scrubFeedback = (
   sensitive: ReadonlyArray<string>,
   maxChars = FEEDBACK_TEXT_MAX_CHARS,
 ): string => scrubFeedbackText(text, sensitive, maxChars).text;
+
+const PRIVATE_KEY =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
+const AUTH_HEADER = /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}/giu;
+const ASSIGNED_SECRET =
+  /\b[\w-]*(?:password|passwd|secret|api[_-]?key|access[_-]?key|token)["']?\s*[:=]\s*["']?[^\s"',;]{6,}/giu;
+const COMMIT_OR_UUID = /^(?:[0-9a-f]{40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu;
+const THREAD_LINK = /(t3-thread:\/\/[^\s)]+)/u;
+
+/**
+ * Removes secrets and email addresses from text that keeps its length, paths, commit hashes and
+ * thread links, which are the evidence a thread record cites.
+ */
+export const scrubSecrets = (text: string): string =>
+  redactAll(text, [
+    PRIVATE_KEY,
+    CREDENTIAL_URL,
+    TOKEN_PREFIX,
+    JWT,
+    EMAIL,
+    AUTH_HEADER,
+    ASSIGNED_SECRET,
+  ])
+    .split(THREAD_LINK)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replaceAll(LONG_RUN, (run) =>
+            run.length >= 32 && looksRandom(run) && !COMMIT_OR_UUID.test(run) ? REDACTED : run,
+          ),
+    )
+    .join("");

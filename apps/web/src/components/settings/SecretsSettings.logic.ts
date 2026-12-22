@@ -26,6 +26,7 @@ type SecretUseSettings = Pick<
   | "easDeviceHosts"
   | "simlockDeviceHosts"
   | "cloudSpeechCredentials"
+  | "threadRecords"
 >;
 
 interface SecretProviderUse {
@@ -124,5 +125,9 @@ export function secretProviderUses(
           ]
         : [];
     }),
+    ...(isSecretReference(settings.threadRecords.apiToken) &&
+    settings.threadRecords.apiToken.provider === providerId
+      ? [{ id: "thread-records:apiToken", label: resolve(msg("Thread records · Cloudflare")) }]
+      : []),
   ];
 }

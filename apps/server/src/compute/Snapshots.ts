@@ -17,7 +17,6 @@ import {
   failure,
   fingerprint,
   newReceipt,
-  openThread,
   publicResult,
   readBinding,
   replay,
@@ -164,7 +163,6 @@ export function snapshots(ports: ControllerPorts) {
         const live = yield* policy.resolve(actor, threadId);
         if (live.policyRevision !== authority.policyRevision)
           return yield* failure("denied", "policy");
-        yield* openThread(store, threadId);
         const { row, status } = yield* readBinding(store, threadId, bindingRevision);
         if (
           !row ||

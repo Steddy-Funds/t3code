@@ -1,6 +1,7 @@
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
@@ -11,11 +12,12 @@ import { failure, fingerprint, publicResult, updateReceipt, type Store } from ".
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { connectionOf } from "./Placement.ts";
+import { stopUnused, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
-export function makeController(ports: ControllerPorts) {
+export function makeController(ports: ControllerPorts, previews: Previews = new Map()) {
   const { access, deliverCancel, notRunning, job, cancel, terminal, jobEvents, tunnel, service } =
     jobs(ports);
   return ComputeService.of({
@@ -27,7 +29,12 @@ export function makeController(ports: ControllerPorts) {
     cancel,
     terminal,
     jobEvents,
-    tunnel,
+    tunnel: (actor, input, outgoing) =>
+      Stream.scoped(
+        Stream.unwrap(
+          Effect.as(watchPreview(previews, input.serviceJobId), tunnel(actor, input, outgoing)),
+        ),
+      ),
     service,
     ...dispatches(ports, access, deliverCancel),
   });
@@ -108,7 +115,8 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const controller = makeController(ports);
+      const previews: Previews = new Map();
+      const controller = makeController(ports, previews);
       yield* reconcile(ports).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Compute reconciliation deferred", { code: error.code }).pipe(
@@ -120,6 +128,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forkScoped,
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
+      yield* stopUnused(ports, previews, controller.capture).pipe(Effect.forkScoped);
       return controller;
     }),
   );

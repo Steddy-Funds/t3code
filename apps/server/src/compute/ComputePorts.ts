@@ -146,6 +146,9 @@ export interface ComputeWorkspaceAccess {
 }
 
 export interface ComputeWorkspacePort {
+  /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
+  readonly approvedSkills: (threadId: ThreadId) => Effect.Effect<ComputeSkillSource | null>;
+  readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,

@@ -13,8 +13,8 @@ type Capture = ComputeService["Service"]["capture"];
 const lastMinutes = 5 * 60_000;
 
 /**
- * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. Answers
- * whether a later try can go better by itself: it can once the sandbox answers again.
+ * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. `later`
+ * means that a new try can go better by itself: it can once the sandbox answers again.
  */
 export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(function* (
   capture: Capture,
@@ -24,7 +24,7 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
   const input = { threadId, bindingRevision, clientRequestId };
   return yield* capture({ kind: "thread", threadId }, input).pipe(
     Effect.timeout("10 minutes"),
-    Effect.as(false),
+    Effect.as("saved" as const),
     Effect.catchCause((cause) =>
       Effect.logInfo("Sandbox snapshot skipped", { threadId, cause }).pipe(
         Effect.as(
@@ -32,7 +32,9 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
             (reason) =>
               Cause.isFailReason(reason) &&
               (reason.error._tag !== "ComputeFailure" || reason.error.code === "unavailable"),
-          ),
+          )
+            ? ("later" as const)
+            : ("failed" as const),
         ),
       ),
     ),
@@ -64,7 +66,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         running.add(threadId);
         // Not awaited: a sandbox that hangs must not use up another one's last minutes.
         yield* captureQuietly(capture, binding, `unattended:${now}`).pipe(
-          Effect.tap((again) => Effect.sync(() => again || saved.add(threadId))),
+          Effect.tap((result) => Effect.sync(() => result === "later" || saved.add(threadId))),
           Effect.ensuring(Effect.sync(() => running.delete(threadId))),
           Effect.forkChild,
         );

@@ -11,10 +11,13 @@ import {
   EventId,
   NodeId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type ComputeSkillSource,
   type ComputeSnapshotManifest,
+  type ServerProvider,
+  type ServerProviderSkill,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -27,6 +30,7 @@ import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
@@ -81,9 +85,32 @@ function sandbox(
   return { access, root, state, stateDir };
 }
 
+const codexProvider: ServerProvider = {
+  instanceId: ProviderInstanceId.make("codex"),
+  driver: ProviderDriverKind.make("codex"),
+  enabled: true,
+  installed: true,
+  version: "1",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-03-24T00:00:00.000Z",
+  models: [],
+  slashCommands: [],
+  skills: [],
+};
+
 /** Main: real stores and content folder. */
-const layerMain = (dir: string) =>
+const layerMain = (dir: string, skills: ReadonlyArray<ServerProviderSkill> = []) =>
   layerWorkspaces.pipe(
+    Layer.provide(
+      Layer.effect(
+        ProviderRegistry.ProviderRegistry,
+        Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
+          ...registry,
+          getProviders: Effect.succeed([{ ...codexProvider, skills }]),
+        })),
+      ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         ComputeStore.layer,
@@ -504,6 +531,69 @@ describe("ComputeWorkspaces context", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("gives a thread's own sandbox the merged skills its agent loads here", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const skills = NodePath.join(dir, "skills");
+      skillRepository(skills);
+      write(skills, "channels.yaml", "approved: true\n");
+      write(skills, "skills/broken/SKILL.md", "no frontmatter\n");
+      const links = "[channels](../../../channels.yaml) [other](../../other/SKILL.md)\n";
+      write(skills, "skills/build/references/guide.md", links);
+      git(skills, "add", "-A");
+      git(skills, "commit", "-qm", "merged");
+      const merged = git(skills, "rev-parse", "HEAD").trim();
+      // Neither a commit made only here nor an edit is approved.
+      write(skills, "skills/build/scripts/go.sh", "#!/bin/sh\necho mine\n");
+      git(skills, "commit", "-qam", "only here");
+      write(skills, "skills/off/SKILL.md", "edited\n");
+
+      const home = NodePath.join(dir, "home/skills");
+      NodeFS.mkdirSync(home, { recursive: true });
+      const loaded = (name: string, enabled = true): ServerProviderSkill => {
+        NodeFS.symlinkSync(NodePath.join(skills, "skills", name), NodePath.join(home, name));
+        return { name, path: NodePath.join(home, name, "SKILL.md"), enabled };
+      };
+      write(home, "elsewhere/SKILL.md", "---\nname: elsewhere\n---\n");
+      const elsewhere = { name: "elsewhere", path: `${home}/elsewhere/SKILL.md`, enabled: true };
+      const scan = [
+        elsewhere,
+        ...["build", "off", "broken"].map((name) => loaded(name)),
+        loaded("other", false),
+      ];
+      yield* Effect.gen(function* () {
+        const workspaces = yield* ComputeWorkspaces;
+        const settings = yield* ServerSettingsService;
+        // Without a thread, or a remote that has them, there is nothing approved.
+        assert.isNull(yield* workspaces.approvedSkills(threadId));
+        yield* addThread(NodePath.join(dir, "project"));
+        assert.isNull(yield* workspaces.approvedSkills(threadId));
+        git(skills, "update-ref", "refs/remotes/origin/main", merged);
+        yield* settings.updateSettings({ disabledSkills: ["off"] });
+        const source = yield* workspaces.approvedSkills(threadId);
+        assert.deepStrictEqual(source, {
+          repository: "example.test/approved/skills",
+          commit: merged,
+          selection: ["skills/build", "channels.yaml"],
+        });
+        assert.isTrue(yield* workspaces.skillDisabled(threadId, "OFF"));
+        assert.isFalse(yield* workspaces.skillDisabled(threadId, "build"));
+
+        const { access, root, stateDir } = sandbox(dir, "work-a", { skills: source! });
+        NodeFS.mkdirSync(root, { recursive: true });
+        const { skillIndex, skillDigest } = yield* workspaces.context(
+          access,
+          boundTo(access, null),
+        );
+        assert.include(skillIndex, "- build: Use build: now");
+        const installed = NodePath.join(stateDir, "skills", skillDigest!, "home");
+        assert.include(text(installed, "skills/build/scripts/go.sh"), "echo approved");
+        assert.strictEqual(text(installed, "channels.yaml"), "approved: true\n");
+        assert.deepStrictEqual(NodeFS.readdirSync(NodePath.join(installed, "skills")), ["build"]);
+      }).pipe(Effect.provide(layerMain(dir, scan)));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("refuses a selection it cannot install whole", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
@@ -521,7 +611,7 @@ describe("ComputeWorkspaces context", () => {
       const link = (destination: string) => () =>
         write(skills, "skills/build/references/guide.md", `[x](${destination})\n`);
       const commits = [
-        variant(link("../../other/SKILL.md")),
+        variant(link("../../../orch/scripts/orch_links.py")),
         variant(link("../../../../outside.md")),
         variant(() =>
           NodeFS.symlinkSync("/etc/hostname", NodePath.join(skills, "skills/build/host")),

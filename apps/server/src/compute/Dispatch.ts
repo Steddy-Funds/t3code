@@ -165,6 +165,12 @@ export function dispatches(
         previewId: fingerprint([authority.namespace, serviceJobId, port]),
       };
     }
+    // Threads in one sandbox share the installed skills, also those one of them has turned off.
+    if (
+      operation.kind === "skill" &&
+      (yield* ports.workspaces.skillDisabled(threadId, operation.name))
+    )
+      return yield* failure("denied", "skill_bundle");
     const old = yield* replay(store, receipt);
     if (old?.jobId)
       return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };

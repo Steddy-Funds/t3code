@@ -210,6 +210,8 @@ export const makeWorkers = Effect.gen(function* () {
           : Effect.fail(failure("denied", "grant")),
     },
     workspaces: {
+      approvedSkills: () => Effect.succeed(null),
+      skillDisabled: () => Effect.succeed(false),
       prepare: ({ workspaceId, target }) =>
         Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),

@@ -10,8 +10,8 @@ import { liveTarget } from "../Routing.ts";
 
 type Capture = ComputeService["Service"]["capture"];
 
-/** No save may take longer. */
-const longestSave = 10 * 60_000;
+/** No save may take longer, unless a person asked for it. */
+export const longestSave = 10 * 60_000;
 const lastMinutes = 5 * 60_000;
 
 /**
@@ -26,7 +26,6 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
 ) {
   const input = { threadId, bindingRevision, clientRequestId };
   return yield* capture({ kind: "thread", threadId }, input).pipe(
-    Effect.timeout(longestSave),
     Effect.map((result) =>
       result.kind === "captured" && (result.snapshot.refsLeft || result.snapshot.leftOut)
         ? ("partly" as const)

@@ -2516,6 +2516,16 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
     state.whileSaving = Effect.void;
     yield* save("saved");
     assert.isUndefined(yield* problem);
+
+    state.whileSaving = Effect.never;
+    const hangsAtMs = yield* Clock.currentTimeMillis;
+    for (const seen of [undefined, { reason: "other", sinceMs: hangsAtMs }]) {
+      const hanging = yield* save(`hangs, ${seen ? "again" : "once"}`).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 minutes");
+      yield* Fiber.join(hanging);
+      yield* answersAt(store, yield* Clock.currentTimeMillis);
+      assert.deepEqual(yield* problem, seen);
+    }
   }).pipe(Effect.provide(layer)),
 );
 

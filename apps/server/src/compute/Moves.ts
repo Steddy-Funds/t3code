@@ -142,12 +142,8 @@ export function moves(
   ) {
     yield* reach(actor, threadId, target);
     const clientRequestId = operationId();
-    const saved = yield* capture(actor, { threadId, bindingRevision, clientRequestId }).pipe(
-      Effect.timeoutOrElse({
-        duration: "10 minutes",
-        orElse: () => Effect.fail(failure("unavailable", "channel")),
-      }),
-      Effect.result,
+    const saved = yield* Effect.result(
+      capture(actor, { threadId, bindingRevision, clientRequestId }),
     );
     if (Result.isFailure(saved)) {
       const { code } = saved.failure;

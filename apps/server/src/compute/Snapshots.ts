@@ -36,6 +36,7 @@ import {
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { longestSave } from "./workspace/AutoCapture.ts";
 import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -112,6 +113,14 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   yield* written(yield* ports.store.workspaces.insert(workspace));
 }, publicResult);
 
+const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.timeoutOrElse({
+      duration: durationMs,
+      orElse: () => Effect.fail(failure("unavailable", "channel")),
+    }),
+  );
+
 export function snapshots(ports: ControllerPorts) {
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
@@ -126,25 +135,30 @@ export function snapshots(ports: ControllerPorts) {
   const saveFiles = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* captureOnce(actor, input);
-    const exit = yield* Effect.exit(
-      lockOf(binding.workspaceId).withPermit(captureOnce(actor, input)),
-    );
+    const startedAtMs = yield* Clock.currentTimeMillis;
+    const save = lockOf(binding.workspaceId).withPermit(captureOnce(actor, input));
+    const exit = yield* Effect.exit(actor.kind === "client" ? save : within(longestSave, save));
     // A capture that needs a decision still leaves the commits readable. A lost sandbox does not.
     if (Option.getOrNull(Exit.findErrorOption(exit))?.code !== "unavailable")
-      yield* noteWork(actor, input).pipe(
+      yield* within(60_000, noteWork(actor, input)).pipe(
         Effect.catch(({ code, reason }) =>
           Effect.logDebug("Sandbox commits not read", { threadId: input.threadId, code, reason }),
         ),
       );
     const failed = Option.getOrNull(Exit.findErrorOption(exit));
-    if (failed) yield* noteProblem(input.threadId, failed);
+    if (failed) yield* noteProblem(input.threadId, failed, startedAtMs);
     return yield* exit;
   }, publicResult);
   /** A save that nobody asked for fails without a word, so the thread says it. */
-  const noteProblem = Effect.fnUntraced(function* (threadId: ThreadId, failed: ComputeFailure) {
+  const noteProblem = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    failed: ComputeFailure,
+    startedAtMs: number,
+  ) {
     const reason = problemOf(failed);
     if (!reason) return;
-    const sinceMs = yield* Clock.currentTimeMillis;
+    // One that hung kept the thread unsaved from its start.
+    const sinceMs = reason === "other" ? startedAtMs : yield* Clock.currentTimeMillis;
     yield* store
       .transaction(
         Effect.gen(function* () {

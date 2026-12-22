@@ -60,6 +60,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git already has the user's name and email, so set neither), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
@@ -81,13 +82,13 @@ export function computeInstructions(context: ComputeSessionContext) {
 export const newsText = (context: ComputeSessionContext) =>
   [continuedText(context), endedJobsText(context)].filter(Boolean).join("\n\n");
 
-function continuedText({ continued }: ComputeSessionContext) {
+function continuedText({ binding, continued }: ComputeSessionContext) {
   if (!continued) return "";
   const { savedAtMs, withheldCount } = continued;
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
-      : `This one has its files as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone.`;
+      : `This one has its files as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone. They are now in ${binding.roots.join(", ")}, wherever they were before.`;
   return [
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
     "Every command and service has ended. Files that Git ignores, such as node_modules, and other Git branches and stashes did not come along.",

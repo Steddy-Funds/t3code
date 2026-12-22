@@ -146,13 +146,13 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List eligible running sandboxes, recent usage, reservations and costs. Never starts a worker.",
+    "List the running sandboxes this thread may use now, with what is free in each, its other threads and its cost. Look here before create_compute: prefer one that fits, unless the user wants a new one. `shared: true` marks one that T3 made for another thread. Bind to it with source kind `worker` and you work in that thread's folder, on its files, as it does. That suits work on the same project that may share them. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.list(a, i),
   ),
   tool(
     "place_compute",
-    "Reserve existing capacity. A retry must use the same clientRequestId. No capacity means no start.",
+    "Reserve room in a running sandbox from list_compute, for a bind or an offload soon after. One marked `shared` needs no reservation. A retry must use the same clientRequestId. Without room it fails and starts nothing.",
     ComputePlaceInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.place(a, i),
   ),
@@ -171,7 +171,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Explicitly create a new sandbox under an approved budget. This can incur charges. get_compute_binding names the adapters and products this thread may create. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute has none that fits or the work needs files of its own. This can incur charges. get_compute_binding names the adapters and products this thread may create. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),

@@ -91,7 +91,20 @@ export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation"
   return next;
 });
 
-/** A create paid for its sandbox until the end, so only the end or its thread's deletion frees it. */
+/** Whether threads that aren't its holder's own subagents work in the sandbox a hold keeps open. */
+export const admitsOthers = Effect.fn("ComputeController.admitsOthers")(function* (
+  store: Store,
+  { threadId, target }: ComputeHold,
+) {
+  for (const { value } of yield* store.bindings.forTarget(target.targetId))
+    if (!(yield* lineage(store, value.threadId, "fork")).has(threadId)) return true;
+  return false;
+});
+
+/**
+ * A create paid for its sandbox until the end, so only the end or its thread's deletion frees it.
+ * The threads that joined it work under the same reservation.
+ */
 export const releaseThread = Effect.fn("ComputeController.releaseThread")(function* (
   store: Store,
   threadId: ThreadId,
@@ -99,7 +112,8 @@ export const releaseThread = Effect.fn("ComputeController.releaseThread")(functi
 ) {
   for (const hold of yield* store.holds.forThread(threadId)) {
     const paid = (yield* store.operations.get(hold.value.operationId))?.value.verb === "create";
-    if (deleted || !paid) yield* releaseAllocation(store, hold);
+    if (!paid || (deleted && !(yield* admitsOthers(store, hold.value))))
+      yield* releaseAllocation(store, hold);
   }
 });
 

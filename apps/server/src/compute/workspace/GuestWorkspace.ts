@@ -234,7 +234,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         claim.manifest === command.manifest
       )
         continue;
-      if (exists && claim?.threadId !== threadId) throw failure("busy", "workspace");
+      if (exists && claim?.threadId !== threadId) throw failure("busy", "roots");
       pending.push({ root, at });
     }
     if (!pending.length) return { kind: "ack" };
@@ -242,7 +242,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const manifest = readManifest(await blobs.read(command.manifest));
     if (
       manifest.revision !== command.revision ||
-      fingerprint(manifest.bases.map(({ root }) => root)) !== fingerprint(roots)
+      // A thread's folder can have had another path in its last sandbox.
+      manifest.bases.length !== roots.length
     )
       throw failure("snapshot_mismatch", "workspace");
     const bases = await Promise.all(

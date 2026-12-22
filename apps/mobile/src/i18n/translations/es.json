@@ -8378,6 +8378,7 @@
   "9942d62827103251": "Esto necesita antes tu aprobación.",
   "31c298ab0227d43d": "Todavía se está ejecutando algo en el sandbox. Detenlo primero.",
   "42533f0c8982170a": "Hay hilos que todavía usan ese sandbox.",
+  "2d5a8f8892eb78be": "Ese sandbox ya contiene los archivos de otro hilo.",
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",

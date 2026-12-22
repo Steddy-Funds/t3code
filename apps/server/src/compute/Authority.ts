@@ -20,6 +20,7 @@ import {
   isShared,
   ownGrants,
   publicResult,
+  sameTarget,
   sharedGrantId,
   type Store,
 } from "./Core.ts";
@@ -78,18 +79,28 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
 /** To stop or reserve a shared sandbox stays with the thread that has it. */
 const KEPT = new Set<ComputeSandboxPermission>(["lease", "stop"]);
 
-/** The running sandboxes the setting made for other threads. */
+/**
+ * The running sandboxes the setting made for other threads. This thread gets a folder of its own
+ * there, beside the first thread's. A fork that works in its source's folder stays in that one.
+ */
 const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
   store: Store,
   threadId: ThreadId,
   now: number,
 ) {
+  const binding = (yield* store.bindings.get(threadId))?.value.binding;
+  const bound = binding?.state === "blocked" ? null : binding;
   return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
     const { scope, revokedAtMs } = value;
     if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
-    return [{ ...value, threadId, grantId, scope: { ...scope, operations } }];
+    const own = fingerprint(threadId).slice(0, 8);
+    const roots =
+      bound && sameTarget(bound.target, scope.target)
+        ? bound.roots
+        : scope.roots.map((root) => `${root}-${own}`);
+    return [{ ...value, threadId, grantId, scope: { ...scope, operations, roots } }];
   });
 });
 
@@ -166,12 +177,13 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     }
     runtimeMode = narrower(runtimeMode, thread.runtimeMode);
     if (thread.interactionMode === "plan") interactionMode = "plan";
-    const direct = yield* store.grants.forThread(thread.id);
-    for (const { value: grant } of direct) {
-      if (grant.revokedAtMs !== null || grant.expiresAtMs <= now) continue;
-      if (grant.scope.kind === "raw" && (!ownPrimary(thread) || edge)) continue;
-      grants.push(grant);
-    }
+    const direct = (yield* store.grants.forThread(thread.id)).flatMap(({ value: grant }) =>
+      grant.revokedAtMs !== null ||
+      grant.expiresAtMs <= now ||
+      (grant.scope.kind === "raw" && (!ownPrimary(thread) || edge))
+        ? []
+        : [grant],
+    );
     own = edge ? own && edge.fork === true && isLocal(thread) : ownPrimary(thread);
     if (own) {
       // Only the right to create ends with the setting. A sandbox made by it stays usable.
@@ -179,11 +191,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
         (grant) =>
           !isShared(grant) && (grant.issuer !== "setting" || grant.scope.kind !== "create"),
       );
-      grants.push(
-        ...(yield* createWithoutAsking(store, thread.id, now)),
-        ...(yield* sharedGrants(store, thread.id, now)),
-      );
+      // The first right to a sandbox names the folder, so its own come before the inherited ones.
+      grants.unshift(...(yield* sharedGrants(store, thread.id, now)));
+      grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     }
+    grants.unshift(...direct);
     grants = scopeGrants(grants, runtimeMode, interactionMode);
   }
   if (actor.kind === "thread" && actor.modeLimit) {

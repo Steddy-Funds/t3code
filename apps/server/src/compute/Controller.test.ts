@@ -807,7 +807,7 @@ it.effect.each(["free", "hourly"] as const)(
   "lets another thread use a %s sandbox the setting made while it has room",
   (price) =>
     Effect.gen(function* () {
-      const { service, start, state } = yield* bySetting();
+      const { service, start, state, store } = yield* bySetting();
       if (price === "hourly") state.hourlyMicros = 1;
       yield* start;
       const { binding } = yield* service.binding(owner, { threadId });
@@ -834,19 +834,54 @@ it.effect.each(["free", "hourly"] as const)(
         clientRequestId: "join",
         expectedRevision: 0,
         target,
-        source: { kind: "worker" },
+        source: bind.source,
       });
-      const operation = { kind: "exec" as const, cwd: binding.roots[0]!, command: "true" };
-      yield* service.dispatch(guest, {
-        threadId: guestId,
-        bindingRevision,
-        clientRequestId: "command",
-        operation,
-      });
+      const [folder] = binding.roots;
+      const [own] = offered?.roots ?? [];
+      assert.match(own ?? "", new RegExp(`^${folder}-[0-9a-f]{8}$`));
+      const run = (cwd = own ?? "") =>
+        service.dispatch(guest, {
+          threadId: guestId,
+          bindingRevision,
+          clientRequestId: `command in ${cwd}`,
+          operation: { kind: "exec", cwd, command: "true" },
+        });
+      yield* run();
       const stop = { threadId: guestId, clientRequestId: "stop", target };
       assert.equal((yield* service.stop(guest, stop).pipe(Effect.flip)).code, "denied");
-      const { sharedWith } = yield* service.binding(owner, { threadId });
+      const { holds: [hold] = [], sharedWith } = yield* service.binding(owner, { threadId });
       assert.deepEqual(sharedWith, [guestId]);
+
+      // The first thread can take neither the sandbox nor its reservation from the second one.
+      assert.equal(
+        (yield* service.stop(owner, { ...stop, threadId }).pipe(Effect.flip)).code,
+        "busy",
+      );
+      if (hold) {
+        const release = { threadId, clientRequestId: "release", holdId: hold.holdId };
+        assert.equal((yield* service.release(owner, release).pipe(Effect.flip)).code, "busy");
+      }
+      const deleted = { threadId, sequence: 1, settledAtMs: now };
+      yield* store.transaction(applySettlement(store, deleted, true));
+      yield* run(`${own}/src`);
+
+      const last = { threadId: guestId, bindingRevision };
+      const saved = yield* service.capture(guest, { ...last, clientRequestId: "save" });
+      const old = (yield* store.targets.get(target.targetId))!;
+      yield* store.targets.replace({ ...old.value, status: "stopped" }, old.version);
+      state.targets = [];
+      state.createdName = "next";
+      const next = yield* service.create(guest, { ...create, threadId: guestId });
+      const { status } = yield* service.continueIn(guest, {
+        ...last,
+        clientRequestId: "go on",
+        target: ref(next),
+      });
+      assert.deepInclude(status.binding, { state: "bound", roots: binding.roots });
+      assert.equal(
+        saved.kind === "captured" && saved.snapshot.digest,
+        status.binding?.snapshotDigest,
+      );
     }).pipe(Effect.provide(layer)),
 );
 

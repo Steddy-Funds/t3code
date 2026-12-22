@@ -25,7 +25,6 @@ import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   failure,
-  fingerprint,
   newReceipt,
   openThread,
   publicResult,
@@ -290,7 +289,8 @@ export function bindings(
         : null;
     if (digest) {
       snapshot = (yield* required(yield* store.snapshots.get(digest), "digest")).value;
-      if (fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots))
+      // The folder can have another path there. Entries name it by its place in the list.
+      if (snapshot.bases.length !== scope.roots.length)
         return yield* failure("snapshot_mismatch", "roots");
     }
     if (replace) {

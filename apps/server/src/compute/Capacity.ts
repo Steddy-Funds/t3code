@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
 import {
+  admitsOthers,
   charge,
   observe,
   quotaUse,
@@ -226,6 +227,8 @@ export function capacity(
       Effect.gen(function* () {
         const row = yield* readHold(authority, input.holdId);
         if (yield* replay(store, receipt)) return row.value;
+        if (row.value.kind === "exclusive" && (yield* admitsOthers(store, row.value)))
+          return yield* failure("busy", "lease");
         const hold = yield* releaseAllocation(store, row);
         yield* written(
           yield* store.operations.insert({ ...receipt, state: "succeeded", holdId: input.holdId }),

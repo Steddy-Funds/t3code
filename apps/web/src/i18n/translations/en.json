@@ -3519,6 +3519,7 @@
   "9942d62827103251": "This needs your approval first.",
   "31c298ab0227d43d": "Something still runs in the sandbox. Stop it first.",
   "42533f0c8982170a": "Threads still use that sandbox.",
+  "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
   "b0e6a3f41db36fc2": "Another sandbox change is in progress. Try again in a moment.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",

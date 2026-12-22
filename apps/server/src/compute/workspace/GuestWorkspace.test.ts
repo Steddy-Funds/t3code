@@ -254,7 +254,10 @@ describe("GuestWorkspace", () => {
       const stateB = NodePath.join(dir, "state-b");
       const other = worker(stateB, [root], "thread-b", "work-b");
       yield* upload(other, blobs);
-      assert.strictEqual((yield* Effect.flip(other.send(restore))).code, "busy");
+      assert.deepInclude(yield* Effect.flip(other.send(restore)), {
+        code: "busy",
+        reason: "roots",
+      });
       assert.isTrue(exists(root, "large.bin"));
       NodeFS.renameSync(root, `${root}-old`);
 

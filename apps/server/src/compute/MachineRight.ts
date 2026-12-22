@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeActor } from "./ComputePorts.ts";
 import { failure, openThread } from "./Core.ts";
-import { machineNamed } from "./MachineAccess.ts";
+import { checkByMode, machineNamed } from "./MachineAccess.ts";
 import { rawChannel, type ControllerPorts } from "./Routing.ts";
 
 /**
@@ -33,8 +33,8 @@ export const machineRight = Effect.fn("ComputeController.machineRight")(function
   if (authority.runtimeMode !== "full-access" || authority.interactionMode !== "default")
     return yield* failure("denied", "grant");
   yield* openThread(store, threadId);
-  const { mayAsk, machines, projectId } = yield* policy.machines(authority);
-  const named = machineNamed(machines, machine);
+  const found = yield* policy.machines(authority);
+  const named = machineNamed(found.machines, machine);
   if (!named) return yield* failure("not_found", "link");
   const target = yield* policy.machineTarget(named.environmentId);
   if (!target) return yield* failure("not_found", "link");
@@ -45,7 +45,7 @@ export const machineRight = Effect.fn("ComputeController.machineRight")(function
       scope.operations.includes("exec") &&
       use.covers(scope.roots),
   );
-  if (!given && !mayAsk) return yield* failure("denied", "policy");
+  if (!given) yield* checkByMode(found);
   const now = yield* Clock.currentTimeMillis;
   const grant: ComputeGrant = {
     threadId,
@@ -59,5 +59,5 @@ export const machineRight = Effect.fn("ComputeController.machineRight")(function
   };
   const only = { ...authority, grants: [grant] };
   const channel = yield* rawChannel(ports, only, target);
-  return { channel, authority, target, projectId, atMs: now };
+  return { channel, authority, target, projectId: found.projectId, atMs: now };
 });

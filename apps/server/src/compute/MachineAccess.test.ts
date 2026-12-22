@@ -666,7 +666,7 @@ const exchange = (port: number, sent: Buffer) =>
 
 it.live("carries a machine's port into the sandbox while the thread may use the machine", () =>
   Effect.gen(function* () {
-    const { cards, enterSandbox, service, store, threads } = yield* setup;
+    const { answer, ask, cards, enterSandbox, service, store, threads } = yield* setup;
     const bindingRevision = yield* enterSandbox;
     const { port } = yield* echo;
     const localPort = (yield* Effect.scoped(echo)).port;
@@ -757,6 +757,18 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     if (row) yield* store.targets.replace(sandbox.value, row.version);
     yield* service.closePort(agent, { threadId, localPort });
     assert.deepEqual(yield* open(), opened);
+
+    // An agent started this thread, so the user's limit holds unless a person gives it the machine.
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ agentTaskMachineMode: "auto" });
+    assert.isNull(yield* exchange(localPort, sent));
+    assert.equal(yield* refusal({ localPort: 40_001 }), "denied task_limit");
+    yield* ask("limited");
+    const [card] = yield* cards;
+    if (!card) return assert.fail();
+    yield* answer(administrator, card.id, "allow");
+    assert.deepEqual(yield* open(), opened);
+    assert.isTrue((yield* exchange(localPort, sent))?.equals(sent));
 
     yield* threads.dispatch({
       type: "thread.runtime-mode.set",

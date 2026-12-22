@@ -99,6 +99,8 @@ export const ComputeFailureReason = Schema.Literals([
   "origin_gone",
   /** The task runs in a narrower mode than the thread that started it. */
   "narrower_task",
+  /** The user's limit for agents' tasks on a machine is below full access. */
+  "task_limit",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

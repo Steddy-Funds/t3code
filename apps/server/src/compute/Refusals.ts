@@ -209,6 +209,9 @@ function explain(failure: Refused) {
 }
 
 /** Two places take part in a delivery, so these say which one it was. */
+const TASK_LIMIT =
+  "The user limits agents' tasks on this machine to less than Full access, so a thread that an agent started can't use a machine from its sandbox. The user can give this thread access to it, or change the limit in Settings under Agents' tasks.";
+
 function explainDeploy({ code, reason }: Refused) {
   switch (`${code} ${reason}`) {
     case "unsupported_surface protocol":
@@ -221,6 +224,8 @@ function explainDeploy({ code, reason }: Refused) {
       return forUser(
         "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
       );
+    case "denied task_limit":
+      return forUser(TASK_LIMIT);
     case "denied workspace":
       return forAgent(
         "Nothing was changed on the machine. A symbolic link in there leads out of the folder or to nothing, or there is something else than files, folders and links. Replace it with a copy, or leave it out, and call again.",
@@ -298,6 +303,8 @@ function explainPort({ code, reason }: Refused) {
       return forUser(
         "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
       );
+    case "denied task_limit":
+      return forUser(TASK_LIMIT);
     case "denied workspace":
       return forUser(
         "Another thread works in the same folder here, so it would reach the port too, and it may not use that machine.",

@@ -49,6 +49,15 @@ export function machineNamed(machines: readonly ComputeMachine[], name: string) 
   return named.length === 1 ? named[0] : undefined;
 }
 
+/** Without access a person gave, a thread uses a machine by its mode, within the user's limit for agents' tasks. */
+export const checkByMode = ({
+  mayAsk,
+  maySwitch,
+}: {
+  readonly mayAsk: boolean;
+  readonly maySwitch: boolean;
+}) => (maySwitch ? Effect.void : failure("denied", mayAsk ? "task_limit" : "policy"));
+
 export function machineAccess({ environmentId, policy, store, workspaces }: ControllerPorts) {
   const machines = Effect.fn("ComputeService.machines")(function* (
     actor: ComputeActor,

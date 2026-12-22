@@ -4524,7 +4524,10 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
           adapterId === lentAdapterId(id) ? {} : { provider: "sbx" },
         ),
       inventory: (route, saved) =>
-        reach.link === null || (route.adapter.linkId !== reach.link && !reach.renews)
+        reach.link === null ||
+        (route.adapter.provider === COMPUTE_MACHINE &&
+          route.adapter.linkId !== reach.link &&
+          !reach.renews)
           ? Effect.succeed([])
           : over((there) => there.inventory(route, saved), route.adapter),
       create: (route, asked) => over((there) => there.create(route, asked), route.adapter),
@@ -4857,7 +4860,7 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
   Effect.gen(function* () {
     const { hub, ports, portsWith, store, link, spent } = yield* lending();
     const before = { ...docker, targetId: ComputeTargetId.make("before") };
-    const ours = { ...docker, targetId: ComputeTargetId.make("ours") };
+    const ours = { ...docker, targetId: ComputeTargetId.make("ours"), resourceId: "ours" };
     hub.state.targets = [before, ours];
     yield* hub.store.operations.insert({
       ...(yield* newReceipt(fingerprint("ours"), "create", { clientRequestId: "a", threadId })),
@@ -4922,20 +4925,29 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("keeps what runs at a provider of an earlier version when its machine is linked again", () =>
-  Effect.gen(function* () {
-    const { hub, ports, portsWith, store, link, names, reach } = yield* lending();
-    hub.state.targets = [docker];
-    yield* store.adapters.insert({ ...adapter("sbx"), linkId: link });
-    const spokePorts = portsWith(makeController(ports));
-    yield* reconcile(spokePorts);
-    names.delete(link);
-    reach.link = "link again";
-    yield* reconcile(spokePorts);
-    assert.equal((yield* store.adapters.all())[0]?.value.linkId, "link again");
-    const { generation, status } = (yield* store.targets.get(docker.targetId))!.value;
-    assert.deepEqual([generation, status], [docker.generation, "running"]);
-  }).pipe(Effect.scoped, Effect.provide(layer)),
+it.effect(
+  "keeps what runs at a provider of an earlier version when its machine is linked again",
+  () =>
+    Effect.gen(function* () {
+      const { hub, ports, portsWith, store, link, names, reach } = yield* lending();
+      hub.state.targets = [docker];
+      yield* store.adapters.insert({ ...adapter("sbx"), linkId: link });
+      const spoke = makeController(portsWith(makeController(ports)));
+      yield* spoke.inventory(admin);
+      names.delete(link);
+      reach.link = "link again";
+      reach.renews = false;
+      const look = Effect.gen(function* () {
+        yield* spoke.inventory(admin);
+        const { generation, status } = (yield* store.targets.get(docker.targetId))!.value;
+        assert.equal(generation, docker.generation);
+        return status;
+      });
+      assert.notEqual(yield* look, "deleted");
+      reach.renews = true;
+      assert.equal(yield* look, "running");
+      assert.equal((yield* store.adapters.all())[0]?.value.linkId, "link again");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect.each(["ended", "made again", "made again after it had ended"] as const)(

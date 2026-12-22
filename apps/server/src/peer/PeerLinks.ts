@@ -628,6 +628,15 @@ const make = Effect.gen(function* () {
     const previous = yield* Effect.gen(function* () {
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
       const previous = yield* readRow(peer.environmentId);
+      // Noted first: whoever saw the new link without it would take the earlier one's work for gone.
+      if (
+        Option.isSome(previous) &&
+        DateTime.isGreaterThan((yield* toLink(previous.value)).expiresAt, now)
+      )
+        renewals.set(
+          yield* incarnation({ secret_name: secretName }),
+          yield* incarnation(previous.value),
+        );
       yield* sql`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
@@ -653,12 +662,6 @@ const make = Effect.gen(function* () {
     // Linking again replaces the old token and ends its session there, as unlinking does.
     // A racing link may leave its own behind; it is unused either way.
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
-      const { expiresAt } = yield* toLink(previous.value);
-      if (DateTime.isGreaterThan(expiresAt, now))
-        renewals.set(
-          yield* incarnation({ secret_name: secretName }),
-          yield* incarnation(previous.value),
-        );
       const token = yield* secrets
         .get(previous.value.secret_name)
         .pipe(Effect.orElseSucceed(() => Option.none()));

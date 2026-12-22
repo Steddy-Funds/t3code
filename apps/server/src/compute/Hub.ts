@@ -518,10 +518,7 @@ export function hub(
     if (creator) return creator.link === undefined ? null : yield* ports.linkName(creator.link);
     const row = yield* store.targets.get(target.targetId);
     if (!row) return null;
-    const lent = yield* store.operations.lent(
-      row.value.adapterId,
-      yield* Clock.currentTimeMillis,
-    );
+    const lent = yield* store.operations.lent(row.value.adapterId, yield* Clock.currentTimeMillis);
     const made = lent.find(({ value }) => value.createdTarget?.targetId === target.targetId);
     return made?.value.lentTo?.machine ?? null;
   });

@@ -15304,11 +15304,7 @@
   "c4e68ca143d1cb28": "切换账户",
   "d356add77d113720": "断开连接",
   "ad6392ce4488c5dc": "使用现有 CLI",
-  "eaa58299394bedb1": [
-    "需要 ",
-    ["machine"],
-    " 的管理员允许此机器：在那台机器的“设置 → 计算资源”中的“使用方”下允许。"
-  ],
+  "9936611cdb77086c": ["需要 ", ["machine"], " 的管理员允许此机器：在那台机器的“设置 → 计算资源”中的“使用方”下允许。在那台机器上添加提供方后，该部分才会出现。"],
   "a7c971fa72a5be93": "T3 Connect 设备",
   "9cadf972da80c2d7": ["撤销 ", ["name"], "？"],
   "495adccdce09ec07": "无法撤销设备",
@@ -23087,6 +23083,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "确认…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -24396,6 +24393,9 @@
     ["provider"],
     " 停止。在停止之前，费用可能超出你的限额。"
   ],
+  "18bc56ba6c6d0cf3": "这还是同一台机器吗？",
+  "5290b71cecfa1b99": [["machine"], " 在之前的关联结束后被重新关联。确认后，会再次在那里创建新的沙箱，并附带项目副本。"],
+  "cd5c741d08cd08f6": "使用新的关联",
   "993fea416f9d8fb2": ["在 ", ["machine"], " 上运行"],
   "10de80333e2a5a33": [
     "在此处关闭 ",
@@ -24490,6 +24490,7 @@
   "bcf5d2b8ea0f4f9f": "需要一项设置",
   "7c36d8e222819bc2": "那里尚未允许",
   "8e7d2778e922e4a0": "已不再关联",
+  "cb25955b13a0cdf1": "已重新关联，尚未确认",
   "f8c04ba60d19c928": "未做任何更改：那台机器尚未允许此机器。请在那台机器的“设置 → 计算资源”中的“使用方”下允许，然后重试。",
   "fc0e6bf75fecc019": "未做任何更改：此处已花费的金额超出了那台机器的限额。请将此处的限额降至已花费的金额，将那台机器的限额提高相应差额，然后重试。",
   "98136af50f89d07a": "未做任何更改：那台机器的支出限额已到期。",

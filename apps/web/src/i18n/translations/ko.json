@@ -15575,12 +15575,7 @@
   "c4e68ca143d1cb28": "계정 변경",
   "d356add77d113720": "연결 끊기",
   "ad6392ce4488c5dc": "기존 CLI 사용",
-  "eaa58299394bedb1": [
-    ["machine"],
-    "의 관리자가 이 머신을 허용해야 합니다. ",
-    ["machine"],
-    "의 설정 → 컴퓨팅에 있는 ‘사용하는 머신’에서 허용하세요."
-  ],
+  "9936611cdb77086c": [["machine"], "의 관리자가 이 머신을 허용해야 합니다. ", ["machine"], "의 설정 → 컴퓨팅에 있는 ‘사용하는 머신’에서 허용하세요. 이 항목은 그곳에 제공자를 추가하면 나타납니다."],
   "a7c971fa72a5be93": "T3 Connect 기기",
   "9cadf972da80c2d7": [["name"], "을(를) 취소할까요?"],
   "495adccdce09ec07": "기기를 취소할 수 없습니다",
@@ -23470,6 +23465,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "확인…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -24810,6 +24806,9 @@
     ["provider"],
     "에 계속 중지를 요청하고 있습니다. 중지될 때까지 한도보다 많은 비용이 들 수 있습니다."
   ],
+  "18bc56ba6c6d0cf3": "여전히 같은 머신인가요?",
+  "5290b71cecfa1b99": [["machine"], "은(는) 이전 연결이 끝난 뒤 다시 연결되었습니다. 확인하면 프로젝트 사본이 담긴 새 샌드박스가 그곳에 다시 만들어집니다."],
+  "cd5c741d08cd08f6": "새 연결 사용",
   "993fea416f9d8fb2": [["machine"], "에서 실행하세요"],
   "10de80333e2a5a33": [
     "여기에서 ",
@@ -24903,6 +24902,7 @@
   "bcf5d2b8ea0f4f9f": "설정 하나 필요",
   "7c36d8e222819bc2": "아직 허용되지 않음",
   "8e7d2778e922e4a0": "더 이상 연결되지 않음",
+  "cb25955b13a0cdf1": "다시 연결됨, 아직 확인되지 않음",
   "f8c04ba60d19c928": "변경된 것이 없습니다. 상대 머신이 아직 이 머신을 허용하지 않았습니다. 상대 머신의 설정 → 컴퓨팅에 있는 ‘사용하는 머신’에서 허용한 후 다시 시도하세요.",
   "fc0e6bf75fecc019": "변경된 것이 없습니다. 여기에서 지출한 금액이 상대 머신의 한도에 맞지 않습니다. 여기의 한도를 지출한 금액까지 낮추고 상대 머신의 한도를 그 차액만큼 올린 후 다시 시도하세요.",
   "98136af50f89d07a": "변경된 것이 없습니다. 상대 머신의 지출 한도 기간이 끝났습니다.",

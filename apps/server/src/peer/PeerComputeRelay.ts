@@ -129,14 +129,25 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   /** What holds for a sandbox there once the link is over, instead of the error. */
   const orUnlinked =
     <B>(
-      { environmentId, linkId: before }: Pick<ComputeAdapter, "environmentId" | "linkId">,
+      {
+        environmentId,
+        linkId: before,
+        provider,
+      }: Pick<ComputeAdapter, "environmentId" | "linkId" | "provider">,
       over: Effect.Effect<B, ComputeFailure>,
     ) =>
     <A>(call: Effect.Effect<A, ComputeFailure>) =>
       call.pipe(
         Effect.catch((error) =>
           linkId(environmentId).pipe(
-            Effect.map((now) => now === null || (before !== null && isOtherLink(now, before, renews))),
+            // At a provider linked one by one they may still run after the machine is linked again.
+            Effect.map(
+              (now) =>
+                now === null ||
+                (provider === COMPUTE_MACHINE &&
+                  before !== null &&
+                  isOtherLink(now, before, renews)),
+            ),
             Effect.orElseSucceed(() => false),
             Effect.flatMap((isOver) => (isOver ? over : Effect.fail(error))),
           ),

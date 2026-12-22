@@ -16492,11 +16492,7 @@
   "c4e68ca143d1cb28": "Cambiar de cuenta",
   "d356add77d113720": "Desconectar",
   "ad6392ce4488c5dc": "Usar la CLI existente",
-  "eaa58299394bedb1": [
-    "Un administrador de ",
-    ["machine"],
-    " tiene que permitir esta máquina: allí, en Ajustes → Cómputo, en «Usado por»."
-  ],
+  "9936611cdb77086c": ["Un administrador de ", ["machine"], " tiene que permitir esta máquina: allí, en Ajustes → Cómputo, en «Usado por». Aparece en cuanto se añade allí un proveedor."],
   "a7c971fa72a5be93": "Dispositivos de T3 Connect",
   "9cadf972da80c2d7": ["¿Revocar ", ["name"], "?"],
   "495adccdce09ec07": "No se pudo revocar el dispositivo",
@@ -24717,6 +24713,7 @@
   "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
   "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
   "a2386644be4602f0": ["Reorder ", ["label"]],
+  "39dbf39462276c85": "Confirmar…",
   "d94e2bb680801fc6": "Adds itself to the sidebar filter",
   "acda3c3c427cb2f2": ["Delete ", ["label"]],
   "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
@@ -26114,6 +26111,9 @@
     ["provider"],
     " que lo detenga. Hasta entonces, esto puede costar más que tu límite."
   ],
+  "18bc56ba6c6d0cf3": "¿Sigue siendo la misma máquina?",
+  "5290b71cecfa1b99": [["machine"], " se vinculó de nuevo después de que terminara su vínculo anterior. En cuanto lo confirmes, se volverán a crear allí sandboxes nuevos, con una copia del proyecto."],
+  "cd5c741d08cd08f6": "Usar el vínculo nuevo",
   "993fea416f9d8fb2": ["Ejecuta esto en ", ["machine"]],
   "10de80333e2a5a33": [
     "Desactiva ",
@@ -26210,6 +26210,7 @@
   "bcf5d2b8ea0f4f9f": "Necesita un ajuste",
   "7c36d8e222819bc2": "Aún no permitida allí",
   "8e7d2778e922e4a0": "Ya no está vinculado",
+  "cb25955b13a0cdf1": "Vinculado de nuevo, aún sin confirmar",
   "f8c04ba60d19c928": "No ha cambiado nada: esa máquina aún no ha permitido esta. Permítela allí en Ajustes → Cómputo, en «Usado por», y vuelve a intentarlo.",
   "fc0e6bf75fecc019": "No ha cambiado nada: lo gastado aquí no cabe en el límite de esa máquina. Baja el límite de aquí a lo gastado, sube el de allí en la diferencia y vuelve a intentarlo.",
   "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",

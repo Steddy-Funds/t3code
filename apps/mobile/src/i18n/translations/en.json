@@ -15480,6 +15480,7 @@
   "bcf5d2b8ea0f4f9f": "Needs one setting",
   "7c36d8e222819bc2": "Not allowed there yet",
   "8e7d2778e922e4a0": "Not linked any more",
+  "cb25955b13a0cdf1": "Linked again, not confirmed yet",
   "f8c04ba60d19c928": "Nothing changed: that machine hasn’t allowed this one yet. Allow it there in Settings → Compute, under Used by, then try again.",
   "fc0e6bf75fecc019": "Nothing changed: what was spent here doesn’t fit under that machine’s limit. Lower the limit here to what is spent, raise the limit there by the difference, then try again.",
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",

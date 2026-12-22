@@ -115,7 +115,7 @@ export type ComputeQuotaUse = typeof ComputeQuotaUse.Type;
 /** A start past those of the provider's plan, which it takes from money paid ahead. */
 export const ComputeExtraStart = Schema.Struct({
   micros: PositiveInt,
-  /** What is in its way. Absent: a request whose `maxCostMicros` covers it gets one. */
+  /** What is in its way. Absent: a request whose `maxStartMicros` covers it gets one. */
   limit: Schema.optionalKey(
     Schema.Struct({
       /** The most for one start, for all of a month, or for everything the provider or T3 spends. */

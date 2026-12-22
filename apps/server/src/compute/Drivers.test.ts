@@ -676,7 +676,10 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const route = yield* routeTo(drivers, "sbx");
       const none = { code: "not_found", reason: "provider" } as const;
       const never = { ...input, operationId: ComputeOperationId.make("never sent") };
-      assert.deepEqual(yield* failed(drivers.recover(route, never)), none);
+      assert.deepEqual(yield* failed(drivers.recover(route, never)), {
+        code: "not_found",
+        reason: "storage",
+      });
       const [target, again] = yield* Effect.all(
         [drivers.recover(route, input), drivers.recover(route, input)],
         { concurrency: 2 },
@@ -935,7 +938,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         keepGoing: { mode: "wallet", enabled: false },
         wallet: { balanceDollars: 0.07 },
         starts: { unlimited: false, day: { limit: 1408, remaining: 0 } },
-        startWindowFull: { freesAt: "2026-12-22T19:18:17.552Z" },
+        startWindowFull: {
+          freesAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 })),
+        },
       };
       const attempt = Effect.fn(function* (
         plan: Record<string, unknown>,
@@ -946,8 +951,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
         const asked: number[] = [];
-        const pay = ({ extraStart }: NoStarts) =>
-          Effect.sync(() => void asked.push(extraStart?.micros ?? 0));
+        const pay = ({ extraStart }: NoStarts, reserve: boolean) =>
+          Effect.sync(() => void (reserve && asked.push(extraStart?.micros ?? 0)));
         yield* drivers.create(route, yield* provision("boat", changes), pay).pipe(Effect.ignore);
         const sent = (yield* calls).filter((call) => call.includes(" new ")).length;
         const { extraStartMicros } = yield* drivers.check(route.adapter.adapterId);
@@ -987,10 +992,10 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       });
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "boat");
-      const asked: NoStarts[] = [];
-      const pay = (none: NoStarts) =>
+      const asked: unknown[] = [];
+      const pay = (none: NoStarts, reserve: boolean) =>
         Effect.suspend(() => {
-          asked.push(none);
+          asked.push([none, reserve]);
           return Effect.fail(failure("busy", "rate"));
         });
       yield* Effect.forEach(
@@ -1001,7 +1006,37 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           ).pipe(Effect.ignore),
         { concurrency: 2 },
       );
-      assert.deepEqual(asked, [{ extraStart: { micros: 30_000 } }]);
+      assert.deepEqual(asked, [[{ extraStart: { micros: 30_000 } }, true]]);
+      assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+      // One that may not pay is refused before it waits for any other.
+      yield* drivers
+        .create(route, yield* provision("boat", { operationId: operationId() }), pay)
+        .pipe(Effect.flip);
+      assert.deepEqual(asked.slice(1), [[{ extraStart: { micros: 30_000 } }, false]]);
+    }),
+  );
+
+  it.effect("waits for an included start that is back in a moment instead of paying", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      const starts = { unlimited: false, day: { limit: 1408, remaining: 900 } };
+      yield* write("limits.json", {
+        nextStartDollars: 0.03,
+        starts,
+        keepGoing: { mode: "wallet", enabled: false },
+        wallet: { balanceDollars: 50 },
+        startWindowFull: { freesAt: DateTime.formatIso(yield* DateTime.now) },
+      });
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const asked: boolean[] = [];
+      const pay = (_: NoStarts, reserve: boolean) =>
+        Effect.suspend(() => {
+          asked.push(reserve);
+          return write("limits.json", { nextStartDollars: 0, starts });
+        });
+      yield* drivers.create(route, yield* provision("boat"), pay);
+      assert.deepEqual(asked, [false]);
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
     }),
   );

@@ -250,10 +250,10 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     if ("plan" in allowed && !problem) return { adapter, rate, plan: allowed.plan };
     const startMicros = priceOf(problem);
     if ("plan" in allowed && startMicros !== undefined) {
-      const maxCostMicros = allowed.plan.maxCostMicros + startMicros;
-      const overCap = capProblem(found.budget, adapter.adapterId, maxCostMicros);
+      const costMicros = allowed.plan.maxCostMicros + startMicros;
+      const overCap = capProblem(found.budget, adapter.adapterId, costMicros);
       if (overCap) first ??= overCap;
-      else paid.push({ adapter, rate, plan: { ...allowed.plan, maxCostMicros }, startMicros });
+      else paid.push({ adapter, rate, plan: allowed.plan, startMicros });
       continue;
     }
     first ??= problem ?? null;

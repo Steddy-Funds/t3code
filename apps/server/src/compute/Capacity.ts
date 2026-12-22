@@ -345,11 +345,11 @@ export function capacity(
   });
 
   /**
-   * Reserves the price of a start beyond the plan as part of its request, which may cost `most`. The
-   * price was read a moment ago, and in one transaction no two starts take the same money.
+   * Reserves the price of a start beyond the plan, at most `most`, as part of its request. The price
+   * was read a moment ago, and in one transaction no two starts take the same money.
    */
   const payStart = (id: ComputeOperationId, most: number): PayStart =>
-    Effect.fn("ComputeController.payStart")(function* (none) {
+    Effect.fn("ComputeController.payStart")(function* (none, reserve) {
       yield* store.transaction(
         Effect.gen(function* () {
           const { value, version } = yield* required(
@@ -357,22 +357,27 @@ export function capacity(
             "idempotency",
           );
           const { quote, adapterId } = value;
-          if (value.state !== "dispatched" || !quote || quote.start || !adapterId)
+          const over = value.state !== "dispatched" || value.givenUp;
+          if (over || !quote || quote.start || !adapterId)
             return yield* failure("busy", "storage");
           const asked = yield* limitExtraStart(store, adapterId, none);
           const { micros = 0, limit } = asked.extraStart ?? {};
-          const reservedMicros = quote.reservedMicros + micros;
-          if (micros === 0 || limit || reservedMicros > most)
+          if (micros === 0 || limit || micros > most)
             return yield* new ComputeFailure({ code: "busy", reason: "rate", ...asked });
+          if (!reserve) return;
           yield* charge(store, adapterId, micros);
           const start = { micros, atMs: yield* Clock.currentTimeMillis };
+          const reservedMicros = quote.reservedMicros + micros;
           const paid = { ...value, quote: { ...quote, reservedMicros, start } };
           yield* written(yield* store.operations.replace(paid, version));
         }),
       );
     }, publicResult);
 
-  /** Frees the quota and the money of a create that made nothing. One that has ended counts in full. */
+  /**
+   * Frees the quota and the money of a create that made nothing. One that has ended counts in full.
+   * One that is only not listed can still turn up, and then its start was paid.
+   */
   const createFailed = Effect.fn("ComputeController.createFailed")(function* (
     { operationId }: ComputeProvision,
     error: ComputeFailure,
@@ -382,13 +387,19 @@ export function capacity(
       Effect.gen(function* () {
         const receipt = yield* waiting(operationId);
         if (!receipt) return;
-        const ended = error.code === "not_found" && error.reason === "expired";
-        yield* conclude(store, receipt, ended ? (receipt.quote?.reservedMicros ?? 0) : 0);
+        const { reservedMicros = 0, start } = receipt.quote ?? {};
+        const spent =
+          error.code !== "not_found" || error.reason === "storage"
+            ? 0
+            : error.reason === "expired"
+              ? reservedMicros
+              : (start?.micros ?? 0);
+        yield* conclude(store, receipt, spent);
         yield* updateReceipt(store, operationId, {
           state: "failed",
           failure: error,
           // Only those that were paid count for the month.
-          ...(receipt.quote?.start && !ended && { quote: Struct.omit(receipt.quote, ["start"]) }),
+          ...(receipt.quote?.start && spent === 0 && { quote: Struct.omit(receipt.quote, ["start"]) }),
         });
       }),
     );
@@ -418,10 +429,10 @@ export function capacity(
     threadId: ThreadId,
     route: ComputeRoute,
     provision: ComputeProvision,
-    maxCostMicros: number,
+    maxStartMicros = 0,
   ) {
     const target = yield* transport(ports, route.adapter.environmentId)
-      .create(route, provision, payStart(provision.operationId, maxCostMicros))
+      .create(route, provision, payStart(provision.operationId, maxStartMicros))
       .pipe(
         Effect.catchIf(
           (error) => !refused(error),
@@ -493,7 +504,7 @@ export function capacity(
         const sent = yield* dispatch;
         if (sent.existing) return sent.existing;
         const { route, provision } = sent;
-        const fiber = yield* provide(actor, threadId, route, provision, input.maxCostMicros).pipe(
+        const fiber = yield* provide(actor, threadId, route, provision, input.maxStartMicros).pipe(
           Effect.forkDetach,
         );
         return yield* restore(Fiber.join(fiber));

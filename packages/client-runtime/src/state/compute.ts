@@ -435,6 +435,12 @@ export function computeNoStartsLabel(
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
 }
 
+/** Beside a sandbox that is still to be made: the most its start may cost. */
+export const computeStartPriceLabel = (micros: number, resolve: M) =>
+  resolve(
+    msg`Up to ${{ price: formatMicros(micros) }} to start it if the plan has no starts left`,
+  );
+
 /** What a start past the plan costs, and which limit is in its way. */
 export function computeExtraStartLabel({ micros, limit }: ComputeExtraStart, resolve: M): string {
   const price = formatMicros(micros);

@@ -251,6 +251,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     allowCreate: true,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
+    /** While a start that costs money waits for its turn. */
+    whileWaiting: Effect.void,
     createdName: "created",
     stops: false,
     skills: null as ComputeSkillSource | null,
@@ -315,7 +317,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
         calls.push("create");
         yield* state.whileCreating;
         const micros = added.prices.get(added.accounts.get(adapterId) ?? "machine");
-        if (micros !== undefined && pay) yield* pay({ extraStart: { micros } });
+        if (micros !== undefined && pay) {
+          yield* pay({ extraStart: { micros } }, false);
+          yield* state.whileWaiting;
+          yield* pay({ extraStart: { micros } }, true);
+        }
         if (state.unknown || state.silent === provider)
           return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
@@ -2874,7 +2880,7 @@ const paidStarts = Effect.fn("compute.paidStarts")(function* () {
       return providers.find((one) => one.adapterId === boat.adapterId);
     });
   let count = 0;
-  const createFor = (maxCostMicros: number) =>
+  const createFor = (maxStartMicros?: number) =>
     Effect.suspend(() => {
       state.createdName = `made ${++count}`;
       return service.create(owner, {
@@ -2882,7 +2888,8 @@ const paidStarts = Effect.fn("compute.paidStarts")(function* () {
         clientRequestId: `create ${count}`,
         adapterId: boat.adapterId,
         ttlSeconds: 3600,
-        maxCostMicros,
+        maxCostMicros: 60,
+        ...(maxStartMicros && { maxStartMicros }),
       });
     });
   /** What counts at the provider, and what its extra starts cost this month. */
@@ -2898,8 +2905,8 @@ const paidStarts = Effect.fn("compute.paidStarts")(function* () {
 it.effect("pays for a start beyond the plan only inside each of its limits", () =>
   Effect.gen(function* () {
     const { save, createFor, spent, added } = yield* paidStarts();
-    const refused = (maxCostMicros = 30_060) =>
-      Effect.map(Effect.flip(createFor(maxCostMicros)), ({ code, reason, extraStart }) => {
+    const refused = (maxStartMicros = 30_000) =>
+      Effect.map(Effect.flip(createFor(maxStartMicros)), ({ code, reason, extraStart }) => {
         assert.deepEqual([code, reason], ["busy", "rate"]);
         return extraStart;
       });
@@ -2910,10 +2917,11 @@ it.effect("pays for a start beyond the plan only inside each of its limits", () 
     const extraStarts = { maxMicros: 50_000, capMicros: 70_000 };
     assert.deepInclude(yield* save({ extraStarts }), { state: "ready" });
     // Whoever asked has not seen that price.
-    assert.deepEqual(yield* refused(60), { micros: 30_000 });
+    assert.deepEqual((yield* Effect.flip(createFor())).extraStart, { micros: 30_000 });
+    assert.deepEqual(yield* refused(29_999), { micros: 30_000 });
     assert.deepEqual(yield* spent, [0, 0]);
 
-    yield* createFor(30_060);
+    yield* createFor(30_000);
     assert.deepEqual(yield* spent, [30_060, 30_000]);
     added.prices.set("machine", 50_001);
     assert.deepEqual(yield* refused(100_000), {
@@ -2921,7 +2929,7 @@ it.effect("pays for a start beyond the plan only inside each of its limits", () 
       limit: { kind: "price", usedMicros: 0, limitMicros: 50_000 },
     });
     added.prices.set("machine", 30_000);
-    yield* createFor(30_060);
+    yield* createFor(30_000);
     assert.deepEqual(yield* refused(), {
       micros: 30_000,
       limit: { kind: "month", usedMicros: 60_000, limitMicros: 70_000 },
@@ -2945,7 +2953,7 @@ it.effect("lets only one of two starts at once have the last of a month's money"
   Effect.gen(function* () {
     const { save, createFor, spent } = yield* paidStarts();
     yield* save({ extraStarts: { maxMicros: 50_000, capMicros: 50_000 } });
-    const both = yield* Effect.forEach([1, 2], () => Effect.result(createFor(30_060)), {
+    const both = yield* Effect.forEach([1, 2], () => Effect.result(createFor(30_000)), {
       concurrency: 2,
     });
     const failures = both.flatMap((one) => (Result.isFailure(one) ? [one.failure] : []));
@@ -2957,29 +2965,37 @@ it.effect("lets only one of two starts at once have the last of a month's money"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("counts a paid start until it is known that none was made", () =>
+it.effect("counts a paid start unless it was refused or never asked for", () =>
   Effect.gen(function* () {
     const { save, createFor, spent, state, store, ports } = yield* paidStarts();
     yield* save({ extraStarts: { maxMicros: 50_000, capMicros: 500_000 } });
     state.providerRefuses = failure("unavailable", "quota");
-    yield* Effect.flip(createFor(30_060));
+    yield* Effect.flip(createFor(30_000));
     assert.deepEqual(yield* spent, [0, 0]);
     state.providerRefuses = null;
     state.unknown = true;
-    assert.equal((yield* Effect.flip(createFor(30_060))).code, "outcome_unknown");
+    assert.equal((yield* Effect.flip(createFor(30_000))).code, "outcome_unknown");
     assert.deepEqual(yield* spent, [30_060, 30_000]);
     yield* recoverCreates(ports);
     assert.deepEqual(yield* spent, [30_060, 30_000]);
+    // Not listed yet, it can still turn up, and then Boat keeps the price of its start.
     state.unknown = false;
     yield* recoverCreates(ports);
-    assert.deepEqual(yield* spent, [0, 0]);
+    assert.deepEqual(yield* spent, [30_000, 30_000]);
+    state.unknown = true;
+    yield* Effect.flip(createFor(30_000));
+    assert.deepEqual(yield* spent, [60_060, 60_000]);
+    state.recovers = failure("not_found", "storage");
+    yield* recoverCreates(ports);
+    assert.deepEqual(yield* spent, [30_000, 30_000]);
+    Object.assign(state, { unknown: false, recovers: null });
 
     // One that was made keeps its price, however short it ran.
-    const created = yield* createFor(30_060);
+    const created = yield* createFor(30_000);
     yield* TestClock.setTime(now + 60_000);
     state.targets = [{ ...created, status: "stopped" }];
     yield* reconcile(ports);
-    assert.deepEqual(yield* spent, [30_001, 30_000]);
+    assert.deepEqual(yield* spent, [60_001, 60_000]);
     assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
   }).pipe(Effect.provide(layer)),
 );
@@ -3010,15 +3026,28 @@ it.effect("uses every included start before one that costs money, and says what 
     assert.deepInclude(yield* next, { provider: "sbx" });
     assert.equal((yield* start).provider, "sbx");
     added.used.set("machine", now + 60_000);
-    assert.deepInclude(yield* next, { provider: "boat", startUsd: 0.03, maxCostMicros: 30_001 });
+    assert.deepInclude(yield* next, { provider: "boat", startUsd: 0.03, maxStartMicros: 30_000 });
     Object.assign(state, { silent: "sbx", createdName: "paid" });
-    const { provider } = yield* service.startSandbox({
+    const reserved = Effect.map(store.budget.get(1), (row) => row!.value.reservedMicros);
+    const third = service.startSandbox({
       threadId: thirdId,
       source: { commit: "a".repeat(40) },
       onProgress: () => Effect.void,
     });
-    assert.equal(provider, "boat");
-    assert.isAtLeast((yield* store.budget.get(1))!.value.reservedMicros, 30_000);
+    // Cancelled while it waits for its turn, it pays nothing and makes nothing.
+    const waiting = yield* Deferred.make<void>();
+    const turn = yield* Deferred.make<void>();
+    state.whileWaiting = Effect.andThen(Deferred.succeed(waiting, undefined), Deferred.await(turn));
+    const fiber = yield* Effect.forkChild(third);
+    yield* Deferred.await(waiting);
+    yield* Fiber.interrupt(fiber);
+    yield* Deferred.succeed(turn, undefined);
+    state.whileWaiting = Effect.void;
+    const made = Effect.sync(() => state.targets.filter(({ name }) => name === "paid").length);
+    assert.equal((yield* third).provider, "boat");
+    assert.equal(yield* made, 1);
+    assert.isAtLeast(yield* reserved, 30_000);
+    assert.isBelow(yield* reserved, 60_000);
   }).pipe(Effect.provide(layer)),
 );
 

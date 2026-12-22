@@ -73,6 +73,8 @@ const Managed = Schema.Struct({
   cost: ComputeReuseCost,
   /** The boot T3 first reached it in. Another one means that it stopped in between. */
   bootId: Schema.optionalKey(Schema.String),
+  /** What its create was marked with. */
+  mark: Schema.optionalKey(Schema.String),
 });
 type Managed = typeof Managed.Type;
 
@@ -639,6 +641,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       product,
       expiresAtMs,
       cost,
+      ...(row.claim && { mark: row.claim }),
     };
     managed.set(targetId, sandbox);
     if (row.claim) claims.delete(row.claim);
@@ -808,7 +811,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
             : Effect.void;
         }),
       );
-      return found ?? (yield* none);
+      if (found) return found;
+      const sent = [...managed.values()].some((sandbox) => sandbox.mark === mark);
+      return yield* sent ? none : failure("not_found", "storage");
     }),
 
     stop: Effect.fn("ComputeDrivers.stop")(function* (route, target) {

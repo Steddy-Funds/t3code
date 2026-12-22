@@ -41,8 +41,11 @@ export interface SandboxRow {
 /** When the plan has a start again, if that is known, and what one costs until then. */
 export type NoStarts = Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept" | "extraStart">;
 
-/** Reserves the price of an `extraStart`, or fails where it may not be paid. */
-export type PayStart = (none: NoStarts) => Effect.Effect<void, ComputeFailure>;
+/**
+ * Fails where an `extraStart` may not be paid. With `reserve` its price counts from then on, without
+ * it this only asks.
+ */
+export type PayStart = (none: NoStarts, reserve: boolean) => Effect.Effect<void, ComputeFailure>;
 
 export interface SandboxProvider {
   readonly label: string;

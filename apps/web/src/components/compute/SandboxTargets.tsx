@@ -2,6 +2,7 @@ import {
   computeCostLabel,
   computeProviderName,
   computeResourcesLabel,
+  computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
@@ -36,7 +37,7 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {fresh.map(({ key, adapter, hourlyMicros }) => (
+      {fresh.map(({ key, adapter, hourlyMicros, startMicros }) => (
         <Choice
           key={key}
           value={key}
@@ -47,6 +48,11 @@ export function SandboxTargets({
             {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
             {hostName(adapter.environmentId)}
           </span>
+          {startMicros ? (
+            <span className="text-muted-foreground text-xs">
+              {computeStartPriceLabel(startMicros, m)}
+            </span>
+          ) : null}
         </Choice>
       ))}
       {options.map(({ target, available }) => (

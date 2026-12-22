@@ -87,7 +87,7 @@ const usd = (micros: number) =>
 
 const extraStartText = ({ micros, limit }: ComputeExtraStart) => {
   const costs = `The sandbox provider's plan has no included start left, and the next one costs ${usd(micros)}`;
-  if (!limit) return `${costs}, which is more than this request may cost.`;
+  if (!limit) return `${costs}, which this request doesn't accept.`;
   const [most, used] = [usd(limit.limitMicros), usd(limit.usedMicros)];
   switch (limit.kind) {
     case "price":
@@ -376,11 +376,8 @@ export function starts(
           continue;
         }
         const own = found.budget.providers?.find((one) => one.adapterId === adapterId);
-        const startMicros = paying ? (own?.extraStarts?.maxMicros ?? 0) : 0;
-        const plan = {
-          ...allowed.plan,
-          maxCostMicros: allowed.plan.maxCostMicros + startMicros,
-        };
+        const maxStartMicros = paying ? own?.extraStarts?.maxMicros : undefined;
+        const { plan } = allowed;
         const earlier = yield* startReceipts(threadId).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
@@ -392,6 +389,10 @@ export function starts(
               duration: "5 seconds",
               orElse: () => Effect.fail(failure("unavailable", "link")),
             }),
+            Effect.filterOrFail(
+              () => !stopped(),
+              () => failure("busy", "provider"),
+            ),
             Effect.andThen(
               create(actorOf(threadId), {
                 threadId,
@@ -399,6 +400,7 @@ export function starts(
                 adapterId,
                 product: rate.product,
                 ...plan,
+                ...(maxStartMicros !== undefined && { maxStartMicros }),
               }),
             ),
             logged(threadId, "create"),
@@ -443,11 +445,17 @@ export function starts(
     return yield* restore(Fiber.join(making)).pipe(
       Effect.onInterrupt(() => {
         stopped = true;
-        return end(
-          threadId,
-          Fiber.join(making).pipe(
-            Effect.flatMap(({ target }) => discard(threadId, target)),
-            Effect.ignore,
+        // First, so that one still waiting for its turn doesn't pay for its start.
+        return giveUp(threadId).pipe(
+          Effect.ignore,
+          Effect.andThen(
+            end(
+              threadId,
+              Fiber.join(making).pipe(
+                Effect.flatMap(({ target }) => discard(threadId, target)),
+                Effect.ignore,
+              ),
+            ),
           ),
         );
       }),

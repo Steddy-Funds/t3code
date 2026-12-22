@@ -133,7 +133,8 @@ export interface ComputeTransport {
   ) => Result<ComputeSandboxTarget>;
   /**
    * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
-   * `provider` says that there is none, and one that still turns up is then stopped.
+   * `provider` says that there is none, and one that still turns up is then stopped. With `storage`
+   * it was never asked for.
    */
   readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;

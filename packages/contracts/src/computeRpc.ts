@@ -108,6 +108,8 @@ export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
   ...ComputeCreateRequest.fields,
+  /** What a start beyond the provider's plan may cost, besides `maxCostMicros`. Absent: nothing. */
+  maxStartMicros: Schema.optionalKey(PositiveInt),
 });
 export type ComputeCreateInput = typeof ComputeCreateInput.Type;
 

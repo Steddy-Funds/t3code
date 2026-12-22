@@ -122,6 +122,8 @@ export interface NewSandbox {
   readonly key: string;
   readonly adapter: ComputeAdapter;
   readonly hourlyMicros: number;
+  /** The most its start may cost, once the plan has none left. */
+  readonly startMicros?: number;
 }
 
 export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly NewSandbox[] =>
@@ -131,8 +133,17 @@ export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly N
       const prices = (budget?.policy.rates ?? []).flatMap((rate) =>
         rate.adapterId === adapterId ? [rate.hourlyMicros] : [],
       );
+      const startMicros = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts
+        ?.maxMicros;
       return adapter && takesNew(adapter) && prices.length > 0
-        ? [{ key: `new:${adapterId}`, adapter, hourlyMicros: Math.min(...prices) }]
+        ? [
+            {
+              key: `new:${adapterId}`,
+              adapter,
+              hourlyMicros: Math.min(...prices),
+              ...(startMicros && { startMicros }),
+            },
+          ]
         : [];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);

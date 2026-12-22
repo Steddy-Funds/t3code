@@ -196,6 +196,9 @@ const extraStartOf = (
   return { extraStart: { micros: Math.max(1, Math.round(dollars * 1_000_000)) } };
 };
 
+/** An included start that is back by then is waited for, once, and not paid for. */
+const SOON_MS = 60_000;
+
 /** How many creates may be under way at once. */
 const LANES = 8;
 /**
@@ -413,21 +416,30 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
           timeout: "5 minutes",
         })
         .pipe(Effect.option);
-      /** Null: only alone can it tell what its start costs. Nothing was sent. */
+      /** Without an answer nothing was sent: it has to be alone to know what its start costs. */
       const start = Effect.fnUntraced(function* (alone: boolean) {
         const [before, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
         if (before.some(isOurs)) return yield* failure("request_conflict", "idempotency");
-        const none = noStartsOf(plan, before, keepStarts, yield* Clock.currentTimeMillis);
-        if (none && !(none.extraStart && pay)) return yield* noStarts(none);
-        if (!alone && (none || isTight(plan, keepStarts))) return null;
-        if (none && pay) yield* pay(none);
+        const now = yield* Clock.currentTimeMillis;
+        const none = noStartsOf(plan, before, keepStarts, now);
+        if (none) {
+          if (!none.extraStart || !pay) return yield* noStarts(none);
+          // Before it waits for others, so that a refusal never does.
+          yield* pay(none, alone);
+          const waitMs = (none.startsAgainAtMs ?? Infinity) - now;
+          if (!alone) return waitMs > SOON_MS ? {} : { waitMs: Math.max(0, waitMs) + 1000 };
+        } else if (!alone && isTight(plan, keepStarts)) return {};
         yield* claim(operationId);
-        return yield* send;
+        return { answer: yield* send };
       });
-      const answer =
-        (yield* start(false).pipe(lanes.withPermits(1))) ??
-        (yield* start(true).pipe(lanes.withPermits(LANES))) ??
-        Option.none();
+      const beside = start(false).pipe(lanes.withPermits(1));
+      let sent = yield* beside;
+      if (sent.waitMs) {
+        yield* Effect.sleep(sent.waitMs);
+        sent = yield* beside;
+      }
+      if (!sent.answer) sent = yield* start(true).pipe(lanes.withPermits(LANES));
+      const answer = sent.answer ?? Option.none();
       const refusal = Option.isSome(answer)
         ? yield* readRefusal(answer.value.stdout.trim()).pipe(Effect.option)
         : Option.none();

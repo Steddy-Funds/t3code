@@ -30,6 +30,8 @@ export const ComputeWorkspaceSource = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("revision"),
     commit: Schema.Union([ComputeCommit, Schema.Literal("HEAD")]),
+    /** The branch to be on there. Without one, only `HEAD` keeps its branch. */
+    branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
   }),
   Schema.Struct({ kind: Schema.Literal("checkpoint"), checkpointId: CheckpointId }),
 ]);
@@ -41,6 +43,8 @@ export const ComputeWorkspace = Schema.Struct({
   roots: ComputeRoots,
   revision: PositiveInt,
   snapshotDigest: Schema.NullOr(ComputeDigest),
+  /** The project's commit it was first filled from. What comes after it was made in a sandbox. */
+  startCommit: Schema.optionalKey(ComputeCommit),
 });
 export type ComputeWorkspace = typeof ComputeWorkspace.Type;
 
@@ -113,6 +117,72 @@ export const ComputeCaptureResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
 ]);
 export type ComputeCaptureResult = typeof ComputeCaptureResult.Type;
+
+export const ComputeCommitProblem = Schema.Struct({
+  rule: Schema.Literals([
+    "history",
+    "too_many",
+    "diverged",
+    "checked_out",
+    "withheld_file",
+    "missing_content",
+    "submodule",
+    "lfs_pointer",
+    "unsafe_link",
+    "invalid_path",
+    "invalid_object",
+  ]),
+  commit: ComputeCommit,
+  path: Schema.optionalKey(Schema.String),
+  /** How many commits there are, if that is too many. */
+  count: Schema.optionalKey(NonNegativeInt),
+});
+export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
+
+/** Commits made in a sandbox, and whether the project's own branch for the thread has them. */
+export const ComputeCommits = Schema.Struct({
+  branch: TrimmedNonEmptyString,
+  /** The commit the sandbox started from. */
+  base: ComputeCommit,
+  head: ComputeCommit,
+  /** `branch` is at `head`. */
+  applied: Schema.Boolean,
+  /** Not on `branch` before this, newest first. */
+  commits: Schema.Array(
+    Schema.Struct({
+      id: ComputeCommit,
+      subject: Schema.String,
+      author: Schema.String,
+      atMs: NonNegativeInt,
+      /** Changed files. For a merge, only those that differ from both sides. */
+      files: NonNegativeInt,
+    }),
+  ),
+  /** Files between `base` and `head` that can run code on the forge. */
+  ciFiles: Schema.Array(Schema.String),
+  /** Changed files that are in no commit. They stay in the sandbox. */
+  uncommitted: NonNegativeInt,
+  /** The thread's own name could not take these commits, so `branch` is the next one that can. */
+  instead: Schema.optionalKey(
+    Schema.Struct({
+      branch: TrimmedNonEmptyString,
+      reason: Schema.Literals(["diverged", "checked_out"]),
+    }),
+  ),
+  /** The remote's branch is at `head`. */
+  pushed: Schema.optionalKey(Schema.Boolean),
+  pushProblem: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.Literals(["refused", "signed_out", "unreachable"]),
+      message: Schema.String,
+    }),
+  ),
+  /** The sandbox is gone or does not answer. This is what it had saved then. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Any of these refuses all commits, and nothing changed. */
+  problems: Schema.Array(ComputeCommitProblem),
+});
+export type ComputeCommits = typeof ComputeCommits.Type;
 
 export const ComputeSkillBundle = Schema.Struct({
   ...ComputeSkillSource.fields,

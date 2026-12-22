@@ -6,6 +6,8 @@ import type {
   ComputeBinding,
   ComputeCaptureExceptions,
   ComputeCaptureInput,
+  ComputeCommits,
+  ComputeCommitsInput,
   ComputeDigest,
   ComputeFailure,
   ComputeGrant,
@@ -145,7 +147,17 @@ export interface ComputeWorkspaceAccess {
   ) => Result<ComputeWorkerResult>;
 }
 
+export interface ComputeCommitsRequest extends ComputeCommitsInput {
+  /** Without it, only says what would happen. */
+  readonly apply: boolean;
+  /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
+  readonly expectedHead?: string;
+}
+
 export interface ComputeWorkspacePort {
+  /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
+  readonly approvedSkills: (threadId: ThreadId) => Effect.Effect<ComputeSkillSource | null>;
+  readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
@@ -154,6 +166,11 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     input: ComputeCaptureInput,
   ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  /** From a sandbox, or from what one that is gone had saved. */
+  readonly commits: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    input: ComputeCommitsRequest,
+  ) => Result<ComputeCommits>;
   readonly restore: (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,

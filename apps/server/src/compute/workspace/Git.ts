@@ -128,6 +128,18 @@ export const gitLine = async (args: readonly string[], options: GitOptions) =>
 export const gitRecords = async (args: readonly string[], options: GitOptions) =>
   ((await gitText(args, options)) ?? "").split("\0").filter((record) => record !== "");
 
+/** Sizes of the blobs that exist, and -1 for each other object. */
+export const objectSizes = async (args: readonly string[], options: GitOptions) => {
+  const format = "--batch-check=%(objectname) %(objecttype) %(objectsize)";
+  const sizes = new Map<string, number>();
+  for (const line of ((await gitText(["cat-file", format, ...args], options)) ?? "").split("\n")) {
+    const [id, type, size] = line.split(" ");
+    // A missing object has no size.
+    if (id && size) sizes.set(id, type === "blob" ? Number(size) : -1);
+  }
+  return sizes;
+};
+
 interface Frames {
   readonly line: () => Promise<string>;
   /** Must be read to its end before the next call. */

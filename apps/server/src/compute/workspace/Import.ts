@@ -19,14 +19,18 @@ const commitOf = async (options: GitOptions, name: string) => {
 };
 
 /** Reads Git objects only. The checkout, its index and its config stay out of it. */
-export async function importRevision(cwd: string, revision: string, blobs: Blobs) {
+export async function importRevision(cwd: string, revision: string, blobs: Blobs, name?: string) {
   const options: GitOptions = { cwd };
   const commit = await commitOf(options, revision);
   if (!commit) throw failure("not_found", "workspace");
+  const refName = `refs/heads/${name}`;
+  if (name && (await gitLine(["check-ref-format", refName], { ...options, allow: [1] })) === null)
+    throw failure("denied", "workspace");
   const branch =
-    commit === (await commitOf(options, "HEAD"))
+    name ??
+    (commit === (await commitOf(options, "HEAD"))
       ? await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], { ...options, allow: [1] })
-      : null;
+      : null);
   const base = await exportBase(options, commit, branch, blobs);
   const entries: ComputeSnapshotEntry[] = [];
   return { base, entries, withheld: withheldPaths((await headEntries(commit, options)).keys()) };

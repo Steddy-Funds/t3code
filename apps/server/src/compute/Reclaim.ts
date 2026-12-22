@@ -1,0 +1,271 @@
+import type {
+  ComputeBindingStatus,
+  ComputeJobId,
+  ComputeSandboxTarget,
+  ComputeTargetRef,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+
+import { stopTarget } from "./Capacity.ts";
+import type { ComputeService } from "./ComputeService.ts";
+import {
+  fingerprint,
+  lineage,
+  newReceipt,
+  publicResult,
+  ref,
+  sameTarget,
+  written,
+  type Store,
+} from "./Core.ts";
+import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
+import { captureQuietly } from "./workspace/AutoCapture.ts";
+
+const idleAfter = 60 * 60_000;
+/** Settling can be undone, so its sandbox stays that long. */
+const undoWithin = 60_000;
+const retryAfter = 5 * 60_000;
+const monitor = {
+  namespace: fingerprint(["compute-reclaim"]),
+  runtimeMode: "approval-required",
+  interactionMode: "plan",
+} as const;
+
+/** How many connections a preview has open, and when it last had one. */
+export type Previews = Map<ComputeJobId, { open: number; lastMs: number }>;
+
+export const watchPreview = (previews: Previews, jobId: ComputeJobId) => {
+  const count = (change: 1 | -1) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.map((lastMs) => {
+        const open = (previews.get(jobId)?.open ?? 0) + change;
+        previews.set(jobId, { open, lastMs });
+      }),
+    );
+  return Effect.acquireRelease(count(1), () => count(-1));
+};
+
+type Reason = NonNullable<ComputeBindingStatus["stoppedByT3"]>["reason"];
+
+const requestOf = (target: ComputeTargetRef, reason: Reason) => ({
+  clientRequestId: `${reason}:${fingerprint(ref(target))}`,
+});
+const receiptOf = (store: Store, target: ComputeTargetRef, reason: Reason) =>
+  store.operations.byRequest({
+    namespace: monitor.namespace,
+    threadId: null,
+    verb: "stop",
+    ...requestOf(target, reason),
+  });
+
+/** T3's own stop of a sandbox, if that is how it ended. */
+export const stopOf = Effect.fn("ComputeReclaim.stopOf")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  for (const reason of ["idle", "settled"] as const) {
+    const receipt = (yield* receiptOf(store, target, reason))?.value;
+    if (receipt?.state === "succeeded") return { reason, atMs: receipt.updatedAtMs };
+  }
+  return null;
+});
+
+const settledAt = Effect.fn("ComputeReclaim.settledAt")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  return (yield* store.settlements.get(threadId))?.value.settledAtMs ?? null;
+});
+
+const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target: ComputeTargetRef) {
+  const { targetId } = target;
+  for (const { value: job } of yield* store.jobs.forTarget(targetId)) {
+    // A service alone does not count: agents leave them running. Watching one does.
+    if (job.kind === "service") continue;
+    if (job.kind !== "terminal" || (yield* settledAt(store, job.threadId)) === null) return true;
+  }
+  for (const { value } of yield* store.bindings.forTarget(targetId)) {
+    if (value.binding?.state === "preparing" || value.binding?.state === "replacing") return true;
+    if (yield* store.runs.active(value.threadId)) return true;
+  }
+  for (const { value: hold } of yield* store.holds.forTarget(targetId)) {
+    const receipt = (yield* store.operations.get(hold.operationId))?.value;
+    const own = receipt?.namespace === fingerprint(["thread", hold.threadId]);
+    if (receipt?.verb !== "create" && !own) return true;
+  }
+  return (yield* store.operations.pending()).some(
+    ({ value }) =>
+      (value.state === "reserved" || value.state === "dispatched") &&
+      value.jobId === undefined &&
+      value.target !== undefined &&
+      sameTarget(value.target, target),
+  );
+});
+
+/** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
+export const idleSince = Effect.fn("ComputeReclaim.idleSince")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  if (yield* inUse(store, target)) return null;
+  return (yield* store.lastEnded(target.targetId)) || null;
+});
+
+/** Since when everyone a sandbox was made for or is used by is settled or deleted. */
+const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+  creator: ThreadId,
+) {
+  const users = [creator];
+  for (const { value } of yield* store.bindings.forTarget(target.targetId))
+    if (value.binding && value.binding.state !== "blocked") users.push(value.threadId);
+  let since = 0;
+  for (const user of users) {
+    // A subagent is done when the thread it works for is.
+    const owner = [...(yield* lineage(store, user, "fork"))].at(-1) ?? user;
+    const at = yield* settledAt(store, owner);
+    if (at === null) return null;
+    since = Math.max(since, at);
+  }
+  return since;
+});
+
+/**
+ * Stops sandboxes whose threads are all settled, and hourly ones nobody has used for an hour, after
+ * a last snapshot of every workspace in them. One that can't be saved runs on to its deadline.
+ */
+export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
+  ports: ControllerPorts,
+  previews: Previews,
+  capture: ComputeService["Service"]["capture"],
+) {
+  const { store } = ports;
+  const lastUsed = new Map<string, number>();
+  const retryAt = new Map<string, number>();
+  const stopping = new Set<string>();
+
+  const save = Effect.fn("ComputeReclaim.save")(function* (target: ComputeTargetRef, now: number) {
+    const unsaved = new Set<string>();
+    const saved = new Set<string>();
+    for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
+      const { binding } = value;
+      if (binding?.state !== "bound" || !sameTarget(binding.target, target)) continue;
+      const result = yield* captureQuietly(capture, binding, `reclaim:${now}`);
+      (result === "saved" ? saved : unsaved).add(binding.workspaceId);
+    }
+    // A subagent that may not save shares its parent's workspace.
+    return [...unsaved].every((workspaceId) => saved.has(workspaceId));
+  });
+
+  const stop = Effect.fn("ComputeReclaim.stop")(function* (
+    target: ComputeTargetRef,
+    creator: ThreadId,
+    reason: Reason,
+    since: number,
+  ) {
+    const receipt = yield* newReceipt(monitor.namespace, "stop", requestOf(target, reason));
+    const dispatched = yield* store.transaction(
+      Effect.gen(function* () {
+        const row = yield* store.targets.get(target.targetId);
+        if (!row || !sameTarget(row.value, target) || row.value.status !== "running") return null;
+        if (yield* inUse(store, target)) return null;
+        // Reopened meanwhile.
+        if (reason === "settled" && (yield* settledSince(store, target, creator)) === null)
+          return null;
+        // Used while the snapshot was taken.
+        if ((yield* store.lastEnded(target.targetId)) > since) return null;
+        const adapter = yield* getAdapter(store, row.value.adapterId, "stop");
+        const next = { ...row.value, status: "stopping" as const, channelReady: false };
+        yield* written(yield* store.targets.replace(next, row.version));
+        const old = yield* receiptOf(store, target, reason);
+        const operationId = old?.value.operationId ?? receipt.operationId;
+        const sent = { ...receipt, operationId, state: "dispatched" as const, target };
+        yield* written(
+          old
+            ? yield* store.operations.replace(sent, old.version)
+            : yield* store.operations.insert(sent),
+        );
+        return route(adapter, monitor, operationId);
+      }),
+    );
+    if (dispatched) yield* stopTarget(ports, dispatched, target);
+  });
+
+  /** Since when nobody has used it. */
+  const quietSince = Effect.fn("ComputeReclaim.quietSince")(function* (
+    target: ComputeSandboxTarget,
+    now: number,
+  ) {
+    const { targetId } = target;
+    const key = fingerprint(ref(target));
+    const watched = (yield* store.jobs.forTarget(targetId)).map(({ value }) => {
+      const preview = previews.get(value.jobId);
+      return preview?.open ? now : (preview?.lastMs ?? 0);
+    });
+    if (yield* inUse(store, target)) watched.push(now);
+    // What was in use before a restart is not known, so the hour starts again with the server.
+    const last = Math.max(lastUsed.get(key) ?? now, ...watched);
+    lastUsed.set(key, last);
+    if (now - last < idleAfter) return last;
+    // A short run or job can start and end between two looks.
+    const since = Math.max(last, yield* store.lastEnded(targetId));
+    lastUsed.set(key, since);
+    return since;
+  });
+
+  const look = Effect.fn("ComputeReclaim.look")(function* (
+    target: ComputeSandboxTarget,
+    creator: ThreadId,
+    now: number,
+  ) {
+    const { targetId, cost } = target;
+    const key = fingerprint(ref(target));
+    const settled = yield* settledSince(store, target, creator);
+    const quiet = yield* quietSince(target, now);
+    const reason: Reason | null =
+      settled !== null && now - settled >= undoWithin && !(yield* inUse(store, target))
+        ? "settled"
+        : cost.kind === "metered" && cost.hourlyMicros > 0 && now - quiet >= idleAfter
+          ? "idle"
+          : null;
+    if (!reason || now < (retryAt.get(key) ?? 0) || stopping.has(key)) return;
+    stopping.add(key);
+    retryAt.set(key, now + retryAfter);
+    // Not awaited: one that hangs must not keep the others running.
+    yield* save(target, now).pipe(
+      Effect.flatMap((saved) => (saved ? stop(target, creator, reason, now) : Effect.void)),
+      publicResult,
+      Effect.catch(({ code }) =>
+        Effect.logWarning("Unused sandbox not stopped", { targetId, code }),
+      ),
+      Effect.ensuring(Effect.sync(() => stopping.delete(key))),
+      Effect.forkChild,
+    );
+  });
+
+  yield* Effect.gen(function* () {
+    // Only what this server created. A linked server's sandboxes are listed here too, and whoever
+    // uses those is recorded there.
+    const now = yield* Clock.currentTimeMillis;
+    for (const { value: receipt } of yield* store.operations.provisions(now)) {
+      const created = receipt.target;
+      const target = created && (yield* store.targets.get(created.targetId))?.value;
+      if (
+        target &&
+        sameTarget(target, created) &&
+        target.managed &&
+        target.status === "running" &&
+        receipt.threadId
+      )
+        yield* look(target, receipt.threadId, now);
+    }
+  }).pipe(
+    publicResult,
+    Effect.catch(({ code }) => Effect.logWarning("Unused sandboxes not checked", { code })),
+    Effect.repeat(Schedule.spaced("30 seconds")),
+  );
+});

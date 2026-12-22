@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -56,6 +57,7 @@ import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -213,13 +215,16 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
           ),
         ]),
   ).pipe(Layer.provideMerge(base));
-  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(
+  const layerLaunches = Layer.fresh(ThreadLaunch.layer).pipe(
     Layer.provide(options.compute ?? layerUnbound),
-    Layer.provideMerge(overrides),
   );
+  const layerServices = Layer.merge(overrides, EffectOutbox.layer.pipe(Layer.provide(overrides)));
   return {
     setupCalls,
-    layer: Layer.merge(layerLaunch, EffectOutbox.layer.pipe(Layer.provide(overrides))),
+    /** The service under test alone, for a test that ends it before what it writes to. */
+    layerLaunches,
+    layerServices,
+    layer: layerLaunches.pipe(Layer.provideMerge(layerServices)),
   };
 };
 
@@ -1507,6 +1512,81 @@ it.effect.each([
     assert.equal(run.place, state.goesBack ? "sandbox" : undefined);
     assert.deepEqual([asked, state.made], state.goesBack ? [1, 1] : [2, 0]);
   }).pipe(Effect.provide(layer));
+});
+
+it.effect("lets go what waited behind a switched thread's worktree that failed", () => {
+  let asked = 0;
+  const waits = Deferred.makeUnsafe<void>();
+  const written = Deferred.makeUnsafe<void>();
+  const { layer, say, launch } = makeSwitchedFixture(
+    { commit: "a".repeat(40) },
+    {
+      git: {
+        ...sandboxGit,
+        createWorktree: () =>
+          Effect.gen(function* () {
+            asked += 1;
+            yield* Deferred.succeed(waits, undefined);
+            yield* Deferred.await(written);
+            return yield* new GitCommandError({
+              operation: "createWorktree",
+              command: "git worktree add",
+              cwd: process.cwd(),
+              detail: "No space left on device",
+            });
+          }),
+      },
+    },
+  );
+  return Effect.gen(function* () {
+    yield* launch;
+    yield* say("agent", "Go on");
+    yield* Deferred.await(waits);
+    const second = yield* say("user", "And this?");
+    yield* Deferred.succeed(written, undefined);
+    yield* second("failed");
+    assert.equal(asked, 2);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("a shutdown keeps what an agent goes on with while it waits for its sandbox", () => {
+  const making = Deferred.makeUnsafe<void>();
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: layerStarts(() =>
+      Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never)),
+    ).layer,
+    git: sandboxGit,
+    serverSettings: { continueAfterRestart: true },
+  });
+  return Effect.gen(function* () {
+    const input = launchInput({
+      command: "command:launch:shutdown",
+      thread: "thread:launch:shutdown",
+      message: "Go on in the sandbox",
+    });
+    const threadId = input.threadId!;
+    const { messageId } = nextMessageIds(threadId, "asked");
+    const scope = yield* Scope.make();
+    const started = yield* Layer.build(harness.layerLaunches).pipe(Scope.provide(scope));
+    yield* ThreadLaunch.ThreadLaunchService.use((launches) =>
+      launches.launch({
+        ...byOtherAgent({ ...input, initialMessage: { ...input.initialMessage!, messageId } }),
+        place: "sandbox",
+      }),
+    ).pipe(Effect.provide(started));
+    yield* Deferred.await(making);
+
+    const recovery = yield* ProviderRuntimeRecovery.make;
+    yield* recovery.reconcile("shutdown");
+    yield* Scope.close(scope, Exit.void);
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { runs } = yield* threads.getThreadProjection(threadId);
+    assert.deepEqual(
+      runs.map(({ status }) => status),
+      ["starting"],
+    );
+  }).pipe(Effect.provide(harness.layerServices));
 });
 
 it.effect("takes back what an agent would go on with, along with its switch", () => {

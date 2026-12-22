@@ -386,7 +386,13 @@ export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
 type SandboxStatus = Pick<
   ComputeBindingStatus,
-  "connection" | "continues" | "cannotContinue" | "savedAtMs" | "changedSinceSave" | "leftOut"
+  | "connection"
+  | "continues"
+  | "cannotContinue"
+  | "savedAtMs"
+  | "saveProblem"
+  | "changedSinceSave"
+  | "leftOut"
 >;
 
 /** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
@@ -439,6 +445,7 @@ export function computeConnectionNote(
   const { connection, savedAtMs, leftOut } = status;
   if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
   const time = savedAtMs === undefined ? null : formatTime(savedAtMs);
+  const whyNotSaved = saveFailedLabel(status, resolve);
   switch (connection) {
     case "connecting":
       return {
@@ -450,6 +457,7 @@ export function computeConnectionNote(
         title: resolve(msg("Sandbox ended")),
         detail: [
           endedDetail(status, time, resolve),
+          ...whyNotSaved,
           ...(leftOut
             ? [resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)]
             : []),
@@ -462,11 +470,30 @@ export function computeConnectionNote(
           time === null
             ? resolve(msg("It may still be running. It has no snapshot of its files."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
+          ...whyNotSaved,
           ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
         ].join(" "),
       };
     default:
       return null;
+  }
+}
+
+/** Why the last changes in a sandbox that ended or doesn't answer aren't in its snapshot. */
+function saveFailedLabel(
+  { changedSinceSave, saveProblem }: SandboxStatus,
+  resolve: M,
+): readonly string[] {
+  if (!changedSinceSave) return [];
+  switch (saveProblem?.reason) {
+    case "merge":
+      return [resolve(msg("Saving failed because Git had unresolved conflicts."))];
+    case "submodule":
+      return [resolve(msg("Saving failed because the project has a submodule."))];
+    case "size":
+      return [resolve(msg("Saving failed because more than 2 GB had changed."))];
+    default:
+      return [];
   }
 }
 

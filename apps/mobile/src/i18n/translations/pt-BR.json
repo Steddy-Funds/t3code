@@ -15678,5 +15678,8 @@
     ". Os comandos e terminais do anterior foram encerrados."
   ],
   "d442b19b5b1051d0": ["Ficaria para trás: ", ["files"], "."],
-  "03026405cab70e81": "Agora está tudo salvo. Você pode tentar de novo."
+  "03026405cab70e81": "Agora está tudo salvo. Você pode tentar de novo.",
+  "2a81854c89809f34": "Não foi possível salvar porque o Git tinha conflitos não resolvidos.",
+  "8875ca394a0d201d": "Não foi possível salvar porque o projeto tem um submódulo.",
+  "ccdcbb046f939243": "Não foi possível salvar porque mais de 2 GB foram alterados."
 }

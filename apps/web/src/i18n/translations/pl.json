@@ -27772,5 +27772,8 @@
   "a64356a7bd1f1a4d": "Niezapisane, więc też nie zostaną przeniesione:",
   "9ebdff3b117e9934": "Brak ich w migawce, więc też przepadną:",
   "48d0946c736b25b0": "Zapisz też…",
-  "75d13466f5e7b20b": "Przenieś mimo to"
+  "75d13466f5e7b20b": "Przenieś mimo to",
+  "2a81854c89809f34": "Nie udało się zapisać, bo Git miał nierozwiązane konflikty.",
+  "8875ca394a0d201d": "Nie udało się zapisać, bo projekt zawiera podmoduł.",
+  "ccdcbb046f939243": "Nie udało się zapisać, bo zmieniło się ponad 2 GB."
 }

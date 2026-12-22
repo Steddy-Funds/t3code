@@ -15541,5 +15541,8 @@
     ". Kommandon och terminaler i den gamla avslutades."
   ],
   "d442b19b5b1051d0": ["Det här skulle lämnas kvar: ", ["files"], "."],
-  "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen."
+  "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen.",
+  "2a81854c89809f34": "Det gick inte att spara eftersom Git hade olösta konflikter.",
+  "8875ca394a0d201d": "Det gick inte att spara eftersom projektet har en undermodul.",
+  "ccdcbb046f939243": "Det gick inte att spara eftersom mer än 2 GB hade ändrats."
 }

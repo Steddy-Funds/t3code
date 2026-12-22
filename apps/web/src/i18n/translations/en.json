@@ -25657,5 +25657,8 @@
   "a64356a7bd1f1a4d": "Not saved, so these don’t come along either:",
   "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
   "48d0946c736b25b0": "Save too…",
-  "75d13466f5e7b20b": "Move anyway"
+  "75d13466f5e7b20b": "Move anyway",
+  "2a81854c89809f34": "Saving failed because Git had unresolved conflicts.",
+  "8875ca394a0d201d": "Saving failed because the project has a submodule.",
+  "ccdcbb046f939243": "Saving failed because more than 2 GB had changed."
 }

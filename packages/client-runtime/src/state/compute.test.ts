@@ -102,6 +102,11 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
   expect(detail({ changedSinceSave: true })).toContain("no snapshot");
+  const saveProblem = { reason: "merge", sinceMs: 1 } as const;
+  expect(detail({ ...lost, saveProblem })).toContain(
+    "Later changes are lost. Saving failed because Git had unresolved conflicts.",
+  );
+  expect(detail({ savedAtMs: 1, saveProblem })).toBe("Its files are saved.");
   const files = ["a", "b", "c", "d", "e", "f"].map(
     (path) => ({ root: 0, path, reason: "size", sizeBytes: 48 * 1024 ** 2 }) as const,
   );

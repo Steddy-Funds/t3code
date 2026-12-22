@@ -26018,5 +26018,8 @@
   "a64356a7bd1f1a4d": "Não salvos, então estes também não vão junto:",
   "9ebdff3b117e9934": "Não estão no snapshot, então estes também se perdem:",
   "48d0946c736b25b0": "Salvar também…",
-  "75d13466f5e7b20b": "Mover mesmo assim"
+  "75d13466f5e7b20b": "Mover mesmo assim",
+  "2a81854c89809f34": "Não foi possível salvar porque o Git tinha conflitos não resolvidos.",
+  "8875ca394a0d201d": "Não foi possível salvar porque o projeto tem um submódulo.",
+  "ccdcbb046f939243": "Não foi possível salvar porque mais de 2 GB foram alterados."
 }

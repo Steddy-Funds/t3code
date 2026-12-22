@@ -16855,5 +16855,8 @@
     ". Polecenia i terminale w poprzedniej zostały zakończone."
   ],
   "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
-  "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie."
+  "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
+  "2a81854c89809f34": "Nie udało się zapisać, bo Git miał nierozwiązane konflikty.",
+  "8875ca394a0d201d": "Nie udało się zapisać, bo projekt zawiera podmoduł.",
+  "ccdcbb046f939243": "Nie udało się zapisać, bo zmieniło się ponad 2 GB."
 }

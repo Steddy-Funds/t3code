@@ -15752,5 +15752,8 @@
     ". Les commandes et terminaux de l’ancien se sont arrêtés."
   ],
   "d442b19b5b1051d0": ["Resterait sur place : ", ["files"], "."],
-  "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer."
+  "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
+  "2a81854c89809f34": "L’enregistrement a échoué, car Git avait des conflits non résolus.",
+  "8875ca394a0d201d": "L’enregistrement a échoué, car le projet contient un sous-module.",
+  "ccdcbb046f939243": "L’enregistrement a échoué, car plus de 2 Go avaient changé."
 }

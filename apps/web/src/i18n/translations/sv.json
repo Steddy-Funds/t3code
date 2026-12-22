@@ -25817,5 +25817,8 @@
   "a64356a7bd1f1a4d": "Inte sparade, så de här följer inte heller med:",
   "9ebdff3b117e9934": "Finns inte i ögonblicksbilden, så de här går också förlorade:",
   "48d0946c736b25b0": "Spara också…",
-  "75d13466f5e7b20b": "Flytta ändå"
+  "75d13466f5e7b20b": "Flytta ändå",
+  "2a81854c89809f34": "Det gick inte att spara eftersom Git hade olösta konflikter.",
+  "8875ca394a0d201d": "Det gick inte att spara eftersom projektet har en undermodul.",
+  "ccdcbb046f939243": "Det gick inte att spara eftersom mer än 2 GB hade ändrats."
 }

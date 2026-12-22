@@ -187,8 +187,11 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   picked?: ComputeAdapterId | null,
 ) {
   const found = yield* readChoices(ports, rights);
-  if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
-  const choices = found.choices.filter(({ adapter }) => !picked || adapter.adapterId === picked);
+  const budget = found?.budget ?? (picked ? (yield* ports.store.budget.get(1))?.value : undefined);
+  if (!budget || (yield* Clock.currentTimeMillis) < budget.policy.startsAtMs) return null;
+  const choices = (found?.choices ?? []).filter(
+    ({ adapter }) => !picked || adapter.adapterId === picked,
+  );
   if (!choices.length)
     return {
       problem: picked
@@ -197,7 +200,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     };
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of choices) {
-    const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
+    const allowed = yield* allowance(ports.store, threadId, budget, adapter, rate);
     if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
     first ??= allowed.problem;
   }

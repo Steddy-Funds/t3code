@@ -216,7 +216,7 @@ Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on
 
 ## Reach something on a machine
 
-Ask the agent, for example, "run the migrations against the database on my-mac, port 5432". T3 Code connects that port of the machine to `localhost` in the sandbox, over the connection it already has. The machine can be the one T3 Code runs on or a [linked one](./remote-access.md). Only ports of that machine itself can be opened. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
+Ask the agent, for example, "run the migrations against the database on my-mac, port 5432". T3 Code connects that port of the machine to `localhost` in the sandbox, over the connection it already has. The machine can be the one T3 Code runs on or a [linked one](./remote-access.md). Only ports of that machine itself can be opened. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to. A thread that an agent started needs access from you too, while **Settings → Threads → Agents’ tasks on the machine** is below **Full access**.
 
 The thread details list the open ports, on phones and tablets above the composer. Choose **Close** there to cut one off. It then stays closed until you write to the thread again. The agent is told so if it tries to open it. A port also closes when T3 Code restarts, when the thread leaves the sandbox, and when it may no longer use the machine. A thread can use up to 8 numbers on `localhost`. A closed port keeps its number until the thread leaves the sandbox, and the agent can use that number again for another port.
 

@@ -9,7 +9,14 @@ import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 
 /** One thing that happened in the thread, as the writer model sees it. */
 export interface RecordEntry {
-  readonly kind: "user" | "user answered" | "guest" | "brief" | "agent" | "other agent";
+  readonly kind:
+    | "user"
+    | "user answered"
+    | "page comments"
+    | "guest"
+    | "brief"
+    | "agent"
+    | "other agent";
   readonly at: string;
   readonly text: string;
 }
@@ -18,6 +25,7 @@ export const EMPTY_RECORD: ThreadRecord = {
   goal: "",
   asks: [],
   decisions: [],
+  remarks: [],
   questions: [],
   cursor: {
     runOrdinal: 0,
@@ -42,14 +50,14 @@ const clean = (text: string) => oneLine(scrubSecrets(text));
 const written = (text: string) =>
   clean(text.replace(/\s*\((?:in |see )?m\d+(?:, ?m\d+)*\)|\bm\d+: */gu, ""));
 
-/** What the user said in an entry: an answered question also holds the agent's own words. */
+/** What the user said in an entry, without the agent's question or a passage they quoted. */
 const spoken = ({ kind, text }: RecordEntry) =>
-  kind === "user answered"
-    ? text
-        .split("\n")
-        .filter((line) => !line.startsWith("Q: "))
-        .join("\n")
-    : text;
+  text
+    .split("\n")
+    .filter(
+      (line) => !line.startsWith("> ") && !(kind === "user answered" && line.startsWith("Q: ")),
+    )
+    .join("\n");
 
 /** `quote` when one of `entries` holds it word for word, else null: a model may invent one. */
 const checkedQuote = (quote: string | null, entries: ReadonlyArray<RecordEntry>) => {
@@ -77,7 +85,9 @@ export function applyRecordChanges(
   const lastAt = entries.at(-1)?.at ?? "";
   const at = (label: string | null) =>
     entries.find((_, index) => messageLabel(index) === label)?.at ?? lastAt;
-  const quotable = entries.filter(({ kind }) => isUser(kind) || kind === "brief");
+  const quotable = entries.filter(
+    ({ kind }) => isUser(kind) || kind === "brief" || kind === "page comments",
+  );
   const fromUser = entries.filter(({ kind }) => isUser(kind));
 
   const settledStatus = (
@@ -136,6 +146,18 @@ export function applyRecordChanges(
     });
   }
 
+  const remarks = [...record.remarks];
+  for (const change of changes.remarks) {
+    const summary = written(change.summary);
+    if (summary === "" || remarks.some((remark) => remark.summary === summary)) continue;
+    remarks.push({
+      id: nextId("C", remarks),
+      summary,
+      quote: checkedQuote(change.quote, quotable),
+      saidAt: at(change.message),
+    });
+  }
+
   const questions = [...record.questions];
   for (const change of changes.questions) {
     const index = questions.findIndex(({ id }) => id === change.id);
@@ -158,6 +180,7 @@ export function applyRecordChanges(
     goal: changes.goal === null ? record.goal : written(changes.goal) || record.goal,
     asks,
     decisions,
+    remarks,
     questions,
   };
 }
@@ -208,6 +231,13 @@ export function renderRecord(
       current.map(
         (decision) =>
           `- **${decision.id}** ${decision.summary}${quoted(decision.quote)} (${day(decision.decidedAt)})`,
+      ),
+    ),
+    ...section(
+      "## Comments, ideas and concerns",
+      record.remarks.map(
+        ({ id, summary, quote, saidAt }) =>
+          `- **${id}** ${summary}${quoted(quote)} (${day(saidAt)})`,
       ),
     ),
     ...section(
@@ -263,6 +293,7 @@ export function describeChange(before: ThreadRecord, after: ThreadRecord): strin
   compare(before.decisions, after.decisions, ({ id, replacedBy }) =>
     replacedBy === null ? `${id} updated` : `${id} replaced by ${replacedBy}`,
   );
+  compare(before.remarks, after.remarks, ({ id }) => `${id} updated`);
   compare(before.questions, after.questions, ({ id, answer }, earlier) =>
     answer !== null && earlier.answer === null ? `${id} answered` : `${id} updated`,
   );

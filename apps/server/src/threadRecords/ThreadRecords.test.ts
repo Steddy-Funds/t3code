@@ -4,6 +4,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ComposerContextId,
+  EnvironmentId,
   GuestMessageId,
   MessageId,
   type ModelSelection,
@@ -15,6 +17,8 @@ import {
   ThreadId,
   type ThreadRecordChanges,
 } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { formatComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -48,7 +52,13 @@ import * as ThreadRecordWorker from "./ThreadRecordWorker.ts";
 import { applyRecordChanges, EMPTY_RECORD, type RecordEntry } from "./threadRecordText.ts";
 
 const threadId = ThreadId.make("thread-1");
-const NO_CHANGES: ThreadRecordChanges = { goal: null, asks: [], decisions: [], questions: [] };
+const NO_CHANGES: ThreadRecordChanges = {
+  goal: null,
+  asks: [],
+  decisions: [],
+  remarks: [],
+  questions: [],
+};
 
 const ask = (
   change: Partial<ThreadRecordChanges["asks"][number]>,
@@ -353,6 +363,78 @@ it.effect("reads turns whole and in order, around a changing queue", () =>
     const all = seen.join("\n");
     assert.notInclude(all, "Draft wording");
     assert.notInclude(all, "Taken out of the queue");
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("reads the user's comments and quotes, which sit beside the message text", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+    const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+    const thread = yield* threadDriver();
+    const seen: Array<string> = [];
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(
+        workerWith((_, messages) =>
+          Effect.sync(() => {
+            seen.push(messages);
+            return {
+              ...NO_CHANGES,
+              remarks: ["remove the caveat", "Totals use the labeller", "Too much blue here"].map(
+                (text) => ({ message: "m1", summary: `About: ${text}`, quote: text }),
+              ),
+            };
+          }),
+        ),
+      ),
+    );
+    const cited = serializeAssistantCitation({
+      version: 1,
+      environmentId: EnvironmentId.make("environment-1"),
+      threadId,
+      messageId: MessageId.make("cited"),
+      text: "Totals use the labeller",
+      comment: "Yes, next release",
+      start: 0,
+      end: 23,
+      prefix: "",
+      suffix: "",
+    });
+    const contextId = ComposerContextId.make("review-comment_1");
+    const comment = {
+      version: 1 as const,
+      contextId,
+      label: "home.png pin 1",
+      kind: "review-comment" as const,
+      sectionId: "image:1",
+      sectionTitle: "Image comment",
+      filePath: "home.png",
+      startIndex: 0,
+      endIndex: 0,
+      rangeLabel: "pin 1",
+      text: "remove the caveat",
+      diff: "",
+    };
+    yield* thread.run(1, 1, "running");
+    const pin = `[home.png pin 1](${formatComposerContextHref("review-comment", contextId)})`;
+    yield* thread.says(1, 1, `${pin} ${cited}`, { context: { version: 1, records: [comment] } });
+    yield* thread.says(
+      1,
+      2,
+      "site:gallery\nReview of 2 comments (sent automatically after 45 s of inactivity)\n1. [home/hero] Sam: Too much blue here\n2. [home/nav] Sam: Good",
+      { createdBy: "agent", creationSource: "mcp" },
+    );
+    yield* worker.observe(yield* thread.says(1, 3, "Second message"));
+    yield* TestClock.adjust("61 seconds");
+    yield* worker.updateNext();
+    assert.include(seen[0], "[comment on home.png, pin 1]\nremove the caveat");
+    assert.include(seen[0], "> Totals use the labeller\nYes, next release");
+    assert.include(seen[0], "page comments, 2026-11-12T10:02");
+    const stored = Option.getOrThrow(yield* artifacts.get(threadId));
+    assert.deepEqual(
+      stored.record?.remarks.map(({ quote }) => quote),
+      ["remove the caveat", null, "Too much blue here"],
+      "the quoted passage is the agent's",
+    );
   }).pipe(Effect.provide(testLayer())),
 );
 

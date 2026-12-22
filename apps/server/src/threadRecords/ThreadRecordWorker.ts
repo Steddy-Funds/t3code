@@ -9,6 +9,8 @@ import {
   type ThreadRecord,
   ThreadRecordRemoveError,
 } from "@t3tools/contracts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -97,6 +99,45 @@ const isNoise = (message: OrchestrationV2ConversationMessage) =>
   message.text.trim() === "" ||
   /^\/\w+$/u.test(message.text.trim());
 
+/** How orch hands over the comments the user left on a page or gallery: numbered, with the place. */
+const PAGE_COMMENTS = /Review of \d+ comments? \([^]*?\n\s*1\. \[/u;
+
+const asPassage = (text: string) => `\n${text.trim().replace(/^/gmu, "> ")}\n`;
+
+/**
+ * A user's message with what they attached written out. A comment on an image, a diff or a page,
+ * and a passage they quote, sit beside the text, which holds only a label for them.
+ */
+function writtenOut({ text, context }: OrchestrationV2ConversationMessage): string {
+  const attached = new Map<string, string>();
+  for (const record of context?.records ?? []) {
+    // Of a kind this server does not know.
+    if ("payload" in record) continue;
+    if (record.kind === "review-comment" && record.text.trim() !== "") {
+      attached.set(
+        record.contextId,
+        `\n[comment on ${record.filePath}, ${record.rangeLabel}]\n${record.text.trim()}\n`,
+      );
+    } else if (record.kind === "preview-annotation" && record.comment.trim() !== "") {
+      const place = `${record.pageTitle || record.pageUrl}, ${record.targetSummary}`;
+      attached.set(record.contextId, `\n[comment on ${place}]\n${record.comment.trim()}\n`);
+    }
+  }
+  const named = new Set<string>();
+  const body = replaceComposerContextReferences(text, (reference) => {
+    named.add(reference.contextId);
+    return attached.get(reference.contextId) ?? `[${reference.label}]`;
+  });
+  let result = "";
+  let end = 0;
+  for (const { citation, start, end: next } of collectAssistantCitations(body)) {
+    result += `${body.slice(end, start)}${asPassage(citation.text)}${citation.comment ?? ""}`;
+    end = next;
+  }
+  const unnamed = [...attached].filter(([id]) => !named.has(id)).map(([, comment]) => comment);
+  return `${result}${body.slice(end)}${unnamed.join("")}`;
+}
+
 const iso = (at: DateTime.Utc) => DateTime.formatIso(at);
 /** Keeps both ends: a report's outcome is as often in its last lines as its first. */
 const shorten = (text: string, max: number) =>
@@ -180,7 +221,8 @@ function readEntries(
           : formatAnswers(question),
       ];
     }
-    if (isUserMessage(message)) return ["user", message.text];
+    if (isUserMessage(message)) return ["user", writtenOut(message)];
+    if (PAGE_COMMENTS.test(message.text)) return ["page comments", message.text];
     if (message.context?.guest !== undefined) return ["guest", message.text];
     return [
       message === opening && cursor.readThrough === null ? "brief" : "other agent",
@@ -268,7 +310,7 @@ function readEntries(
 }
 
 const maxChars = (kind: RecordEntry["kind"], other: number) =>
-  kind === "user" || kind === "user answered" || kind === "brief" ? USER_CHARS : other;
+  kind === "agent" || kind === "other agent" || kind === "guest" ? other : USER_CHARS;
 
 const titleOf = (thread: { readonly title: string } | null) =>
   scrubSecrets(thread?.title ?? "Deleted thread");
@@ -472,7 +514,7 @@ const make = Effect.gen(function* () {
       }
     }
     const matters =
-      batch.some(({ kind }) => kind === "user" || kind === "user answered" || kind === "brief") ||
+      batch.some(({ kind }) => !["agent", "other agent", "guest"].includes(kind)) ||
       (batch.some(({ text }) => text !== "") &&
         (record.asks.some(isUnfinished) || !record.cursor.caughtUp));
     if (!matters) {

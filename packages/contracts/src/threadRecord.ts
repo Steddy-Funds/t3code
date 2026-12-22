@@ -34,6 +34,15 @@ export const ThreadRecordDecision = Schema.Struct({
 });
 export type ThreadRecordDecision = typeof ThreadRecordDecision.Type;
 
+/** Anything else worth keeping: a comment, an idea, a concern, a preference, a fact. */
+export const ThreadRecordRemark = Schema.Struct({
+  id: Schema.String,
+  summary: Schema.String,
+  quote: Schema.NullOr(Schema.String),
+  saidAt: IsoDateTime,
+});
+export type ThreadRecordRemark = typeof ThreadRecordRemark.Type;
+
 export const ThreadRecordQuestion = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
@@ -46,6 +55,7 @@ export const ThreadRecord = Schema.Struct({
   goal: Schema.String,
   asks: Schema.Array(ThreadRecordAsk),
   decisions: Schema.Array(ThreadRecordDecision),
+  remarks: Schema.Array(ThreadRecordRemark),
   /** What the agent asked the user. */
   questions: Schema.Array(ThreadRecordQuestion),
   /** How far into the thread this record reads. */
@@ -89,6 +99,13 @@ export const ThreadRecordChanges = Schema.Struct({
       summary: Schema.String,
       quote: Schema.NullOr(Schema.String),
       replaces: Schema.NullOr(Schema.String),
+    }),
+  ),
+  remarks: Schema.Array(
+    Schema.Struct({
+      message: Schema.NullOr(Schema.String),
+      summary: Schema.String,
+      quote: Schema.NullOr(Schema.String),
     }),
   ),
   questions: Schema.Array(

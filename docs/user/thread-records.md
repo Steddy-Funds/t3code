@@ -1,7 +1,8 @@
 # Thread records
 
 T3 Code keeps a record of each thread you write in: the goal, everything you asked for with its
-status, what you decided, and the questions still waiting for you. Agents read it to check
+status, what you decided, your comments, ideas and concerns, and the questions still waiting for you.
+That includes comments you leave on images, code and pages, and passages you quote. Agents read it to check
 themselves, so an ask from early in a long thread is not forgotten.
 
 ## See a record

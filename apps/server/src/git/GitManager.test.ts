@@ -319,7 +319,7 @@ function createTextGeneration(
       }),
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
     generateThreadRecord: () =>
-      Effect.succeed({ goal: null, asks: [], decisions: [], questions: [] }),
+      Effect.succeed({ goal: null, asks: [], decisions: [], remarks: [], questions: [] }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     ...overrides,

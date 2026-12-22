@@ -1,12 +1,15 @@
 import {
   type ComputeCreateInput,
   type ComputeFailure,
+  type ComputeGrant,
+  ComputeGrantId,
   type ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
   type ComputeOperationId,
   type ComputePlaceInput,
   type ComputeReleaseInput,
+  type ComputeSandboxPermission,
   type ComputeStopInput,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -41,6 +44,23 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
+
+/** What a thread may do in a sandbox it created. Reservations and skills stay the administrator's. */
+const CREATED_ROOT = "/home/t3-job/project";
+const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
+  "bind",
+  "read",
+  "write",
+  "git",
+  "exec",
+  "terminal",
+  "service",
+  "preview",
+  "capture",
+  "offload",
+  "replace",
+  "stop",
+];
 
 /** Keeps a provider's refusal and undoes what was reserved for it. Anything else may have run. */
 const providerFailed =
@@ -172,15 +192,13 @@ export function capacity(ports: ControllerPorts) {
     const state = yield* store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
-        if (
-          !authority.grants.some(
-            ({ scope }) =>
-              scope.kind === "create" &&
-              scope.adapterId === adapterId &&
-              scope.products.includes(product),
-          )
-        )
-          return yield* failure("denied", "grant");
+        const grant = authority.grants.find(
+          ({ scope }) =>
+            scope.kind === "create" &&
+            scope.adapterId === adapterId &&
+            scope.products.includes(product),
+        );
+        if (!grant) return yield* failure("denied", "grant");
         const receipt = yield* newReceipt(authority.namespace, "create", input);
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
@@ -204,7 +222,7 @@ export function capacity(ports: ControllerPorts) {
         yield* written(
           yield* store.operations.insert({ ...receipt, state: "dispatched", adapterId, quote }),
         );
-        return { receipt, quote, adapter, authority } as const;
+        return { receipt, quote, adapter, authority, grant } as const;
       }),
     );
     if (state.existing) return state.existing;
@@ -213,6 +231,7 @@ export function capacity(ports: ControllerPorts) {
       quote,
       adapter,
       authority,
+      grant,
     } = state;
     const target = yield* transport(ports, adapter.environmentId)
       .create(route(adapter, authority, operationId), {
@@ -238,6 +257,20 @@ export function capacity(ports: ControllerPorts) {
       target.expiresAtMs > quote.validUntilMs
     )
       return yield* unknownOutcome(store, operationId);
+    const created: ComputeGrant = {
+      grantId: ComputeGrantId.make(operationId),
+      threadId,
+      issuer: grant.issuer,
+      revision: 1,
+      scope: {
+        kind: "sandbox",
+        target: ref(target),
+        roots: [CREATED_ROOT],
+        operations: CREATED_OPERATIONS,
+      },
+      expiresAtMs: Math.min(grant.expiresAtMs, target.expiresAtMs),
+      revokedAtMs: null,
+    };
     yield* store
       .transaction(
         Effect.gen(function* () {
@@ -245,6 +278,9 @@ export function capacity(ports: ControllerPorts) {
             return yield* failure("request_conflict", "generation");
           yield* recordTarget(store, adapter, target, yield* Clock.currentTimeMillis);
           yield* charge(store, quote.reservedMicros, "commit");
+          // Revoked while the provider was creating: nothing more comes from that grant.
+          if ((yield* store.grants.get(grant.grantId))?.value.revokedAtMs === null)
+            yield* written(yield* store.grants.insert(created));
           yield* updateReceipt(store, operationId, { state: "succeeded", target: ref(target) });
         }),
       )

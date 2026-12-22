@@ -131,7 +131,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    "Explicitly create a new sandbox under an approved budget. This can incur charges. Reuse the request ID on retry.",
+    "Explicitly create a new sandbox under an approved budget. This can incur charges. This thread may then bind it and work in /home/t3-job/project; it is not bound by itself, and one billed by the hour needs a reservation first. Reuse the request ID on retry.",
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),

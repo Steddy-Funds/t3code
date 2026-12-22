@@ -25,6 +25,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeCaptureResult,
   type ComputeDispatchResult,
   ComputeFailure,
   type ComputeGrant,
@@ -65,7 +66,12 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { effectiveAuthority } from "./Authority.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
-import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
+import type {
+  ComputeActor,
+  ComputeTransport,
+  ComputeWorkerChannel,
+  ComputeWorkspaceAccess,
+} from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import {
@@ -75,10 +81,12 @@ import {
   recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
-import { failure, fingerprint, newReceipt, publicResult, ref } from "./Core.ts";
+import { failure, fingerprint, newReceipt, publicResult, ref, threadRoot } from "./Core.ts";
+import { emptying } from "./Emptying.ts";
 import { newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
+import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { reclaim, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
@@ -264,6 +272,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
     whileCreating: Effect.void,
     createdName: "created",
     withoutDocker: false,
+    createdSample: sample,
+    projects: new Map<ThreadId, ProjectId>(),
+    tasks: new Set([otherId]),
+    sideChat: null as ThreadId | null,
     stops: false,
     skills: null as ComputeSkillSource | null,
     keptBytes: 1 as number | null,
@@ -277,6 +289,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileBringing: Effect.void as Effect.Effect<void, ComputeFailure>,
+    whilePreparing: Effect.void as Effect.Effect<void>,
+    copying: null as ((access: ComputeWorkspaceAccess) => Effect.Effect<void>) | null,
+    /** What the worker says when a folder is to be deleted, or is only checked for that. */
+    whenEmptying: (_check: boolean): Effect.Effect<void, ComputeFailure> => Effect.void,
   };
   let changes = 1;
   const readFile = { kind: "dispatch", operation: { kind: "read", path: "file" } } as const;
@@ -289,6 +305,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unknown) return yield* failure("unavailable", "channel");
         if (state.refuses) return yield* state.refuses;
         const { command } = request;
+        if (command.kind === "empty") yield* state.whenEmptying(command.check === true);
         if (command.kind === "terminal") return { kind: "ack" };
         if ("jobId" in command) {
           const { jobId } = command;
@@ -339,11 +356,14 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.providerRefuses) return yield* state.providerRefuses;
         const { validUntilMs, policyRevision } = input;
         const { hourlyMicros } = state;
+        const made = target(state.createdName, provider);
         const created: ComputeSandboxTarget = {
-          ...target(state.createdName, provider),
+          ...made,
           product: input.product,
           expiresAtMs: validUntilMs,
           ...(input.docker && { docker: input.docker }),
+          sample: state.createdSample,
+          ...(made.cost.kind === "included" && { cost: { ...made.cost, validUntilMs } }),
           ...(hourlyMicros !== null && {
             cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
           }),
@@ -473,6 +493,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
         }),
       childrenAtWork: () => Effect.sync(() => state.children),
+      projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
+      isSideChat: (id) => Effect.sync(() => state.sideChat === id),
       thisMachine: Effect.succeed("Workshop"),
       machines: ({ runtimeMode }) =>
         Effect.succeed({
@@ -490,16 +512,20 @@ const fixture = Effect.fn("compute.fixture")(function* (
       prepare: (access, source) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
-          : Effect.as(state.changing ? access.request(readFile) : Effect.void, {
-              ...(source.kind === "revision" && {
-                startCommit: source.commit.startsWith("refs/") ? "b".repeat(40) : source.commit,
-              }),
-              workspaceId: access.workspaceId,
-              target: access.target,
-              roots: access.roots,
-              revision: 1,
-              snapshotDigest: null,
-            }),
+          : Effect.as(
+              state.copying?.(access) ??
+                (state.changing ? access.request(readFile) : state.whilePreparing),
+              {
+                ...(source.kind === "revision" && {
+                  startCommit: source.commit.startsWith("refs/") ? "b".repeat(40) : source.commit,
+                }),
+                workspaceId: access.workspaceId,
+                target: access.target,
+                roots: access.roots,
+                revision: 1,
+                snapshotDigest: null,
+              },
+            ),
       attach: () => Effect.void,
       attachRunFile: () => Effect.succeed("/attached"),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
@@ -546,6 +572,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         ),
       projectFolder: () => Effect.succeed("/src"),
       machineCommits: () => Effect.succeed(state.onMachine),
+      copyBytes: () => Effect.succeed(2 * GIB),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
         Effect.succeed({
@@ -865,23 +892,19 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     snoozedAt: null,
     lastVisitedAt: null,
   };
-  const task: OrchestrationV2AppThread = {
-    ...thread,
-    id: otherId,
-    lineage: { ...thread.lineage, parentThreadId: threadId, relationshipToParent: "subagent" },
+  const task: OrchestrationV2AppThread["lineage"] = {
+    ...thread.lineage,
+    parentThreadId: threadId,
+    relationshipToParent: "subagent",
   };
   const threads = {
     findThread: (id: ThreadId) =>
-      Effect.succeed(
-        id === otherId
-          ? task
-          : {
-              ...thread,
-              id,
-              runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
-              lineage: { ...thread.lineage, rootThreadId: id },
-            },
-      ),
+      Effect.succeed({
+        ...thread,
+        id,
+        runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
+        lineage: state.tasks.has(id) ? task : { ...thread.lineage, rootThreadId: id },
+      }),
   };
   const ports: ControllerPorts = {
     ...made.ports,
@@ -950,7 +973,7 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
     assert.deepEqual(access?.scope, {
       kind: "sandbox",
       target: ref(first),
-      roots: ["/home/t3-job/project"],
+      roots: [threadRoot(threadId)],
       operations: [
         "bind",
         "read",
@@ -1268,9 +1291,9 @@ it.effect.each(["free", "hourly"] as const)(
         target,
         source: bind.source,
       });
-      const [folder] = binding.roots;
       const [own] = offered?.roots ?? [];
-      assert.match(own ?? "", new RegExp(`^${folder}-[0-9a-f]{8}$`));
+      assert.equal(own, threadRoot(guestId));
+      assert.notEqual(own, binding.roots[0]);
       const run = (cwd = own ?? "") =>
         service.dispatch(guest, {
           threadId: guestId,
@@ -1336,7 +1359,7 @@ it.effect.each(["free", "hourly"] as const)(
         target: ref(next),
         snapshotDigest: saved.snapshot.digest,
       });
-      assert.deepInclude(status.binding, { state: "bound", roots: binding.roots });
+      assert.deepInclude(status.binding, { state: "bound", roots: offered?.roots });
       assert.equal(status.binding?.snapshotDigest, saved.snapshot.digest);
     }).pipe(Effect.provide(layer)),
 );
@@ -1425,6 +1448,456 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
       (yield* store.targets.get(ComputeTargetId.make("late")))?.value.status,
       "stopping",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+/** The first thread's sandbox has room for two that work, and lasts for hours. */
+const answeringAt =
+  (at: number, seen: ComputeSandboxTarget["sample"]) =>
+  (row: ComputeSandboxTarget): ComputeSandboxTarget => ({
+    ...row,
+    lastPingAtMs: at,
+    sample: seen,
+    ...(row.cost.kind === "included" ? { cost: { ...row.cost, validUntilMs: at + 600_000 } } : {}),
+  });
+
+const roomy = Effect.gen(function* () {
+  const made = yield* bySetting();
+  const { service, state } = made;
+  yield* service.setBudget(admin, {
+    ...nextBudget,
+    policy: {
+      ...nextBudget.policy,
+      capMicros: 1000,
+      endsAtMs: now + 24 * 3_600_000,
+      maxTtlSeconds: 4 * 3600,
+      quota: { cpuMillicores: 20_000, memoryBytes: 40 * GIB, diskBytes: 100 * GIB },
+    },
+  });
+  const size = { cpuMillicores: 2000, memoryBytes: 3.8 * GIB, diskBytes: 10 * GIB };
+  const whole = mapResources((key) => Math.floor(size[key]));
+  state.createdSample = { ...sample, total: whole, available: whole };
+  let boxes = 0;
+  state.whileCreating = Effect.sync(() => {
+    state.createdName = `box ${++boxes}`;
+  });
+  const start = (id: ThreadId) =>
+    service
+      .startSandbox({
+        threadId: id,
+        source: { commit: "a".repeat(40) },
+        onProgress: () => Effect.void,
+      })
+      .pipe(Effect.map(({ targetName }) => targetName));
+  return { ...made, start };
+});
+const fourthId = ThreadId.make("fourth");
+
+it.effect(
+  "starts threads of a project in one sandbox while it has room, each in its own folder",
+  () =>
+    Effect.gen(function* () {
+      const { service, start, state } = yield* roomy;
+      state.inTurn = true;
+      // Two that start together share the one that the first of them makes.
+      const together = [threadId, thirdId, fourthId];
+      const names = yield* Effect.forEach(together, start, { concurrency: "unbounded" });
+      assert.deepEqual(names.toSorted(), ["box 1", "box 1", "box 2"]);
+      for (const id of together) {
+        const { binding } = yield* service.binding(
+          { kind: "thread", threadId: id },
+          { threadId: id },
+        );
+        assert.deepEqual(binding?.roots, [threadRoot(id)]);
+      }
+      const [fifth, sixth, seventh] = ["fifth", "sixth", "seventh"].map((id) => ThreadId.make(id));
+      assert.equal(yield* start(fifth!), "box 2");
+      assert.equal(yield* start(sixth!), "box 3");
+      // Threads that wait for their next message leave room. The fullest is filled first.
+      state.inTurn = false;
+      assert.oneOf(yield* start(seventh!), ["box 1", "box 2"]);
+      assert.equal(
+        yield* start(seventh!),
+        (yield* service.binding({ kind: "thread", threadId: seventh! }, { threadId: seventh! }))
+          .targetName,
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "other project",
+  "full",
+  "full disk",
+  "ends soon",
+  "unsaved",
+  "unshared",
+  "before accounts",
+  "no Docker",
+  "too small",
+  "not at the picked provider",
+] as const)(
+  "gives a new thread a sandbox of its own beside one that is no place for it: %s",
+  (why) =>
+    Effect.gen(function* () {
+      const { service, start, state, store } = yield* roomy;
+      yield* start(threadId);
+      if (why === "no Docker") state.project = { docker: true, size: "standard" };
+      if (why === "too small") state.project = { docker: false, size: "medium" };
+      if (why === "not at the picked provider") {
+        const { value, version } = (yield* store.budget.get(1))!;
+        const rates = [docker, boat].map(({ adapterId }) => ({
+          ...value.policy.rates[0]!,
+          adapterId,
+        }));
+        const createWithoutAsking = [docker.adapterId, boat.adapterId];
+        const policy = { ...value.policy, rates, createWithoutAsking };
+        yield* store.budget.replace({ ...value, policy }, version);
+        yield* store.bindings.insert({
+          threadId: thirdId,
+          revision: 0,
+          binding: null,
+          pickedAdapterId: boat.adapterId,
+        });
+      }
+      if (why === "other project") state.projects.set(thirdId, ProjectId.make("another"));
+      if (why === "full" || why === "full disk") {
+        const { total } = state.createdSample;
+        // A copy takes 2 GB, and 3 stay free.
+        const less = why === "full" ? { memoryBytes: GIB } : { diskBytes: 4.9 * GIB };
+        const available = {
+          ...total,
+          ...mapResources((key) => Math.floor({ ...total, ...less }[key])),
+        };
+        state.targets = state.targets.map((row) => ({
+          ...row,
+          sample: { sampledAtMs: now + 1, receivedAtMs: now, total, available },
+        }));
+      }
+      if (why === "ends soon")
+        state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+      if (why === "unshared") {
+        const [made] = yield* store.targets.all();
+        yield* store.targets.replace({ ...made!.value, unshared: true }, made!.version);
+      }
+      if (why === "unsaved") {
+        const { value, version } = (yield* store.bindings.get(threadId))!;
+        const saveProblem = { reason: "other" as const, sinceMs: now };
+        yield* store.bindings.replace({ ...value, saveProblem }, version);
+      }
+      if (why === "before accounts") {
+        const [made] = yield* store.grants.bySetting(now);
+        const { scope } = made!.value;
+        if (scope.kind !== "sandbox") return assert.fail("expected the right to the sandbox");
+        const old = { ...scope, roots: ["/home/t3-job/project"] };
+        yield* store.grants.replace({ ...made!.value, scope: old }, made!.version);
+      }
+      yield* service.list(owner, { threadId });
+      assert.equal(yield* start(thirdId), "box 2");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["fails", "hangs"] as const)(
+  "makes a sandbox for a thread whose start in a shared one %s, which stays",
+  (how) =>
+    Effect.gen(function* () {
+      const { service, start, state, calls } = yield* roomy;
+      yield* start(threadId);
+      if (how === "fails") state.fail = true;
+      const hanging = yield* Deferred.make<void>();
+      if (how === "hangs")
+        state.whilePreparing = Effect.andThen(Deferred.succeed(hanging, undefined), Effect.never);
+      state.whileCreating = Effect.sync(() => {
+        state.fail = false;
+        state.whilePreparing = Effect.void;
+        state.createdName = "own";
+      });
+      const third = yield* Effect.forkChild(start(thirdId));
+      if (how === "hangs") {
+        yield* eventually(Deferred.isDone(hanging));
+        yield* TestClock.adjust("5 minutes");
+      }
+      assert.equal(yield* Fiber.join(third), "own");
+      assert.notInclude(calls, "stop");
+      const { connection, sharedWith } = yield* service.binding(owner, { threadId });
+      assert.notEqual(connection, "stopped");
+      assert.isUndefined(sharedWith);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("waits for a slow copy, and leaves nothing of one that stops moving", () =>
+  Effect.gen(function* () {
+    const made = yield* roomy;
+    const { start, state, requests } = made;
+    yield* start(threadId);
+    let read = 0;
+    state.copying = (access) =>
+      Effect.sleep("4 minutes").pipe(
+        Effect.andThen(access.request({ kind: "commits", start: "a".repeat(40), tip: null })),
+        Effect.tap(() => Effect.sync(() => void read++)),
+        Effect.repeat({ times: 2 }),
+        Effect.orDie,
+        Effect.andThen(Effect.never),
+      );
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        const third = yield* service
+          .startSandbox({
+            threadId: thirdId,
+            source: { commit: "a".repeat(40) },
+            onProgress: () => Effect.void,
+          })
+          .pipe(Effect.forkChild);
+        yield* pass(16);
+        assert.equal(read, 3);
+        assert.isUndefined(third.pollUnsafe());
+        state.copying = null;
+        yield* pass(3);
+        assert.equal((yield* Fiber.join(third)).targetName, "box 2");
+        const copied = requests.find(
+          ({ command, context }) => command.kind === "commits" && context.threadId === thirdId,
+        )!;
+        const emptied = requests.filter(({ command }) => command.kind === "empty");
+        assert.deepEqual(
+          emptied.map(({ command, target, context }) => [command, target, context.workspaceId]),
+          [[{ kind: "empty", saved: null }, copied.target, copied.context.workspaceId]],
+        );
+      }),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("leaves a sandbox to a thread on its way there, until a person stops it", () =>
+  Effect.gen(function* () {
+    const { service, start, calls } = yield* roomy;
+    yield* start(threadId);
+    const { binding, revision } = yield* service.binding(owner, { threadId });
+    yield* service.unbind(admin, { threadId, bindingRevision: revision, clientRequestId: "leave" });
+    const stop = { threadId, target: ref(binding!.target), clientRequestId: "stop" };
+    let asked = false;
+    const { targetName } = yield* service.startSandbox({
+      threadId: thirdId,
+      source: { commit: "a".repeat(40) },
+      onProgress: Effect.fnUntraced(function* () {
+        if (asked) return;
+        asked = true;
+        assert.equal((yield* Effect.flip(service.stop(owner, stop))).code, "busy");
+        assert.notInclude(calls, "stop");
+        yield* service.stop(admin, stop);
+      }, Effect.orDie),
+    });
+    assert.include(calls, "stop");
+    assert.equal(targetName, "box 2");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "over",
+  "saved by a person meanwhile",
+  "partly saved",
+  "with a file that now holds a saved value",
+  "with a file no snapshot has",
+  "changed at the last moment",
+  "waiting",
+  "called back",
+  "a side chat",
+] as const)(
+  "deletes a task's files from its parent's sandbox only once it is over and all is saved: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, start, state, store, requests } = yield* roomy;
+      const childOf = (id: ThreadId, parentThreadId: ThreadId) =>
+        store.delegations.insert({
+          threadId: id,
+          parentThreadId,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
+          createdAtMs: now,
+        });
+      // Room for the parent and two tasks.
+      const size = mapResources((key) => 2 * state.createdSample.total[key]);
+      state.createdSample = { ...state.createdSample, total: size, available: size };
+      yield* start(threadId);
+      yield* childOf(otherId, threadId);
+      yield* start(otherId);
+      const status = service.binding(other, { threadId: otherId });
+      const { binding, revision, sharedWith } = yield* status;
+      assert.deepEqual(sharedWith, [threadId]);
+      const { target } = binding!;
+      const run = runOf(otherId, { endedAtMs: now + 60_000, outcome: "succeeded" });
+      yield* store.runs.insert({ ...run, target });
+      if (how === "over") {
+        state.tasks.add(thirdId);
+        yield* childOf(thirdId, threadId);
+        yield* start(thirdId);
+        yield* store.runs.insert({
+          ...run,
+          threadId: thirdId,
+          attemptId: RunAttemptId.make("third"),
+          target,
+        });
+      }
+      if (how === "a side chat") state.sideChat = otherId;
+      if (how === "partly saved") state.refsLeft = 1;
+      const lastDigest = Effect.map(status, (seen) => seen.binding?.snapshotDigest);
+      let good: string | null | undefined;
+      if (how === "with a file that now holds a saved value") {
+        state.file = "key.txt";
+        const turn = { threadId: otherId, bindingRevision: revision, clientRequestId: "turn:1" };
+        yield* service.capture({ kind: "t3", threadId: otherId }, turn);
+        good = yield* lastDigest;
+        state.leftOut = [{ root: 0, path: "key.txt", reason: "name", savedValue: "KEY" }];
+      }
+      // Its own subagent, which works on the machine.
+      if (how === "waiting") {
+        yield* childOf(fourthId, otherId);
+        yield* store.runs.insert({
+          ...runOf(fourthId),
+          attemptId: RunAttemptId.make("below"),
+        });
+      }
+      const send = (clientRequestId: string) =>
+        service.dispatch(other, {
+          threadId: otherId,
+          bindingRevision: revision,
+          clientRequestId,
+          operation: { kind: "exec", cwd: ".", command: "true", detached: true },
+        });
+      if (how === "with a file no snapshot has" || how === "changed at the last moment")
+        state.whenEmptying = (check) =>
+          how === "with a file no snapshot has"
+            ? Effect.fail(failure("unsupported_surface", "workspace"))
+            : check
+              ? Effect.void
+              : Effect.fail(failure("snapshot_mismatch", "workspace"));
+      let saves = 0;
+      const landed = yield* Deferred.make<void>();
+      const person = yield* Deferred.make<Fiber.Fiber<ComputeCaptureResult, ComputeFailure>>();
+      yield* emptying(ports, (actor, input) => {
+        saves++;
+        // Its parent sends it a message during the save.
+        const before = how === "called back" ? send("late") : Effect.void;
+        const saved = Effect.andThen(before, service.capture(actor, input));
+        if (how !== "saved by a person meanwhile") return saved;
+        // Theirs begins before the folder is given up, and finds it empty.
+        const theirs = Effect.suspend(() => {
+          state.whileSaving = Deferred.await(landed);
+          state.leftOut = [{ root: 0, path: "gone", reason: "size" }];
+          return service.capture(admin, { ...input, clientRequestId: "person" });
+        });
+        return Effect.tap(saved, () =>
+          theirs.pipe(
+            Effect.forkDetach({ startImmediately: true }),
+            Effect.flatMap((fiber) => Deferred.succeed(person, fiber)),
+          ),
+        );
+      }).emptyUnused.pipe(Effect.forkScoped);
+      const emptied = () =>
+        requests.flatMap(({ command, context }) =>
+          command.kind === "empty" && !command.check
+            ? [[context.threadId, context.workspaceId]]
+            : [],
+        );
+      const pass = Effect.fnUntraced(function* (minutes: number) {
+        for (let step = 0; step < minutes * 6; step++) {
+          const time = yield* Clock.currentTimeMillis;
+          const seen = { ...state.createdSample, sampledAtMs: time, receivedAtMs: time };
+          state.targets = state.targets.map(answeringAt(time, seen));
+          yield* service.list(owner, { threadId });
+          yield* TestClock.adjust("10 seconds");
+        }
+      });
+      yield* pass(5);
+      assert.deepEqual(emptied(), []);
+      yield* pass(3);
+      if (how === "changed at the last moment") {
+        assert.lengthOf(emptied(), 1);
+        const stayed = yield* status;
+        assert.deepInclude(stayed.binding, { target, workspaceId: binding!.workspaceId });
+        assert.notProperty(stayed.binding, "emptiedAtMs");
+        return;
+      }
+      if (how !== "over" && how !== "saved by a person meanwhile") {
+        assert.deepEqual(emptied(), []);
+        assert.notEqual((yield* status).connection, "stopped");
+        if (how === "waiting" || how === "called back" || how === "a side chat") return;
+        if (good) return assert.equal(yield* lastDigest, good);
+        // Another save can't take more until the task changes something.
+        yield* pass(4);
+        assert.equal(saves, 1);
+        yield* send("more");
+        for (const { value } of yield* store.jobs.forThread(otherId))
+          yield* recordStatus(store, value.jobId, { state: "exited", exit: terminated });
+        yield* pass(4);
+        assert.equal(saves, 2);
+        return;
+      }
+      assert.deepEqual(emptied()[0], [otherId, binding!.workspaceId]);
+      assert.lengthOf(emptied(), how === "over" ? 2 : 1);
+      if (how === "saved by a person meanwhile") {
+        yield* Deferred.succeed(landed, undefined);
+        const { code } = yield* Effect.flip(Fiber.join(yield* Deferred.await(person)));
+        assert.equal(code, "stale_binding");
+        state.whileSaving = Effect.void;
+      }
+      const over = yield* status;
+      // An older server finds no sandbox there either.
+      assert.isNull(yield* store.targets.get(over.binding!.target.targetId));
+      assert.deepInclude(over, { connection: "stopped", continues: true });
+      assert.notProperty(over, "changedSinceSave");
+      assert.notProperty(over, "sharedWith");
+      const digest = over.binding!.snapshotDigest!;
+      yield* service.snapshot(other, { threadId: otherId, digest, offset: 0, limit: 1 });
+      assert.notProperty(yield* service.binding(owner, { threadId }), "sharedWith");
+      // Its next message goes on from the save, here in the same sandbox.
+      const { snapshotDigest } = over.binding!;
+      assert.isString(snapshotDigest);
+      assert.equal(yield* start(otherId), "box 1");
+      const again = yield* status;
+      assert.deepInclude(again.binding, { state: "bound", target, snapshotDigest });
+      assert.notEqual(again.connection, "stopped");
+      assert.notEqual(again.binding?.workspaceId, binding!.workspaceId);
+      assert.deepInclude(again.continued, { cleared: true });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("has threads that start together make no more sandboxes than they need", () =>
+  Effect.gen(function* () {
+    const { start, state, calls } = yield* roomy;
+    const made = () => calls.filter((call) => call === "create").length;
+    const creating = yield* Deferred.make<void>();
+    const answer = yield* Deferred.make<void>();
+    const { whileCreating } = state;
+    state.whileCreating = Deferred.succeed(creating, undefined).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.andThen(whileCreating),
+    );
+    const first = yield* Effect.forkChild(start(threadId));
+    yield* Deferred.await(creating);
+    const given = yield* Effect.forkChild(start(thirdId));
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.interrupt(given);
+    const next = yield* Effect.forkChild(start(fourthId));
+    yield* TestClock.adjust("1 second");
+    yield* Deferred.succeed(answer, undefined);
+    assert.equal(yield* Fiber.join(next), "box 1");
+    assert.equal(yield* Fiber.join(first), "box 1");
+
+    // One waits here until its time is up, and joins the sandbox that another makes meanwhile.
+    const hanging = yield* Deferred.make<void>();
+    state.whilePreparing = Effect.andThen(Deferred.succeed(hanging, undefined), Effect.never);
+    const late = yield* Effect.forkChild(start(ThreadId.make("late")));
+    yield* eventually(Deferred.isDone(hanging));
+    state.whilePreparing = Effect.void;
+    state.inTurn = true;
+    yield* TestClock.adjust("290 seconds");
+    const at = yield* Clock.currentTimeMillis;
+    state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
+    assert.equal(yield* start(ThreadId.make("sixth")), "box 2");
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Fiber.join(late), "box 2");
+    assert.equal(made(), 2);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1676,6 +2149,34 @@ it.effect("moves a thread without ending what its fork runs in the same folder",
     assert.equal((yield* store.jobs.get(own!.value.jobId))?.value.state, "failed");
     assert.equal((yield* store.jobs.get(jobId))?.value.state, "running");
     assert.equal(yield* old, "running");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("deletes what a moved thread leaves in a sandbox that another one keeps", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { store, status, binding, old, requests } = made;
+    const workspaceId = ComputeWorkspaceId.make("another's");
+    const others = { ...binding, threadId: thirdId, workspaceId, roots: [threadRoot(thirdId)] };
+    yield* store.bindings.insert({ threadId: thirdId, revision: 1, binding: others });
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        yield* service.move(admin, {
+          threadId,
+          bindingRevision: binding.revision,
+          clientRequestId: "move",
+          to: { kind: "new", adapterId: boat.adapterId },
+        });
+        yield* pass(2);
+        assert.equal((yield* status).binding?.provider, "boat");
+        assert.equal(yield* old, "running");
+        const emptied = requests.flatMap(({ command, context, target }) =>
+          command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
+        );
+        assert.deepEqual(emptied, [{ target: binding.target, workspaceId: binding.workspaceId }]);
+      }),
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2075,7 +2576,7 @@ const overTime = Effect.fnUntraced(function* <E>(
     for (let step = 0; step < minutes * 6; step++) {
       const time = yield* Clock.currentTimeMillis;
       const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
-      state.targets = state.targets.map((row) => ({ ...row, lastPingAtMs: time, sample: seen }));
+      state.targets = state.targets.map(answeringAt(time, seen));
       yield* TestClock.adjust("10 seconds");
     }
   });
@@ -2848,7 +3349,7 @@ it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] a
       let reachable = true;
       let partly = false;
       let tries = 0;
-      yield* reclaim(ports, previews, (actor, input) => {
+      yield* reclaim(ports, previews, new Map(), (actor, input) => {
         tries++;
         if (!reachable) return Effect.fail(failure("unavailable", "channel"));
         return Effect.map(service.capture(actor, input), (result) =>
@@ -3781,7 +4282,7 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
+it.effect("starts a task from its parent's files, in a sandbox of what is left", () =>
   Effect.gen(function* () {
     const { service, start, state, store } = yield* bySetting();
     yield* start;

@@ -74,14 +74,15 @@ export const scheduledTaskPlace = (
       ? undefined
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
-export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+/** Where a thread starts: T3 picks a running sandbox with room, or makes one. */
+export const computeSandboxLabel = (resolve: M) => resolve(msg("Sandbox"));
 
 /** The providers a new sandbox can be made at, where there is more than one to pick from. */
 export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
   problem === undefined && choices.length > 1 ? choices : [];
 
-export const computeNewSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
-  resolve(msg({ context: "a sandbox made at this provider" })`New sandbox · ${{ provider: name }}`);
+export const computeSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox at this provider" })`Sandbox · ${{ provider: name }}`);
 
 /** The most a new sandbox costs, or null where it is free. */
 export function computeMostCost(
@@ -145,7 +146,7 @@ export function runtimeModeName(mode: RuntimeMode, resolve: M): string {
   }
 }
 
-/** The short reason beside "New sandbox" where it can't be picked. */
+/** The short reason beside "Sandbox" where it can't be picked. */
 export function computePlaceReason(
   problem: ComputeStartProblem,
   runtimeMode: RuntimeMode,
@@ -338,7 +339,7 @@ export function sandboxStartCopy(
     canRetry: true,
     ...rest,
   });
-  if (phase === "running") return copy(resolve(msg("Creating a sandbox")));
+  if (phase === "running") return copy(resolve(msg("Starting in a sandbox")));
   if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
   const { problem } = sandbox;
   const provider = providerName(sandbox, resolve);

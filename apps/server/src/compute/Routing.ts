@@ -157,6 +157,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   const isNew = sample && (!last || sample.sampledAtMs > last.sampledAtMs);
   const next: ComputeSandboxTarget = {
     ...target,
+    ...(previous?.unshared && { unshared: true }),
     sample: isNew ? { ...sample, receivedAtMs } : last,
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,

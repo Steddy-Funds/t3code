@@ -90,6 +90,7 @@ export class ComputeStore extends Context.Service<
       readonly all: () => Rows<ComputeSandboxTarget>;
       readonly forAdapter: (adapterId: ComputeAdapterId) => Rows<ComputeSandboxTarget>;
     };
+    /** Lists leave out those whose files there were deleted. */
     readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
@@ -311,7 +312,9 @@ export const make = Effect.gen(function* () {
     },
     bindings: {
       ...bindings.mutable,
-      active: () => bindings.select(sql`target_id IS NOT NULL`),
+      active: () =>
+        bindings.select(sql`target_id IS NOT NULL
+          AND json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`),
       forTarget: (id) => bindings.select(sql`target_id = ${id}`),
     },
     delegations: {

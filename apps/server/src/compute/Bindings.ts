@@ -80,6 +80,8 @@ type Preparing = {
   /** The thread worked in a sandbox that has ended. */
   readonly after: ComputeBindingStatus | null;
   readonly planned: boolean;
+  /** It brings files there, which nobody needs if it fails. */
+  readonly fills: boolean;
 };
 
 /** The thread keeps its branch in another sandbox, without the work of this one. */
@@ -174,7 +176,8 @@ const saveNews = Effect.fn("ComputeController.saveNews")(function* (
 
 /**
  * Ends a bind or move that was never published. A move goes back to the binding it started from,
- * at the same revision, so the jobs, terminals and previews there still belong to it.
+ * at the same revision, so the jobs, terminals and previews there still belong to it. Answers
+ * whether it did.
  */
 export const abandon = Effect.fn("ComputeController.abandon")(function* (
   store: Store,
@@ -182,7 +185,7 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   error: ComputeFailure,
 ) {
   const receipt = (yield* required(yield* store.operations.get(id), "idempotency")).value;
-  if (receipt.state !== "reserved" || !receipt.binding || !receipt.threadId) return;
+  if (receipt.state !== "reserved" || !receipt.binding || !receipt.threadId) return false;
   const { row, status } = yield* readBinding(store, receipt.threadId);
   const { binding } = status;
   if (row && binding && status.revision === receipt.binding.revision) {
@@ -202,11 +205,13 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
       );
   }
   yield* updateReceipt(store, id, { state: "failed", failure: error });
+  return true;
 });
 
 export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  emptyLater: (left: ComputeBinding, unused: true) => Effect.Effect<void>,
 ) {
   const { store, policy } = ports;
   const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
@@ -254,7 +259,9 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
+      status.binding && connection === "stopped"
+        ? yield* readEnded(ports, status.binding, target)
+        : null;
     // The last save can still have such a file, so it isn't lost with the sandbox.
     const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);
     // T3 stops a sandbox only once everything in it is saved, but for files it said it can't save.
@@ -537,6 +544,7 @@ export function bindings(
             ? status
             : null,
         planned: "quietSinceMs" in input,
+        fills,
       },
     } satisfies { preparing: Preparing };
   });
@@ -567,6 +575,7 @@ export function bindings(
     const continued = before && {
       ...from,
       ...(planned && { planned: true as const }),
+      ...(before.binding?.emptiedAtMs !== undefined && { cleared: true as const }),
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
@@ -645,7 +654,10 @@ export function bindings(
         const error = Option.getOrElse(Exit.findErrorOption(exit), () =>
           failure("unavailable", "workspace"),
         );
-        return store.transaction(abandon(store, receipt.operationId, error));
+        const { next, fills } = result.preparing;
+        return store
+          .transaction(abandon(store, receipt.operationId, error))
+          .pipe(Effect.flatMap((over) => (over && fills ? emptyLater(next, true) : Effect.void)));
       },
     );
   }, publicResult);

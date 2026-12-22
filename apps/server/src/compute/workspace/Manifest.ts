@@ -96,6 +96,11 @@ export const manifestBytes = (manifest: ManifestContent) => {
     }),
   );
 };
+/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
+export const contentDigest = (manifest: ManifestContent) => {
+  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
+  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
+};
 /** Lists what each root leaves behind, by root index. */
 export function withheldFields(roots: readonly (readonly string[])[]) {
   const all = roots.flatMap((paths, root) => paths.map((path) => ({ root, path })));

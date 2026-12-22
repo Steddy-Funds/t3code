@@ -36,6 +36,7 @@ import type {
   ComputeWorkspaceSource,
   EnvironmentId,
   ModelSelection,
+  ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
   SandboxSize,
@@ -46,6 +47,7 @@ import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
 import type { ComputeSavedValue } from "./SavedValues.ts";
+import type { JobUser } from "./workspace/Git.ts";
 
 type Result<A> = Effect.Effect<A, ComputeFailure>;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
@@ -117,6 +119,9 @@ export interface ComputePolicyPort {
   readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
   /** The titles of the threads it started that are in a turn in the same files it works in. */
   readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
+  /** Null for a thread that is not known here. */
+  readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
+  readonly isSideChat: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (authority: ComputeAuthority) => Result<{
     readonly mayAsk: boolean;
@@ -179,6 +184,8 @@ export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command">
 };
 export type ComputeGuestWorkspace = (
   request: ComputeGuestWorkspaceRequest,
+  /** Owner of restored files, and who runs Git over job-controlled repositories. */
+  user?: JobUser,
 ) => Result<ComputeWorkerResult>;
 
 export interface ComputeWorkspaceAccess {
@@ -269,6 +276,8 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
+  /** About what a copy of the project takes in a sandbox: its files, and their packed commit. */
+  readonly copyBytes: (threadId: ThreadId) => Result<number>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
   readonly receive: (
     access: ComputeWorkspaceAccess,

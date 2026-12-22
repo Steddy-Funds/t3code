@@ -1,6 +1,6 @@
 # Sandboxes
 
-Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Once you let T3 Code [create sandboxes without asking](#start-new-threads-in-a-sandbox), new threads start in one of their own. Until then, you choose it thread by thread.
+Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Once you let T3 Code [create sandboxes without asking](#start-new-threads-in-a-sandbox), new threads start in one. Until then, you choose it thread by thread.
 
 Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed on the machine that runs T3 Code. Codex must be version 0.179.0 or later, and Claude Code 2.1.290 or later. A sandbox thread calls the same model endpoint as the provider's other threads, and it follows your own `AGENTS.md` or `CLAUDE.md` for every project as well as the project's. The MCP servers and hooks in your Codex and Claude settings don't apply to it.
 
@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Compute**, choose **Turn on** if the page says that Docker Sandboxes is installed. It is free and needs no account. New threads then [start in a sandbox](#start-new-threads-in-a-sandbox). For anything else choose **Add provider**. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
 2. To put a thread you already have into a sandbox, right-click it and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+3. The thread that creates a sandbox can work in a folder of its own there until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Folders must then be below `/home/t3-job`, where threads aren't [kept apart](#threads-that-share-a-sandbox).
 
 The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 4 hours for one sandbox. Change them on the same page. Prices come from the provider.
 
@@ -37,11 +37,11 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread in **Full access** or **Auto** on this T3 Code server:
 
-- **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory unless its project asks for [a larger one](#docker-and-larger-sandboxes), for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
+- **New threads start in a sandbox.** If one with room already runs for the same project, a thread in **Full access** [joins it](#threads-that-share-a-sandbox). Otherwise T3 Code makes one with 2 CPU and 4 GB of memory, unless the project asks for [a larger one](#docker-and-larger-sandboxes), for up to 4 hours. The thread's files start from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
 - **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they name a machine: then they run there from the start. If one can't have a sandbox, it runs on the machine and the result says why. From a sandbox, only the agent of a thread of your own with full access can start one on a machine. Any other needs your access there first.
 - **Threads can create more sandboxes** in the sizes you chose for the provider and work in them, and so can the threads they start.
 
-With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first** or **Most room first**. For one thread, pick the provider in the message box, under **New sandbox**. All sandboxes of the thread are then made there, also the ones it goes on in later. If that provider can't make one, the thread stops with the reason instead of going to another. **Use another provider** names the others with the most a sandbox can cost there, and the thread stays with the one you choose. After a sandbox has ended, you can also change the provider that way before the next message. A new sandbox that you make for the thread yourself changes it too, but moving into one that runs already doesn't. Forks and subagents begin with the provider of the thread they come from.
+With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first** or **Most room first**. For one thread, pick the provider in the message box, under **Sandbox**. The thread then joins only a sandbox there, and all that T3 Code makes for it are made there, also the ones it goes on in later. If that provider can't make one, the thread stops with the reason instead of going to another. **Use another provider** names the others with the most a sandbox can cost there, and the thread stays with the one you choose. After a sandbox has ended, you can also change the provider that way before the next message. A new sandbox that you make for the thread yourself changes it too, but moving into one that runs already doesn't. Forks and subagents begin with the provider of the thread they come from.
 
 Your spending cap and other limits still apply. The settings show what is in use now. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
 
@@ -53,7 +53,7 @@ Threads in a [project with several repositories](./multi-repo-projects.md) stay 
 
 An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
-An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory or the size its project asks for, less where that doesn't fit. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.
+An agent in a sandbox gives each task it hands out files of its own too, in a sandbox with room, which can be the agent's own, or in a new one. They start as the agent's files are then, uncommitted changes included. The agent brings the work back as a branch and merges it. When no sandbox has room and none can be made, the agent hears what is in use, and can run the task in its own folder instead.
 
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
 
@@ -72,9 +72,31 @@ Both apply to sandboxes started from then on. With no project chosen, they apply
 
 Containers keep running when the agent's command is stopped or T3 Code restarts, until something stops them or the sandbox ends. Images, containers and volumes don't come along to another sandbox, and no save has them. Keep a database in a named volume rather than a project folder, and write a dump into the project if you need its content later.
 
+## Threads that share a sandbox
+
+A new thread in **Full access** joins a running sandbox when T3 Code started that one for the same project, it lasts at least another hour, and 1 CPU, 2 GB of memory, and disk for the project's copy plus 3 GB are free. With 2 CPU and 4 GB, that is room for two threads that work, or a few more while most of them wait for you. T3 Code fills the fullest one first, so that few run. It joins none that is smaller than [its project asks for](#docker-and-larger-sandboxes), and one with Docker only if it does a task for the thread there. A thread in **Auto** gets a sandbox of its own.
+
+Each thread has its own account in the sandbox, with its own home folder, project, and temporary files. Its commands can't read or change another thread's files, or stop what it runs. Only its own files are saved for it, and Git, terminals, and snapshots work as in a sandbox of its own. A subagent that works in its parent's folder uses its parent's account.
+
+Some things are shared:
+
+- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down.
+- **Ports.** When two dev servers want the same port, the second one can't start there. The agent picks another. Commands of one thread can reach a server that another one runs.
+- **What runs.** Commands can list the other threads' processes with their command lines, and see the sandbox's load.
+
+Put code you don't trust in a sandbox without other threads: ask the agent for a new one. Later threads can still join it while it has room.
+
+Sandboxes made before this version, and folders you give access to yourself, work as before: commands there can read and change the files of every thread in them.
+
 ## When a sandbox ends
 
-A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done, and so does one T3 Code started whose thread returned to your machine. One that T3 Code started stops at once when its thread [switches to your machine](#work-on-your-machine-for-a-while). A sandbox whose threads are all settled stops too. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up. Files left out only because a [saved value](#give-commands-a-login-or-key) was added to them don't hold it up once you could see them in the thread: at once after a turn or a save of yours, or after an hour if T3 Code found them by itself. Until then the last save that still has such a file is kept. In the last 15 minutes, the cube in the thread's header shows the time left.
+A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One T3 Code started stops after 5 minutes once only finished tasks are left in it, or once its threads returned to your machine. One that T3 Code started stops at once when its only thread [switches to your machine](#work-on-your-machine-for-a-while). A sandbox whose threads are all settled stops too. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up. Files left out only because a [saved value](#give-commands-a-login-or-key) was added to them don't hold it up once you could see them in the thread: at once after a turn or a save of yours, or after an hour if T3 Code found them by itself. Until then the last save that still has such a file is kept.
+
+While other threads keep a sandbox running, T3 Code makes room on its disk. 5 minutes after a task and its subagents are done, T3 Code saves the task's project folder and deletes it from the sandbox, with what Git ignores, such as `node_modules`. The task then shows **Cleared**, and your next message to it goes on from the saved files.
+
+A folder with anything that is neither in the snapshot nor ignored by Git stays until the sandbox ends: a file that was [too large to save or held back for its name](#snapshots), such as a new `.env` that Git doesn't ignore, or a tag, a hook, or a remote the agent added. What the agent wrote outside the project folder stays too, except for package caches.
+
+In the last 15 minutes, the cube in the thread's header shows the time left.
 
 If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or what's in the way of a new one. If it costs money, the line also says where the new one is made and the most it can cost. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 
@@ -92,7 +114,7 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. In **Auto** it creates one of its own. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.
+With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. In **Auto** it creates one of its own. Then it goes on with the task there. Ask for a new sandbox if you don't want it to join one. It starts from the project's current commit, so have it commit what it needs first.
 
 If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select the cube in its header.
 
@@ -132,7 +154,7 @@ Agents in the project's sandboxes see the names. A command gets a value only if 
 
 T3 Code goes on looking for a value you removed or replaced, for as long as a sandbox or a save can still have it. If the value was no secret, such as an ordinary word that also turns up in your files, choose **It wasn't a secret: stop looking for it** when you remove it. For one you removed before, choose **Stop looking for it** next to the files or commits that T3 Code refuses because of it. T3 Code keeps up to 200 removed or replaced values for a project. After that it refuses to remove or replace another one, unless you say it wasn't a secret.
 
-T3 Code shows an agent `***` in place of the value, also after you replaced or removed it. People who can open the thread's files see it there as it is. Files where a value was added stay out of saves and pushes. That prevents accidents, not misuse: an agent that uses a key can do whatever the key allows, and can send it elsewhere or write it down in another form. Other threads in the same sandbox may be able to read it too while the command runs. Save a key that can do only what the project needs, such as a read-only registry token.
+T3 Code shows an agent `***` in place of the value, also after you replaced or removed it. People who can open the thread's files see it there as it is. Files where a value was added stay out of saves and pushes. That prevents accidents, not misuse: an agent that uses a key can do whatever the key allows, and can send it elsewhere or write it down in another form. In a sandbox with Docker, the thread's subagents may be able to read it too while the command runs. Save a key that can do only what the project needs, such as a read-only registry token.
 
 ## Saved files
 
@@ -183,13 +205,13 @@ Select the cube in the header, or open **Sandbox…** from the thread's menu.
 - **More → Move to a sandbox I choose…** does the same with a sandbox that runs already, or a provider an administrator picks. A running one billed by the hour asks you to reserve it first, and it needs as many folders as this one.
 - **How a move goes:** T3 Code waits until no turn is running, saves the files, makes the new sandbox, and changes over. Commands, dev servers, and terminals that the thread and its subagents have in the old sandbox end. A fork that works in the same folder stays there, and what it runs goes on. If that keeps changing files, the move can fail until you stop it. The line above the message box shows how far the move is and lets you cancel it. If a step fails, the thread stays where it is, and you can try again.
 - **When the old sandbox has ended or doesn't answer**, a move continues from the files saved last. Later changes are lost: with the sandbox if it ended, or when it stops, soon after the move, if it only doesn't answer. For that you confirm that you go on without them. Once the thread has returned to your machine, it can't go on from those files. While T3 Code is only reconnecting, wait: the thread can move once the sandbox answers.
-- **What stays behind:** files Git ignores, files that hold credentials, files a save leaves out, which the dialog lists before you move, tags, and commits on no branch. The old sandbox stops after the move unless another thread works there, so copy what you need first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own, up to 50 in all, 200 commits, and 32 MB. If they don't fit, the thread isn't moved while its sandbox runs. Have the agent merge or delete some first.
+- **What stays behind:** files Git ignores, files that hold credentials, files a save leaves out, which the dialog lists before you move, tags, and commits on no branch. The old sandbox stops after the move. If another thread works there, only this thread's home folder in it is emptied. Copy what you need first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own, up to 50 in all, 200 commits, and 32 MB. If they don't fit, the thread isn't moved while its sandbox runs. Have the agent merge or delete some first.
 - **Return to** your machine continues with the files there. Changes made in the sandbox don't come along. It stops soon after, once no other thread uses it, and they are lost then. Messages that other agents had queued for it end as **Message not run**. Send one yourself if the agent should do it on your machine. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
-Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out). For anything else, copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes. **More → Copy sandbox name** in the card gives you the name, and the card shows its folders:
+Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out). For anything else, copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes. **More → Copy sandbox name** in the card gives you the name, and the card shows the thread's folder:
 
 ```bash
-sbx cp <name>:/home/t3-job/project ./from-sandbox
+sbx cp <name>:<folder> ./from-sandbox
 ```
 
 Stop anything still running in the sandbox before you return.
@@ -225,10 +247,6 @@ A thread can also get access to a machine itself, this one or a linked one, with
 
 Administrators also see prices, limits, and reservations, and can choose **Stop sandbox** to end a sandbox for all of its threads. Their files are saved first, which can take 10 minutes for a large project. If something can't be saved, the sandbox isn't stopped, and you see which threads would lose work and since when. Try again, or choose **Stop without saving**.
 
-Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
-
-A thread that joins another's sandbox gets a folder of its own there, with its own project, and only that folder is saved for it. Commands can still read and change the other threads' files and stop what they run. Put work that must stay apart in separate sandboxes.
-
 A reservation counts toward the spending cap until you release it or it runs out. Settling a thread, or returning it to your machine, releases what it no longer uses, and a job that is still running counts until it ends.
 
 A thread that created a sandbox billed by the hour keeps it reserved, even when you settle or return the thread. The reservation lasts until the sandbox ends, you delete the thread, or you release it: choose **Release…** in the sandbox's card, or right-click a thread that has left it and choose **Sandbox…**, then **Release**. While another thread works in the sandbox, you can't release it, and deleting the first thread leaves it reserved. Releasing it lets other threads use the sandbox. It was paid for when it was created, so that returns no money, and the thread's messages stop until you reserve the sandbox again or the thread moves on.
@@ -237,7 +255,7 @@ Messages don't run in a sandbox billed by the hour once its reservation is over.
 
 ## If something doesn't work
 
-- **One of these folders can't be used**: choose folders below `/home/t3-job`.
+- **One of these folders can't be used**: for access you give yourself, choose folders below `/home/t3-job`.
 - **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Compute**: they count all sandboxes together.
 - **This project's sandbox size doesn't fit**: choose a smaller [size](#docker-and-larger-sandboxes) for the project, raise the limits, or turn on a larger size for a provider in **Settings → Compute**.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Choose **Try again** in the card when the sandbox is back, move the thread to another one, or return to your machine.

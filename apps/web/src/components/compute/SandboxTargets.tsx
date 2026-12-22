@@ -4,10 +4,7 @@ import {
   computeResourcesLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
-import {
-  computeNewSandboxLabel,
-  type NewSandbox,
-} from "@t3tools/client-runtime/state/compute-start";
+import type { NewSandbox } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
@@ -43,7 +40,7 @@ export function SandboxTargets({
         <Choice
           key={key}
           value={key}
-          name={computeNewSandboxLabel(m)}
+          name={gt`New sandbox`}
           cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
         >
           <span className="text-muted-foreground text-xs wrap-anywhere">

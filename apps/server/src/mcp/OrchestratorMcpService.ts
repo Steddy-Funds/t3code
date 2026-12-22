@@ -19,7 +19,6 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
-  SANDBOX_TASK_ISOLATION,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -3547,16 +3546,11 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "invalid_request",
-          "A task shares this thread's workspace or gets a sandbox of its own. Omit isolation or place.",
+          "A task shares this thread's workspace or gets files of its own in a sandbox. Omit isolation or place.",
         );
       }
       const isolation =
-        input.isolation ??
-        (input.place === "sandbox" || (sandboxed && input.place)
-          ? "worktree"
-          : sandboxed
-            ? SANDBOX_TASK_ISOLATION
-            : "shared");
+        input.isolation ?? (input.place === "sandbox" || sandboxed ? "worktree" : "shared");
       if (
         isComputeConfined(callerScope.compute) &&
         ((isolation === "worktree" && !sandboxed) ||

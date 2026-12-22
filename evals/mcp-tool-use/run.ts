@@ -1009,7 +1009,7 @@ const SANDBOX = {
     provider: "sbx",
     environmentId: EVAL_ENVIRONMENT_ID,
     workspaceId: "workspace-1",
-    roots: ["/home/t3-job/project"],
+    roots: ["/home/t3-5be1a09c/project"],
     policyRevision: 1,
     snapshotDigest: null,
     skillDigest: null,

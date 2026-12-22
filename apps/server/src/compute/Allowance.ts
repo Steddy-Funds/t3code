@@ -28,9 +28,6 @@ interface ComputeChoice {
   readonly smaller: Rate | null;
 }
 
-const GIB = 1024 ** 3;
-/** For a thread that does one task for another, where its project names no size. */
-const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 5 * GIB };
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
@@ -166,10 +163,7 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowance")(function* (
   // A person chose this size so that the work fits, so a thread gets all of it or nothing.
   const whole = asked !== "standard" && !isTask;
   const size = productSize(provider, rate.product);
-  const wanted = {
-    ...(asked === "standard" && isTask ? WANTED_FOR_TASK : SANDBOX_SIZES[asked]),
-    ...size,
-  };
+  const wanted = { ...SANDBOX_SIZES[asked], ...size };
   const least = { ...(whole ? wanted : LEAST), ...size };
   if (
     whole &&

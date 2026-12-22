@@ -404,6 +404,7 @@ export const make = Effect.gen(function* () {
             binding?.state === "bound"
             ? null
             : yield* fromRun ?? fromCommit,
+        fresh: fromRun !== null,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

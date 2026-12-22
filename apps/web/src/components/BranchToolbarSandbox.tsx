@@ -6,8 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import {
   computeMostCost,
-  computeNewSandboxAtLabel,
-  computeNewSandboxLabel,
+  computeSandboxAtLabel,
+  computeSandboxLabel,
   computePlaceBlockedLabel,
   computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -60,13 +60,13 @@ export function useSandboxPlaceLabel(draftPlace: DraftPlace | undefined) {
   const gt = useGT();
   const formatTime = useSandboxTime();
   if (draftPlace?.fromRun) return computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m);
-  if (draftPlace?.picked) return computeNewSandboxAtLabel(draftPlace.picked, m);
+  if (draftPlace?.picked) return computeSandboxAtLabel(draftPlace.picked, m);
   return draftPlace?.pickedId && draftPlace.offer.choices
-    ? gt`New sandbox · provider not available`
-    : computeNewSandboxLabel(m);
+    ? gt`Sandbox · provider not available`
+    : computeSandboxLabel(m);
 }
 
-/** Below "New sandbox", for whoever wants a certain provider. */
+/** Below "Sandbox", for whoever wants a certain provider. */
 export function SandboxChoiceContent({ choice }: { readonly choice: ComputeStartChoice }) {
   const m = useMessages();
   const cost = computeMostCost(choice, m);
@@ -83,8 +83,8 @@ export function useEachModelStarts(draftPlace: DraftPlace | undefined) {
   const gt = useGT();
   if (draftPlace?.place !== "sandbox") return gt`Each model starts in its own worktree.`;
   return draftPlace.chosen
-    ? gt`Each model starts in its own sandbox.`
-    : gt`Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.`;
+    ? gt`Each model starts in a sandbox with its own files.`
+    : gt`Each model starts in a sandbox with its own files, or in its own worktree where its agent can’t run in one.`;
 }
 
 export function SandboxItemContent({
@@ -99,7 +99,7 @@ export function SandboxItemContent({
     <span className="flex min-w-0 items-start gap-1.5">
       <BoxIcon className="mt-1 size-3 shrink-0" />
       <span className="flex min-w-0 flex-col">
-        <span>{computeNewSandboxLabel(m)}</span>
+        <span>{computeSandboxLabel(m)}</span>
         {offer ? (
           <span className="text-muted-foreground text-xs wrap-anywhere">
             {computePlaceNote(offer, runtimeMode, m)}

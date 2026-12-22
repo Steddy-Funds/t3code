@@ -30,16 +30,17 @@ import {
 } from "./Core.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
+import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
 
 const idleAfter = 60 * 60_000;
 /** A task is over once its run is, and a sandbox has no work once its threads have left. */
-const doneIdleAfter = 5 * 60_000;
+export const doneIdleAfter = 5 * 60_000;
 /** Settling can be undone, so its sandbox stays that long. */
 const undoWithin = 60_000;
 /** Enough for the next message in a queue. */
 const drainIdleAfter = 60_000;
-const retryAfter = 5 * 60_000;
+export const retryAfter = 5 * 60_000;
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
   runtimeMode: "full-access",
@@ -224,6 +225,7 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
 export function reclaim(
   ports: ControllerPorts,
   previews: Previews,
+  arrivals: Arrivals,
   capture: ComputeService["Service"]["capture"],
 ) {
   const { store } = ports;
@@ -231,6 +233,8 @@ export function reclaim(
   const lastBound = new Map<string, number>();
   const retryAt = new Map<string, number>();
   const stopping = new Set<string>();
+  const isNeeded = (target: ComputeTargetRef) =>
+    isExpecting(arrivals, target) ? Effect.succeed(true) : inUse(store, target);
 
   const stop = Effect.fn("ComputeReclaim.stop")(function* (
     target: ComputeTargetRef,
@@ -243,7 +247,7 @@ export function reclaim(
       Effect.gen(function* () {
         const row = yield* store.targets.get(target.targetId);
         if (!row || !sameTarget(row.value, target) || row.value.status !== "running") return null;
-        if (yield* inUse(store, target)) return null;
+        if (yield* isNeeded(target)) return null;
         // Reopened meanwhile.
         if (reason === "settled" && (yield* settledSince(store, target, creator)) === null)
           return null;
@@ -341,7 +345,7 @@ export function reclaim(
       const preview = previews.get(value.jobId);
       return preview?.open ? now : (preview?.lastMs ?? 0);
     });
-    if (yield* inUse(store, target)) watched.push(now);
+    if (yield* isNeeded(target)) watched.push(now);
     // What was in use before a restart is not known, so the hour starts again with the server.
     const last = Math.max(lastUsed.get(key) ?? now, ...watched);
     lastUsed.set(key, last);
@@ -378,7 +382,7 @@ export function reclaim(
     // A thread that was idle for long before it left can still come back.
     const quiet = bound ? unused : Math.max(unused, lastBound.get(key) ?? now);
     const reason: Reason | null =
-      settled !== null && now - settled >= undoWithin && !(yield* inUse(store, target))
+      settled !== null && now - settled >= undoWithin && !(yield* isNeeded(target))
         ? "settled"
         : (leaving || started || (cost.kind === "metered" && cost.hourlyMicros > 0)) &&
             now - quiet >= after

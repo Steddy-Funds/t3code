@@ -54,6 +54,7 @@ import {
   sandboxScope,
   START,
   type Store,
+  threadRoot,
   unknownOutcome,
   updateReceipt,
   written,
@@ -69,10 +70,9 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
+import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
 
-/** Where the thread that a sandbox is made for works in it. */
-export const CREATED_ROOT = "/home/t3-job/project";
 /** What a thread may do in a sandbox it created. */
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "bind",
@@ -137,6 +137,7 @@ export const stopTarget = Effect.fn("ComputeController.stopTarget")(function* (
 export function capacity(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  arrivals: Arrivals = new Map(),
 ) {
   const { store, policy } = ports;
   const readHold = Effect.fn("ComputeController.readHold")(function* (
@@ -311,7 +312,7 @@ export function capacity(
                 scope: {
                   kind: "sandbox",
                   target: ref(target),
-                  roots: [CREATED_ROOT],
+                  roots: [threadRoot(threadId)],
                   operations: skills ? [...CREATED_OPERATIONS, "skills"] : CREATED_OPERATIONS,
                   ...(skills && { skills }),
                 },
@@ -544,6 +545,7 @@ export function capacity(
   const stopAs = Effect.fnUntraced(function* (
     input: ComputeStopInput,
     allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
+    byPerson = false,
   ) {
     const { threadId, target } = input;
     yield* allowed;
@@ -578,6 +580,8 @@ export function capacity(
           (yield* store.jobs.forTarget(target.targetId)).some(
             ({ value: job }) => !over.has(job.jobId),
           ) ||
+          // After a person's stop they get another one.
+          (!byPerson && isExpecting(arrivals, target, threadId)) ||
           bound.length
         )
           return yield* failure("busy", "lease");
@@ -599,7 +603,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed);
+    yield* stopAs(input, allowed, actor.kind === "client");
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */

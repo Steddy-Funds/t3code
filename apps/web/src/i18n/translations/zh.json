@@ -16500,22 +16500,7 @@
   "193ef0f7d070bed2": [["via"], " 无法从 ", ["target"], " 获取配对码"],
   "bd3cdefd7c725f7f": "请改为输入它的地址和从它获取的配对码。",
   "0e731b3862330fb5": "无法关联环境",
-  "99dc9c990d0be6bb": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " sandbox there works for threads here. Linking again stops it, and what isn't saved yet is lost."
-        ],
-        "other": [
-          ["count"],
-          " sandboxes there work for threads here. Linking again stops them, and what isn't saved yet is lost."
-        ]
-      }
-    ]
-  ],
+  "99dc9c990d0be6bb": [["count", "plural", {"other": ["那里有 ", ["count"], " 个沙箱正供此处的会话使用。重新关联会停止它们，尚未保存的内容将丢失。"]}]],
   "97f7b4eb0cb13847": ["已双向关联 ", ["source"], " 和 ", ["target"]],
   "eb9b861bbe2728a8": ["已关联 ", ["label"]],
   "f9d267be945341da": ["无法将 ", ["target"], " 反向关联到 ", ["source"]],
@@ -16536,22 +16521,7 @@
     ["label"],
     " 有响应，它们在那里的会话也会结束。"
   ],
-  "0733c59366c0ff8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " sandbox there works for threads here. It stops, and what isn't saved yet is lost."
-        ],
-        "other": [
-          ["count"],
-          " sandboxes there work for threads here. They stop, and what isn't saved yet is lost."
-        ]
-      }
-    ]
-  ],
+  "0733c59366c0ff8c": [["count", "plural", {"other": ["那里有 ", ["count"], " 个沙箱正供此处的会话使用。它们将停止，尚未保存的内容将丢失。"]}]],
   "0c2beb684fd0c722": [["label"], " 没有响应"],
   "17acf807aa38a29a": [
     "在 ",
@@ -23667,11 +23637,7 @@
       }
     ]
   ],
-  "6adf51568f767e0a": [
-    "Only ",
-    ["machine"],
-    " can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide."
-  ],
+  "6adf51568f767e0a": ["只有 ", ["machine"], " 能保存其中的工作。如果还有未保存的内容，沙箱不会停止，由你决定。"],
   "53ed0f6261917a93": "从未上报",
   "bb1d195de06bdbc8": [["age"], "前上报"],
   "36b9ee9c264e76c4": ["由一个会话预留至 ", ["until"], "，最多 ", ["price"]],
@@ -23706,7 +23672,7 @@
   "a58f34fd5523a6b8": "返回",
   "98c4241702fd8c7f": "时长",
   "b02f9542743cf457": [["machine"], " 上的 ", ["provider"]],
-  "3fe90907c73fcf26": [["provider"], " (removed)"],
+  "3fe90907c73fcf26": [["provider"], "（已移除）"],
   "e5af8050272decd4": "沙箱…",
   "9ea20e3d3433f19a": "此会话可以使用的内容",
   "1ccaa54d7ccba326": ["新沙箱：", ["products"]],
@@ -23903,7 +23869,7 @@
   "e953b05bfec4827f": "此沙箱中没有技能",
   "94eb25cf803e7007": "沙箱中不可用",
   "14c421ee1606635d": "此操作会使用会话所在机器上的文件，而不是其沙箱中的文件。要继续，请先将会话移回该机器。在沙箱中更改的文件会留在沙箱中。",
-  "7991c8bd11d405b6": ["Used by ", ["machine"]],
+  "7991c8bd11d405b6": ["由 ", ["machine"], " 使用"],
   "e097e8fb5337e02d": [
     "空间不足。所有沙箱合计最多可用 ",
     ["limit"],
@@ -23960,16 +23926,16 @@
   "fa579b66cc044a65": ["已于 ", ["day"], " 到期。"],
   "54cb42617a374258": [["provider"], " 已退出登录"],
   "ccf58550e32a948e": ["请在 ", ["machine"], " 上登录 ", ["provider"], "。"],
-  "91b896c30acb6b48": ["A provider on ", ["machine"], " isn’t running"],
+  "91b896c30acb6b48": [["machine"], " 上的提供方未运行"],
   "025a19ff3bac49c1": [["provider"], " 未运行"],
   "7c9f325323cb5878": ["请在 ", ["machine"], " 上启动它。"],
   "bddb7f75d22eff64": [["provider"], " 没有响应"],
-  "bc42e81a0a2431fb": ["A provider on ", ["machine"], " needs a setting"],
+  "bc42e81a0a2431fb": [["machine"], " 上的提供方需要一项设置"],
   "01ae4bc2f6ea0a9e": [["provider"], " 需要一项设置"],
   "58d3be25954cfaee": ["请在 ", ["machine"], " 上运行："],
   "1191fe775916375f": [["provider"], " 尚未向 ", ["machine"], " 提供资源"],
   "021e9d848dd42574": ["请在那台机器的“设置 → 计算资源”中允许 ", ["machine"], "。"],
-  "1c2ba7605bde20c2": [["provider"], " lends nothing right now"],
+  "1c2ba7605bde20c2": [["provider"], " 目前不提供任何资源"],
   "0856f970c2ae4f87": "无法恢复文件",
   "0d1d608237d15c25": "无法复制项目",
   "e000e7d0c7c1b778": ["无法复制 ", ["branch"]],
@@ -24182,18 +24148,12 @@
   "1d943aa083cb9b14": "提供方正在清空",
   "4f8dcb3b829c667c": [["provider"], " 正在清空"],
   "40850512b9d574cf": "它不接受新沙箱。",
-  "7425f30a1ac0eafc": ["A provider on ", ["machine"], " is signed out"],
-  "c919c11e3c94ecb2": "Sign in to it there, in Settings → Compute.",
+  "7425f30a1ac0eafc": [["machine"], " 上的提供方已退出登录"],
+  "c919c11e3c94ecb2": "请在那台机器的“设置 → 计算资源”中登录。",
   "b2ad7ce8c6cf5aab": "未停止：该沙箱中的部分工作无法保存。",
   "31510330c09c50fd": "停止会结束这些会话在其中运行的内容。会先保存它们的文件，大型项目可能需要 10 分钟。如果有内容无法保存，沙箱不会停止，由你决定。",
-  "720abaa5b5bd4795": [
-    "Not stopped: ",
-    ["machine"],
-    " has work in this sandbox that isn’t saved, and only ",
-    ["machine"],
-    " can save it. Stopping without saving may lose it."
-  ],
-  "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
+  "720abaa5b5bd4795": ["未停止：", ["machine"], " 在此沙箱中有未保存的工作，且只有 ", ["machine"], " 能保存。不保存直接停止可能会丢失这些工作。"],
+  "7d78550a67f82540": "未停止：此沙箱中的部分工作无法保存。不保存直接停止会丢失这些工作。",
   "940d60ca8f6eb023": "它在那里做的所有内容",
   "ab2a77238dcb6be9": [["time"], " 之后的所有内容"],
   "65fc0d85916969fc": "不保存直接停止",
@@ -24474,14 +24434,14 @@
   "dbc0086c962f29f7": "未安装",
   "bcf5d2b8ea0f4f9f": "需要一项设置",
   "7c36d8e222819bc2": "那里尚未允许",
-  "8e7d2778e922e4a0": "Not linked any more",
+  "8e7d2778e922e4a0": "已不再关联",
   "f8c04ba60d19c928": "未做任何更改：那台机器尚未允许此机器。请在那台机器的“设置 → 计算资源”中的“使用方”下允许，然后重试。",
   "fc0e6bf75fecc019": "未做任何更改：此处已花费的金额超出了那台机器的限额。请将此处的限额降至已花费的金额，将那台机器的限额提高相应差额，然后重试。",
   "98136af50f89d07a": "未做任何更改：那台机器的支出限额已到期。",
   "6c7acfe260732be7": "请先更新那台机器上的 T3 Code。",
   "91af52bddebae9ef": "未做任何更改：那台机器没有响应。请重试。",
   "c39cf12adbdb25a9": ["一个仍在创建中（", ["machine"], "）"],
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "b673dea00adb5b7d": ["请先在此处或创建它们的机器上停止这些沙箱：", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " 未接受此密钥。"],
   "67dcd19023516c74": [["provider"], " 未接受此登录。"],
   "750a5e2194c6d8f4": [["provider"], " 已在使用此账户。"],

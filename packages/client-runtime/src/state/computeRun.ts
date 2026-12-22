@@ -260,29 +260,35 @@ function grantLabel(
 
 const NAMED_WITHHELD = 8;
 
+function filesLabel(
+  files: NonNullable<ComputeRunAttempt["files"]>,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+) {
+  if (files.kind === "commit") return resolve(msg`Commit ${{ commit: files.commit.slice(0, 8) }}`);
+  const time = formatTime(files.savedAtMs);
+  const count = files.changed;
+  return count === 0
+    ? resolve(msg`Saved ${{ time }}`)
+    : resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Saved ${{ time }}, ${{ count }} uncommitted file`,
+            other: part`Saved ${{ time }}, ${{ count }} uncommitted files`,
+          },
+        )}`,
+      );
+}
+
 function filesRow(
   files: NonNullable<ComputeRunAttempt["files"]>,
   formatTime: (atMs: number) => string,
   resolve: M,
 ) {
-  if (files.kind === "commit")
-    return { lines: [resolve(msg`Commit ${{ commit: files.commit.slice(0, 8) }}`)] };
-  const time = formatTime(files.savedAtMs);
-  const { changed: count, withheld, withheldCount } = files;
+  const { withheld, withheldCount } = files;
   return {
-    lines: [
-      count === 0
-        ? resolve(msg`Saved ${{ time }}`)
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Saved ${{ time }}, ${{ count }} uncommitted file`,
-                other: part`Saved ${{ time }}, ${{ count }} uncommitted files`,
-              },
-            )}`,
-          ),
-    ],
+    lines: [filesLabel(files, formatTime, resolve)],
     ...(withheldCount === 0
       ? {}
       : {

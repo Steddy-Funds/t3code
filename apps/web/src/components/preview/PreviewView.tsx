@@ -93,7 +93,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { revealInFileExplorerLabel } from "./fileExplorerLabel";
 import { Badge } from "~/components/ui/badge";
 import { loopbackWebPort } from "~/browser/useOpenInSystemBrowser";
-import { readThreadSandboxed } from "~/state/compute";
+import { confirmThreadSandboxed, readThreadSandboxed } from "~/state/compute";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
 import {
   alternatePreviewRuntime,
@@ -304,7 +304,9 @@ export function PreviewView({
     const port = loopbackWebPort(resolvedUrl);
     // A tab belongs to one sandbox job. The server finds the job behind another port.
     const needsSandboxTab =
-      port !== null && port !== snapshot?.service?.port && readThreadSandboxed(threadRef);
+      port !== null &&
+      port !== snapshot?.service?.port &&
+      (await confirmThreadSandboxed(threadRef));
     if (runtimeTabId && previewBridge && !needsSandboxTab) {
       await previewBridge.navigate(runtimeTabId, resolvedUrl);
       rememberPreviewUrl(threadRef, resolvedUrl);

@@ -567,7 +567,6 @@ export function buildSidebarThreadMenuItems(
           },
         ]
       : []),
-    ...(state.canUseSandbox ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")) }] : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
       : []),
@@ -610,6 +609,7 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
+      ...(state.canUseSandbox ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")) }] : []),
       ...submenuOrSingle(
         {
           id: "hand-off",

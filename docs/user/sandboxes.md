@@ -68,7 +68,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 ## What is different in a sandbox
 
-- **Your machine's copy stays as it was.** The Files and Changes panels still show that copy, and Git actions and **Open in** are hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
+- **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
@@ -83,20 +83,29 @@ Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Cod
 
 Snapshots don't support submodules with content, repositories inside the project, or an unfinished merge.
 
+## Bring commits out
+
+A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work, or do it yourself on the web or desktop:
+
+1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind.
+2. Choose **Push to origin**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
+
+T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run.
+
+All commits stay behind if one of them holds a file such as `.env`, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. At most 100 commits go at once.
+
+If the sandbox has ended, you can still bring the commits from its last snapshot.
+
 ## Move or go back
 
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
-A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:
+Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out). For anything else, copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes, and **Manage** in the thread details shows the sandbox's full name and folders:
 
-- **From Docker Sandboxes**, copy the folder on the machine that runs the sandbox. **Manage** in the thread details shows the sandbox's full name and folders:
-
-  ```bash
-  sbx cp <name>:/home/t3-job/project ./from-sandbox
-  ```
-
-- **From any sandbox**, ask the agent to show its changes as a patch in the chat before you return, and to apply that patch afterwards. This suits small changes.
+```bash
+sbx cp <name>:/home/t3-job/project ./from-sandbox
+```
 
 Stop anything still running in the sandbox before you return.
 

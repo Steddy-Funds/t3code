@@ -141,5 +141,7 @@ export function useNewThreadPlace(
   return useEnvironmentQueryData(thread !== null && supported ? threadStartAtom(thread) : null);
 }
 
-export const sandboxDialog = createThreadDialog<"move" | "return">("compute:dialog-thread");
+export const sandboxDialog = createThreadDialog<"move" | "return" | "commits">(
+  "compute:dialog-thread",
+);
 export const openSandboxDialog = sandboxDialog.open;

@@ -33,6 +33,7 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
 import { useThreadSandboxed } from "../../state/compute";
+import { SandboxWork } from "../compute/SandboxCommits";
 import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
 import {
   ThreadDetailsContext,
@@ -314,6 +315,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 {...(props.draftId ? { draftId: props.draftId } : {})}
                 {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
               />
+            ) : sandboxed && density === "full" && visible.gitActions ? (
+              <SandboxWork threadRef={activeThreadRef} />
             ) : null,
           repositories: show.repositories ? (
             <ThreadRepositorySections

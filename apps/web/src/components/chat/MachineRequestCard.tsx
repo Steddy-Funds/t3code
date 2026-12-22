@@ -7,20 +7,17 @@ import {
   machineRequestFailureMessage,
   type MachineRequestItem,
 } from "@t3tools/client-runtime/machine-request";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
-import { T, msg, useGT, useMessages } from "gt-react";
+import { T, msg, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
-import { computeEnvironment, useSandboxHostName } from "~/state/compute";
-import { useThreadShell } from "~/state/entities";
-import { useEnvironmentProviders } from "~/state/environments";
+import { computeEnvironment, useSandboxHostName, useThreadAgentName } from "~/state/compute";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
@@ -67,24 +64,16 @@ function PendingMachineRequest({
   readonly environmentId: EnvironmentId;
   readonly item: MachineRequestItem;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const { request, threadId } = item;
   const server = useSandboxHostName(environmentId)(environmentId);
-  const shell = useThreadShell({ environmentId, threadId });
-  const provider = useEnvironmentProviders()
-    .get(environmentId)
-    ?.find(({ instanceId }) => instanceId === shell?.modelSelection.instanceId);
+  const agent = useThreadAgentName({ environmentId, threadId });
   const mayAnswer = useAtomValue(computeEnvironment.answerMachine.permissionAtom(environmentId));
   const mayAllow = useAtomValue(computeEnvironment.grant.permissionAtom(environmentId));
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(
-    request,
-    provider ? resolveProviderInstanceDisplayName(provider) : gt`This agent`,
-    m,
-  );
+  const { title, reach } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);

@@ -7,7 +7,7 @@ import {
   machineRequestFailureMessage,
   type MachineRequestItem,
 } from "@t3tools/client-runtime/machine-request";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { savedAtLabel } from "@t3tools/client-runtime/state/compute";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -19,11 +19,9 @@ import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, savedAtLabel } from "../../state/compute.ts";
+import { computeEnvironment, useThreadAgentName } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Card, RequestError, RequestNote, RequestOutcome } from "./RequestCards.tsx";
@@ -63,19 +61,12 @@ function PendingMachineRequest({
   const server =
     useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry.target.label ??
     m(msg("This machine"));
-  const shell = useAtomValue(environmentThreadShells.threadShellAtom({ environmentId, threadId }));
-  const provider = useAtomValue(serverEnvironment.providersValueAtom(environmentId))?.find(
-    ({ instanceId }) => instanceId === shell?.modelSelection.instanceId,
-  );
+  const agent = useThreadAgentName({ environmentId, threadId });
   const mayAnswer = useAtomValue(computeEnvironment.answerMachine.permissionAtom(environmentId));
   const mayAllow = useAtomValue(computeEnvironment.grant.permissionAtom(environmentId));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(
-    request,
-    provider ? resolveProviderInstanceDisplayName(provider) : m(msg("This agent")),
-    m,
-  );
+  const { title, reach } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);

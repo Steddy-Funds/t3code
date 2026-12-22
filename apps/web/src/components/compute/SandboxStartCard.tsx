@@ -11,7 +11,6 @@ import {
   sandboxStageLabel,
   sandboxStartCopy,
 } from "@t3tools/client-runtime/state/compute-start";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type {
   ComputeInventoryItem,
   ComputeSandboxStart,
@@ -31,9 +30,9 @@ import {
   openSandboxDialog,
   useSandboxHostName,
   useSandboxSettingsId,
+  useThreadAgentName,
 } from "~/state/compute";
 import { useThreadShell } from "~/state/entities";
-import { useEnvironmentProviders } from "~/state/environments";
 import { useEnvironmentQueryData } from "~/state/query";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import {
@@ -159,14 +158,12 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
   const settingsId = useSandboxSettingsId(environmentId);
   const threadRef: ScopedThreadRef = { environmentId, threadId: snapshot.threadId };
   const shell = useThreadShell(threadRef);
-  const provider = useEnvironmentProviders()
-    .get(environmentId)
-    ?.find(({ instanceId }) => instanceId === shell?.modelSelection.instanceId);
+  const agent = useThreadAgentName(threadRef);
   const { title, line, command, fix, canRetry } = sandboxStartCopy(
     { ...snapshot, sandbox },
     {
       machine,
-      agent: provider ? resolveProviderInstanceDisplayName(provider) : gt`This agent`,
+      agent,
       runtimeMode: shell?.runtimeMode ?? "full-access",
     },
     m,

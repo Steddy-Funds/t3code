@@ -11,7 +11,9 @@ import {
   type ComputeResources,
   type ComputeReuseCost,
   type ComputeTargetRef,
+  type ComputeThreadStartInput,
   type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
   type ScopedThreadRef,
   type ThreadId,
@@ -27,7 +29,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { parseScopedThreadKey } from "../environment/scoped.ts";
+import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
 import {
   type EnvironmentRpcInput,
@@ -483,6 +485,15 @@ export function computeEndReason(
   }
 }
 
+/** When a sandbox's files were saved, or when it stopped, on the phones. */
+export const savedAtLabel = (atMs: number) =>
+  new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(atMs);
+
 const SOON_MS = 15 * 60_000;
 
 /** How long a running sandbox still has, and whether that is short. Null for one without an end. */
@@ -557,24 +568,57 @@ export function computeActions(
   return actions;
 }
 
-/**
- * Whether an open thread is in a sandbox or waits for one. Mounting it loads the thread's runs.
- * Nothing announces a binding, so each step of a start reads it again, and so does the end of a
- * turn, whose commits the server counts a few seconds later.
- */
-export const createOpenThreadSandboxedAtom = <E>(options: {
-  readonly supported: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
-  readonly binding: (
-    ref: ScopedThreadRef,
-  ) => Atom.Atom<AsyncResult.AsyncResult<ComputeBindingStatus, E>>;
-  readonly runs: (
-    ref: ScopedThreadRef,
-  ) => Atom.Atom<ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">>>;
-}) =>
-  Atom.family((threadKey: string) => {
+type StartRun = Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">;
+
+/** What an app knows of its threads' sandboxes. No server without them is ever asked. */
+export function createThreadSandboxAtoms(options: {
+  readonly compute: ReturnType<typeof createComputeEnvironmentAtoms>;
+  readonly config: (environmentId: EnvironmentId) => Atom.Atom<{
+    readonly environment: {
+      readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "computeV1">;
+    };
+  } | null>;
+  readonly runs: (ref: ScopedThreadRef) => Atom.Atom<ReadonlyArray<StartRun>>;
+  readonly registry: AtomRegistry.AtomRegistry;
+}) {
+  const { compute, registry } = options;
+  const bindingOf = ({ environmentId, threadId }: ScopedThreadRef) =>
+    compute.binding({ environmentId, input: { threadId } });
+
+  /** Whether `environmentId` runs threads in sandboxes. */
+  const supportedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        environmentId !== null &&
+        get(options.config(environmentId))?.environment.capabilities.computeV1 === true,
+    ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
+  );
+
+  /** Whether this connection administers sandboxes there. */
+  const adminAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  const sandboxed = Atom.family((threadKey: string) =>
+    Atom.make((get) => {
+      const ref = parseScopedThreadKey(threadKey);
+      if (ref === null || !get(supportedAtom(ref.environmentId))) return false;
+      // A failed reread keeps the last answer: a dropped connection never puts the thread back here.
+      return Option.exists(
+        AsyncResult.value(get(bindingOf(ref))),
+        ({ binding }) => binding !== null,
+      );
+    }).pipe(Atom.withLabel(`compute:sandboxed:${threadKey}`)),
+  );
+
+  // Mounting it loads the thread's runs. Nothing announces a binding, so each step of a start reads
+  // it again, and so does the end of a turn, whose commits the server counts a few seconds later.
+  const openSandboxed = Atom.family((threadKey: string) => {
     const ref = parseScopedThreadKey(threadKey);
     if (ref === null) return Atom.make(false);
-    const binding = options.binding(ref);
+    const binding = bindingOf(ref);
     const runs = options.runs(ref);
     const step = Atom.make((get) => {
       const run = get(runs).findLast(({ status }) => status !== "queued");
@@ -599,12 +643,33 @@ export const createOpenThreadSandboxedAtom = <E>(options: {
           ),
     );
     return Atom.make((get) => {
-      if (!get(options.supported(ref.environmentId))) return false;
+      if (!get(supportedAtom(ref.environmentId))) return false;
       get(reread);
       get.subscribe(rereadWork, () => {});
       return threadInSandbox(Option.getOrNull(AsyncResult.value(get(binding))), get(runs));
     });
   });
+
+  const keyOf = (ref: ScopedThreadRef | null) => (ref === null ? "" : scopedThreadKey(ref));
+  const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
+  return {
+    supportedAtom,
+    adminAtom,
+    /** Whether the thread works in a sandbox, as far as this client has heard. */
+    sandboxedAtom,
+    /** `sandboxedAtom` for a thread that is open, also while its sandbox is being made. */
+    openSandboxedAtom: (ref: ScopedThreadRef | null) => openSandboxed(keyOf(ref)),
+    /** Where a new thread like this one may run. */
+    startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
+      compute.threadStart({ environmentId, input }),
+    read: (ref: ScopedThreadRef) => registry.get(sandboxedAtom(ref)),
+    /** `read`, after the server's first answer. Rejects when none comes. */
+    confirm: async (ref: ScopedThreadRef) =>
+      registry.get(supportedAtom(ref.environmentId)) && awaitBound(registry, bindingOf(ref)),
+  };
+}
+
+export type ComputeNewThread = ComputeThreadStartInput & { readonly environmentId: EnvironmentId };
 
 /** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
 export const awaitBound = <E>(

@@ -11,6 +11,7 @@ import {
   computeTimeLeft,
   computeWithheldLabel,
   NO_SANDBOX_SKILLS,
+  savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -20,7 +21,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useNowMinuteMs } from "../../lib/clock";
-import { computeEnvironment, savedAtLabel, useThreadCompute } from "../../state/compute";
+import { computeEnvironment, useThreadCompute } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { environmentIdentitiesAtom } from "../../state/presentation";

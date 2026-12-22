@@ -17,8 +17,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { vi } from "vite-plus/test";
 
-import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
+import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import {
@@ -88,6 +89,7 @@ it.effect("shows a setting this client changed without waiting for the next inve
         }),
     };
     const supervisor = {
+      target: new BearerConnectionTarget({ environmentId, label: "Test", connectionId: "test" }),
       session: yield* SubscriptionRef.make(Option.some({ client })),
       state: yield* SubscriptionRef.make({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
     } as unknown as EnvironmentSupervisor["Service"];
@@ -102,14 +104,10 @@ it.effect("shows a setting this client changed without waiting for the next inve
       authenticated: true,
       permissions: AuthAdministrativeClientScopes,
     } as unknown as AuthSessionState;
-    const registry = AtomRegistry.make({
-      initialValues: [
-        [
-          createEnvironmentSessionAtoms(runtime).sessionStateAtom(environmentId),
-          AsyncResult.success(administrator),
-        ],
-      ],
-    });
+    using _session = vi
+      .spyOn(createEnvironmentSessionAtoms(runtime), "sessionStateAtom")
+      .mockReturnValue(Atom.make(AsyncResult.success(administrator)));
+    const registry = AtomRegistry.make();
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
     const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
     const inventory = compute.inventory(environmentId);

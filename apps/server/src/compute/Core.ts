@@ -12,6 +12,7 @@ import {
   type ComputeHold,
   type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
   type ComputeTargetRef,
   type EnvironmentId,
   type ThreadId,
@@ -44,6 +45,17 @@ export const publicResult = <A, R>(
 
 export const written = (result: boolean) =>
   result ? Effect.void : Effect.fail(failure("busy", "storage"));
+
+/** The same sandbox with another end, and its price held until then. */
+export const endingAt = <A extends Pick<ComputeSandboxTarget, "expiresAtMs" | "cost">>(
+  sandbox: A,
+  expiresAtMs: number,
+) => ({
+  ...sandbox,
+  expiresAtMs,
+  cost:
+    sandbox.cost.kind === "unknown" ? sandbox.cost : { ...sandbox.cost, validUntilMs: expiresAtMs },
+});
 
 export const required = <A>(row: Stored<A> | null, reason?: ComputeFailureReason) =>
   row === null ? Effect.fail(failure("not_found", reason)) : Effect.succeed(row);

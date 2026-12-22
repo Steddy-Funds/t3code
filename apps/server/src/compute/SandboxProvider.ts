@@ -53,6 +53,8 @@ export interface SandboxProvider {
     claim: (mark: string) => Effect.Effect<void, ComputeFailure>,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
+  /** For a provider that ends its sandboxes itself: they run this much longer, counted from now. */
+  readonly extend?: (row: SandboxRow, ttlSeconds: number) => Effect.Effect<void, ComputeFailure>;
   /** Copies a file of this host to the sandbox, faster than the worker's connection. Wakes none. */
   readonly put?: (
     resourceId: string,

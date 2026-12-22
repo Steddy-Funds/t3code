@@ -349,6 +349,21 @@ const fixture = Effect.fn("compute.fixture")(function* (
           return yield* failure("denied", "permission");
         if (state.providerRefuses) return yield* state.providerRefuses;
       }),
+    extend: (_, { targetId }, validUntilMs) =>
+      Effect.gen(function* () {
+        calls.push(`extend ${(validUntilMs - now) / 3_600_000}`);
+        if (state.providerRefuses) return yield* state.providerRefuses;
+        state.targets = state.targets.map((row) =>
+          row.targetId === targetId
+            ? {
+                ...row,
+                expiresAtMs: validUntilMs,
+                ...(row.cost && { cost: { ...row.cost, validUntilMs } }),
+              }
+            : row,
+        );
+        if (state.unknown) return yield* failure("unavailable", "link");
+      }),
     channel: () =>
       Effect.gen(function* () {
         calls.push("channel");

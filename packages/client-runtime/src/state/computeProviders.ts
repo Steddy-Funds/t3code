@@ -34,7 +34,8 @@ export type ComputeSignIn = NonNullable<ComputeProviderSave["account"]>;
 export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSave["limits"]> => ({
   capMicros: 10 * COMPUTE_MICROS,
   endsAtMs: nowMs + 30 * 86_400_000,
-  maxTtlSeconds: 4 * 3600,
+  // One in use gets more time an hour at a time, and a quiet one stops.
+  maxTtlSeconds: 7 * 24 * 3600,
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
 
@@ -122,14 +123,26 @@ export const computeSizeChoices = (
     };
   });
 
-/** A new provider starts with its smallest size. */
+/** The size T3 makes for several threads. */
+const SHARED = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
+
+/** A new provider starts with its smallest size, and with each up to the one several threads share. */
 export const computeFirstSizes = (
   offered: readonly ComputeSize[],
 ): readonly ComputeSizeChoice[] => {
-  const first = offered.find((size) => size.hourlyMicros !== null && !size.unavailable);
+  const [first, ...others] = offered.flatMap(({ product, size, hourlyMicros, unavailable }) =>
+    hourlyMicros === null || unavailable ? [] : [{ product, size, hourlyMicros }],
+  );
+  const shared = others.filter(
+    ({ size }) =>
+      size && size.cpuMillicores <= SHARED.cpuMillicores && size.memoryBytes <= SHARED.memoryBytes,
+  );
   return computeSizeChoices(
     offered,
-    first ? [{ product: first.product, hourlyMicros: first.hourlyMicros ?? 0 }] : [],
+    (first ? [first, ...shared] : []).map(({ product, hourlyMicros }) => ({
+      product,
+      hourlyMicros,
+    })),
   );
 };
 

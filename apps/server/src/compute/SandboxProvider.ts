@@ -47,6 +47,8 @@ export interface SandboxProvider {
   readonly docker: boolean;
   /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
   readonly local: boolean;
+  /** Memory of each sandbox that jobs must leave free, whatever is free when its worker starts. */
+  readonly ownMemoryBytes: number;
   /** Whether its client is on the host. The provider is not contacted. */
   readonly available: Effect.Effect<boolean>;
   /** What it offers, as far as that is known without asking. */
@@ -81,6 +83,8 @@ export interface SandboxProvider {
     claim: (mark: string) => Effect.Effect<void, ComputeFailure>,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
+  /** For a provider that ends its sandboxes itself: they run this much longer, counted from now. */
+  readonly extend?: (row: SandboxRow, ttlSeconds: number) => Effect.Effect<void, ComputeFailure>;
   /** Copies a file of this host to the sandbox, faster than the worker's connection. Wakes none. */
   readonly put?: (
     resourceId: string,

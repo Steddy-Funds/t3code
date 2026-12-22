@@ -25642,6 +25642,11 @@
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
   "9b3f4da5650c4eca": ["Parado em ", ["time"], " no T3 Code."],
   "6f47c94508a62c91": ["Parado em ", ["time"], ", quando as threads dele foram concluídas."],
+  "b03cee2b5edecfd7": "Ele não pode continuar por mais tempo porque o limite de gastos foi atingido.",
+  "864c5656e0b9d1cc": "Ele não pode continuar por mais tempo porque os limites de gastos terminam nesse momento.",
+  "0ea28fe1f8764b5f": "Nesse momento, ele atinge o limite de tempo. Aumente o limite nas configurações de sandboxes e ele continuará funcionando.",
+  "a33c97f96246a133": "Ele não pode continuar por mais tempo porque o provedor está desconectado.",
+  "a7963ac9c686b3d4": "Ele não pode continuar por mais tempo.",
   "fa9c4fc3506bab15": ["Restam ", ["minutes"], " min"],
   "649ae71a167b27d1": ["Restam ", ["hours"], " h ", ["minutes"], " min"],
   "34875a61fa45e389": [

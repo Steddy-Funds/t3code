@@ -180,7 +180,10 @@ export const make = Effect.gen(function* () {
       Effect.map((all) => resolveProjectSettings(all, input.projectId)),
       Effect.mapError(() => failure("unavailable", "storage")),
     );
-    const place = yield* compute.startPlace(saved.sandboxSize);
+    const place = yield* compute.startPlace({
+      size: saved.sandboxSize,
+      docker: saved.sandboxDocker,
+    });
     if (!place) return null;
     const problem = (yield* threadProblem(input)) ?? place.problem;
     const { newThreadPlace } = saved;

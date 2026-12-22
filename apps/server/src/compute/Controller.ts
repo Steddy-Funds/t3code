@@ -11,6 +11,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import type { Refusals } from "./Extension.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
@@ -26,7 +27,11 @@ import { starts } from "./Start.ts";
 import { switches } from "./Switch.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
-function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
+function makeAll(
+  ports: ControllerPorts,
+  previews: Previews = new Map(),
+  refusals: Refusals = new Map(),
+) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
@@ -34,14 +39,20 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
   const saved = snapshots(ports);
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, emptyLater);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(
+    ports,
+    notRunning,
+    emptyLater,
+    refusals,
+  );
+  const shared = sharing(ports, arrivals);
+  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture, refusals);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
-    sharing(ports, arrivals),
+    shared,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
@@ -59,7 +70,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture),
     ...sandboxes,
-    ...advice(ports, sandboxes.list),
+    ...advice(ports, sandboxes.list, shared),
     ...bound,
     thisMachine: ports.policy.thisMachine,
     startPlace,
@@ -88,8 +99,8 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
 
-export const makeController = (ports: ControllerPorts, previews?: Previews) =>
-  makeAll(ports, previews).controller;
+export const makeController = (ports: ControllerPorts, previews?: Previews, refusals?: Refusals) =>
+  makeAll(ports, previews, refusals).controller;
 
 // A crash can leave a preparation without its publication transaction. It ends as a failure would.
 // Nothing sent before it is still under way, so it no longer counts as running.

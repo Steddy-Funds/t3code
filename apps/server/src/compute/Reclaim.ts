@@ -32,19 +32,13 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import { extension, refusalKey, type Refusals } from "./Extension.ts";
+import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
 
-const idleAfter = 60 * 60_000;
-/** A task is over once its run is, and a sandbox has no work once its threads have left. */
-export const doneIdleAfter = 5 * 60_000;
-/** Settling can be undone, so its sandbox stays that long. */
-const undoWithin = 60_000;
-/** Enough for the next message in a queue. */
-const drainIdleAfter = 60_000;
-export const retryAfter = 5 * 60_000;
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
   runtimeMode: "full-access",
@@ -231,8 +225,10 @@ export function reclaim(
   previews: Previews,
   arrivals: Arrivals,
   capture: ComputeService["Service"]["capture"],
+  refusals: Refusals = new Map(),
 ) {
-  const { store } = ports;
+  const { store, policy } = ports;
+  const extend = extension(ports, refusals);
   const lastUsed = new Map<string, number>();
   const lastBound = new Map<string, number>();
   const retryAt = new Map<string, number>();
@@ -364,7 +360,19 @@ export function reclaim(
     return true;
   });
 
-  /** Since when nobody has used it. */
+  /** Whether it is the task's own, which others can't be waiting for. */
+  const isTasksAlone = Effect.fn("ComputeReclaim.isTasksAlone")(function* ({
+    targetId,
+  }: ComputeTargetRef) {
+    const there = (yield* store.bindings.forTarget(targetId)).map(({ value }) => value);
+    if (new Set(there.map(({ binding }) => binding?.workspaceId)).size !== 1) return false;
+    for (const { threadId } of there)
+      if ((yield* taskParent(store, threadId)) === null || (yield* policy.isSideChat(threadId)))
+        return false;
+    return true;
+  });
+
+  /** Since when nobody has used it, and whether somebody does now. */
   const quietSince = Effect.fn("ComputeReclaim.quietSince")(function* (
     target: ComputeSandboxTarget,
     now: number,
@@ -377,14 +385,15 @@ export function reclaim(
       return preview?.open ? now : (preview?.lastMs ?? 0);
     });
     if (yield* isNeeded(target)) watched.push(now);
+    const used = watched.includes(now);
     // What was in use before a restart is not known, so the hour starts again with the server.
     const last = Math.max(lastUsed.get(key) ?? now, ...watched);
     lastUsed.set(key, last);
-    if (now - last < after) return last;
+    if (now - last < after) return { since: last, used };
     // A short run or job can start and end between two looks.
     const since = Math.max(last, yield* store.lastEnded(targetId));
     lastUsed.set(key, since);
-    return since;
+    return { since, used };
   });
 
   const look = Effect.fn("ComputeReclaim.look")(function* (
@@ -399,21 +408,23 @@ export function reclaim(
     const threads = yield* usersOf(target);
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
-    const parents = yield* Effect.forEach(threads, (id) => taskParent(store, id));
     const leaving =
       (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
       (yield* allGoOn(receipt, threads));
     const after = leaving
       ? drainIdleAfter
-      : started && !parents.includes(null)
+      : started && (yield* isTasksAlone(target))
         ? doneIdleAfter
         : idleAfter;
     const settled = yield* settledSince(store, target, creator);
-    const unused = yield* quietSince(target, now, after);
+    const { since: unused, used } = yield* quietSince(target, now, after);
+    // What still runs once all are settled may end in the time that is paid for.
+    if (used && settled === null) yield* extend(target, receipt);
+    else refusals.delete(refusalKey(target));
     // A thread that was idle for long before it left can still come back.
     const quiet = bound ? unused : Math.max(unused, lastBound.get(key) ?? now);
     const reason: Reason | null =
-      settled !== null && now - settled >= undoWithin && !(yield* isNeeded(target))
+      settled !== null && now - settled >= settledAfter && !(yield* isNeeded(target))
         ? "settled"
         : (leaving || started || (cost.kind === "metered" && cost.hourlyMicros > 0)) &&
             now - quiet >= after
@@ -425,9 +436,10 @@ export function reclaim(
   });
 
   /**
-   * Stops sandboxes whose threads are all settled, and those nobody has used for an hour that cost
-   * money or that T3 started by itself. After a task, or once no thread works in it, it takes only
-   * minutes, and less where the provider is to be emptied.
+   * Stops sandboxes whose threads have all been settled for a while, and those nobody has used for an
+   * hour that cost money or that T3 started by itself. That is sooner for a task that has its own,
+   * and where the provider is to be emptied.
+   * One that T3 started runs on while it is in use.
    */
   const stopUnused = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -455,7 +467,7 @@ export function reclaim(
           !(yield* allGoOn(receipt, users))
         )
           continue;
-        const since = yield* quietSince(target, now, doneIdleAfter);
+        const { since } = yield* quietSince(target, now, doneIdleAfter);
         if (now - since >= doneIdleAfter) quiet.push({ target, receipt, users, since });
       }
       quiet.sort((a, b) => a.since - b.since);

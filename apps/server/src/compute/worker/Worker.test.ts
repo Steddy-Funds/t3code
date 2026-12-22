@@ -107,6 +107,7 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
 const TREE = NodePath.resolve(import.meta.dirname, "../../../../..");
 const ACCOUNT = "/home/t3-job";
 const JOB_PATH = "/opt/image:/usr/bin:/bin:/opt/t3-compute/node/bin";
+const OWN_MEMORY = 1024 ** 3;
 // The namespace maps this user to root and its sub-IDs to the accounts below it.
 const NAMESPACE =
   "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
@@ -152,7 +153,7 @@ printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
 chmod 755 /opt/t3-compute/skills/run.sh
 install -d -o 4321 -g 4321 ${ACCOUNT} ${ACCOUNT}/work
 cd /
-exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH}
+exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH} ${OWN_MEMORY}
 `;
 
 /** The sandbox entry point as root of its own namespaces, with a separate job account. */
@@ -636,6 +637,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       // Nothing reaps orphans in this namespace, so the killed one stays as a zombie.
       assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
       assert.match(yield* output("echo 0 > /sys/fs/cgroup/cgroup.procs"), /denied/i);
+
+      const forJobs = NodeOS.totalmem() - OWN_MEMORY;
+      assert.equal(yield* output("cat /sys/fs/cgroup/t3-compute/memory.max"), `${forJobs}\n`);
 
       const share =
         "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(1)";

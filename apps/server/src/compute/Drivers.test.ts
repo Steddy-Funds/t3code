@@ -113,7 +113,9 @@ const host = Effect.fn(function* () {
   yield* script(
     "boat",
     `case "$3" in
-      list) cat boat.json ;;
+      list)
+        [ -e signedOut ] && cat signedOut && exit 1
+        cat boat.json ;;
       limits)
         printf '%s|%s|%s\n' "$BOAT_API_KEY" "$XDG_CONFIG_HOME" "$BOAT_ORG" >> accounts
         [ -e signedOut ] && cat signedOut && exit 1
@@ -131,6 +133,7 @@ const host = Effect.fn(function* () {
         echo '{"event":"created","id":"bx_aaaaaaa2"}'
         [ ! -e lost ] ;;
       stop) sed -i 's/"state":"[a-z]*"/"state":"stopping"/' boat.json ;;
+      extend) [ ! -e refusal ] || { cat refusal; exit 1; } ;;
       files)
         [ -e worker.mjs ] || exit 1
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
@@ -745,6 +748,47 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("asks a sandbox to stop for as long as the provider lists it as running", () =>
+    Effect.gen(function* () {
+      const { start, calls, called, write } = yield* host();
+      yield* write("stubborn", "");
+      const real = yield* Clock.Clock;
+      const clock: Clock.Clock = Object.assign(Object.create(real), {
+        sleep: (wait: Duration.Duration) =>
+          Duration.toMillis(wait) === 60_000 ? Effect.void : real.sleep(wait),
+      });
+      const drivers = yield* start.pipe(Effect.provideService(Clock.Clock, clock));
+      const route = yield* routeTo(drivers, "sbx");
+      const { name } = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
+      const stop = `sbx --no-input stop ${name} --json`;
+      yield* called(stop);
+      yield* called(stop, (yield* calls).indexOf(stop) + 1);
+    }),
+  );
+
+  it.effect("stops an extended sbx sandbox at its new deadline, which a restart keeps", () =>
+    Effect.gen(function* () {
+      const { start, called, write } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      yield* write("stubborn", "");
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      const target = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
+      const first = target.expiresAtMs ?? 0;
+      yield* drivers.extend(route, target, first + 1000);
+      yield* drivers.extend(route, target, first);
+      yield* called(`sbx --no-input stop ${target.name} --json`);
+      assert.isAtLeast(yield* Clock.currentTimeMillis, first + 500);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, first + 60_000)), {
+        code: "budget_exceeded",
+        reason: "expired",
+      });
+      const [kept] = yield* (yield* start).inventory(route);
+      assert.equal(kept?.expiresAtMs, first + 1000);
+    }),
+  );
+
   it.effect("stops a sandbox whose create got no answer at its deadline, after a restart too", () =>
     Effect.gen(function* () {
       const { start, calls, called, write } = yield* host();
@@ -949,6 +993,42 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(count(all, "installed"), 2);
       assert.equal(all.filter((call) => call.includes("supervise")).length, 2);
       assert.equal(count(all, steady("bx_aaaaaaa3")), 0);
+    }),
+  );
+
+  it.effect("extends a Boat sandbox, or leaves its end as it was when Boat refuses", () =>
+    Effect.gen(function* () {
+      const { start, calls, write } = yield* host();
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const target = yield* drivers.create(route, yield* provision("boat"));
+      const untilMs = (target.expiresAtMs ?? 0) + 3_600_000;
+      yield* drivers.extend(route, target, untilMs);
+      const extended = (yield* calls).filter((call) => call.includes(" extend "));
+      assert.equal(extended.length, 1);
+      assert.match(
+        extended[0]!,
+        /^boat --no-update --json extend bx_aaaaaaa2 --ttl 7(?:200|1\d\d)$/,
+      );
+      // It may have the time after these, so what was paid for it stays paid.
+      for (const lost of [`{"event":"error","status":502}`, "gone"]) {
+        yield* write("refusal", lost);
+        const error = yield* failed(drivers.extend(route, target, untilMs + 1000));
+        assert.equal(error.code, "outcome_unknown");
+      }
+      yield* write("refusal", `{"event":"error","status":402}`);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, untilMs + 1000)), {
+        code: "unavailable",
+        reason: "quota",
+      });
+      const [listed] = yield* drivers.inventory(route);
+      yield* write("signedOut", `{"event":"error","status":401}`);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, untilMs + 1000)), {
+        code: "unavailable",
+        reason: "signed_out",
+      });
+      assert.deepInclude(listed, { expiresAtMs: untilMs });
+      assert.deepInclude(listed?.cost, { validUntilMs: untilMs });
     }),
   );
 

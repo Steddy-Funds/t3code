@@ -42,6 +42,7 @@ import {
   written,
 } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
+import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
@@ -213,6 +214,7 @@ export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
   emptyLater: (left: ComputeBinding, unused: true) => Effect.Effect<void>,
+  refusals: Refusals = new Map(),
 ) {
   const { store, policy } = ports;
   const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
@@ -281,6 +283,8 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
+    const cannotExtend =
+      target && connection !== "stopped" ? refusals.get(refusalKey(target)) : undefined;
     const { continued: _, saveProblem, ...current } = publicStatus(status);
     const hide = yield* hidesFrom(ports, actor, threadId);
     const news = yield* continuedNews(store, status);
@@ -306,6 +310,7 @@ export function bindings(
         }),
       ...(adapter && { adapterName: adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
+      ...(cannotExtend && { cannotExtend }),
       ...(holds.length && { holds }),
     };
   }, publicResult);

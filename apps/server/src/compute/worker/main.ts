@@ -32,7 +32,7 @@ const send = (frame: ComputeWorkerFrame) =>
   );
 
 const main = Effect.gen(function* () {
-  const [mode, targetId, generation, jobPath = "", docker] = process.argv.slice(2);
+  const [mode, targetId, generation, jobPath = "", ownMemoryBytes, docker] = process.argv.slice(2);
   const target = yield* readTarget({ targetId, generation: Number(generation) });
   const serve = (supervisor: Effect.Success<ReturnType<typeof makeSupervisor>>) =>
     serveWorker({
@@ -55,6 +55,7 @@ const main = Effect.gen(function* () {
         target,
         path: jobPath,
         withDocker: docker === "docker",
+        ownMemoryBytes: Number(ownMemoryBytes),
         environment: process.env,
         helper: [
           process.execPath,

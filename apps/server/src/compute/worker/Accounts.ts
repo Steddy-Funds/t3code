@@ -59,12 +59,12 @@ async function prepare(name: string, path: string, docker?: number): Promise<Job
   return account;
 }
 
-async function checkGuest() {
+async function checkGuest(ownMemoryBytes: number) {
   if (process.getuid?.() !== 0) throw failure("denied", "permission");
   for (const kind of ["hardlinks", "symlinks"])
     if ((await NodeFSP.readFile(`/proc/sys/fs/protected_${kind}`, "utf8")).trim() !== "1")
       throw failure("denied", "permission");
-  await prepareJobGroups();
+  await prepareJobGroups(ownMemoryBytes);
 }
 
 async function dockerGroup() {
@@ -84,14 +84,16 @@ const guarded = <A>(run: () => Promise<A>) =>
 export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (options: {
   readonly target: ComputeTargetRef;
   readonly path: string;
+  /** What all jobs together leave to everything else. */
+  readonly ownMemoryBytes: number;
   /** This process's own, root's. */
   readonly environment: NodeJS.ProcessEnv;
   readonly helper: readonly [string, ...string[]];
   /** Its jobs may use Docker, and become root with it. */
   readonly withDocker: boolean;
 }) {
-  const { target, path, environment, helper, withDocker } = options;
-  yield* guarded(checkGuest);
+  const { target, path, ownMemoryBytes, environment, helper, withDocker } = options;
+  yield* guarded(() => checkGuest(ownMemoryBytes));
   const docker = withDocker ? yield* guarded(dockerGroup) : undefined;
   const scope = yield* Effect.scope;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

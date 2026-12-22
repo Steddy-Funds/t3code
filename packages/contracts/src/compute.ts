@@ -245,6 +245,7 @@ export const ComputeStartProblem = Schema.Struct({
     "copy",
     "provider_off",
     "provider_asks",
+    "time_limit",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -492,6 +493,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   listedAtMs: Schema.optionalKey(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
+  /** An average of `available` over the last minutes. A server reckons its own. */
+  recentlyFree: Schema.optionalKey(ComputeResources),
   cost: ComputeReuseCost,
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
@@ -899,6 +902,8 @@ export const ComputeBindingStatus = Schema.Struct({
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
+  /** T3 would let it run on while it is in use, but for this. It ends at `expiresAtMs`. */
+  cannotExtend: Schema.optionalKey(ComputeStartProblem),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
   /** Why the sandbox is `stopped`: its time was over, T3 or a person stopped it, or T3 can't tell. */
   ended: Schema.optionalKey(

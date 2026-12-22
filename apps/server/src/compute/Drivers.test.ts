@@ -20,6 +20,7 @@ import {
   type ComputeProvision,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -79,7 +80,7 @@ const host = Effect.fn(function* () {
         state=running; [ -e asleep ] && state=stopped
         printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
         [ ! -e lost ] ;;
-      stop) sed -i 's/running/stopped/' sbx.json ;;
+      stop) [ -e stubborn ] || sed -i 's/running/stopped/' sbx.json ;;
       settings) cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
@@ -532,11 +533,30 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("asks a sandbox to stop for as long as the provider lists it as running", () =>
+    Effect.gen(function* () {
+      const { start, calls, called, write } = yield* host();
+      yield* write("stubborn", "");
+      const real = yield* Clock.Clock;
+      const clock: Clock.Clock = Object.assign(Object.create(real), {
+        sleep: (wait: Duration.Duration) =>
+          Duration.toMillis(wait) === 60_000 ? Effect.void : real.sleep(wait),
+      });
+      const drivers = yield* start.pipe(Effect.provideService(Clock.Clock, clock));
+      const route = yield* routeTo(drivers, "sbx");
+      const { name } = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
+      const stop = `sbx --no-input stop ${name} --json`;
+      yield* called(stop);
+      yield* called(stop, (yield* calls).indexOf(stop) + 1);
+    }),
+  );
+
   it.effect("stops an extended sbx sandbox at its new deadline, which a restart keeps", () =>
     Effect.gen(function* () {
       const { start, called, write } = yield* host();
       yield* write("worker.mjs", WORKER);
       yield* write("boot", bootOf("7"));
+      yield* write("stubborn", "");
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "sbx");
       const target = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
@@ -544,7 +564,11 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* drivers.extend(route, target, first + 1000);
       yield* drivers.extend(route, target, first);
       yield* called(`sbx --no-input stop ${target.name} --json`);
-      assert.isAtLeast(yield* Clock.currentTimeMillis, first + 1000);
+      assert.isAtLeast(yield* Clock.currentTimeMillis, first + 500);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, first + 60_000)), {
+        code: "budget_exceeded",
+        reason: "expired",
+      });
       const [kept] = yield* (yield* start).inventory(route);
       assert.equal(kept?.expiresAtMs, first + 1000);
     }),

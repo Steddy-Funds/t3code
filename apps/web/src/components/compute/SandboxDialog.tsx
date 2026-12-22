@@ -3,6 +3,7 @@ import {
   computeActions,
   computeFailureCopy,
   computeProviderName,
+  computeShortName,
   computeStateLabel,
   computeWithheldLabel,
   formatMicros,
@@ -14,13 +15,14 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeEligibility,
-  ComputeWorkspaceSource,
+  ComputeInventory,
+  ComputeSandboxTarget,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import {
   computeAdminAtom,
@@ -39,14 +41,13 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogPopup } from "../ui/dialog";
-import { Input } from "../ui/input";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
-import { isFullCommit } from "./sandbox.logic";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
+import { SandboxTargetStatus } from "./SandboxInventory";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
+import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { SandboxTargets } from "./SandboxTargets";
-import { SandboxView } from "./SandboxView";
+import { SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -89,6 +90,7 @@ function SandboxDialog({
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
   const [step, setStep] = useState<Step>({ kind: "overview" });
+  const [created, setCreated] = useState<ComputeSandboxTarget | null>(null);
   const query = useEnvironmentQuery(
     computeEnvironment.binding({ environmentId, input: { threadId } }),
   );
@@ -121,6 +123,8 @@ function SandboxDialog({
             status={query.data}
             go={setStep}
             onClose={onClose}
+            created={created}
+            onCreated={setCreated}
           />
         )}
       </DialogPopup>
@@ -128,7 +132,16 @@ function SandboxDialog({
   );
 }
 
-function SandboxStep({ step, ...props }: StepProps & { readonly step: Step }) {
+function SandboxStep({
+  step,
+  created,
+  onCreated,
+  ...props
+}: StepProps & {
+  readonly step: Step;
+  readonly created: ComputeSandboxTarget | null;
+  readonly onCreated: (target: ComputeSandboxTarget) => void;
+}) {
   const { status, threadRef, go } = props;
   const { binding } = status;
   const back = () => go({ kind: "overview" });
@@ -152,6 +165,10 @@ function SandboxStep({ step, ...props }: StepProps & { readonly step: Step }) {
         <CreateSandboxForm
           threadRef={threadRef}
           onBack={back}
+          onCreated={(target) => {
+            onCreated(target);
+            back();
+          }}
           onGrant={(adapterId, product) =>
             go({ kind: "grant", preset: { kind: "create", adapterId, product } })
           }
@@ -159,7 +176,7 @@ function SandboxStep({ step, ...props }: StepProps & { readonly step: Step }) {
       );
   }
   // The thread can leave its sandbox from elsewhere while a step is open.
-  if (binding === null) return <ChooseSandbox {...props} />;
+  if (binding === null) return <ChooseSandbox {...props} created={created} />;
   switch (step.kind) {
     case "overview":
       return <CurrentSandbox {...props} binding={binding} />;
@@ -177,7 +194,30 @@ function useTargets({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQuery(computeEnvironment.targets({ environmentId, input: { threadId } }));
 }
 
-function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
+/** Sandboxes that have not answered yet. A new one is known before the inventory lists it. */
+function startingTargets(
+  inventory: ComputeInventory | null,
+  created: ComputeSandboxTarget | null,
+  ready: readonly ComputeEligibility[],
+) {
+  const known = (inventory?.items ?? []).map(({ target }) => target);
+  if (created && !known.some((target) => sameComputeTarget(target, created))) known.push(created);
+  return known.filter(
+    (target) =>
+      target.managed &&
+      (target.status === "starting" ||
+        (target.status === "running" && target.lastPingAtMs === null)) &&
+      !ready.some((option) => sameComputeTarget(option.target, target)),
+  );
+}
+
+function ChooseSandbox({
+  threadRef,
+  status,
+  go,
+  onClose,
+  created,
+}: StepProps & { readonly created: ComputeSandboxTarget | null }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
   const m = useMessages();
@@ -191,9 +231,7 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
   );
   const bind = useAtomCommand(computeEnvironment.bind, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [picked, setPicked] = useState<string | null>(null);
-  const [from, setFrom] = useState<"worker" | "revision">("worker");
-  const [commit, setCommit] = useState("");
+  const [picked, setPicked] = useState<string | null>(created?.targetId ?? null);
 
   const options = targets.data ?? [];
   const chosen = options.find(({ target }) => target.targetId === picked) ?? options[0];
@@ -201,6 +239,16 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
     inventory,
     options.map(({ target }) => target),
   );
+  const starting = startingTargets(inventory, created, options);
+  const waits = starting.length > 0 && !targets.isPending;
+  const checkAgain = useEffectEvent(targets.refresh);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until a starting sandbox answers, which nothing announces
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => checkAgain(), 3000);
+    return () => clearTimeout(timer);
+  }, [waits]);
+  const { source, field } = useSandboxStart(threadRef, chosen?.roots ?? [], status.revision === 0);
   const hold = (status.holds ?? []).find(
     ({ kind, state, target }) =>
       kind === "exclusive" &&
@@ -210,13 +258,6 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
   );
   // Using a metered sandbox spends money, so it starts with a reservation whose price was shown.
   const reserveFirst = chosen?.target.cost.kind === "metered" && hold === undefined;
-  const revision = commit.trim().toLowerCase();
-  const source: ComputeWorkspaceSource | null =
-    from === "worker"
-      ? { kind: "worker" }
-      : isFullCommit(revision)
-        ? { kind: "revision", commit: revision }
-        : null;
 
   const use = () => {
     if (chosen === undefined || source === null) return;
@@ -311,55 +352,38 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
               ) : null}
             </div>
           ) : null}
-          <RadioGroup
-            aria-label={gt`Files to start from`}
-            value={from}
-            onValueChange={(next) => setFrom(next === "revision" ? "revision" : "worker")}
-          >
-            <label className="flex items-center gap-2.5">
-              <Radio value="worker" />
-              <T>Start from the files already in the sandbox</T>
-            </label>
-            <label className="flex items-center gap-2.5">
-              <Radio value="revision" />
-              <T>Start from a commit</T>
-            </label>
-          </RadioGroup>
-          {from === "revision" ? (
-            <Input
-              size="sm"
-              aria-label={gt`Full commit hash`}
-              placeholder={gt`Full commit hash`}
-              spellCheck={false}
-              value={commit}
-              onChange={(event) => setCommit(event.currentTarget.value)}
-            />
-          ) : null}
+          <SandboxStart {...field} />
         </>
-      ) : targets.error === null && others.length === 0 ? (
+      ) : targets.error === null && others.length === 0 && starting.length === 0 ? (
         <p>
           {admin
             ? gt`No sandbox is running.`
             : gt`No running sandbox is available to this thread. An administrator has to set one up or give it access.`}
         </p>
       ) : null}
+      {starting.length > 0 ? (
+        <ul className="flex flex-col gap-2" aria-label={gt`Starting sandboxes`}>
+          {starting.map((target) => (
+            <li key={target.targetId} role="status" className="flex items-center gap-3">
+              <SandboxPlace target={target} hostName={hostName} />
+              <Badge variant="secondary" size="sm">
+                <Spinner size="xs" />
+                <SandboxTargetStatus status="starting" />
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {hold ? <Reservation threadRef={threadRef} hold={hold} /> : null}
       {others.length > 0 ? (
         <ul className="flex flex-col gap-2" aria-label={gt`Running, without access`}>
           {others.map(({ target }) => (
             <li key={target.targetId} className="flex items-center gap-3">
-              <span className="flex min-w-0 flex-1 flex-col text-muted-foreground">
-                <span className="truncate">
-                  <Var>{target.name}</Var>
-                </span>
-                <span className="truncate text-xs">
-                  {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
-                </span>
-              </span>
+              <SandboxPlace target={target} hostName={hostName} />
               <Button
                 variant="outline"
                 size="xs"
-                aria-label={gt`Give access to ${{ sandbox: target.name }}`}
+                aria-label={gt`Give access to ${{ sandbox: computeShortName(target.name) }}`}
                 onClick={() => go({ kind: "grant", preset: { kind: "sandbox", target } })}
               >
                 <T>Give access…</T>
@@ -381,6 +405,24 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
         <SetUpFirst environmentId={environmentId} onClose={onClose} />
       )}
     </SandboxView>
+  );
+}
+
+function SandboxPlace({
+  target,
+  hostName,
+}: {
+  readonly target: ComputeSandboxTarget;
+  readonly hostName: (environmentId: EnvironmentId) => string;
+}) {
+  const m = useMessages();
+  return (
+    <span className="flex min-w-0 flex-1 flex-col text-muted-foreground">
+      <SandboxName name={target.name} />
+      <span className="truncate text-xs">
+        {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+      </span>
+    </span>
   );
 }
 
@@ -508,15 +550,13 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const hostName = useSandboxHostName(environmentId);
   const capture = useCapture({ threadRef, binding, go });
   const actions = computeActions(binding);
-  const bind = useAtomCommand(computeEnvironment.bind, { reportFailure: false });
-  const again = useSandboxRequest();
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry = binding.state === "blocked" && binding.snapshotDigest === null;
   const ready = binding.state === "bound" && binding.failure === undefined;
   return (
     <SandboxView
-      title={status.targetName ?? gt`Sandbox`}
-      error={capture.error ?? again.error}
+      title={status.targetName ? computeShortName(status.targetName) : gt`Sandbox`}
+      error={capture.error}
       footer={
         <>
           {admin ? (
@@ -541,6 +581,13 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
             {computeStateLabel(binding.state, m)}
           </Badge>
         </Fact>
+        {status.targetName ? (
+          <Fact term={<T context="noun, what something is called">Name</T>}>
+            <span className="select-all">
+              <Var>{status.targetName}</Var>
+            </span>
+          </Fact>
+        ) : null}
         <Fact term={<T context="noun, the product that runs a sandbox">Provider</T>}>
           {computeProviderName(binding.provider, m)}
         </Fact>
@@ -561,29 +608,9 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         .map((hold) => (
           <Reservation key={hold.holdId} threadRef={threadRef} hold={hold} />
         ))}
+      {allowed && retry ? <TryAgain threadRef={threadRef} binding={binding} /> : null}
       {allowed ? (
         <div className="flex flex-wrap gap-2">
-          {retry ? (
-            <Button
-              size="sm"
-              disabled={again.pending}
-              onClick={() =>
-                void again.send(
-                  bind({
-                    environmentId,
-                    input: {
-                      threadId: binding.threadId,
-                      expectedRevision: binding.revision,
-                      target: binding.target,
-                      source: { kind: "worker" },
-                    },
-                  }),
-                )
-              }
-            >
-              <T>Try again</T>
-            </Button>
-          ) : null}
           <Button
             variant="outline"
             size="sm"
@@ -606,6 +633,42 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         </div>
       ) : null}
     </SandboxView>
+  );
+}
+
+function TryAgain({ threadRef, binding }: Pick<BoundProps, "threadRef" | "binding">) {
+  const { source, field } = useSandboxStart(threadRef, binding.roots, binding.revision === 1);
+  const bind = useAtomCommand(computeEnvironment.bind, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <SandboxStart {...field} />
+      <Button
+        size="sm"
+        disabled={pending || source === null}
+        onClick={() => {
+          if (source === null) return;
+          void send(
+            bind({
+              environmentId: threadRef.environmentId,
+              input: {
+                threadId: binding.threadId,
+                expectedRevision: binding.revision,
+                target: binding.target,
+                source,
+              },
+            }),
+          );
+        }}
+      >
+        <T>Try again</T>
+      </Button>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -668,7 +731,7 @@ function StopSandbox({
   const { pending, error, send } = useSandboxRequest();
   return (
     <SandboxView
-      title={gt`Stop ${{ sandbox: target.name }}?`}
+      title={gt`Stop ${{ sandbox: computeShortName(target.name) }}?`}
       error={error}
       onBack={onBack}
       footer={

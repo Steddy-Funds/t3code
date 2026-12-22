@@ -2,9 +2,15 @@ import {
   computeCostMicros,
   computeProviderName,
   computeResourcesLabel,
+  computeShortName,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
-import type { ComputeAdapterId, ComputeEligibility, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ComputeAdapterId,
+  ComputeEligibility,
+  ComputeSandboxTarget,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
@@ -41,7 +47,7 @@ export function ReserveSandboxForm({
   const allowed = operations.includes("lease");
   return (
     <SandboxView
-      title={gt`Reserve ${{ sandbox: target.name }}`}
+      title={gt`Reserve ${{ sandbox: computeShortName(target.name) }}`}
       description={<T>No other thread can use it until the time is up or you release it.</T>}
       error={
         error ??
@@ -106,10 +112,12 @@ function Price({
 export function CreateSandboxForm({
   threadRef: { environmentId, threadId },
   onBack,
+  onCreated,
   onGrant,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly onBack: () => void;
+  readonly onCreated: (target: ComputeSandboxTarget) => void;
   readonly onGrant: (adapterId: ComputeAdapterId, product: string) => void;
 }) {
   const gt = useGT();
@@ -194,11 +202,11 @@ export function CreateSandboxForm({
                   maxCostMicros: price,
                 },
               }),
-              onBack,
+              onCreated,
             );
           }}
         >
-          {gt`Create for ${{ price: formatMicros(price) }}`}
+          {pending ? gt`Creating…` : gt`Create for ${{ price: formatMicros(price) }}`}
         </Button>
       }
     >

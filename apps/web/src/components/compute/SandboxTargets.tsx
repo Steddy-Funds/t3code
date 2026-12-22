@@ -4,10 +4,11 @@ import {
   computeResourcesLabel,
 } from "@t3tools/client-runtime/state/compute";
 import type { ComputeEligibility } from "@t3tools/contracts";
-import { useGT, useMessages, Var } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { Badge } from "../ui/badge";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { SandboxName } from "./SandboxView";
 
 /** The sandboxes a thread may use now, each with what decides between them. */
 export function SandboxTargets({
@@ -34,8 +35,8 @@ export function SandboxTargets({
           <Radio className="mt-0.5" value={target.targetId} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium">
-                <Var>{target.name}</Var>
+              <span className="flex min-w-0 font-medium">
+                <SandboxName name={target.name} />
               </span>
               <Badge variant={target.cost.kind === "included" ? "secondary" : "warning"} size="sm">
                 {computeCostLabel(target.cost, m)}

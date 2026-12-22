@@ -33,7 +33,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 1. Open **Sandbox…** from the thread's menu or the command palette.
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price.
-3. Start from the files already in the sandbox or from a commit, then choose **Use this sandbox**.
+3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
 A badge in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the badge to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
 
@@ -57,7 +57,17 @@ Snapshots don't support submodules with content, repositories inside the project
 ## Move or go back
 
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders.
-- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox, so push or copy what you want to keep first.
+- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox.
+
+A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:
+
+- **From Docker Sandboxes**, copy the folder on the machine that runs the sandbox. **Manage** in the thread details shows the sandbox's full name and folders:
+
+  ```bash
+  sbx cp <name>:/home/t3-job/project ./from-sandbox
+  ```
+
+- **From any sandbox**, ask the agent to show its changes as a patch in the chat before you return, and to apply that patch afterwards. This suits small changes.
 
 Stop anything still running in the sandbox before you return.
 

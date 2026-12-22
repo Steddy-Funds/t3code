@@ -1,6 +1,7 @@
 import {
   computeFailureCopy,
   computeProviderName,
+  computeShortName,
   computeStateLabel,
 } from "@t3tools/client-runtime/state/compute";
 import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SandboxName } from "./SandboxView";
 
 interface BoundProps {
   readonly threadRef: ScopedThreadRef;
@@ -42,6 +44,7 @@ function BoundBadge({ threadRef, binding, name }: BoundProps) {
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
   const attention = needsAttention(binding);
   const state = computeStateLabel(binding.state, m);
+  const place = gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m) }} on ${{ host }}`;
   return (
     <SharedTooltipTrigger
       render={
@@ -54,11 +57,13 @@ function BoundBadge({ threadRef, binding, name }: BoundProps) {
       label={
         binding.failure
           ? computeFailureCopy(binding.failure, m)
-          : gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m) }} on ${{ host }}`
+          : name
+            ? `${place} · ${name}`
+            : place
       }
     >
       <BoxIcon aria-hidden className="size-3" />
-      <span className="max-w-32 truncate">{name ?? gt`Sandbox`}</span>
+      <span className="max-w-32 truncate">{name ? computeShortName(name) : gt`Sandbox`}</span>
       {attention ? <span>· {state}</span> : null}
     </SharedTooltipTrigger>
   );
@@ -102,7 +107,9 @@ function SandboxSection({ threadRef, binding, name }: BoundProps) {
     >
       <div className="flex flex-col gap-1 px-2.5 text-xs">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium">{name ?? gt`Sandbox`}</span>
+          <span className="flex min-w-0 font-medium">
+            {name ? <SandboxName name={name} /> : gt`Sandbox`}
+          </span>
           <Badge variant={needsAttention(binding) ? "warning" : "success"} size="sm">
             {computeStateLabel(binding.state, m)}
           </Badge>

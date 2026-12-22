@@ -1,5 +1,6 @@
 import {
   computeProviderName,
+  computeShortName,
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
@@ -126,7 +127,9 @@ function GrantRow({
     scope.kind === "raw"
       ? scope.target.name
       : scope.kind === "sandbox"
-        ? (target?.name ?? gt`Sandbox`)
+        ? target
+          ? computeShortName(target.name)
+          : gt`Sandbox`
         : gt`New sandboxes: ${{ products: scope.products.join(", ") }}`;
   const level =
     scope.kind !== "raw"
@@ -279,7 +282,7 @@ export function GrantForm({
   const items = [
     ...sandboxes.map(({ target }) => ({
       value: target.targetId as string,
-      label: `${target.name} · ${computeProviderName(target.provider, m)} · ${hostName(target.environmentId)}`,
+      label: `${computeShortName(target.name)} · ${computeProviderName(target.provider, m)} · ${hostName(target.environmentId)}`,
     })),
     ...products.map((rate) => ({
       value: createKey(rate),

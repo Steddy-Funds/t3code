@@ -3,6 +3,7 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   computeFailureCopy,
   computeProviderName,
+  computeShortName,
   computeStateLabel,
   computeWithheldLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -81,11 +82,11 @@ function BoundSandbox({
           iosRenderer="label"
           layout={{ flex: 1, minWidth: 0 }}
         >
-          {`${name ?? m(msg("Sandbox"))} · ${computeStateLabel(binding.state, m)}`}
+          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${computeStateLabel(binding.state, m)}`}
         </Text>
         <Icon name={expanded ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
       </Pressable>
-      {expanded ? <SandboxDetails threadRef={threadRef} binding={binding} /> : null}
+      {expanded ? <SandboxDetails threadRef={threadRef} binding={binding} name={name} /> : null}
     </View>
   );
 }
@@ -93,9 +94,11 @@ function BoundSandbox({
 function SandboxDetails({
   threadRef: { environmentId, threadId },
   binding,
+  name,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly binding: ComputeBinding;
+  readonly name: ComputeBindingStatus["targetName"];
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -112,6 +115,7 @@ function SandboxDetails({
   const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
   return (
     <View layout={{ gap: 4, paddingLeft: 20 }}>
+      {name ? <Detail color={theme.muted}>{name}</Detail> : null}
       <Detail color={theme.muted}>{`${computeProviderName(binding.provider, m)} · ${host}`}</Detail>
       {binding.roots.map((root) => (
         <Detail key={root} color={theme.muted}>

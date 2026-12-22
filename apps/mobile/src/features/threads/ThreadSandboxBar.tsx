@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   computeFailureCopy,
   computeProviderName,
+  computeShortName,
   computeStateLabel,
   computeWithheldLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -43,7 +44,7 @@ function BoundSandbox({
     connected.find(({ environmentId }) => environmentId === binding.environmentId)?.label ??
     linked.get(binding.environmentId) ??
     gt`Another machine`;
-  const sandbox = name ?? gt`Sandbox`;
+  const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const state = computeStateLabel(binding.state, m);
   const attention = binding.state !== "bound" || binding.failure !== undefined;
   return (
@@ -69,7 +70,9 @@ function BoundSandbox({
           tintColorClassName="accent-icon-subtle"
         />
       </Pressable>
-      {expanded ? <SandboxDetails threadRef={threadRef} binding={binding} host={host} /> : null}
+      {expanded ? (
+        <SandboxDetails threadRef={threadRef} binding={binding} name={name} host={host} />
+      ) : null}
     </View>
   );
 }
@@ -77,10 +80,12 @@ function BoundSandbox({
 function SandboxDetails({
   threadRef: { environmentId, threadId },
   binding,
+  name,
   host,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly binding: ComputeBinding;
+  readonly name: ComputeBindingStatus["targetName"];
   readonly host: string;
 }) {
   const m = useMessages();
@@ -95,6 +100,7 @@ function SandboxDetails({
   );
   return (
     <View className="gap-1 pl-5">
+      {name ? <Text className="text-xs text-foreground-muted">{name}</Text> : null}
       <Text className="text-xs text-foreground-muted">
         {computeProviderName(binding.provider, m)} · {host}
       </Text>

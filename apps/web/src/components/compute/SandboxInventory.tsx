@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import { formatAge, formatGiB } from "@t3tools/client-runtime/state/machineFormat";
 import type { ComputeInventory, ComputeInventoryItem, EnvironmentId } from "@t3tools/contracts";
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { computeAdminAtom, computeEnvironment, useSandboxHostName } from "~/state/compute";
@@ -14,6 +14,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { MachineSection, MachineSectionMessage } from "../nodeResources/primitives/MachineSection";
 import { Badge } from "../ui/badge";
+import { SandboxName } from "./SandboxView";
 
 /** Every sandbox this server manages, for its administrators only. Asks nothing for anyone else. */
 export function SandboxInventory({ environmentId }: { readonly environmentId: EnvironmentId }) {
@@ -93,8 +94,8 @@ function SandboxRow({
   return (
     <li className="flex min-w-0 flex-col gap-1">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 truncate font-medium">
-          <Var>{target.name}</Var>
+        <span className="flex min-w-0 font-medium">
+          <SandboxName name={target.name} />
         </span>
         <span className="text-muted-foreground">{computeProviderName(target.provider, m)}</span>
         {target.status === "running" ? null : (
@@ -163,7 +164,7 @@ function SandboxRow({
   );
 }
 
-function SandboxTargetStatus({
+export function SandboxTargetStatus({
   status,
 }: {
   readonly status: Exclude<ComputeInventoryItem["target"]["status"], "running">;

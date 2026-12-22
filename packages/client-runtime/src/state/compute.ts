@@ -190,6 +190,10 @@ export function createComputeEnvironmentAtoms<R, E>(
 export const sameComputeTarget = (a: ComputeTargetRef, b: ComputeTargetRef) =>
   a.targetId === b.targetId && a.generation === b.generation;
 
+/** T3 Code names the sandboxes it creates with 32 random digits; lists show the first eight. */
+export const computeShortName = (name: string): string =>
+  name.replace(/^(t3-[0-9a-f]{8})[0-9a-f]{24}$/, "$1");
+
 export function computeProviderName(provider: ComputeProvider, resolve: M): string {
   return provider === "sbx"
     ? resolve(msg({ context: "product name" })`Docker Sandboxes`)

@@ -1,4 +1,5 @@
-import { T, useGT } from "gt-react";
+import { computeShortName } from "@t3tools/client-runtime/state/compute";
+import { T, useGT, Var } from "gt-react";
 import type { ReactNode } from "react";
 
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -11,7 +12,17 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SANDBOX_DURATIONS } from "./sandbox.logic";
+
+/** A sandbox in a list: its short name, and the full one on hover. */
+export function SandboxName({ name }: { readonly name: string }) {
+  return (
+    <SharedTooltipTrigger label={name} render={<span className="min-w-0 truncate" />}>
+      <Var>{computeShortName(name)}</Var>
+    </SharedTooltipTrigger>
+  );
+}
 
 const focus = (node: HTMLElement | null) => node?.focus();
 

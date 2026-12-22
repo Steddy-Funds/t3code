@@ -1,11 +1,14 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { computeUnsavedOf, formatMicros } from "@t3tools/client-runtime/state/compute";
+import { computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   COMPUTE_MICROS,
+  type ComputeProviderSave,
   type ComputeSignIn,
+  computeCapNote,
   computeChosenSizes,
+  computeNewTotal,
   computeOfferedSizes,
   computeProviderChange,
   computeProviderCost,
@@ -15,6 +18,7 @@ import {
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import type {
+  ComputeBudgetPolicy,
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
@@ -25,6 +29,7 @@ import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { useSandboxHostName } from "~/state/compute";
@@ -328,10 +333,9 @@ function ProviderEditor({
         <CapRow
           key={setup.capMicros}
           capMicros={setup.capMicros ?? null}
-          limitMicros={limits.capMicros}
-          status={gt`Until ${{ day: formatLastDay(limits.endsAtMs) }}, inside the ${{ cap: formatMicros(limits.capMicros) }} for everything`}
+          limits={limits}
           pending={pending}
-          onSave={(capMicros) => save({ capMicros })}
+          onSave={(capMicros, total) => save({ capMicros, total })}
         />
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
@@ -534,33 +538,33 @@ function AccountRow({
 
 function CapRow({
   capMicros,
-  limitMicros,
-  status,
+  limits,
   pending,
   onSave,
 }: {
   readonly capMicros: number | null;
-  readonly limitMicros: number;
-  readonly status: string;
+  readonly limits: ComputeBudgetPolicy;
   readonly pending: boolean;
-  readonly onSave: (capMicros: number | null) => void;
+  readonly onSave: (capMicros: number | null, total: ComputeProviderSave["total"]) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const saved = capMicros === null ? "" : String(capMicros / COMPUTE_MICROS);
   const [draft, setDraft] = useState(saved);
   const none = draft.trim() === "";
   const next = none ? null : parseAmount(draft, COMPUTE_MICROS, 0);
-  const invalid = !none && (next === null || next > limitMicros);
+  const invalid = !none && next === null;
+  const total = computeNewTotal(limits, next, useNowMinuteMs());
   return (
     <SettingsRow
       title={gt`Spend at most`}
-      status={status}
+      status={computeCapNote(limits, total, formatLastDay, m)}
       control={
         <form
           className="flex items-center gap-2 text-sm"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!invalid && !pending) onSave(next);
+            if (!invalid && !pending) onSave(next, total);
           }}
         >
           $
@@ -568,7 +572,7 @@ function CapRow({
             label={gt`Spend at most, in dollars`}
             value={draft}
             invalid={invalid}
-            reason={gt`At most ${{ cap: formatMicros(limitMicros) }}, the limit for everything`}
+            reason={gt`Type an amount`}
             onChange={setDraft}
           />
           {draft !== saved ? (

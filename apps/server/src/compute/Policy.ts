@@ -12,6 +12,7 @@ import {
   type ComputeMachine,
   type ComputeOperation,
   type ComputeRawTarget,
+  type ComputeRunInput,
   type ComputeTargetRef,
   type EnvironmentId,
   type OrchestrationV2AppThread,
@@ -35,7 +36,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { effectiveAuthority, ownPrimary, readThread } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
+import { admin, failure, fingerprint, isFailure, publicResult, sameTarget } from "./Core.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
@@ -206,6 +207,23 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => failure("unavailable", "storage")),
   );
 
+  const runRequest = Effect.fn("ComputePolicy.runRequest")(
+    function* ({ threadId, runId }: ComputeRunInput) {
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      const run = runs.find(({ id }) => id === runId);
+      const message =
+        run &&
+        (yield* threads.getMessagesById(threadId, [run.userMessageId])).get(run.userMessageId);
+      if (!run || !message) return yield* failure("not_found");
+      return {
+        text: message.text,
+        attachments: message.attachments.length,
+        modelSelection: run.modelSelection,
+      };
+    },
+    Effect.mapError((error) => (isFailure(error) ? error : failure("unavailable", "storage"))),
+  );
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -289,6 +307,7 @@ const make = Effect.gen(function* () {
     grantScope,
     inTurn,
     projectSandbox,
+    runRequest,
     machines,
   });
 });

@@ -8,7 +8,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type RunId,
+  RunId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -1043,6 +1043,19 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
     ]);
     assert.isNull(started.thread.worktreePath);
+
+    // A commit is no branch, so the sandbox gets none that is called like it.
+    const onCommit = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:commit",
+        thread: "thread:launch:commit",
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "a".repeat(40), startFromOrigin: true },
+      }),
+      place: "sandbox",
+    });
+    yield* awaitRunStatus(onCommit.threadId, "starting");
+    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40) });
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -1056,10 +1069,7 @@ it.effect("starts a thread with what a run started with, or says before it that 
       return Effect.succeed({ adapterName: "Docker Sandboxes" });
     },
     undefined,
-    () =>
-      kept
-        ? Effect.succeed({ snapshotDigest: digest })
-        : Effect.fail(failure("not_found", "digest")),
+    () => Effect.succeed(kept ? { snapshotDigest: digest } : { removedFrom: "b".repeat(40) }),
   );
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],
@@ -1087,8 +1097,9 @@ it.effect("starts a thread with what a run started with, or says before it that 
       }),
       place: "sandbox",
     });
-    yield* awaitRunStatus(threadId, "starting");
+    const { turnItems: shown } = yield* awaitRunStatus(threadId, "starting");
     assert.deepEqual(sources, [{ commit: "a".repeat(40) }, { snapshotDigest: digest }]);
+    assert.deepInclude(shown[0], { type: "user_message", fromRun: workspaceStrategy.fromRun });
 
     const elsewhere = ProjectId.make("project:elsewhere");
     kept = false;
@@ -1100,6 +1111,7 @@ it.effect("starts a thread with what a run started with, or says before it that 
       refused.map(({ reason }) => reason),
       ["machine", "project", "removed"],
     );
+    assert.include(refused[2]?.message, "b".repeat(40));
     // Kept when it was checked, and gone when the sandbox was made.
     const late = yield* launches.launch({
       ...launchInput({
@@ -1115,21 +1127,38 @@ it.effect("starts a thread with what a run started with, or says before it that 
       "no longer kept",
     );
     assert.lengthOf(sources, 2);
+
+    // The machine has today's files, so nothing says any more that they are the run's.
+    yield* launches.retryPreparation({
+      commandId: CommandId.make("command:run:late:machine"),
+      threadId: late.threadId,
+      runId: runs[0]!.id,
+      place: "machine",
+    });
+    const onMachine = yield* awaitRunStatus(late.threadId, "starting");
+    assert.deepEqual(onMachine.runs[0]?.workspacePreparation, { type: "root" });
+    const asked = onMachine.turnItems.find(({ type }) => type === "user_message");
+    assert.deepInclude(asked, { text: "Build it" });
+    assert.notProperty(asked, "fromRun");
   }).pipe(Effect.provide(harness.layer));
 });
 
 it.effect.each([
   { sent: "after", delivery: "started" },
   { sent: "before", delivery: "queued" },
+  { sent: "by a Resume after", delivery: null },
 ])("makes a sandbox for a message sent $sent the start is cancelled", ({ sent, delivery }) => {
   const making = Deferred.makeUnsafe<void>();
   const again = Deferred.makeUnsafe<void>();
-  const compute = layerStarts(() =>
-    Deferred.succeed(making, undefined).pipe(
-      Effect.flatMap((first) =>
-        first ? Effect.never : Deferred.succeed(again, undefined).pipe(Effect.as({})),
+  const compute = layerStarts(
+    () =>
+      Deferred.succeed(making, undefined).pipe(
+        Effect.flatMap((first) =>
+          first ? Effect.never : Deferred.succeed(again, undefined).pipe(Effect.as({})),
+        ),
       ),
-    ),
+    undefined,
+    () => Effect.succeed({ snapshotDigest: "d".repeat(64) as ComputeDigest }),
   );
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],
@@ -1141,11 +1170,17 @@ it.effect.each([
     const launches = yield* ThreadLaunch.ThreadLaunchService;
     const threads = yield* ThreadManagement.ThreadManagementService;
     const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const source = yield* launches.launch({
+      ...launchInput({ command: "command:launch:source", thread: "thread:launch:source" }),
+      place: "machine",
+    });
+    const fromRun = { threadId: source.threadId, runId: RunId.make("run:source") };
     const { threadId } = yield* launches.launch({
       ...launchInput({
         command: "command:launch:cancelled",
         thread: "thread:launch:cancelled",
         message: "First message",
+        workspace: { type: "root", fromRun },
       }),
       place: "sandbox",
     });
@@ -1154,24 +1189,41 @@ it.effect.each([
       assert.isTrue(yield* tracker.cancel(threadId));
       yield* awaitRunStatus(threadId, "interrupted");
     });
-    if (sent === "after") yield* cancel;
-    const next = yield* threads.sendToThread({
-      projectId,
+    if (sent !== "before") yield* cancel;
+    const message = {
       commandId: CommandId.make("command:launch:cancelled:next"),
       threadId,
       messageId: MessageId.make("message:launch:cancelled:next"),
       text: "Next message",
       attachments: [],
-      mode: "auto",
-      createdBy: "user",
-      creationSource: "web",
-    });
-    assert.equal(next.delivery, delivery);
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+    };
+    if (delivery === null) {
+      const { runs } = yield* threads.getThreadProjection(threadId);
+      yield* threads.dispatch({
+        ...message,
+        type: "message.dispatch",
+        manualContinuationOfRunId: runs[0]!.id,
+        dispatchMode: { type: "start_immediately" },
+      });
+    } else {
+      const next = yield* threads.sendToThread({ ...message, projectId, mode: "auto" });
+      assert.equal(next.delivery, delivery);
+    }
     if (sent === "before") yield* cancel;
     yield* Deferred.await(again);
-    const { runs } = yield* threads.getThreadProjection(threadId);
+    const { runs, turnItems } = yield* threads.getThreadProjection(threadId);
     assert.equal(runs[0]?.status, "interrupted");
     assert.equal(runs[1]?.place, "sandbox");
+    // It stays with the message that the run's files are for. A Resume sends the first one again.
+    const named = turnItems.filter((item) => item.type === "user_message" && item.fromRun);
+    assert.lengthOf(named, 1);
+    assert.deepInclude(named[0], {
+      text: delivery === null ? "First message" : "Next message",
+      fromRun,
+      runId: runs[delivery === null ? 0 : 1]!.id,
+    });
   }).pipe(Effect.provide(harness.layer));
 });
 

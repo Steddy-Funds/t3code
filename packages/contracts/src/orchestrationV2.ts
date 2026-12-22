@@ -2368,6 +2368,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
       workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
       freshContext: OrchestrationV2Run.fields.freshContext,
+      /** The run whose files and skills this thread started with. */
+      fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
       inputIntent: OrchestrationV2UserMessageInputIntent,
       text: Schema.String,
       /** Same as the text of message `messageId`. */

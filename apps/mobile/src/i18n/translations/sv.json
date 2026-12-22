@@ -3793,6 +3793,8 @@
   "ff8499f923b0d7d6": "Tråd flyttad från",
   "f58539dda26ef3a3": "Tråd flyttad",
   "bec2ae5558e973aa": "från en annan dator",
+  "994aa5ec8c25e5aa": ["Startad från en körning i ", ["title"]],
+  "2f6abd0f5ffbdab2": "Startad från en tidigare körning",
   "50f167ba2a9765f4": "Kontextöverlämning",
   "5ba1a795e4ccbb92": "Det gick inte att flytta tråden.",
   "f3ea92a83471df49": "Tråden flyttas med sin konversation och sin kod, inklusive commits som du inte har pushat och ändringar som inte är committade. Den här kopian blir skrivskyddad.",

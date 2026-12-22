@@ -8,6 +8,7 @@ import {
   ComputeAdapterId,
   ComputeGrantId,
   ComputeProviderInstanceId,
+  ProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
   ThreadId,
@@ -259,6 +260,12 @@ export const makeWorkers = Effect.gen(function* () {
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
       projectSandbox: () => Effect.succeed({ docker: false, size: "standard" }),
+      runRequest: () =>
+        Effect.succeed({
+          text: "Build it",
+          attachments: 0,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+        }),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -277,6 +284,7 @@ export const makeWorkers = Effect.gen(function* () {
       prepare: ({ workspaceId, target }) =>
         Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
       attach: () => Effect.void,
+      attachRunFile: () => Effect.succeed("/attached"),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: ({ workspaceId, policyRevision }) =>
         Effect.succeed({

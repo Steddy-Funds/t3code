@@ -10,9 +10,12 @@ import {
   ComputeWorkspaceId,
   EnvironmentId,
   EventId,
+  GuestShareId,
   MessageId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   ThreadId,
   type ComputeBudget,
@@ -26,6 +29,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
 import * as NodeFSP from "node:fs/promises";
@@ -39,12 +43,15 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { delegation, effectiveAuthority } from "./Authority.ts";
+import { ComputeService } from "./ComputeService.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
+import { failure, fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
+import type { ControllerPorts } from "./Routing.ts";
+import { runs } from "./Runs.ts";
 import { computeTools } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
@@ -320,6 +327,72 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
     yield* remove(owner);
     assert.deepEqual((yield* resolve(fork.id)).grants, []);
     assert.equal((yield* store.bindings.get(fork.id))?.value.binding?.state, "bound");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("only the user's own threads with full access read the runs of any thread", () =>
+  Effect.gen(function* () {
+    const { create, remove, store, threads } = yield* family;
+    const make = Effect.fnUntraced(function* (
+      name: string,
+      origin: Partial<OrchestrationV2AppThread> = {},
+      full = true,
+    ) {
+      const id = ThreadId.make(name);
+      yield* create(id, null, full, origin);
+      return id;
+    });
+    const unrelated = yield* make("unrelated");
+    const refused = [
+      child,
+      grandchild,
+      yield* make("narrower", {}, false),
+      yield* make("planning", { interactionMode: "plan" }),
+      yield* make("guest", {
+        guestShare: {
+          id: GuestShareId.make("share"),
+          host: "guest.example",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          expiresAt: "2026-01-02T00:00:00.000Z",
+          guestName: null,
+          messages: [],
+        },
+      }),
+      yield* make("linked", {
+        linkOrigin: { sessionId: "link", label: "Laptop", access: "full-access" },
+      }),
+      yield* make("sent-here", {
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: owner,
+          title: "Parent",
+        },
+      }),
+    ];
+    const policy: Pick<ControllerPorts["policy"], "resolve"> = {
+      resolve: (actor, id) => effectiveAuthority(store, threads, actor, id),
+    };
+    const { runs: list } = runs({ store, policy } as ControllerPorts);
+    const read = (threadId: ThreadId, from: ThreadId) =>
+      list({ kind: "thread", threadId }, { threadId: from }).pipe(Effect.result);
+    assert.isTrue(Result.isSuccess(yield* read(owner, unrelated)));
+    for (const id of refused) {
+      const result = yield* read(id, unrelated);
+      assert.equal(Result.isFailure(result) && result.failure.code, "denied", id);
+      // Its own stay readable.
+      assert.isTrue(Result.isSuccess(yield* read(id, id)), id);
+    }
+    const planning = list(
+      {
+        kind: "thread",
+        threadId: owner,
+        modeLimit: { runtimeMode: "full-access", interactionMode: "plan" },
+      },
+      { threadId: unrelated },
+    );
+    assert.equal((yield* Effect.flip(planning)).code, "denied");
+    yield* remove(owner);
+    assert.isTrue(Result.isFailure(yield* read(owner, unrelated)));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -630,6 +703,41 @@ it.effect(
       });
       assert.deepEqual(yield* scopes(launched), []);
       assert.isUndefined(yield* access(launched));
+      // Once something ran in a sandbox, the user's own full-access threads may read it anyway.
+      yield* store.runs.insert({
+        threadId: owner,
+        runId: RunId.make("ran"),
+        attemptId: RunAttemptId.make("ran"),
+        target: ref(target),
+        bindingRevision: 1,
+        workspaceId: ComputeWorkspaceId.make("ran"),
+        workspaceRevision: 1,
+        checkpointId: null,
+        snapshotDigest: null,
+        instructionsDigest: null,
+        skills: null,
+        runtime: {
+          provider: "sbx",
+          adapterVersion: "1",
+          driver: ProviderDriverKind.make("codex"),
+          instanceId: ProviderInstanceId.make("codex"),
+          harnessVersion: "1",
+        },
+        policy: {
+          revision: 1,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          grantRevisions: [],
+          digest: "a".repeat(64),
+        },
+        jobs: [],
+        startedAtMs: 1,
+        endedAtMs: null,
+        costMicros: null,
+        outcome: "admitted",
+      });
+      assert.equal(yield* access(launched), "runs");
+      for (const id of [limited, linked]) assert.isUndefined(yield* access(id));
 
       yield* setTo([adapterId]);
       const allowed = { kind: "create" as const, adapterId, products: ["small"] };
@@ -692,6 +800,7 @@ it.effect(
       yield* setTo([adapterId]);
       yield* TestClock.setTime(400_000);
       assert.deepEqual(yield* scopes(helper), []);
+      assert.isUndefined(yield* access(helper));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -800,6 +909,11 @@ it.effect(
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted("restricted", "tools/call", name));
       }
+      for (const method of ["tools/list", "tools/call"]) {
+        const readable = [...names].filter((name) => permitted("runs", method, name));
+        assert.sameMembers(readable, ["list_compute_runs", "read_compute_run"]);
+        assert.isTrue(permitted("runs", method, "t3_thread_launch"));
+      }
       for (const name of ["create_compute", "compute_exec"]) {
         assert.isTrue(permitted("open", "tools/list", name));
         assert.isTrue(permitted("offered", "tools/call", name));
@@ -810,6 +924,38 @@ it.effect(
         assert.isTrue(permitted("bound", "tools/call", name));
       assert.isFalse(names.has("compute_grant"));
     }),
+);
+
+it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
+  "says why a run's log can't be opened when the reader's sandbox is $connection",
+  Effect.fnUntraced(
+    function* ({ connection }) {
+      const read = computeTools.find(({ name }) => name === "read_compute_run")!;
+      const found = yield* read.invoke(
+        yield* ComputeService,
+        { kind: "thread", threadId: owner },
+        { runId: "run", open: ["log"] },
+        { next: () => Effect.succeed(false), ask: () => Effect.void },
+      );
+      const { opened, attempts } = found as {
+        readonly opened: ReadonlyArray<{ readonly problem: string }>;
+        readonly attempts: ReadonlyArray<unknown>;
+      };
+      assert.lengthOf(attempts, 1);
+      assert.equal(opened[0]?.problem.includes("sandbox has stopped"), connection === "stopped");
+    },
+    (effect, { connection }) =>
+      Effect.provide(
+        effect,
+        layerStub({
+          run: () => Effect.succeed({ attempts: [{ attemptId: RunAttemptId.make("a") }] } as never),
+          openRunFile: () => Effect.fail(failure("unavailable", "channel")),
+          binding: (_, { threadId }) =>
+            Effect.succeed({ threadId, revision: 1, binding: null, connection }),
+          runRequest: () => Effect.fail(failure("not_found")),
+        }),
+      ),
+  ),
 );
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {

@@ -21,6 +21,7 @@ import type {
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
+  ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxTarget,
   ComputeSkillSource,
@@ -34,6 +35,7 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  ModelSelection,
   ProviderInteractionMode,
   RuntimeMode,
   SandboxSize,
@@ -94,6 +96,14 @@ export interface ProjectSandbox {
   readonly size: SandboxSize;
 }
 
+/** What a run was asked to do. */
+export interface ComputeRunRequest {
+  readonly text: string;
+  /** How many files came with the message. */
+  readonly attachments: number;
+  readonly modelSelection: ModelSelection;
+}
+
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */
   readonly thisMachine: Effect.Effect<string>;
@@ -103,6 +113,8 @@ export interface ComputePolicyPort {
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
   /** What its project asks for the sandboxes T3 makes for it. */
   readonly projectSandbox: (threadId: ThreadId) => Result<ProjectSandbox>;
+  /** From the thread's own records, so it is gone with the thread. */
+  readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,
@@ -274,6 +286,12 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeWorkspace>;
   /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
   readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
+  /** Puts what a run left there too. Returns where jobs find it. */
+  readonly attachRunFile: (
+    access: ComputeWorkspaceAccess,
+    run: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) => Result<string>;
   readonly context: (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,

@@ -95,7 +95,10 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import {
+  launchStartedFrom,
+  ProjectToolkit,
+} from "../../apps/server/src/mcp/toolkits/project/tools.ts";
 import { ServedSitesToolkit } from "../../apps/server/src/mcp/toolkits/servedSites/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
@@ -1710,8 +1713,26 @@ export const t3Default = (
     };
   };
   switch (name) {
-    case "t3_thread_launch":
-      return newThread(input, input.message);
+    case "t3_thread_launch": {
+      const strategy = isRecord(input.workspaceStrategy) ? input.workspaceStrategy : {};
+      const startedFrom = decodeLaunchStrategy(
+        strategy.fromRun === undefined ? strategy : { type: "root", fromRun: strategy.fromRun },
+      ).pipe(
+        Option.map((started) =>
+          launchStartedFrom(started, input.place === "sandbox" ? "sandbox" : "machine"),
+        ),
+        Option.getOrUndefined,
+      );
+      return {
+        // Without a message of its own, a thread from a run starts with that run's.
+        ...newThread(
+          input,
+          input.message ??
+            (strategy.fromRun === undefined ? undefined : "The message of that run."),
+        ),
+        ...(startedFrom !== undefined && { startedFrom }),
+      };
+    }
     case "create_threads":
       return {
         threads: (Array.isArray(input.threads) ? input.threads : []).map((request) => {
@@ -2159,6 +2180,9 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
+const decodeLaunchStrategy = Schema.decodeUnknownOption(
+  Contracts.OrchestrationV2ThreadLaunchWorkspaceStrategy,
+);
 const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
 const isRelationshipToParent = Schema.is(
   Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
@@ -2527,8 +2551,12 @@ const computeCommand = (name: string, input: unknown): string | undefined => {
       return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
         .map(quoted)
         .join(" ");
-    case "compute_read":
-      return `cat ${path}`;
+    case "compute_read": {
+      const from = typeof input.offset === "number" ? input.offset : 0;
+      const length = typeof input.length === "number" ? input.length : undefined;
+      if (from === 0) return length === undefined ? `cat ${path}` : `head -c ${length} ${path}`;
+      return `tail -c +${from + 1} ${path}${length === undefined ? "" : ` | head -c ${length}`}`;
+    }
     case "compute_list":
       return `ls -Ap ${path}`;
     case "compute_search":

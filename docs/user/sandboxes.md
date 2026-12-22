@@ -139,7 +139,11 @@ Select the cube under an agent's reply to see that run: how long it took, where 
 
 **Run again in a new sandbox…** opens a new thread with the same message, model, files and skills. Change what you like, then send it. The first thread stays as it is. Attachments don't come along, so add them again.
 
-T3 Code keeps the files of an ended run for 14 days, and its log until you delete the thread. When files and logs reach 5 GB together, the oldest files go first, and logs only when no files are left. Without its files you can't run it again, but its other details stay.
+Agents can do the same. Ask one to look at an earlier run, for example "find out why yesterday's run in the billing thread failed, then try it again". It can look through the runs of your threads, open a run's log and instructions, and start a new thread with that run's files, skills, message and model. Permissions, your own instructions, installed packages and the agent's version are the current ones, and the new thread's agent is told so. Files T3 Code doesn't save, such as `.env` and ignored ones, are missing. The chat shows which thread the run came from. If you choose to run it on your machine instead, it works with your project's files as they are now, and the chat no longer names the run.
+
+Only your own threads with full access can look at another thread's runs. Subagents, threads with fewer permissions, guests' threads and threads sent from another machine see only their own and those of threads they started. An agent in a sandbox can't open a log while other work shares that sandbox, because a log can hold whatever a command printed.
+
+T3 Code keeps the files of an ended run for 14 days, and its log until you delete the thread. When files and logs reach 5 GB together, the oldest files go first, and logs only when no files are left. Without its files you can't run it again, but its other details stay. An agent you ask to try it again can start from the commit the run was based on, if your project still has it, and tells you that the uncommitted changes are missing.
 
 ## Bring commits out
 

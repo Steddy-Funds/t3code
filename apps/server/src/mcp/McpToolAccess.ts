@@ -292,6 +292,7 @@ export interface StartedModes {
  * Starts threads with the modes `modes` requests, which may not be broader
  * than the caller's. `linked` says what a linked caller gets: threads stamped
  * with its `linkOrigin`, or a refusal where the tool cannot carry one.
+ * `onlyHere` says why a call can't go to a linked environment.
  */
 export const startsThreads = <P, A, E, R>(
   modes: (params: P) => {
@@ -300,6 +301,7 @@ export const startsThreads = <P, A, E, R>(
   },
   handle: (params: P, modes: StartedModes) => Effect.Effect<A, E, R>,
   linked: "stamped" | { readonly refused: string },
+  onlyHere?: (params: P) => string | undefined,
 ) => {
   const started = Effect.fn("McpToolAccess.started")(function* (caller: Caller, params: P) {
     const requested = modes(params);
@@ -319,7 +321,13 @@ export const startsThreads = <P, A, E, R>(
         if (linked !== "stamped") yield* assertNotLinked(caller, linked.refused);
         return yield* handle(params, yield* started(caller, params));
       }),
-    (params: P) => Effect.flatMap(writingCaller, (caller) => started(caller, params)),
+    (params: P) =>
+      Effect.gen(function* () {
+        const message = onlyHere?.(params);
+        if (message !== undefined)
+          return yield* new OrchestratorMcpFailure({ code: "invalid_request", message });
+        return yield* started(yield* writingCaller, params);
+      }),
   );
 };
 

@@ -72,9 +72,16 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeRunRequest,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
-import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
+import type {
+  ComputeRunFileInput,
+  ComputeRunOpened,
+  ComputeRunOpenInput,
+  ComputeRunsInput,
+  ComputeRunSource,
+} from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
@@ -224,8 +231,12 @@ export class ComputeService extends Context.Service<
     readonly run: Call<ComputeRunInput, ComputeRun>;
     /** The newest first, with those of the threads that do a task for this one. */
     readonly runs: Call<ComputeRunsInput, ReadonlyArray<ComputeRunRecord>>;
-    /** Fails with `not_found` once its files are no longer kept. */
+    /** What a run was asked, and with which model. */
+    readonly runRequest: Call<ComputeRunInput, ComputeRunRequest>;
+    /** Fails with `not_found` once neither its files nor their commit are known. */
     readonly runSource: (input: ComputeRunInput) => Effect.Effect<ComputeRunSource, ComputeFailure>;
+    /** Puts a run's log or instructions where the agent that asks can read it. */
+    readonly openRunFile: Call<ComputeRunOpenInput, ComputeRunOpened>;
     /** A run's log or instructions, on this machine. */
     readonly runFile: Call<
       ComputeRunFileInput,

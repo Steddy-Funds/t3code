@@ -167,7 +167,9 @@ export type McpComputeAccess =
   | "granted"
   | "restricted"
   | "open"
-  | "offered";
+  | "offered"
+  /** The user's own full-access thread, which may only read what ran in sandboxes. */
+  | "runs";
 
 /** Whether it works in a sandbox. `bound_root` is the user's own full-access thread there. */
 export const isComputeBound = (access: McpComputeAccess | undefined) =>

@@ -1498,7 +1498,10 @@ const reportFile = (id: string): ChatAttachment => ({
 });
 
 const sandboxHarness = Effect.fn(function* (
-  input: Pick<Parameters<typeof makeLocalCommandHarness>[0], "attach" | "attachments" | "history">,
+  input: Pick<
+    Parameters<typeof makeLocalCommandHarness>[0],
+    "attach" | "attachments" | "history" | "previousTurn"
+  >,
 ) {
   const store = yield* ComputeStore;
   const harness = makeLocalCommandHarness({
@@ -1550,6 +1553,40 @@ effectIt.effect("puts the thread's earlier files in a new sandbox and names thos
     expect(prompt).toContain('"kept.csv" is saved at: /opt/t3-compute/attachments/kept.csv');
     expect(prompt).not.toContain("lost.csv");
   }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([
+  { named: "its message", told: true },
+  { named: "a message that never got to the agent", told: true },
+  { named: "a message the agent got", told: false },
+])(
+  "tells the agent in the sandbox that its files are an earlier run's, named by $named: $told",
+  ({ named, told }) =>
+    Effect.gen(function* () {
+      const harness = yield* sandboxHarness(
+        named === "its message"
+          ? {}
+          : { previousTurn: { runStatus: "interrupted", turnStatus: "interrupted" } },
+      );
+      const projection = harness.projection();
+      const run = projection.runs[0]!;
+      const fromRun = { threadId: ThreadId.make("source"), runId: RunId.make("source") };
+      const messageId =
+        named === "its message" ? run.userMessageId : MessageId.make("earlier-message");
+      const asked = { type: "user_message", runId: run.id, messageId, fromRun };
+      harness.setProjection({
+        ...projection,
+        ...(named === "a message that never got to the agent" && { providerTurns: [] }),
+        turnItems: [...projection.turnItems, { ...asked, attachments: [] } as never],
+      });
+
+      yield* harness.start;
+
+      const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+      expect(prompt).toContain("Look");
+      expect(prompt.includes("\n\n(This thread starts from an earlier run.")).toBe(told);
+      expect(harness.projection().messages.map(({ text }) => text)).toEqual(["Look"]);
+    }).pipe(Effect.provide(layerEmptyStore)),
 );
 
 effectIt.effect.each(["admitted", "denied", "ended"] as const)(

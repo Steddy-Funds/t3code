@@ -1,6 +1,7 @@
 import {
   CommandId,
   isRuntimeModeAbove,
+  ComputeCommit,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
@@ -38,6 +39,7 @@ import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadL
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const isStartFailure = Schema.is(ComputeStartFailure);
+const isCommitId = Schema.is(ComputeCommit);
 
 const RUN_TEXT = {
   machine: "Only a new sandbox can start with the files of an earlier run.",
@@ -49,9 +51,13 @@ const RUN_TEXT = {
 /** Why a new thread can't start with what an earlier run started with. */
 export class SandboxRunError extends Schema.TaggedError<SandboxRunError>()("SandboxRunError", {
   reason: Schema.Literals(["machine", "project", "removed", "unread"]),
+  /** The commit those files were changes on, if the project still has it. */
+  commit: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    if (this.commit)
+      return `The files that run started with are no longer kept. They were changes on commit ${this.commit}, which the project still has.`;
     return RUN_TEXT[this.reason];
   }
 }
@@ -256,6 +262,8 @@ export const make = Effect.gen(function* () {
       return source(commitSha, branch);
     }
     const { baseRef, startFromOrigin } = strategy;
+    // Git would take it for the name of a branch, and the sandbox's branch would be called that.
+    if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));
@@ -284,10 +292,11 @@ export const make = Effect.gen(function* () {
       if (!project || thread?.projectId !== projectId)
         return yield* new SandboxRunError({ reason: "project" });
       const source = yield* compute.runSource(run);
-      const kept =
-        !("commit" in source) ||
-        (yield* git.hasCommit({ cwd: project.workspaceRoot, refName: source.commit }));
-      return kept ? source : yield* new SandboxRunError({ reason: "removed" });
+      if ("snapshotDigest" in source) return source;
+      const commit = "commit" in source ? source.commit : source.removedFrom;
+      const kept = yield* git.hasCommit({ cwd: project.workspaceRoot, refName: commit });
+      if (kept && "commit" in source) return source;
+      return yield* new SandboxRunError({ reason: "removed", ...(kept && { commit }) });
     },
     Effect.mapError((cause) =>
       isSandboxRunError(cause)

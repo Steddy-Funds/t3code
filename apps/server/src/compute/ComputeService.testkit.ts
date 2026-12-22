@@ -95,7 +95,9 @@ const untouched: ComputeService["Service"] = {
   dropSandbox: unexpected,
   run: unexpected,
   runs: unexpected,
+  runRequest: unexpected,
   runSource: unexpected,
+  openRunFile: unexpected,
   runFile: unexpected,
 };
 

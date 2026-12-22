@@ -61,6 +61,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       status: STATUS[row.status.toLowerCase()] ?? "unknown",
       createdAt: row.created_at ?? null,
       product: PRODUCT,
+      claim: row.name,
     }));
   });
 

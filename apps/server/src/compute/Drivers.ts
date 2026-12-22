@@ -56,7 +56,7 @@ const Managed = Schema.Struct({
 });
 type Managed = typeof Managed.Type;
 
-/** A name sent to a provider whose answer may be lost. It is only ever used to stop the sandbox. */
+/** A mark sent to a provider whose answer may be lost: a name for sbx, a label for Boat. */
 const Claim = Schema.Struct({
   adapterId: ComputeAdapterId,
   name: Schema.String,
@@ -152,7 +152,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (claim: Claim) {
     if (claims.get(claim.name) !== claim) return;
-    const row = (yield* providerOf(claim).list).find(({ name }) => name === claim.name);
+    const row = (yield* providerOf(claim).list).find((row) => row.claim === claim.name);
     // The provider may still be working on a create whose client gave up.
     if (!row) return yield* failure("busy", "provider");
     if (row.status !== "stopped") yield* providerOf(claim).stop(row);
@@ -391,17 +391,28 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
       if (ttlSeconds < 1) return yield* failure("budget_exceeded", "expired");
       const cost = yield* provider.quote(input, expiresAtMs);
-      const row = yield* provider.create(input, ttlSeconds, (name) =>
-        Effect.gen(function* () {
-          const claim: Claim = { adapterId, name, expiresAtMs };
-          claims.set(name, claim);
-          yield* save.pipe(
-            Effect.tapError(() => Effect.sync(() => claims.delete(name))),
-            Effect.mapError(() => noStorage),
-          );
-          yield* expireClaim(claim);
-        }),
-      );
+      let sent = false;
+      const row = yield* provider
+        .create(input, ttlSeconds, (name) =>
+          Effect.gen(function* () {
+            // An earlier create with this mark may still be under way at the provider.
+            if (claims.has(name)) return yield* failure("request_conflict", "idempotency");
+            const claim: Claim = { adapterId, name, expiresAtMs };
+            claims.set(name, claim);
+            yield* save.pipe(
+              Effect.tapError(() => Effect.sync(() => claims.delete(name))),
+              Effect.mapError(() => noStorage),
+            );
+            yield* expireClaim(claim);
+            sent = true;
+          }),
+        )
+        .pipe(
+          // Alone, `unavailable` reads as a lost answer and would keep the money reserved.
+          Effect.mapError((error) =>
+            !sent && error.code === "unavailable" ? failure("unavailable", "quota") : error,
+          ),
+        );
       const targetId = ComputeTargetId.make(fingerprint([adapterId, row.resourceId]));
       const sandbox: Managed = {
         adapterId,
@@ -414,7 +425,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         cost,
       };
       managed.set(targetId, sandbox);
-      claims.delete(row.name);
+      if (row.claim) claims.delete(row.claim);
       yield* expire(sandbox);
       yield* save;
       yield* open(sandbox, options.worker);

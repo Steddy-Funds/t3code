@@ -19,6 +19,8 @@ export interface SandboxRow {
   /** Tells a reused resource ID from the sandbox this server created. */
   readonly createdAt: string | null;
   readonly product: string;
+  /** What its create passed to `claim`, when the provider reports it. */
+  readonly claim: string | null;
 }
 
 export interface SandboxProvider {
@@ -33,13 +35,13 @@ export interface SandboxProvider {
     expiresAtMs: number,
   ) => Effect.Effect<ComputeReuseCost, ComputeFailure>;
   /**
-   * `claim` must succeed before a name is sent to a provider that has no deadline of its own, and
-   * only once nothing else has that name. A sandbox whose create gets no answer is stopped by it.
+   * `claim` must succeed before anything is sent, with a mark that no other sandbox has and that
+   * the listing reports. A sandbox whose create gets no answer is found and stopped by it.
    */
   readonly create: (
     input: ComputeProvision,
     ttlSeconds: number,
-    claim: (name: string) => Effect.Effect<void, ComputeFailure>,
+    claim: (mark: string) => Effect.Effect<void, ComputeFailure>,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
   /** Runs `script` as root. It may start a stopped sandbox: see `BOOT_GUARD`. */

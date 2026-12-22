@@ -1,6 +1,5 @@
-// Replays documented provider envelopes (docs.docker.com sbx 0.48+, docs.boat.dev API v1) through
-// stand-in CLIs and HTTP. The Boat CLI's list envelope is assumed to match its API. Nothing here
-// contacts a provider, so none of it is evidence about a live one.
+// Replays the envelopes of sbx 0.48 and boat 1.0.180 through stand-in CLIs. Nothing here contacts a
+// provider, so none of it is evidence about a live one.
 // oxlint-disable effecttsgo/node-builtin-import -- The stand-ins are real executables, so every spawned command is recorded.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -17,10 +16,8 @@ import {
   type ComputeProvision,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -43,16 +40,7 @@ const boatRow = (id: string, state: string) => ({
 });
 const lastPage = { nextCursor: null, hasMore: false, limit: 200 };
 
-type Reply = readonly [status: number, body: unknown] | "lost";
-interface Sent {
-  readonly method: string;
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string | undefined>>;
-}
-
-const host = Effect.fn(function* (
-  options: { readonly key?: string; readonly reply?: (sent: Sent) => Reply } = {},
-) {
+const host = Effect.fn(function* () {
   const folder = yield* Effect.acquireRelease(
     Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-drivers-"))),
     (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
@@ -89,37 +77,34 @@ const host = Effect.fn(function* (
         exit 1 ;;
     esac`,
   );
-  yield* script("boat", 'case "$3" in list) cat boat.json ;; *) exit 1 ;; esac');
+  yield* script(
+    "boat",
+    `case "$3" in
+      list) cat boat.json ;;
+      limits) cat limits.json ;;
+      new)
+        [ -e refusal ] && cat refusal && exit 1
+        [ -e nowhere ] && exit 1
+        printf '{"sandboxes":[{"id":"bx_aaaaaaa2","name":"brisk-otter","state":"provisioning","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$5" "\${12%%=*}" "\${12#*=}" > boat.json
+        echo '{"event":"created","id":"bx_aaaaaaa2"}'
+        [ ! -e lost ] ;;
+      stop) sed -i 's/"state":"[a-z]*"/"state":"stopping"/' boat.json ;;
+      *) exit 1 ;;
+    esac`,
+  );
+  yield* write("limits.json", { canStart: true, nextStartDollars: 0 });
   yield* write("daemon.json", { status: "running", socket: "/run/sandboxd.sock" });
   yield* write("browser.json", { key: "browser.enabled", value: false });
   yield* write("sbx.json", []);
   yield* write("boat.json", { ok: true, type: "sandbox.list", sandboxes: [], pageInfo: lastPage });
   yield* Effect.promise(() => NodeFSP.writeFile(file("calls"), ""));
 
-  const sent: Sent[] = [];
-  const http = HttpClient.make((request: HttpClientRequest.HttpClientRequest, url) => {
-    const call = { method: request.method, url: url.toString(), headers: request.headers };
-    sent.push(call);
-    const reply = options.reply?.(call) ?? [404, {}];
-    return reply === "lost"
-      ? Effect.never
-      : Effect.succeed(
-          HttpClientResponse.fromWeb(request, Response.json(reply[1], { status: reply[0] })),
-        );
-  });
   /** Builds the drivers again on the same state folder, as a restarted server would. */
   const start = make({
     sbx: file("sbx"),
     boat: file("boat"),
     worker: new TextEncoder().encode("worker"),
-  }).pipe(
-    Effect.provideService(HttpClient.HttpClient, http),
-    Effect.provide(ServerConfig.layerTest(folder, folder)),
-    Effect.provideService(
-      ConfigProvider.ConfigProvider,
-      ConfigProvider.fromEnv({ env: options.key ? { BOAT_API_KEY: options.key } : {} }),
-    ),
-  );
+  }).pipe(Effect.provide(ServerConfig.layerTest(folder, folder)));
   const calls = Effect.promise(async () =>
     (await NodeFSP.readFile(file("calls"), "utf8")).split("\n").filter((line) => line !== ""),
   );
@@ -152,7 +137,6 @@ const host = Effect.fn(function* (
     script,
     calls,
     called,
-    sent,
     list: yield* list.pipe(Effect.provide(ServerConfig.layerTest(folder, folder))),
   };
 });
@@ -194,7 +178,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("lists four stopped Boats and never starts one, also after a restart", () =>
     Effect.gen(function* () {
       const { start, write, calls } = yield* host();
-      const states = ["archived", "ARCHIVED", "stopped", "archived"];
+      const states = ["stopped", "STOPPED", "cancelled", "stopped"];
       yield* write("boat.json", {
         ok: true,
         type: "sandbox.list",
@@ -204,7 +188,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       for (let run = 0; run < 2; run++) {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
-        assert.deepEqual(route.adapter.capabilities, ["inventory"]);
+        assert.deepEqual(route.adapter.capabilities, ["inventory", "channel", "create", "stop"]);
         const targets = yield* drivers.inventory(route);
         assert.equal(targets.length, 4);
         for (const target of targets) {
@@ -216,12 +200,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
             cost: { kind: "unknown" },
           });
           assert.equal((yield* failed(drivers.channel(route, target))).code, "denied");
-          assert.equal((yield* failed(drivers.stop(route, target))).code, "unsupported_surface");
+          assert.equal((yield* failed(drivers.stop(route, target))).code, "denied");
         }
-        assert.equal(
-          (yield* failed(drivers.create(route, yield* provision("boat")))).code,
-          "unsupported_surface",
-        );
         assert.notInclude(JSON.stringify(targets), KEY);
       }
       const all = yield* calls;
@@ -401,7 +381,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
 
   it.effect("refuses what a sandbox can't cover before it contacts a provider", () =>
     Effect.gen(function* () {
-      const { start, calls, sent } = yield* host({ key: KEY });
+      const { start, calls } = yield* host();
       const drivers = yield* start;
       const sbx = yield* routeTo(drivers, "sbx");
       const boat = yield* routeTo(drivers, "boat");
@@ -421,7 +401,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(yield* code("boat", { resources: huge }), "invalid_request");
       assert.equal(yield* code("boat", { product: "gpu" }), "unsupported_surface");
       assert.equal(yield* code("boat", { maxCostMicros: 35_999 }), "budget_exceeded");
-      assert.deepEqual([yield* calls, sent], [[], []]);
+      assert.deepEqual(yield* calls, []);
     }),
   );
 
@@ -453,94 +433,92 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
-  it.effect("reads every Boat page and maps API errors without their text", () =>
+  it.effect("creates a Boat sandbox once, by its login alone, and stops it", () =>
     Effect.gen(function* () {
-      let mode = "pages";
-      const { start, sent } = yield* host({
-        key: KEY,
-        reply: ({ url }) => {
-          const second = url.includes("cursor=next");
-          switch (mode) {
-            case "pages":
-              return [
-                200,
-                {
-                  sandboxes: [boatRow(second ? "aaaaaaa3" : "aaaaaaa2", second ? "warp" : "ready")],
-                  pageInfo: second ? lastPage : { ...lastPage, nextCursor: "next", hasMore: true },
-                },
-              ];
-            case "loop":
-              return [200, { sandboxes: [], pageInfo: { nextCursor: "next", hasMore: true } }];
-            default:
-              return [Number(mode), { ok: false, code: "nope", message: `token ${KEY}` }];
-          }
-        },
-      });
+      const { start, calls, called } = yield* host();
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "boat");
-      const targets = yield* drivers.inventory(route);
-      assert.deepEqual(
-        targets.map(({ status, managed }) => ({ status, managed })),
-        [
-          { status: "running", managed: false },
-          { status: "unknown", managed: false },
-        ],
-      );
-      assert.isTrue(sent.every((call) => call.method === "GET"));
-      for (const [next, code] of [
-        ["loop", "unavailable"],
-        ["401", "unavailable"],
-        ["429", "busy"],
-        ["503", "unavailable"],
-      ] as const) {
-        mode = next;
-        const error = yield* Effect.flip(drivers.inventory(route));
-        assert.equal(error.code, code);
-        assert.notInclude(JSON.stringify(error), KEY);
-      }
-    }),
-  );
-
-  it.effect("sends a Boat create once and treats every lost answer as unknown", () =>
-    Effect.gen(function* () {
-      let answer: Reply = [503, {}];
-      const created = boatRow("aaaaaaa2", "provisioning");
-      const listed: unknown[] = [];
-      const { start, sent, calls } = yield* host({
-        key: KEY,
-        reply: ({ method, url }) => {
-          if (method === "GET") return [200, { sandboxes: listed, pageInfo: lastPage }];
-          return url.endsWith("/stop") ? [202, { type: "sandbox.stopping" }] : answer;
-        },
-      });
-      const drivers = yield* start;
-      const route = yield* routeTo(drivers, "boat");
-      const posts = () => sent.filter((call) => call.method === "POST");
       const input = yield* provision("boat");
-      for (const [reply, code] of [
-        [[503, {}], "outcome_unknown"],
-        [[409, { code: "idempotency_in_progress" }], "outcome_unknown"],
-        [[200, { type: "sandbox.created" }], "outcome_unknown"],
-        [[409, { code: "idempotency_key_reused" }], "request_conflict"],
-        [[429, { code: "rate_limited" }], "busy"],
-      ] as const) {
-        answer = reply;
-        const before = posts().length;
-        assert.equal((yield* failed(drivers.create(route, input))).code, code);
-        assert.equal(posts().length, before + 1);
-      }
-      answer = [201, { type: "sandbox.created", sandbox: created }];
-      listed.push(created);
       const target = yield* drivers.create(route, input);
       assert.deepInclude(target, { status: "starting", managed: true, channelReady: false });
       assert.deepInclude(target.cost, { kind: "metered", rateRevision: 3, hourlyMicros: 36_000 });
-      for (const { url, headers } of posts().filter((call) => call.url.endsWith("/sandboxes"))) {
-        assert.equal(headers["idempotency-key"], "create-1");
-        assert.notInclude(url, KEY);
-      }
+      const all = yield* calls;
+      const create = all.filter((call) => call.includes(" new "));
+      assert.equal(create.length, 1);
+      assert.match(
+        create[0] ?? "",
+        /^boat --no-update --json new --type default --ttl 3(?:600|599) --no-env --visibility private --label t3Operation=create-1$/,
+      );
+      assert.deepEqual(yield* failed(drivers.create(route, input)), {
+        code: "request_conflict",
+        reason: "idempotency",
+      });
       yield* drivers.stop(route, target);
-      assert.isTrue(posts().at(-1)?.url.endsWith("/sandboxes/bx_aaaaaaa2/stop"));
-      assert.isEmpty((yield* calls).filter((call) => call.includes(" ssh ")));
+      yield* called("boat --no-update --json stop bx_aaaaaaa2");
+      const [stopped] = yield* drivers.inventory(route);
+      assert.deepInclude(stopped, { status: "stopping", managed: true });
+      assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+    }),
+  );
+
+  it.effect("finds a Boat sandbox by its label when the answer to its create is lost", () =>
+    Effect.gen(function* () {
+      const { start, calls, write } = yield* host();
+      yield* write("lost", "");
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const target = yield* drivers.create(route, yield* provision("boat"));
+      assert.deepInclude(target, { resourceId: "bx_aaaaaaa2", managed: true });
+      assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+    }),
+  );
+
+  it.effect("tells a refused Boat create from one that may still happen", () =>
+    Effect.gen(function* () {
+      const attempt = Effect.fn(function* (files: Record<string, unknown>) {
+        const { start, write, calls } = yield* host();
+        for (const [name, value] of Object.entries(files)) yield* write(name, value);
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "boat");
+        const error = yield* failed(drivers.create(route, yield* provision("boat")));
+        return { error, sent: (yield* calls).filter((call) => call.includes(" new ")).length };
+      });
+      const refusal = (status: number) => ({
+        refusal: { event: "error", code: "nope", error: `token ${KEY}`, status },
+      });
+      for (const [files, code, reason, sent] of [
+        [{ "limits.json": { nextStartDollars: 0.03 } }, "budget_exceeded", "cap", 0],
+        [{ "boat.json": "not signed in" }, "unavailable", "quota", 0],
+        [refusal(429), "busy", "rate", 1],
+        [refusal(403), "unavailable", "quota", 1],
+      ] as const)
+        assert.deepEqual(yield* attempt(files), { error: { code, reason }, sent });
+    }),
+  );
+
+  it.effect("stops a Boat sandbox that turns up after its create was given up", () =>
+    Effect.gen(function* () {
+      const { start, write, calls, called } = yield* host();
+      yield* write("nowhere", "");
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const input = yield* provision("boat", { ttlSeconds: 7 });
+      const lost = { code: "outcome_unknown", reason: "provider" } as const;
+      assert.deepEqual(yield* failed(drivers.create(route, input)), lost);
+      assert.deepEqual(yield* failed(drivers.create(route, input)), {
+        code: "request_conflict",
+        reason: "idempotency",
+      });
+      yield* write("boat.json", {
+        sandboxes: [
+          { ...boatRow("aaaaaaa3", "idle"), labels: { t3Operation: "create-10" } },
+          { ...boatRow("aaaaaaa4", "idle"), labels: { t3Operation: "create-1" } },
+        ],
+        pageInfo: lastPage,
+      });
+      yield* called("boat --no-update --json stop bx_aaaaaaa4");
+      assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+      assert.notInclude(yield* calls, "boat --no-update --json stop bx_aaaaaaa3");
     }),
   );
 });

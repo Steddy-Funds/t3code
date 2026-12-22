@@ -1091,6 +1091,8 @@
   "d8a076d180a42eeb": "Każde otrzyma własny worktree na gałęzi wątku.",
   "9dd213c5175c8eca": "Wybierz wszystkie",
   "7a06c344a44a1337": "Nie wybieraj żadnej",
+  "4c8a48ec70e91ada": "Zostaw je tutaj",
+  "bea4163bde965216": "Zabierz je",
   "92be104537cb5f65": "Uruchamianie wątku…",
   "7787148f1b8bc2dd": "Poczekaj na zakończenie klonowania projektu.",
   "ff8f9123d05a95f9": "Still reading the project's branches.",
@@ -3892,6 +3894,7 @@
   "b3aad2dbbbd74823": "Nie udało się wysłać wiadomości gościa",
   "3bb3bdfb5d4897f5": "Nie udało się odrzucić wiadomości gościa",
   "a9c009ddc444e832": "Zamknij",
+  "aadab1f6c517e860": "Zacznij od nowa",
   "d2643e3da0f25665": ["Przełącz na ", ["machine"]],
   "07e1ec06abd2c4fd": "Wyślij",
   "e99e4f88c2647948": "Wyślij lub odrzuć oczekujące wiadomości gości w wątku przed utworzeniem nowego linku.",
@@ -4460,7 +4463,7 @@
   "06ac784d765d010d": "Gałąź lokalna",
   "8f4547d7366e4b98": "(detached HEAD)",
   "28b2ac113ed08075": "Jesteś na domyślnej gałęzi. Możesz utworzyć nową gałąź przy commitowaniu.",
-  "ee97d9388a5da031": "Treść commita",
+  "ee97d9388a5da031": "Opis commita",
   "dd905a924a0fe461": "Opisz swoje zmiany…",
   "5052096fe0241a14": "Zostaw puste, aby wygenerować treść automatycznie.",
   "4ccecb030c5ec9d5": [
@@ -8399,6 +8402,18 @@
   "6d4ba75fa556904d": [["price"], " za godzinę"],
   "563850c207aad291": "Koszt nieznany",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowana zmiana zostanie przeniesiona"],
+        "few": [["shown"], " niezacommitowane zmiany zostaną przeniesione"],
+        "many": [["shown"], " niezacommitowanych zmian zostanie przeniesionych"],
+        "other": [["shown"], " niezacommitowanej zmiany zostanie przeniesione"]
+      }
+    ]
+  ],
   "0fe5d3853d3ecbba": "Przygotowywanie",
   "595d9869a41b4e95": "Gotowe",
   "a1bd9d4d442fff07": "Zablokowane",
@@ -16480,6 +16495,30 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowaną zmianę"],
+        "few": ["Zabierz ", ["shown"], " niezacommitowane zmiany"],
+        "many": ["Zabierz ", ["shown"], " niezacommitowanych zmian"],
+        "other": ["Zabierz ", ["shown"], " niezacommitowanej zmiany"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zostanie przeniesiona"],
+        "few": [["shown"], " zostaną przeniesione"],
+        "many": [["shown"], " zostanie przeniesionych"],
+        "other": [["shown"], " zostanie przeniesione"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -16493,6 +16532,7 @@
     ]
   ],
   "6c9406b241807a97": ["i jeszcze ", ["rest"]],
+  "b14fb1a63ab7cb81": "Nowe pliki większe niż 32 MB i pliki, których nazwa wskazuje na dane logowania, zostają tutaj.",
   "7b3629da2f6dd16d": "Zacommituj je, aby je zabrać.",
   "12a2866108b77a09": "Zakończona",
   "929a1ae45397cfb5": "Łączenie",

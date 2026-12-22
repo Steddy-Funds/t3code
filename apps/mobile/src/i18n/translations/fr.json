@@ -1018,6 +1018,8 @@
   "d8a076d180a42eeb": "Chacun reçoit son propre worktree sur la branche du fil.",
   "9dd213c5175c8eca": "Tout sélectionner",
   "7a06c344a44a1337": "Tout désélectionner",
+  "4c8a48ec70e91ada": "Les laisser ici",
+  "bea4163bde965216": "Les emporter",
   "92be104537cb5f65": "Démarrage du fil…",
   "7787148f1b8bc2dd": "Attendez la fin du clonage du projet.",
   "ff8f9123d05a95f9": "Lecture des branches du projet en cours.",
@@ -3786,6 +3788,7 @@
   "b3aad2dbbbd74823": "Impossible d’envoyer le message de l’invité",
   "3bb3bdfb5d4897f5": "Impossible d’ignorer le message de l’invité",
   "a9c009ddc444e832": "Ignorer",
+  "aadab1f6c517e860": "Recommencer",
   "d2643e3da0f25665": ["Passer sur ", ["machine"]],
   "07e1ec06abd2c4fd": "Envoyer",
   "e99e4f88c2647948": "Envoyez ou ignorez les messages de l'invité en attente dans le fil avant de créer un nouveau lien.",
@@ -7721,6 +7724,16 @@
     " Go de mémoire · ",
     ["disk"],
     " Go de disque"
+  ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modification non commitée suit"],
+        "other": [["shown"], " modifications non commitées suivent"]
+      }
+    ]
   ],
   "0fe5d3853d3ecbba": "Préparation",
   "595d9869a41b4e95": "Prêt",
@@ -15388,6 +15401,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Emporter ", ["count"], " modification non commitée"],
+        "other": ["Emporter ", ["shown"], " modifications non commitées"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " suit"],
+        "other": [["shown"], " suivent"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -15399,6 +15432,7 @@
     ]
   ],
   "6c9406b241807a97": ["et ", ["rest"], " de plus"],
+  "b14fb1a63ab7cb81": "Les nouveaux fichiers de plus de 32 Mo et ceux dont le nom évoque des identifiants restent ici.",
   "7b3629da2f6dd16d": "Commitez-les pour les emporter.",
   "12a2866108b77a09": "Terminé",
   "929a1ae45397cfb5": "Connexion",

@@ -1005,6 +1005,8 @@
   "d8a076d180a42eeb": "Varje repo får en egen worktree på trådens gren.",
   "9dd213c5175c8eca": "Markera allt",
   "7a06c344a44a1337": "Avmarkera allt",
+  "4c8a48ec70e91ada": "Lämna dem här",
+  "bea4163bde965216": "Ta med dem",
   "92be104537cb5f65": "Startar tråden…",
   "7787148f1b8bc2dd": "Vänta tills kloningen av projektet är klar.",
   "ff8f9123d05a95f9": "Läser fortfarande in projektets grenar.",
@@ -3742,6 +3744,7 @@
   "b3aad2dbbbd74823": "Kunde inte skicka gästmeddelandet",
   "3bb3bdfb5d4897f5": "Kunde inte avfärda gästmeddelandet",
   "a9c009ddc444e832": "Stäng",
+  "aadab1f6c517e860": "Börja om",
   "d2643e3da0f25665": ["Byt till ", ["machine"]],
   "07e1ec06abd2c4fd": "Skicka",
   "e99e4f88c2647948": "Skicka eller avvisa väntande gästmeddelanden i tråden innan du skapar en ny länk.",
@@ -7609,6 +7612,16 @@
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad ändring följer med"],
+        "other": [["shown"], " ocommittade ändringar följer med"]
+      }
+    ]
+  ],
   "0fe5d3853d3ecbba": "Förbereder",
   "595d9869a41b4e95": "Redo",
   "a1bd9d4d442fff07": "Blockerad",
@@ -15181,6 +15194,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta med ", ["count"], " ocommittad ändring"],
+        "other": ["Ta med ", ["shown"], " ocommittade ändringar"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " följer med"],
+        "other": [["shown"], " följer med"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -15192,6 +15225,7 @@
     ]
   ],
   "6c9406b241807a97": ["och ", ["rest"], " till"],
+  "b14fb1a63ab7cb81": "Nya filer över 32 MB och filer vars namn tyder på inloggningsuppgifter stannar här.",
   "7b3629da2f6dd16d": "Committa dem för att få med dem.",
   "12a2866108b77a09": "Avslutad",
   "929a1ae45397cfb5": "Ansluter",

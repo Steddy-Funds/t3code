@@ -1011,6 +1011,8 @@
   "d8a076d180a42eeb": "Cada um recebe seu próprio worktree no branch da thread.",
   "9dd213c5175c8eca": "Selecionar tudo",
   "7a06c344a44a1337": "Desmarcar tudo",
+  "4c8a48ec70e91ada": "Deixar aqui",
+  "bea4163bde965216": "Levar junto",
   "92be104537cb5f65": "Iniciando a thread…",
   "7787148f1b8bc2dd": "Aguarde a clonagem do projeto terminar.",
   "ff8f9123d05a95f9": "Ainda lendo os branches do projeto.",
@@ -3767,6 +3769,7 @@
   "b3aad2dbbbd74823": "Não foi possível enviar a mensagem do convidado",
   "3bb3bdfb5d4897f5": "Não foi possível dispensar a mensagem do convidado",
   "a9c009ddc444e832": "Dispensar",
+  "aadab1f6c517e860": "Começar de novo",
   "d2643e3da0f25665": ["Mudar para ", ["machine"]],
   "07e1ec06abd2c4fd": "Enviar",
   "e99e4f88c2647948": "Envie ou dispense as mensagens pendentes do convidado na thread antes de criar um novo link.",
@@ -4330,7 +4333,7 @@
   "06ac784d765d010d": "Branch local",
   "8f4547d7366e4b98": "(HEAD desanexado)",
   "28b2ac113ed08075": "Você está no branch padrão. Você pode criar um novo branch ao fazer commit.",
-  "ee97d9388a5da031": "Mensagem de commit",
+  "ee97d9388a5da031": "Mensagem do commit",
   "dd905a924a0fe461": "Descreva suas alterações…",
   "5052096fe0241a14": "Deixe vazio para gerar uma mensagem automaticamente.",
   "4ccecb030c5ec9d5": [
@@ -7662,6 +7665,16 @@
     " GB de memória · ",
     ["disk"],
     " GB de disco"
+  ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " alteração sem commit vai junto"],
+        "other": [["shown"], " alterações sem commit vão junto"]
+      }
+    ]
   ],
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Pronto",
@@ -15318,6 +15331,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Levar ", ["count"], " alteração sem commit"],
+        "other": ["Levar ", ["shown"], " alterações sem commit"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vai junto"],
+        "other": [["shown"], " vão junto"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -15329,6 +15362,7 @@
     ]
   ],
   "6c9406b241807a97": ["e mais ", ["rest"]],
+  "b14fb1a63ab7cb81": "Arquivos novos com mais de 32 MB e arquivos cujo nome sugere credenciais ficam aqui.",
   "7b3629da2f6dd16d": "Faça commit para levá-las junto.",
   "12a2866108b77a09": "Encerrado",
   "929a1ae45397cfb5": "Conectando",

@@ -1026,6 +1026,8 @@
   "d8a076d180a42eeb": "Jedes erhält einen eigenen Worktree auf dem Branch des Threads.",
   "9dd213c5175c8eca": "Alles auswählen",
   "7a06c344a44a1337": "Nichts auswählen",
+  "4c8a48ec70e91ada": "Zurücklassen",
+  "bea4163bde965216": "Mitnehmen",
   "92be104537cb5f65": "Thread wird gestartet…",
   "7787148f1b8bc2dd": "Warte, bis das Klonen des Projekts abgeschlossen ist.",
   "ff8f9123d05a95f9": "Die Branches des Projekts werden noch gelesen.",
@@ -3747,6 +3749,7 @@
   "b3aad2dbbbd74823": "Gastnachricht konnte nicht gesendet werden",
   "3bb3bdfb5d4897f5": "Gastnachricht konnte nicht geschlossen werden",
   "a9c009ddc444e832": "Verwerfen",
+  "aadab1f6c517e860": "Neu starten",
   "d2643e3da0f25665": ["Zu ", ["machine"], " wechseln"],
   "07e1ec06abd2c4fd": "Senden",
   "e99e4f88c2647948": "Sende oder verwirf ausstehende Gastnachrichten im Thread, bevor du einen neuen Link erstellst.",
@@ -7685,6 +7688,16 @@
     " GB Arbeitsspeicher · ",
     ["disk"],
     " GB Speicherplatz"
+  ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Änderung kommt mit"],
+        "other": [["shown"], " nicht committete Änderungen kommen mit"]
+      }
+    ]
   ],
   "0fe5d3853d3ecbba": "Wird vorbereitet",
   "595d9869a41b4e95": "Bereit",
@@ -15375,6 +15388,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Änderung mitnehmen"],
+        "other": [["shown"], " nicht committete Änderungen mitnehmen"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommt mit"],
+        "other": [["shown"], " kommen mit"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -15386,6 +15419,7 @@
     ]
   ],
   "6c9406b241807a97": ["und ", ["rest"], " weitere"],
+  "b14fb1a63ab7cb81": "Neue Dateien über 32 MB und Dateien, deren Name auf Zugangsdaten hindeutet, bleiben hier.",
   "7b3629da2f6dd16d": "Committe sie, damit sie mitkommen.",
   "12a2866108b77a09": "Beendet",
   "929a1ae45397cfb5": "Verbindet",

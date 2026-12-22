@@ -14,6 +14,7 @@ import {
   type ComputeOutOfMemory,
   type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ComputeWork,
   type EnvironmentId,
@@ -37,6 +38,9 @@ export const ownBranches = (work: ComputeWork): readonly string[] => [
   ...(work.earlier ?? []).toReversed(),
 ];
 
+/** How long a listing may still say `running` after a stop, before the stop has failed. */
+export const STOP_FAILED_MS = 5 * 60_000;
+
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
 
@@ -53,6 +57,17 @@ export const publicResult = <A, R>(
 
 export const written = (result: boolean) =>
   result ? Effect.void : Effect.fail(failure("busy", "storage"));
+
+/** The same sandbox with another end, and its price held until then. */
+export const endingAt = <A extends Pick<ComputeSandboxTarget, "expiresAtMs" | "cost">>(
+  sandbox: A,
+  expiresAtMs: number,
+) => ({
+  ...sandbox,
+  expiresAtMs,
+  cost:
+    sandbox.cost.kind === "unknown" ? sandbox.cost : { ...sandbox.cost, validUntilMs: expiresAtMs },
+});
 
 export const required = <A>(row: Stored<A> | null, reason?: ComputeFailureReason) =>
   row === null ? Effect.fail(failure("not_found", reason)) : Effect.succeed(row);
@@ -170,6 +185,12 @@ export const publicStatus = ({
   untold: _,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
+/**
+ * Where a thread works in a sandbox that T3 made. The home folder names the account that its
+ * commands run as, so no other thread there may have the same.
+ */
+export const threadRoot = (threadId: ThreadId) =>
+  `/home/t3-${fingerprint(threadId).slice(0, 8)}/project`;
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";

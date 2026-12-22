@@ -6600,6 +6600,7 @@
   ],
   "d4b2f7ee5a355f8b": "Arbeitsbereich",
   "52fe31800606ec22": "Zu einem anderen Rechner hinzufügen",
+  "f1843432481f7206": "Sandbox · Anbieter nicht verfügbar",
   "73aa44f35aa128cb": "Erkenntnis",
   "2336aeedb9bb9c14": "Hinweis",
   "721ed4a6fdc2fd3a": "Tipp",
@@ -25284,8 +25285,8 @@
   "aa6264e104264833": "Keine Zusatzkosten",
   "6d4ba75fa556904d": [["price"], " pro Stunde"],
   "563850c207aad291": "Kosten unbekannt",
-  "40b2764462ccfde8": "Im Tarif des Anbieters sind vorerst keine Starts mehr übrig",
-  "6e943b057aa27f4a": ["Im Tarif von ", ["provider"], " sind vorerst keine Starts mehr übrig"],
+  "6b8b195eb78e5a12": "Der Tarif des Anbieters erlaubt gerade keinen Start",
+  "6e08f19e9577bcc0": ["Der Tarif von ", ["provider"], " erlaubt gerade keinen Start"],
   "6d4b9f13541464a6": ["Im Tarif des Anbieters sind bis ", ["time"], " keine Starts mehr übrig"],
   "2bb698ac0cc15e41": [
     "Im Tarif von ",
@@ -25391,6 +25392,7 @@
   "ed238a9a4ef4412f": "Diese Datei liegt in der Sandbox.",
   "0cbf17448762f387": "Ein anderer Rechner",
   "5737875718619901": "Sandbox",
+  "18c3e61535380907": ["Sandbox · ", ["provider"]],
   "ed8a4521c09af687": "Nur Textdateien der Sandbox können angezeigt werden.",
   "1e49d200deca1618": "Diese Datei gibt es in der Sandbox nicht.",
   "0cb5783755999c85": "Diese Datei liegt in der Sandbox. Du siehst ihr erstes Megabyte und kannst sie hier nicht bearbeiten.",
@@ -25733,12 +25735,15 @@
   "6c9406b241807a97": ["und ", ["rest"], " weitere"],
   "9874524ff8e97104": "Hier bleiben: neue Dateien über 32 MB, Dateien, deren Name auf Zugangsdaten hindeutet, Hardlinks, Links aus dem Projekt heraus und Git-Repositorys darin.",
   "7b3629da2f6dd16d": "Committe sie, damit sie mitkommen.",
+  "8a9fc4a9a34e452f": "Geleert",
   "12a2866108b77a09": "Beendet",
   "929a1ae45397cfb5": "Verbindet",
   "f6575b6ed9c44295": "Keine Antwort",
   "2fe205c0faf6753d": "Wird geprüft",
   "e580e017cff4a0da": "Verbindung zur Sandbox wird wiederhergestellt",
   "6d5c7dd4a5067865": "Eine Nachricht, die du jetzt sendest, wartet einen Moment darauf.",
+  "2128d4379cae7cfc": "Der Ordner dieses Threads wurde geleert",
+  "d4db931e295c3be4": "Seine Dateien sind gesichert, und deine nächste Nachricht macht damit weiter.",
   "123db36a7facd2a8": "Sandbox beendet",
   "81988266c964a2e5": "Diese Sandbox antwortet nicht",
   "ef1f320b38dfa694": "Sie läuft möglicherweise noch. Keine ihrer Dateien ist gespeichert.",
@@ -25871,6 +25876,11 @@
   "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
   "9b3f4da5650c4eca": [["time"], " in T3 Code beendet."],
   "6f47c94508a62c91": [["time"], " beendet, als ihre Threads erledigt waren."],
+  "b03cee2b5edecfd7": "Sie kann nicht länger laufen, weil das Ausgabenlimit erreicht ist.",
+  "864c5656e0b9d1cc": "Sie kann nicht länger laufen, weil die Ausgabenlimits dann enden.",
+  "0ea28fe1f8764b5f": "Dann erreicht sie ihr Zeitlimit. Erhöhe das Limit in den Sandbox-Einstellungen, dann läuft sie weiter.",
+  "a33c97f96246a133": "Sie kann nicht länger laufen, weil ihr Anbieter abgemeldet ist.",
+  "a7963ac9c686b3d4": "Sie kann nicht länger laufen.",
   "fa9c4fc3506bab15": ["Noch ", ["minutes"], " Min."],
   "649ae71a167b27d1": ["Noch ", ["hours"], " Std. ", ["minutes"], " Min."],
   "34875a61fa45e389": [
@@ -25900,7 +25910,6 @@
   "2d5a8f8892eb78be": "In dieser Sandbox liegen schon die Dateien eines anderen Threads.",
   "bb23253eb8b9565a": "Ein Job dieses Threads hat Dateien in dieser Sandbox hinterlassen, die nicht gespeichert werden konnten. Wähle eine andere Sandbox.",
   "ae2f6df44eb584eb": "Neue Sandbox",
-  "04e197f161eedb0d": ["Neue Sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
     "Bis zu ",
     ["price"],
@@ -25961,7 +25970,7 @@
   "10e1f71186a33649": "Neue Sandbox bereit · nicht gesicherte Arbeit ist verloren",
   "0b9356f3d96dddc2": "Neue Sandbox bereit · die Arbeit der alten ist verloren",
   "85084a869b90f29c": "Sandbox bereit",
-  "47791ef5f246e6a4": "Sandbox wird erstellt",
+  "fb859805b81676bd": "Startet in einer Sandbox",
   "20da0db983614a70": "Sandbox abgebrochen",
   "b93d541398c19563": "Die Sandbox wurde nicht erstellt",
   "aff058fc395d7d77": [
@@ -25991,6 +26000,17 @@
   "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
   "54cb42617a374258": [["provider"], " ist abgemeldet"],
   "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
+  "18df38bcaa1e2e2a": [
+    "Die letzten Starts von ",
+    ["provider"],
+    " heute sind für deine eigenen Threads reserviert"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
+  "9871e7e2c4466030": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten."
+  ],
   "025a19ff3bac49c1": [["provider"], " läuft nicht"],
   "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
   "c279957cf44f0ac5": "Die neue Sandbox hat nicht geantwortet",
@@ -26068,7 +26088,7 @@
   "479225b77a549a30": "Er macht in seiner Sandbox weiter.",
   "02f2e77507c17fc2": "Zugriff auf Rechner",
   "034c7e16b16c6e4f": "Dieser Agent",
-  "93bd3e7a9f0be2ca": "Sandbox wird erstellt",
+  "a809f494fadae08d": "Startet in einer Sandbox",
   "963a6b09890c0169": "Threads in derselben Sandbox können gegenseitig ihre Dateien und laufenden Befehle ändern.",
   "0b9ef2fedfa06934": [["branch"], " pushen…"],
   "01d6f43b17c2aeac": [
@@ -26296,6 +26316,7 @@
   "d8c3e5c650d93e02": "Zuerst pushen",
   "f5be9300a44952d7": "Zuerst holen",
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
   "528118b3d676901f": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde bis ", ["until"]],
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
@@ -26304,7 +26325,6 @@
   "4613958e305723c0": [["more"], " weitere"],
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
   "74e10e966c378336": "Sandbox",
-  "bf683986bcd46221": "Neue Sandbox · Anbieter nicht verfügbar",
   "e04aca799b09967b": ["T3 Code installiert docker/tap/sbx auf ", ["machine"], " mit Homebrew."],
   "8a4219ff3a957f97": [
     "T3 Code installiert Docker.sbx auf ",
@@ -26406,9 +26426,10 @@
   "6556a9510af2abd8": ["Stoppt um ", ["time"]],
   "aa45e138e873a9ef": ["bis ", ["until"], ", höchstens ", ["price"]],
   "9ce5b65e946b7361": ["bis ", ["until"]],
+  "491c4a03e9244b54": ["Setzt das Limit für alles auf ", ["cap"], " im Monat"],
   "10c3638d0c60eb2d": "Keine Sandbox",
-  "d45e37ea292f15a2": "Jedes Modell startet in einer eigenen Sandbox.",
-  "ed2a49ba479f0c69": "Jedes Modell startet in einer eigenen Sandbox oder, wenn sein Agent dort nicht laufen kann, in einem eigenen Worktree.",
+  "5d79c9cf6baa63b4": "Jedes Modell startet mit eigenen Dateien in einer Sandbox.",
+  "6e00551b1d021658": "Jedes Modell startet mit eigenen Dateien in einer Sandbox oder, wenn sein Agent dort nicht laufen kann, in einem eigenen Worktree.",
   "6da7fbd1a94d55d5": "Threads in dieser Sandbox",
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
   "16d131ad0de999e7": "Sandbox stoppen",
@@ -26672,10 +26693,16 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["beim Tempo des letzten Tages um den ", ["day"], " aufgebraucht"],
+  "86d4ed6b56d243be": ["reicht, bis am ", ["day"], " neue dazukommen"],
   "b28af8797e3e77da": ["Preis von ", ["size"], " pro Stunde in Dollar"],
+  "ed52ac5bed34be83": "jeden Monat",
+  "75c7cc46f3532676": "Wie lange das Limit gilt",
   "d4e24aeac2602b89": "So installierst du es",
   "c29443cf02d905d6": "Schlüssel holen",
   "efaff85d7c31ee42": "Ohne Sichern entfernen",
+  "6834025c038f028b": "Trotzdem entfernen",
+  "c9f484bacc8c5dfb": "Keine läuft, entfernen",
   "a8bace16c3342056": "Stoppen und entfernen",
   "a4581b9283039748": "Wo neue Threads ohne Sandbox starten.",
   "83d8b9f8fb73587d": "Größen",
@@ -26694,14 +26721,31 @@
   "2c0aa6f48ca6b6b4": "Wird aktiviert…",
   "d82c3596fbd06735": "GB Arbeitsspeicher",
   "56ecc0b266ef892a": "GB Speicherplatz",
-  "39aa464fa7a9225f": "bis",
   "258f6af841a8ba4b": "Anmeldung dieses Rechners",
   "356b0e7ee6589a78": "Nicht im Tarif dieses Kontos",
   "1715c10ed87db238": "pro Stunde",
   "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
   "7a1900b7ac10f58e": [["label"], " öffnen"],
+  "326f4fc4becb25ed": [
+    "T3 Code bittet ",
+    ["provider"],
+    " weiter um den Stopp. Bis dahin kann das mehr kosten als dein Limit."
+  ],
   "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
   "65b2bd09ed92bcab": [["provider"], " entfernen?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " führt ",
+    ["sandboxes"],
+    " noch als laufend, obwohl die Zeit abgelaufen ist. Stoppe sie zuerst dort. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code konnte nicht sehen, dass diese Sandboxes gestoppt haben: ",
+    ["sandboxes"],
+    ". Prüfe bei ",
+    ["provider"],
+    ", dass keine davon läuft. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26722,6 +26766,8 @@
   "44b35526644a4fe0": "Ersetzen",
   "d253b9898166cedc": "Ändern",
   "f7d14c96c5d91e13": "Speichern",
+  "40e725e1215be625": ["bis ", ["day"]],
+  "8ef3aa554a1e2330": "zusammen mit allem",
   "b9c3a5637be6f951": "Entfernen…",
   "7a9fa34d83e55726": "Speichern",
   "9afcb96d75abe0b7": ["Aktualisiere T3 Code auf ", ["machine"], ", um Sandboxes zu nutzen"],
@@ -26746,7 +26792,9 @@
   "794c049bf3ac60c1": "Arbeitsspeicher, GB",
   "13b22287749dc4a5": "Speicherplatz, GB",
   "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
+  "af7057fe104f6a11": [["spent"], " ausgegeben oder reserviert · beginnt neu am ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
+  "3f34c8337997114b": "bis",
   "671f522bdabba151": "Letzter Tag",
   "5c8aaae994c7aaa6": "Wähle heute oder einen späteren Tag",
   "f302dd6801b4f249": "Längste Laufzeit",
@@ -26755,6 +26803,16 @@
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " Sandbox ist über ihre Zeit"],
+        "other": [["overdue"], " Sandboxes sind über ihre Zeit"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
   "57a22d22bafcb893": "Keine Antwort",
@@ -26777,6 +26835,21 @@
   "c41559fcf7726518": "Freie Machines zuerst",
   "fbaa14665a8dfcca": ["Setzt das Limit für alles auf ", ["cap"], ", bis ", ["day"]],
   "9a82e35c026be23f": ["Bis ", ["day"], ", innerhalb der ", ["cap"], " für alles"],
+  "135316d6c3975321": [
+    "Beginnt neu am ",
+    ["day"],
+    ", innerhalb der ",
+    ["cap"],
+    " im Monat für alles"
+  ],
+  "b4543fa388f7ce11": [
+    "Beginnt neu am ",
+    ["day"],
+    ", innerhalb der ",
+    ["cap"],
+    " für alles bis ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Sandboxes auf ",
     ["machine"],

@@ -92,6 +92,13 @@ export async function importChanges(folder: string, commit: string | null, blobs
     }
 }
 
+export async function copyBytes(cwd: string) {
+  const files = await gitRecords(["ls-tree", "-rlz", "HEAD"], { cwd });
+  // `<mode> <type> <id> <size>\t<path>`, where a submodule has no size.
+  const sizes = files.map((file) => Number(/^\S+ \S+ \S+ +(\d+)\t/.exec(file)?.[1] ?? 0));
+  return 2 * sizes.reduce((sum, size) => sum + size, 0);
+}
+
 /** The name and email a commit in `cwd` would get, whichever config file sets them. */
 export async function readAuthor(cwd: string) {
   const read = async (key: string) => {

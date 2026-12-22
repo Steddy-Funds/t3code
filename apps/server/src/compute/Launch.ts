@@ -118,12 +118,12 @@ export function computeInstructions(context: ComputeSessionContext) {
   return [
     `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : ` ${DOCKER_BY_USER}`} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
     docker
-      ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Containers, images and volumes are gone after a move and when the sandbox ends."
+      ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Mount files into a container only from your project's folder. It doesn't see your /tmp: a folder mounted from there lacks your files, and a file becomes an empty folder, without an error. Containers, images and volumes are gone after a move and when the sandbox ends."
       : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
     "A running command holds up nothing in the sandbox, but a call you make after one that you wait for starts only when that one is done. Start anything longer than a few seconds with `detached`, and go on reading, searching and using Git. Writes happen in the order you make them.",
-    `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started.`,
+    `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started. All share its ports: when one is taken, use another.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "To look at a page you serve here, start its server with compute_service, call preview_open with that port as `target`, then preview_snapshot with includeImage=true. The user sees the same tab. It opens only this sandbox's localhost, and `save` and preview_status do not work here.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
@@ -264,6 +264,11 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     ]
       .filter(Boolean)
       .join(" ");
+  if (continued.cleared)
+    return [
+      `While this thread had nothing to do, T3 saved everything in its folder and then deleted that folder, to make room for other threads. It goes on from that save: its files, commits, local branches and stashes are in ${binding.roots.join(", ")}, uncommitted changes included. No work is lost.`,
+      "Files that Git ignores, such as node_modules, are not there, and what you left outside that folder may be gone. Install and start again what you still need.",
+    ].join(" ");
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."

@@ -1,7 +1,7 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceBlockedLabel,
   computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -954,7 +954,7 @@ export function NewTaskDraftScreen(props: {
   const inSandbox = flow.place === "sandbox";
   const sandboxLabel = fromRun
     ? computeRunAgainLabel(fromRun.files, savedAtLabel, m)
-    : computeNewSandboxLabel(m);
+    : computeSandboxLabel(m);
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
       {placeOffer === null && !fromRun ? (
@@ -985,7 +985,7 @@ export function NewTaskDraftScreen(props: {
           actions={[
             {
               id: "sandbox",
-              title: computeNewSandboxLabel(m),
+              title: computeSandboxLabel(m),
               image: "cube",
               state: inSandbox ? "on" : "off",
               ...(placeOffer && { subtitle: computePlaceNote(placeOffer, flow.runtimeMode, m) }),

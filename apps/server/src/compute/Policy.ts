@@ -38,6 +38,7 @@ import {
   childrenAtWork,
   effectiveAuthority,
   inTurn,
+  isPersons,
   ownPrimary,
   readThread,
 } from "./Authority.ts";
@@ -221,6 +222,18 @@ const make = Effect.gen(function* () {
     Effect.mapError((error) => (isFailure(error) ? error : failure("unavailable", "storage"))),
   );
 
+  const projectOf = (threadId: ThreadId) =>
+    threads.findThread(threadId).pipe(
+      Effect.map((thread) => thread?.projectId ?? null),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
+  const isSideChat = (threadId: ThreadId) =>
+    threads.findThread(threadId).pipe(
+      Effect.map((thread) => thread?.lineage.sideChat === true),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -319,6 +332,12 @@ const make = Effect.gen(function* () {
     atWorkIn: Effect.fn("ComputePolicy.atWorkIn")((threadId, folder) =>
       atWorkIn(store, threads, threadId, folder),
     ),
+    projectOf,
+    isSideChat,
+    isPersons: Effect.fn("ComputePolicy.mayUseKeptStarts")(function* (threadId) {
+      const { own } = yield* resolve({ kind: "t3", threadId }, threadId);
+      return yield* isPersons(threads, threadId, own);
+    }),
     machines,
   });
 });

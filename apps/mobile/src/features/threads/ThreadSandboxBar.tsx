@@ -160,7 +160,7 @@ function BoundSandbox({
           status={status}
           binding={binding}
           host={host}
-          timeLeft={left?.label ?? null}
+          left={left}
           open={setStep}
         />
       ) : null}
@@ -389,14 +389,14 @@ function SandboxDetails({
   status,
   binding,
   host,
-  timeLeft,
+  left,
   open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly host: string;
-  readonly timeLeft: string | null;
+  readonly left: ReturnType<typeof computeTimeLeft>;
   readonly open: (step: SandboxStep) => void;
 }) {
   const gt = useGT();
@@ -434,7 +434,8 @@ function SandboxDetails({
           {root}
         </Text>
       ))}
-      {timeLeft ? <Text className="text-xs text-foreground-muted">{timeLeft}</Text> : null}
+      {left ? <Text className="text-xs text-foreground-muted">{left.label}</Text> : null}
+      {left?.reason ? <Text className="text-xs text-warning-foreground">{left.reason}</Text> : null}
       {connection === "ready" && saveProblem ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-warning-foreground">
           {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}

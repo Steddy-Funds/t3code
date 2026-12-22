@@ -33,6 +33,9 @@ export type ComputeDigest = typeof ComputeDigest.Type;
 export const ComputePath = NonBlankString.check(Schema.isMaxLength(4096));
 export const ComputeClientRequestId = Id;
 
+/** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
+export const COMPUTE_STOP_AHEAD_MS = 2 * 60_000;
+
 export const ComputeFailureCode = Schema.Literals([
   "denied",
   "no_capacity",
@@ -100,6 +103,8 @@ export const ComputeFailureReason = Schema.Literals([
   "outdated",
   /** Git or a file stopped it in the thread's own folder on the machine. Only a return says so. */
   "folder",
+  /** The task runs in a narrower mode than the thread that started it. */
+  "narrower_task",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -171,6 +176,15 @@ export const ComputeLinkedSandbox = Schema.Struct({
 });
 export type ComputeLinkedSandbox = typeof ComputeLinkedSandbox.Type;
 
+/** A sandbox past its time that T3 couldn't see stop. */
+export const ComputeOverdueSandbox = Schema.Struct({
+  targetId: ComputeTargetId,
+  name: Schema.String,
+  /** The provider still lists it. Such a one is asked about by itself. */
+  listed: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeOverdueSandbox = typeof ComputeOverdueSandbox.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -180,9 +194,13 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
   /** With `running`: what only the machines that made it can stop, as their threads work there. */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
+  /** With `running`: those past their time that only a person can say are gone. */
+  overdue: Schema.optionalKey(Schema.Array(ComputeOverdueSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Then the last starts of the day are kept for threads a person starts. */
+  startsKept: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -231,6 +249,7 @@ export const ComputeStartProblem = Schema.Struct({
     "copy",
     "provider_off",
     "provider_asks",
+    "time_limit",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -248,6 +267,8 @@ export const ComputeStartProblem = Schema.Struct({
   limitsEndAtMs: Schema.optionalKey(PositiveInt),
   /** `no_starts`, if the provider says when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
+  /** `no_starts`: the last ones of the day are kept for threads a person starts. */
+  startsKept: Schema.optionalKey(Schema.Boolean),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
   /**
@@ -429,11 +450,21 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** As for everything, with its own month. Absent: it starts again when everything does. */
+        monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+        countsFromMs: Schema.optionalKey(NonNegativeInt),
       }),
     ),
   ),
   /** Absent: `order`. */
   strategy: Schema.optionalKey(ComputeStrategy),
+  /**
+   * The spending starts again every month on this day and time, in UTC. The policy's start and end
+   * are then those of the current month, and the server moves them on. Absent: it ends for good.
+   */
+  monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+  /** Written by the server when a month starts: what ran before then counted in an earlier one. */
+  countsFromMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -445,8 +476,13 @@ export const ComputeSandboxTarget = Schema.Struct({
   provider: ComputeProvider,
   resourceId: Id,
   product: Id,
-  /** Its jobs may use Docker, which gives them root there. It is never shared with other threads. */
+  /** Its jobs may use Docker, which gives them root there. It is shared like one that is `unshared`. */
   docker: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * An account of its own is not enough to keep threads apart there. Besides those that work in it,
+   * only children of the thread it was made for may join. It stays so until the sandbox ends.
+   */
+  unshared: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",
@@ -461,8 +497,12 @@ export const ComputeSandboxTarget = Schema.Struct({
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
+  /** When its provider last listed it here. */
+  listedAtMs: Schema.optionalKey(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
+  /** An average of `available` over the last minutes. A server reckons its own. */
+  recentlyFree: Schema.optionalKey(ComputeResources),
   cost: ComputeReuseCost,
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
@@ -661,6 +701,11 @@ export const ComputeBinding = Schema.Struct({
   snapshotDigest: Schema.NullOr(ComputeDigest),
   skillDigest: Schema.NullOr(ComputeDigest),
   failure: Schema.optionalKey(ComputeFailure),
+  /**
+   * Its folder there was deleted once all of it was saved. `target` then names no sandbox, so that a
+   * server that doesn't know this field also goes on from the save.
+   */
+  emptiedAtMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBinding = typeof ComputeBinding.Type;
 
@@ -703,6 +748,8 @@ const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
   /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
   planned: Schema.optionalKey(Schema.Literal(true)),
+  /** T3 had deleted the thread's folder, with all of it saved. Its sandbox can still run. */
+  cleared: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it has were saved. Absent where nothing was. */
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Files left out of the snapshot for their credential names. */
@@ -880,6 +927,8 @@ export const ComputeBindingStatus = Schema.Struct({
   stayed: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
+  /** T3 would let it run on while it is in use, but for this. It ends at `expiresAtMs`. */
+  cannotExtend: Schema.optionalKey(ComputeStartProblem),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
   /** Why the sandbox is `stopped`: its time was over, T3 or a person stopped it, or T3 can't tell. */
   ended: Schema.optionalKey(
@@ -1096,6 +1145,10 @@ export const ComputeProviderCheck = Schema.Struct({
   startsLeft: Schema.optionalKey(NonNegativeInt),
   /** What is left of the hours the plan includes. */
   hoursLeft: Schema.NullOr(Schema.Finite),
+  /** When those are used up at the pace of the last day, if that is before the plan gets new ones. */
+  hoursRunOutAtMs: Schema.optionalKey(NonNegativeInt),
+  /** When the plan gets new hours, if they last until then. */
+  hoursRenewAtMs: Schema.optionalKey(NonNegativeInt),
   sizes: Schema.Array(ComputeSize),
 });
 export type ComputeProviderCheck = typeof ComputeProviderCheck.Type;
@@ -1127,6 +1180,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
+  /** How many of those are past their time. */
+  overdue: Schema.optionalKey(PositiveInt),
   /** Only for administrators. */
   setup: Schema.optionalKey(
     Schema.Struct({
@@ -1139,6 +1194,9 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+      renewsAtMs: Schema.optionalKey(PositiveInt),
     }),
   ),
 });

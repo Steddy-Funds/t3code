@@ -62,7 +62,9 @@ export const childWork = (
     ) => {
       const found = hide.commits(read);
       const [problem] = found.problems;
-      const old = !fresh && found.savedAtMs !== undefined && last;
+      // A folder that was deleted had nothing newer.
+      const old =
+        !fresh && child.binding?.emptiedAtMs === undefined && found.savedAtMs !== undefined && last;
       const notes = [
         ...(old
           ? [

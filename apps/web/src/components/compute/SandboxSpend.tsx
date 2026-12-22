@@ -70,7 +70,7 @@ export function ReserveSandboxForm({
   const { cost, expiresAtMs } = target;
   const { durations, choice, seconds, price, problem, input } = computeReservation(
     option,
-    inventory?.budget?.policy,
+    inventory?.budget ?? undefined,
     picked,
     sent,
     now,

@@ -25,7 +25,7 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept"
 >;
 
 /** Only the user can change what is in the way. */
@@ -85,6 +85,14 @@ function explain(failure: Refused) {
         case "saved_value":
           return forAgent(
             "Nothing ran. `savedValues` takes names that get_compute_binding lists under savedValues now, and works only in a sandbox. If the command needs another login, tell the user which one: a person saves it for the project in its settings, under Saved values, and switches it on for agents there.",
+          );
+        case "narrower_task":
+          return forAgent(
+            "Nothing ran. This task has less access than the thread that started it, so its commands get none of the project's saved values. Do what needs none, and name what is left in your answer: the thread that started this task can run it.",
+          );
+        case "docker":
+          return forAgent(
+            "The sandbox of the thread that started this one has Docker, which makes commands root there. A thread with less access can't work in it. Say so in your answer.",
           );
         case "origin_gone":
           return forUser(
@@ -187,7 +195,9 @@ function explain(failure: Refused) {
                   "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
                 )
               : reason === "rate"
-                ? forUser(noStartsText(failure.startsAgainAtMs))
+                ? forAgent(
+                    `${noStartsText(failure)} Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                  )
                 : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")

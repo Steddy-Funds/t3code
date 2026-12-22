@@ -245,7 +245,7 @@ function BoundCube({ threadRef, status, binding }: BoundProps) {
           ? note.title
           : binding.failure
             ? computeFailureCopy(binding.failure, m)
-            : (problem ?? gt`Sandbox on ${{ host }}`)
+            : (problem ?? (left?.soon ? left.reason : null) ?? gt`Sandbox on ${{ host }}`)
       }
       words={problem ? state : left?.soon ? left.label : undefined}
       open={open}
@@ -341,6 +341,7 @@ export function SandboxCard({
   const change = computeSwitchNote(status, hostName(environmentId), formatTime, m);
   const switches = change !== null && move?.kind !== "moving";
   const going = switches ? change : move;
+  const left = computeTimeLeft(status, useNowMinuteMs(), m);
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry =
     binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
@@ -369,6 +370,7 @@ export function SandboxCard({
           {binding.state === "bound" && binding.skillDigest === null ? (
             <span className="text-muted-foreground">{m(NO_SANDBOX_SKILLS)}</span>
           ) : null}
+          {left?.reason ? <span className="text-warning-foreground">{left.reason}</span> : null}
         </div>
         <Happened threadRef={threadRef} status={status} binding={binding} onLeave={onLeave} />
         {connection === "ready" ? (

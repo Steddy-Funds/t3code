@@ -1,7 +1,6 @@
 import type {
   ComputeBinding,
   ComputeBindingStatus,
-  ComputeBudgetPolicy,
   ComputeEligibility,
   ComputeHold,
   ComputeInventory,
@@ -327,14 +326,14 @@ export function computeDurationLabel(
  */
 export function computeReservation(
   { target, operations }: ComputeEligibility,
-  policy: ComputeBudgetPolicy | undefined,
+  budget: Parameters<typeof computeLeaseSeconds>[1],
   picked: number,
   sent: number | null,
   nowMs: number,
   resolve: M,
 ) {
   const { cost } = target;
-  const { max, untilStop } = computeLeaseSeconds(target, policy, nowMs);
+  const { max, untilStop } = computeLeaseSeconds(target, budget, nowMs);
   const durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= max);
   if (untilStop !== null && untilStop > 0 && untilStop <= max) durations.push(UNTIL_STOP);
   const choice = durations.includes(picked) ? picked : durations.at(-1);

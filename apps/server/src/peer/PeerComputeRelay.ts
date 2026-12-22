@@ -275,6 +275,13 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       const result = yield* call(envelope(route, { kind: "stop", target }), route.adapter.linkId);
       if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");
     }),
+    extend: Effect.fn("PeerComputeRelay.extend")(function* (route, target, validUntilMs) {
+      const { environmentId, linkId } = route.adapter;
+      const { capabilities } = yield* resolve(environmentId, linkId);
+      if (!capabilities.computeExtendV1) return yield* failure("unsupported_surface", "protocol");
+      const result = yield* call(envelope(route, { kind: "extend", target, validUntilMs }), linkId);
+      if (result.kind !== "extended") return yield* failure("unavailable", "protocol");
+    }),
     channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
       const { linkId } = route.adapter;
       const peer = yield* resolve(route.adapter.environmentId, linkId);

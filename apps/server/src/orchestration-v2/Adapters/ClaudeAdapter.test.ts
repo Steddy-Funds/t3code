@@ -11357,7 +11357,9 @@ describe("ClaudeAdapter sandbox threads", () => {
       };
       assert.deepInclude(settings, locked);
       // A setting changed while Claude runs opens nothing again.
-      const changed = ComputeClaude.withLockedSettings({ permissions: { allow: ["Read"] } });
+      const changed: object = ComputeClaude.withLockedSettings({
+        permissions: { allow: ["Read"] },
+      });
       assert.deepInclude(changed, locked);
       assert.include(systemPrompt, "guest skill index");
       assert.include(cwd, "t3-isolated-");

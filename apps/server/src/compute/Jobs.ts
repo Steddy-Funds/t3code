@@ -236,7 +236,12 @@ export function jobs(ports: ControllerPorts) {
       )
         return yield* failure("denied", "grant");
       const { status } = yield* readBinding(store, job.threadId, job.bindingRevision);
-      if (scope.kind === "sandbox" && status.binding?.state !== "bound")
+      // A thread that is moving still has its jobs here until the move is published.
+      if (
+        scope.kind === "sandbox" &&
+        status.binding?.state !== "bound" &&
+        status.binding?.state !== "replacing"
+      )
         return yield* failure("stale_binding", "workspace");
     }, publicResult);
     yield* recheck();

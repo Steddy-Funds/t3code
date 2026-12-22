@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- One test needs a real folder and real processes.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -29,7 +30,9 @@ import {
   type ComputeWorkerResult,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -39,7 +42,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { makeController, reconcile } from "./Controller.ts";
+import { makeController, reconcile, recoverPreparations } from "./Controller.ts";
 import { failure, fingerprint, ref } from "./Core.ts";
 import { recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
@@ -48,6 +51,7 @@ import { admitRun } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
+import { makeWorkers } from "./Workers.testkit.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
 const now = 1_000_000;
@@ -179,6 +183,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     revoked: false,
     fail: false,
     refuses: null as ComputeFailure | null,
+    providerRefuses: null as ComputeFailure | null,
     allowCreate: true,
     stops: false,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
@@ -232,11 +237,13 @@ const fixture = Effect.fn("compute.fixture")(function* (
       Effect.gen(function* () {
         calls.push("create");
         if (state.unknown) return yield* failure("unavailable", "provider");
+        if (state.providerRefuses) return yield* state.providerRefuses;
         return { ...target("created"), expiresAtMs: input.validUntilMs };
       }),
     stop: () =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         calls.push("stop");
+        if (state.providerRefuses) return yield* state.providerRefuses;
       }),
     channel: () =>
       Effect.gen(function* () {
@@ -572,6 +579,30 @@ it.effect("retains ambiguous create exposure across retries without a second pro
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps a provider's refusal and gives back what was reserved for it", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* fixture([docker]);
+    yield* service.setBudget(admin, budget);
+    yield* service.list(owner, { threadId });
+    state.providerRefuses = failure("unsupported_surface", "storage");
+    const stop = { threadId, clientRequestId: "stop", target: ref(docker) };
+    for (let i = 0; i < 2; i++) {
+      assert.deepInclude(yield* service.create(owner, create).pipe(Effect.flip), {
+        ...state.providerRefuses,
+      });
+      assert.deepInclude(yield* service.stop(admin, stop).pipe(Effect.flip), {
+        ...state.providerRefuses,
+      });
+    }
+    assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
+    assert.lengthOf(yield* store.operations.pending(), 0);
+    assert.equal((yield* store.targets.get(docker.targetId))?.value.status, "running");
+    state.providerRefuses = null;
+    yield* service.create(owner, { ...create, clientRequestId: "again" });
+    yield* service.stop(admin, { ...stop, clientRequestId: "stop again" });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("pins an override, preserves the default and rejects stale dispatch after unbind", () =>
   Effect.gen(function* () {
     const { service, requests } = yield* fixture([docker, boat]);
@@ -847,6 +878,107 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
       "stale_binding",
     );
   }).pipe(Effect.provide(layer)),
+);
+
+const freePort = Effect.callback<number>((resume) => {
+  const server = NodeNet.createServer().listen(0, "127.0.0.1", () => {
+    const { port } = server.address() as NodeNet.AddressInfo;
+    server.close(() => resume(Effect.succeed(port)));
+  });
+});
+
+it.live.each(["refused", "lost", "cancelled", "restarted"] as const)(
+  "a move that is %s leaves the thread and its running work where they were",
+  (end) =>
+    Effect.gen(function* () {
+      const workers = yield* makeWorkers;
+      const { ports, client, threadId, root, revision: bindingRevision, state, second } = workers;
+      let { service } = workers;
+      const send = (clientRequestId: string, operation: ComputeOperation, target = {}) =>
+        service.dispatch(client, {
+          threadId,
+          bindingRevision,
+          clientRequestId,
+          operation,
+          ...target,
+        });
+      const start = Effect.fnUntraced(function* (operation: ComputeOperation) {
+        const result = yield* send(operation.kind, operation);
+        return result.kind === "job" ? result.job.jobId : yield* Effect.die("not a job");
+      });
+      const port = yield* freePort;
+      const serviceJobId = yield* start({
+        kind: "service",
+        cwd: root,
+        port,
+        command: `exec '${process.execPath}' -e 'require("http").createServer((_, r) => r.end("page")).listen(${port}, "127.0.0.1", () => console.log("up"))'`,
+      });
+      yield* service.jobEvents(client, { threadId, jobId: serviceJobId, after: 0 }).pipe(
+        Stream.takeUntil((event) => event.kind === "output" && event.data.includes("up")),
+        Stream.runDrain,
+      );
+      const shell = yield* start({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const page = Effect.gen(function* () {
+        const found = yield* service.service(client, { threadId, port });
+        assert.deepEqual(found, { threadId, serviceJobId, port });
+        const get = new TextEncoder().encode("GET / HTTP/1.0\r\n\r\n");
+        const text = yield* service
+          .tunnel(client, { threadId, serviceJobId, port }, Stream.make(get))
+          .pipe(Stream.decodeText(), Stream.mkString);
+        assert.include(text, "page");
+      });
+      const { snapshot } = yield* service
+        .capture(client, { threadId, bindingRevision, clientRequestId: "capture" })
+        .pipe(Effect.filterOrFail((result) => result.kind === "captured"));
+      const before = yield* service.binding(client, { threadId });
+      assert.equal(before.binding?.snapshotDigest, snapshot.digest);
+
+      const list = { kind: "list" as const, path: root };
+      const reached = yield* Deferred.make<void>();
+      state.restoring = Effect.fnUntraced(function* ({ request }) {
+        yield* request({ kind: "dispatch", operation: list });
+        yield* Deferred.succeed(reached, undefined);
+        if (end === "refused") return yield* failure("busy", "workspace");
+        if (end !== "lost") return yield* Effect.never;
+        state.down.add(second.targetId);
+        yield* request({ kind: "dispatch", operation: list });
+      });
+      const moving = yield* workers.move("move").pipe(Effect.flip, Effect.forkScoped);
+      yield* Deferred.await(reached);
+      if (end === "refused" || end === "lost") {
+        assert.equal((yield* Fiber.join(moving)).code, end === "refused" ? "busy" : "unavailable");
+      } else {
+        assert.equal((yield* service.binding(client, { threadId })).binding?.state, "replacing");
+        yield* page;
+        if (end === "cancelled") yield* Fiber.interrupt(moving);
+        else {
+          yield* ports.store.transaction(recoverPreparations(ports.store));
+          service = makeController(ports);
+        }
+      }
+
+      assert.deepEqual(yield* service.binding(client, { threadId }), before);
+      yield* page;
+      yield* service.terminal(client, {
+        threadId,
+        jobId: shell,
+        action: { kind: "input", data: "echo typed > typed\n" },
+      });
+      const wait = "until [ -s typed ]; do sleep 0.05; done; cat typed";
+      const ran = yield* send("after", { kind: "exec", cwd: root, command: wait });
+      assert.equal(ran.kind === "job" && ran.output?.stdout, "typed\n");
+
+      state.restoring = () => Effect.void;
+      state.down.clear();
+      yield* service.list(client, { threadId });
+      yield* send("one-off on the other sandbox", list, { target: second });
+      const moved = yield* workers.move("move again");
+      assert.deepInclude(moved.binding, { state: "bound", target: second });
+      assert.equal((yield* send("late", list).pipe(Effect.flip)).code, "stale_binding");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([layer, NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer))]),
+    ),
 );
 
 it.effect("keeps an occupied metered lease charged through cancel, release and expiry", () =>

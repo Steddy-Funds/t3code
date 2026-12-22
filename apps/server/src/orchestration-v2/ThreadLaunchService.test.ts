@@ -1071,6 +1071,7 @@ it.effect("starts a thread with what a run started with, or says before it that 
       ...launchInput({ command: "command:run:first", message: "Build it" }),
       place: "sandbox",
     });
+    yield* awaitRunStatus(first.threadId, "starting");
     const workspaceStrategy = {
       type: "root" as const,
       fromRun: { threadId: first.threadId, runId: first.projection.runs[0]!.id },

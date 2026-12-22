@@ -288,7 +288,7 @@ export const make = Effect.gen(function* () {
     if (strategy.type !== "root" || !strategy.fromRun) return;
     if (place !== "sandbox") return yield* new SandboxRunError({ reason: "machine" });
     yield* runSource(strategy.fromRun, projectId);
-  });
+  }, Effect.asVoid);
 
   const prepare = Effect.fn("SandboxThreadStart.prepare")(function* (
     { commandId, projectId, workspaceStrategy: strategy }: SandboxPreparation,

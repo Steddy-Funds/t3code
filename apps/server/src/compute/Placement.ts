@@ -2,6 +2,7 @@ import {
   type ComputeFailure,
   computeReuseIsIncluded,
   type ComputeAdapter,
+  type ComputeAdapterId,
   type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeCreateInput,
@@ -11,7 +12,6 @@ import {
   type ComputeInventory,
   type ComputeInventoryItem,
   type ComputeJob,
-  type ComputeProvider,
   type ComputeResourceRequest,
   type ComputeResources,
   type ComputeSandboxes,
@@ -194,6 +194,40 @@ function availableResources(target: ComputeEligibleTarget, holds: readonly Compu
   );
 }
 
+const PREFERRED = ["sbx", "boat"];
+/** A kind without a place of its own comes last. */
+const kindRank = ({ provider }: ComputeAdapter) =>
+  PREFERRED.includes(provider) ? PREFERRED.indexOf(provider) : PREFERRED.length;
+
+/** Every provider in the order to use them, with what was spent there. */
+export function providerBudgets(
+  { policy, reservedMicros, committedMicros, providers }: ComputeBudget,
+  adapters: readonly ComputeAdapter[],
+): NonNullable<ComputeBudget["providers"]> {
+  const known = providers ?? [];
+  // Before spending was kept for each provider, only one of them had a price.
+  const priced = !providers && policy.rates.find((rate) => rate.hourlyMicros > 0)?.adapterId;
+  return [
+    ...known,
+    ...adapters
+      .filter(({ adapterId }) => !known.some((one) => one.adapterId === adapterId))
+      .sort((a, b) => kindRank(a) - kindRank(b))
+      .map(({ adapterId }) => ({
+        adapterId,
+        usedMicros: adapterId === priced ? reservedMicros + committedMicros : 0,
+      })),
+  ];
+}
+
+export const isOverOwnCap = (
+  { providers }: ComputeBudget,
+  adapterId: ComputeAdapterId,
+  costMicros: number,
+) => {
+  const own = providers?.find((one) => one.adapterId === adapterId);
+  return own?.capMicros !== undefined && own.usedMicros + costMicros > own.capMicros;
+};
+
 export function budgetQuote(
   budget: ComputeBudget | null,
   request: Pick<
@@ -235,6 +269,7 @@ export function budgetQuote(
   if (
     !Number.isSafeInteger(total) ||
     total > policy.capMicros ||
+    isOverOwnCap(budget, request.adapterId, reservedMicros) ||
     reservedMicros > request.maxCostMicros
   )
     return failure("budget_exceeded", "cap");
@@ -304,7 +339,7 @@ function candidate(
     cost,
   };
   const { item, owners } = occupancy(observation, target);
-  if (adapter.draining && !owners.has(authority.threadId))
+  if ((adapter.draining || adapter.off) && !owners.has(authority.threadId))
     return failure("no_capacity", "provider");
   if (
     item.holds.some(
@@ -389,11 +424,6 @@ function candidate(
   return { eligibility: eligibility(headroom), quote };
 }
 
-const PREFERRED = ["sbx", "boat"];
-/** Which kind of provider to use first. A kind without a place of its own comes last. */
-export const providerRank = (provider: ComputeProvider) =>
-  PREFERRED.includes(provider) ? PREFERRED.indexOf(provider) : PREFERRED.length;
-
 export function placements(observation: Observation, request: Placement) {
   const candidates: Candidate[] = [];
   let rejection = failure("no_capacity");
@@ -404,8 +434,12 @@ export function placements(observation: Observation, request: Placement) {
       if (request.requested) rejection = result;
     } else candidates.push(result);
   }
+  const { budget, adapters } = observation;
+  const order = budget
+    ? providerBudgets(budget, adapters).map((one) => one.adapterId)
+    : [...adapters].sort((a, b) => kindRank(a) - kindRank(b)).map((one) => one.adapterId);
   const rank = ({ eligibility: { target } }: Candidate) =>
-    request.current && sameTarget(request.current, target) ? -1 : providerRank(target.provider);
+    request.current && sameTarget(request.current, target) ? -1 : order.indexOf(target.adapterId);
   const headroom = ({ eligibility: { available, target }, quote }: Candidate) =>
     Math.min(
       ...dimensions.map((k) => (available[k] - quote.resources[k]) / target.sample.total[k]),

@@ -306,7 +306,7 @@ export function moves(
     }
     const known =
       to.kind === "sandbox" ||
-      (yield* readChoices(store))?.choices.some(
+      (yield* readChoices(ports))?.choices.some(
         ({ adapter }) => adapter.adapterId === to.adapterId,
       );
     const requestedAtMs = yield* Clock.currentTimeMillis;

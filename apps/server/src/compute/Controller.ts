@@ -16,6 +16,7 @@ import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
 import { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
+import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
@@ -48,8 +49,10 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running,
     saved.capture,
   );
+  const administered = administration(ports, deliverCancel, saved.capture);
   const controller = ComputeService.of({
-    ...administration(ports, deliverCancel, saved.capture),
+    ...administered,
+    ...providers(ports, administered.stopSandbox, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,

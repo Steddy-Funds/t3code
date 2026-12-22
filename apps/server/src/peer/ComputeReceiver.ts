@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 
 import type {
   ComputeRoute,
@@ -32,6 +33,7 @@ import {
   type Store,
 } from "../compute/Core.ts";
 import { rawTarget, validGrantRoot } from "../compute/Policy.ts";
+import { takesNew } from "../compute/Routing.ts";
 
 export interface Receiver {
   readonly environmentId: EnvironmentId;
@@ -65,6 +67,11 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
   const adapter = yield* receiver.drivers.enrolled(environmentId, adapterId);
   if (command.kind !== "enrollment" && !adapter.capabilities.includes(capabilityFor(command.kind)))
     return yield* failure("unsupported_surface", "provider");
+  if (command.kind === "create") {
+    // Read after the receipt is written, so a removal sees either the other or this one ends here.
+    const row = yield* receiver.store.adapters.get(adapterId).pipe(publicResult);
+    if (row && !takesNew(row.value)) return yield* failure("unsupported_surface", "provider");
+  }
   if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
     if (runtimeMode !== "full-access" || interactionMode !== "default")
       return yield* failure("denied", "permission");
@@ -156,6 +163,7 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
   receiver: Receiver,
   session: string,
   message: ComputePeerMessage,
+  machine: string,
 ): Effect.fn.Return<ComputeAdapterResult, ComputeFailure | ComputeStoreError> {
   const { store } = receiver;
   const command =
@@ -167,23 +175,44 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     ("jobId" in operation ||
       operation.operation.kind === "write" ||
       operation.operation.kind === "patch");
+  const id = "scope" in message ? message.request.operationId : message.operationId;
+  const peerSession = fingerprint(["peer", session]);
+  const receiptId = ComputeOperationId.make(fingerprint([peerSession, id]));
+  if (command.kind === "recover") {
+    const found = yield* dispatch(receiver, session, message).pipe(Effect.result);
+    const target = Result.isSuccess(found) && found.success.kind === "created" && found.success;
+    const none = Result.isFailure(found) && found.failure.code === "not_found";
+    if ((target || none) && (yield* store.operations.get(receiptId)))
+      yield* updateReceipt(
+        store,
+        receiptId,
+        target ? { state: "succeeded", createdTarget: target.target } : { state: "failed" },
+      );
+    return yield* Effect.fromResult(found);
+  }
   if (!mutation && command.kind !== "create" && command.kind !== "stop")
     return yield* dispatch(receiver, session, message);
-  const id = "scope" in message ? message.request.operationId : message.operationId;
   const now = yield* Clock.currentTimeMillis;
-  const peerSession = fingerprint(["peer", session]);
   const receipt: ComputeReceipt = {
     peerSession,
     namespace: fingerprint([peerSession, message.namespace]),
     threadId: request?.context.threadId ?? null,
     verb: command.kind === "create" ? "create" : command.kind === "stop" ? "stop" : "dispatch",
-    operationId: ComputeOperationId.make(fingerprint([peerSession, id])),
+    operationId: receiptId,
     clientRequestId: id,
     requestDigest: fingerprint(message),
     state: "dispatched",
     createdAtMs: now,
     updatedAtMs: now,
     ...(request ? { target: request.target } : {}),
+    ...(command.kind === "stop" && { target: command.target }),
+    ...(command.kind === "create" && {
+      lentTo: {
+        machine,
+        adapterId: command.request.adapterId,
+        validUntilMs: command.request.validUntilMs,
+      },
+    }),
     ...(operation?.kind === "dispatch" && "jobId" in operation ? { jobId: operation.jobId } : {}),
   };
   const previous = yield* store.transaction(

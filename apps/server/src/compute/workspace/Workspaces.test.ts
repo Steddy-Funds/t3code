@@ -38,6 +38,7 @@ import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
 import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
+import { CopyMoved } from "../WorkspaceAccess.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
@@ -113,6 +114,9 @@ function sandbox(
   };
   return { access, root, state, stateDir };
 }
+
+const bytesSent = ({ sent }: { readonly sent: readonly Command[] }) =>
+  sent.reduce((sum, one) => sum + (one.kind === "stageBlob" ? one.base64.length : 0), 0);
 
 const codexProvider: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -746,10 +750,7 @@ it.effect.each([
       assert.strictEqual(git(joining.root, "rev-parse", "HEAD"), head);
       assert.strictEqual(git(joining.root, "status", "--porcelain"), "");
       git(joining.root, "fsck", "--connectivity-only");
-      const sent = joining.state.sent.reduce(
-        (sum, command) => sum + (command.kind === "stageBlob" ? command.base64.length : 0),
-        0,
-      );
+      const sent = bytesSent(joining.state);
       if (how.endsWith("commit")) assert.isBelow(sent, 10_000);
       else if (how === "not in the repository") assert.isAbove(sent, 0);
       else assert.isAbove(sent, 400_000);
@@ -757,6 +758,51 @@ it.effect.each([
       assert.strictEqual(held.includes(first.start), how !== "not in the repository");
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
+);
+
+it.effect.each(["project", "parent's files"] as const)(
+  "sends threads that start together in a new sandbox one pack between them: %s",
+  (from) =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      yield* Effect.gen(function* () {
+        const { project, workspace } = yield* startedFrom(dir, noise(1));
+        const store = yield* ComputeStore.ComputeStore;
+        const workspaces = yield* ComputeWorkspaces;
+        const saved = (yield* store.snapshots.get(workspace.snapshotDigest ?? ""))?.value;
+        if (!saved) return assert.fail("expected the first snapshot");
+        const stateDir = NodePath.join(dir, "new");
+        const start = Effect.fnUntraced(function* (name: string) {
+          const id = ThreadId.make(name);
+          yield* addThread(project, id);
+          const root = NodePath.join(dir, name);
+          const { access, state } = sandbox(dir, name, { root, joined: { threadId: id, stateDir } });
+          let moved = 0;
+          let waited: number | null = null;
+          const request: ComputeWorkspaceAccess["request"] = (command) => {
+            waited ??= moved;
+            return access.request(command).pipe(Effect.tap(() => Effect.flatten(CopyMoved)));
+          };
+          const own = { ...access, request };
+          yield* (
+            from === "project"
+              ? workspaces.prepare(own, { kind: "revision", commit: "HEAD" })
+              : workspaces.restore(own, saved)
+          ).pipe(Effect.provideService(CopyMoved, Effect.sync(() => void moved++)));
+          assert.strictEqual(git(root, "status", "--porcelain"), "");
+          return { sent: bytesSent(state), waited: waited ?? 0 };
+        });
+        const started = yield* Effect.forEach(["one", "two", "three"], start, {
+          concurrency: "unbounded",
+        });
+        const [least, less, most] = started.toSorted((a, b) => a.sent - b.sent);
+        assert.isBelow((least?.sent ?? Infinity) + (less?.sent ?? Infinity), 20_000);
+        assert.isAbove(most?.sent ?? 0, 400_000);
+        // One that waits is not stuck while another's copy moves.
+        assert.isAbove(least?.waited ?? 0, 0);
+        assert.isAbove(less?.waited ?? 0, 0);
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
 );
 
 it.effect("sends after a commit only what the last full save lacks, and keeps that one", () =>

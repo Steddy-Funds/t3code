@@ -96,7 +96,7 @@ export function isFresh(
   return (
     lastPingAtMs !== null &&
     sample !== null &&
-    [lastPingAtMs, sample.sampledAtMs, sample.receivedAtMs].every(
+    [lastPingAtMs, sample.receivedAtMs].every(
       (time) => Number.isSafeInteger(time) && time <= now && now - time <= maxAgeMs,
     ) &&
     dimensions.every(

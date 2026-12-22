@@ -554,7 +554,11 @@ it.effect(
         "unknown_cost",
       );
       assert.isNull((yield* service.inventory(admin)).budget);
-      state.targets = [docker];
+      // The clock of the machine that runs it is an hour ahead.
+      const ahead = now + 3_600_000;
+      const reading = { ...sample, sampledAtMs: ahead, receivedAtMs: ahead };
+      state.targets = [{ ...docker, lastPingAtMs: ahead, sample: reading }];
+      assert.lengthOf(yield* service.list(owner, { threadId }), 1);
       yield* TestClock.setTime(now + 91_000);
       assert.deepEqual(yield* service.list(owner, { threadId }), []);
       assert.isTrue((yield* service.inventory(admin)).items.every((item) => item.stale));

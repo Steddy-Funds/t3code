@@ -163,7 +163,7 @@ it("requires operate permission for tool updates even alongside a read-only chec
 describe("RPC scope middleware", () => {
   it.effect("refuses admin inventory to an ordinary paired client before reading any targets", () =>
     Effect.gen(function* () {
-      const inventory = WS_METHODS.computeInventory;
+      const inventory = WS_METHODS.computeSubscribeInventory;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
           (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof inventory> =>
@@ -178,7 +178,7 @@ describe("RPC scope middleware", () => {
           ),
         ),
       );
-      expect(yield* client[inventory]({}).pipe(Effect.flip)).toMatchObject({
+      expect(yield* client[inventory]({}).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
         _tag: "EnvironmentAuthorizationError",
         requiredPermission: AuthComputeAdminScope,
       });

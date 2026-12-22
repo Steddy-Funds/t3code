@@ -2264,11 +2264,10 @@ it.effect("gives a saved value to the command that names it, and shows it to no 
       send({ kind: "read", path, offset, length }).pipe(
         Effect.map((result) => (result.kind === "content" ? result.content : null)),
       );
-    assert.deepEqual([yield* page(0, 9), yield* page(4, 9), yield* page(9, 40)], [
-      "***",
-      "***",
-      "***",
-    ]);
+    assert.deepEqual(
+      [yield* page(0, 9), yield* page(4, 9), yield* page(9, 40)],
+      ["***", "***", "***"],
+    );
     assert.deepInclude(yield* send({ kind: "read", path: file }), {
       content: "-----BEGIN KEY-----\n***\n\n***\nend\n",
     });

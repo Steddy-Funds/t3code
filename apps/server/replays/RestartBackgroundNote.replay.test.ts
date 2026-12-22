@@ -41,7 +41,7 @@ const NOTE = [
 ].join("\n");
 
 const readRestartTranscript = Effect.fn("readRestartTranscript")(function* (
-  resumedPrompts: ReadonlyArray<string>,
+  resumedPrompts: ReadonlyArray<string | ReadonlyArray<string>>,
 ) {
   const recorded = yield* readProviderReplayTranscript(
     new URL(`../testkit/fixtures/${SCENARIO}/claude_transcript.ndjson`, import.meta.url),
@@ -60,7 +60,10 @@ const readRestartTranscript = Effect.fn("readRestartTranscript")(function* (
     throw new Error(`${SCENARIO} must open with a recorded query.open frame.`);
   }
   const { sessionId: _sessionId, ...resumeOptions } = queryOptions as Record<string, unknown>;
-  const resumedTurn = (label: string, text: string): ReadonlyArray<ProviderReplayEntry> => [
+  const resumedTurn = (
+    label: string,
+    prompt: string | ReadonlyArray<string>,
+  ): ReadonlyArray<ProviderReplayEntry> => [
     {
       type: "expect_outbound",
       label: `prompt.offer:${label}`,
@@ -68,7 +71,11 @@ const readRestartTranscript = Effect.fn("readRestartTranscript")(function* (
         type: "prompt.offer",
         message: {
           type: "user",
-          message: { role: "user", content: text },
+          message: {
+            role: "user",
+            content:
+              typeof prompt === "string" ? prompt : prompt.map((text) => ({ type: "text", text })),
+          },
           parent_tool_use_id: null,
         },
       },
@@ -130,7 +137,7 @@ const readRestartTranscript = Effect.fn("readRestartTranscript")(function* (
 });
 
 const runRestart = Effect.fn("runRestart")(function* (input: {
-  readonly resumedPrompts: ReadonlyArray<string>;
+  readonly resumedPrompts: ReadonlyArray<string | ReadonlyArray<string>>;
   readonly userMessagesAfterRestart: ReadonlyArray<string>;
   readonly continueThreadsAfterServerUpdate: boolean;
 }) {
@@ -271,7 +278,8 @@ describe("restart-cancelled background work", () => {
       Effect.gen(function* () {
         const projection = yield* runRestart({
           resumedPrompts: [
-            `${NOTE}\n\nUser message:\n${FIRST_AFTER_RESTART}`,
+            // T3's own words are a block apart from what the user typed.
+            [NOTE, `User message:\n${FIRST_AFTER_RESTART}`],
             SECOND_AFTER_RESTART,
           ],
           userMessagesAfterRestart: [FIRST_AFTER_RESTART, SECOND_AFTER_RESTART],

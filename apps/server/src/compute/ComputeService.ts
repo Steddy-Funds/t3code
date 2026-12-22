@@ -107,9 +107,7 @@ export class ComputeService extends Context.Service<
       ComputeSessionContext | null
     >;
     /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
-    readonly returned: (
-      threadId: ThreadId,
-    ) => Effect.Effect<
+    readonly returned: (threadId: ThreadId) => Effect.Effect<
       Pick<ComputeBindingStatus, "cameAlong"> & {
         readonly machine: string;
         readonly branch?: string;

@@ -1260,7 +1260,8 @@ it.effect("replaces a sandbox that a person made only when they ask for it", () 
       grant(docker.targetId, {
         kind: "sandbox",
         target: ref(docker),
-        operations: ["bind", "read", "write", "exec", "git"],
+        operations: ["bind", "capture", "replace"],
+        roots,
       }),
     );
     state.targets = [docker];

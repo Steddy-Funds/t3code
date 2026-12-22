@@ -235,7 +235,12 @@ export async function savedCommits(
 const identity = ({
   name = "T3 Code",
   email = "t3-code@localhost",
-}: Awaited<ReturnType<typeof readAuthor>>) => ["-c", `user.name=${name}`, "-c", `user.email=${email}`];
+}: Awaited<ReturnType<typeof readAuthor>>) => [
+  "-c",
+  `user.name=${name}`,
+  "-c",
+  `user.email=${email}`,
+];
 
 /** Commits what a snapshot has beside `head`, staged or not. */
 async function commitChanges(

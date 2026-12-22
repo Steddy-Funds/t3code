@@ -195,13 +195,7 @@ function UncommittedNote(props: {
         size={14}
         color={color}
       />
-      <Text
-        fontSize={14}
-        fontWeight="medium"
-        color={color}
-        numberOfLines={1}
-        iosRenderer="label"
-      >
+      <Text fontSize={14} fontWeight="medium" color={color} numberOfLines={1} iosRenderer="label">
         {computeUncommittedShortLabel(uncommitted.count, m, taken)}
       </Text>
     </Pressable>

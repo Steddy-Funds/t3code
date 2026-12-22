@@ -191,9 +191,7 @@ const make = Effect.gen(function* () {
     const { base, withheld } = yield* attempt(() =>
       importRevision(cwd, source.commit, blobs, source.branch),
     );
-    const entries = uncommitted
-      ? yield* attempt(() => importChanges(cwd, base.commit, blobs))
-      : [];
+    const entries = uncommitted ? yield* attempt(() => importChanges(cwd, base.commit, blobs)) : [];
     const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
     const content: ManifestContent = {
       workspaceId,

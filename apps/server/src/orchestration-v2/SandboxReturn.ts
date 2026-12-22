@@ -82,14 +82,16 @@ export const make = Effect.gen(function* () {
               // Once the thread is in the folder, asking again goes on there.
               used === path
                 ? Effect.void
-                : git.removeWorktree({ cwd, path, force: true }).pipe(
-                    Effect.andThen(
-                      newRefName
-                        ? git.deleteLocalBranch({ cwd, refName: newRefName, force: true })
-                        : Effect.void,
+                : git
+                    .removeWorktree({ cwd, path, force: true })
+                    .pipe(
+                      Effect.andThen(
+                        newRefName
+                          ? git.deleteLocalBranch({ cwd, refName: newRefName, force: true })
+                          : Effect.void,
+                      ),
+                      Effect.ignoreCause({ log: true }),
                     ),
-                    Effect.ignoreCause({ log: true }),
-                  ),
             ),
           );
           made = path;

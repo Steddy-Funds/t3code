@@ -51,7 +51,10 @@ export const returns = (
     // A turn that began meanwhile would go on in the sandbox, after the save.
     yield* mayLeave(threadId);
     const { leftOut, withheldCount } = snapshot;
-    const done = (left: ComputeBindingStatus, folder?: { path: string; branch: string | null }) => ({
+    const done = (
+      left: ComputeBindingStatus,
+      folder?: { path: string; branch: string | null },
+    ) => ({
       kind: "returned" as const,
       status: left,
       ...(folder && { worktreePath: folder.path }),

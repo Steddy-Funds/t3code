@@ -19,7 +19,7 @@ import { CheckIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import { useComputeProviderRequests } from "~/state/computeProvidersStandIn";
+import { useComputeProviderRequests } from "~/state/computeProviders";
 import { formatLastDay } from "~/timestampFormat";
 import { parseAmount } from "../compute/sandbox.logic";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
@@ -61,15 +61,15 @@ export function AddComputeProviderDialog({
   const [provider, setProvider] = useState<ComputeProvider | undefined>(
     () => kinds.find(({ problem }) => problem === undefined)?.provider,
   );
+  const [signIn, setSignIn] = useState<ComputeSignIn>(emptyKey);
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
-    provider ? computeProviderFailureCopy(failure, provider, { providers }, m) : null,
+    provider ? computeProviderFailureCopy(failure, provider, signIn.by, { providers }, m) : null,
   );
   const limits = budget?.policy;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const paid = kind?.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0) ?? false;
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
-  const [signIn, setSignIn] = useState<ComputeSignIn>(emptyKey);
   const [sizes, setSizes] = useState(() => computeFirstSizes(kind?.sizes ?? []));
   const [createWithoutAsking, setCreateWithoutAsking] = useState(true);
   const [cap, setCap] = useState("");

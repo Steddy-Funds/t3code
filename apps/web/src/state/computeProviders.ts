@@ -1,0 +1,27 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+
+import { computeEnvironment } from "./compute";
+import { useEnvironmentQuery } from "./query";
+import { useAtomCommand } from "./use-atom-command";
+
+export const useComputeProviders = (environmentId: EnvironmentId) =>
+  useEnvironmentQuery(computeEnvironment.providers(environmentId));
+
+const quiet = { reportFailure: false } as const;
+
+/** What the compute settings ask of one machine. The view that asks shows why a request failed. */
+export function useComputeProviderRequests(environmentId: EnvironmentId) {
+  const test = useAtomCommand(computeEnvironment.testProvider, quiet);
+  const save = useAtomCommand(computeEnvironment.saveProvider, quiet);
+  const remove = useAtomCommand(computeEnvironment.removeProvider, quiet);
+  const order = useAtomCommand(computeEnvironment.orderProviders, quiet);
+  const setBudget = useAtomCommand(computeEnvironment.setBudget, quiet);
+  type Input<Send extends (target: never) => unknown> = Parameters<Send>[0]["input"];
+  return {
+    testProvider: (input: Input<typeof test>) => test({ environmentId, input }),
+    saveProvider: (input: Input<typeof save>) => save({ environmentId, input }),
+    removeProvider: (input: Input<typeof remove>) => remove({ environmentId, input }),
+    orderProviders: (input: Input<typeof order>) => order({ environmentId, input }),
+    setBudget: (input: Input<typeof setBudget>) => setBudget({ environmentId, input }),
+  };
+}

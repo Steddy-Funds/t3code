@@ -30,7 +30,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
-import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProvidersStandIn";
+import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProviders";
 import {
   endOfDayMs,
   lastDayOf,
@@ -227,16 +227,22 @@ function Providers({
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const { providers, setup, strategy } = compute;
+  const { setup } = compute;
+  const [arranged, setArranged] = useState<Pick<ComputeProviders, "providers" | "strategy"> | null>(
+    null,
+  );
+  const { providers, strategy } = arranged ?? compute;
   const several = setup !== undefined && providers.length > 1;
   const strategies = COMPUTE_STRATEGIES.map((value) => ({
     value,
     label: m(COMPUTE_STRATEGY_LABELS[value]),
   }));
-  const arrange = (entries: typeof providers, next = strategy) =>
+  const arrange = (entries: typeof providers, next = strategy) => {
+    setArranged({ providers: entries, strategy: next });
     void send(
       orderProviders({ adapterIds: entries.map(({ adapterId }) => adapterId), strategy: next }),
-    );
+    ).then(() => setArranged(null));
+  };
   return (
     <SettingsSection
       id={searchable.id}

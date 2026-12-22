@@ -13,6 +13,7 @@ import {
   computeFailureOf,
   computeGiB,
   computeProviderName,
+  formatHourly,
   formatMicros,
 } from "./compute.ts";
 
@@ -137,14 +138,6 @@ export const computeSizeLabel = ({ size }: Pick<ComputeSize, "size">, resolve: M
         msg`${{ cpu: size.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(size.memoryBytes) }} GB`,
       );
 
-/** An hour costs fractions of a cent, which a price rounded like an amount would hide. */
-const formatHourly = (micros: number): string =>
-  new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 6,
-  }).format(micros / COMPUTE_MICROS);
-
 export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
   hourlyMicros === 0
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
@@ -169,14 +162,16 @@ export function computeProviderCost(
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(
-  { state }: Pick<ComputeProviderEntry, "state">,
+  { state, setup }: Pick<ComputeProviderEntry, "state" | "setup">,
   resolve: M,
 ): string | null {
   switch (state) {
     case "ready":
       return null;
     case "signed_out":
-      return resolve(msg("Signed out"));
+      return setup?.account?.by === "key"
+        ? resolve(msg("Key expired or revoked"))
+        : resolve(msg("Signed out"));
     case "no_answer":
       return resolve(msg("No answer"));
     case "not_running":
@@ -192,6 +187,7 @@ export function computeProviderTrouble(
 export function computeProviderFailureCopy(
   error: unknown,
   provider: ComputeProvider,
+  signInBy: ComputeSignIn["by"],
   { providers }: Pick<ComputeProviders, "providers">,
   resolve: M,
 ): string | null {
@@ -200,7 +196,9 @@ export function computeProviderFailureCopy(
   const name = computeProviderName(provider, resolve);
   switch (failure.reason) {
     case "signed_out":
-      return resolve(msg`${{ provider: name }} didn’t accept this sign-in.`);
+      return signInBy === "key"
+        ? resolve(msg`${{ provider: name }} didn’t accept this key.`)
+        : resolve(msg`${{ provider: name }} didn’t accept this sign-in.`);
     case "account": {
       const used = "adapterId" in failure ? failure.adapterId : undefined;
       const other = providers.find(({ adapterId }) => adapterId === used);

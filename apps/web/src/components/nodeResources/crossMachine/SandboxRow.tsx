@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { computeProviderName } from "@t3tools/client-runtime/state/compute";
+import { computeTargetProvider } from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
   fleetSandboxHeld,
@@ -79,7 +79,7 @@ export function SandboxRow({ sandbox }: { readonly sandbox: FleetSandbox }) {
     <FleetRow
       icon={<BoxIcon aria-hidden className="size-4 shrink-0" />}
       name={source.label}
-      kind={computeProviderName(target.provider, m)}
+      kind={computeTargetProvider(target, m)}
       state={
         <span className="flex min-w-0 flex-col">
           <span

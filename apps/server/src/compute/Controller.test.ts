@@ -4403,7 +4403,7 @@ it.effect.each(["saved", "not saved", "never answered"] as const)(
                 operationId: operationId(),
                 adapterId: lent.adapterId,
                 product: COMPUTE_MACHINE,
-                resources: { cpuMillicores: 1000, memoryBytes: GIB, diskBytes: GIB },
+                resources: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB },
                 ttlSeconds: 4 * 3600,
                 maxCostMicros: 0,
                 validUntilMs: now + 4 * 3_600_000,

@@ -7,8 +7,12 @@ import {
   computeSizePrice,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
-import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
-import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
+import {
+  COMPUTE_MACHINE,
+  type ComputeProvider,
+  type ComputeProviderCheck,
+} from "@t3tools/contracts";
+import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon, ServerIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId } from "react";
 
@@ -53,8 +57,25 @@ export function ComputeProviderIcon({
   provider,
   ...props
 }: { readonly provider: ComputeProvider } & ComponentProps<typeof BoxIcon>) {
-  const Icon = provider === "sbx" ? ContainerIcon : provider === "boat" ? SailboatIcon : BoxIcon;
+  const Icon =
+    provider === "sbx"
+      ? ContainerIcon
+      : provider === "boat"
+        ? SailboatIcon
+        : provider === COMPUTE_MACHINE
+          ? ServerIcon
+          : BoxIcon;
   return <Icon aria-hidden {...props} />;
+}
+
+/** What is left to do on a linked machine before it lends anything. */
+export function ComputeNotAllowed({ machine }: { readonly machine: string }) {
+  const gt = useGT();
+  return (
+    <p className="text-sm text-muted-foreground">
+      {gt`An administrator of ${{ machine }} has to allow this machine: there, in Settings → Compute, under Used by.`}
+    </p>
+  );
 }
 
 export const emptyKey: ComputeSignIn = { by: "key", key: "" };

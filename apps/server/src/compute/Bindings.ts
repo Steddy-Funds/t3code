@@ -263,7 +263,7 @@ export function bindings(
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
-      ...(adapter && { adapterName: adapter.name }),
+      ...(adapter && { adapterName: target?.via?.name ?? adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
       ...(holds.length && { holds }),
     };

@@ -2,7 +2,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   computeErrorMessage,
-  computeProviderName,
+  computeTargetProvider,
   computeUnsavedOf,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -101,7 +101,7 @@ function Details({
   return (
     <Sheet
       title={source.label}
-      subtitle={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, host, m)}`}
+      subtitle={`${computeTargetProvider(target, m)} · ${fleetSandboxLabel(sandbox, host, m)}`}
       onClose={onClose}
     >
       <ScrollView

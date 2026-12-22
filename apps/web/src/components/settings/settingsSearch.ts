@@ -1837,7 +1837,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     sandboxesOnly: true,
     searchTerms: [
       msg(
-        "sandbox compute docker boat api key account sign in budget spending cap price rates limits",
+        "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
       ),
     ],
   },

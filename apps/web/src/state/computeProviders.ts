@@ -24,6 +24,7 @@ export function useComputeProviderRequests(environmentId: EnvironmentId) {
   const remove = useAtomCommand(computeEnvironment.removeProvider, quiet);
   const order = useAtomCommand(computeEnvironment.orderProviders, quiet);
   const setBudget = useAtomCommand(computeEnvironment.setBudget, quiet);
+  const allow = useAtomCommand(computeEnvironment.allowLink, quiet);
   type Input<Send extends (target: never) => unknown> = Parameters<Send>[0]["input"];
   return {
     testProvider: (input: Input<typeof test>) => test({ environmentId, input }),
@@ -31,5 +32,6 @@ export function useComputeProviderRequests(environmentId: EnvironmentId) {
     removeProvider: (input: Input<typeof remove>) => remove({ environmentId, input }),
     orderProviders: (input: Input<typeof order>) => order({ environmentId, input }),
     setBudget: (input: Input<typeof setBudget>) => setBudget({ environmentId, input }),
+    allowLink: (input: Input<typeof allow>) => allow({ environmentId, input }),
   };
 }

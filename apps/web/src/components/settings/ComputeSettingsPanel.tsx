@@ -22,6 +22,7 @@ import {
   computeLimitsEnded,
   computeMonthStart,
   computeNewProvider,
+  computeOwnLimits,
   computeProviderNewName,
   computeRenewalDay,
   computeStartsInSandbox,
@@ -89,6 +90,7 @@ export function ComputeSettingsPanel({
   const supported = useComputeSupported(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(supported ? environmentId : null);
   const budget = compute?.setup?.budget;
+  const limits = compute && computeOwnLimits(compute);
   if (!supported) return <NotSupported machine={machine} />;
   return (
     <SettingsPageContainer className="gap-8">
@@ -106,12 +108,19 @@ export function ComputeSettingsPanel({
             compute={compute}
             onCheckAgain={refresh}
           />
-          {budget && compute.setup ? (
+          {limits && compute.setup ? (
             <Limits
               environmentId={environmentId}
               machine={machine}
-              budget={budget}
+              budget={limits}
               inUse={compute.setup.inUse}
+            />
+          ) : null}
+          {compute.setup?.links?.length ? (
+            <UsedBy
+              environmentId={environmentId}
+              links={compute.setup.links}
+              ready={limits !== null}
             />
           ) : null}
         </>
@@ -274,7 +283,10 @@ function Providers({
   );
   const { providers, strategy } = arranged ?? compute;
   const several = setup !== undefined && providers.length > 1;
-  const strategies = COMPUTE_STRATEGIES.map((value) => ({
+  // A server from before linked machines could be providers doesn't know them.
+  const strategies = COMPUTE_STRATEGIES.filter(
+    (value) => value !== "idle" || setup?.links !== undefined,
+  ).map((value) => ({
     value,
     label: m(COMPUTE_STRATEGY_LABELS[value]),
   }));
@@ -356,7 +368,7 @@ function Providers({
                             createWithoutAsking: true,
                             capMicros: null,
                           },
-                          setup.budget !== null,
+                          computeOwnLimits(compute) !== null,
                           Date.now(),
                         ),
                       ),
@@ -456,6 +468,67 @@ function Limits({
         budget={budget}
       />
       <LongestRunRow environmentId={environmentId} policy={policy} />
+    </SettingsSection>
+  );
+}
+
+/** The linked machines whose threads get sandboxes here, and those that asked to. */
+function UsedBy({
+  environmentId,
+  links,
+  ready,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly links: NonNullable<NonNullable<ComputeProviders["setup"]>["links"]>;
+  readonly ready: boolean;
+}) {
+  const gt = useGT();
+  const { allowLink } = useComputeProviderRequests(environmentId);
+  const { pending, error, send } = useSandboxRequest();
+  const [asked, setAsked] = useState<string | null>(null);
+  return (
+    <SettingsSection
+      title={<T>Used by</T>}
+      description={gt`Linked machines you turn on get sandboxes from the providers here that have Create without asking on. What they use counts under the limits above.`}
+    >
+      {links.map(({ link, name, allowed, running }) => {
+        const control = (
+          <Switch
+            aria-label={name}
+            checked={allowed}
+            disabled={pending || !ready}
+            onCheckedChange={(next) => {
+              setAsked(link);
+              void send(allowLink({ link, allowed: next }));
+            }}
+          />
+        );
+        return (
+          <SettingsRow
+            key={link}
+            title={name}
+            status={
+              error && asked === link ? (
+                <ComputeError>{error}</ComputeError>
+              ) : running > 0 ? (
+                gt`${{ count: running }} running`
+              ) : allowed ? null : (
+                gt`Not allowed`
+              )
+            }
+            control={
+              ready ? (
+                control
+              ) : (
+                <SharedTooltipTrigger
+                  render={<span className="inline-flex">{control}</span>}
+                  label={gt`Add a provider first.`}
+                />
+              )
+            }
+          />
+        );
+      })}
     </SettingsSection>
   );
 }

@@ -336,6 +336,12 @@ export function computeProviderName(
   }
 }
 
+/** Who runs a sandbox, also where that provider belongs to a linked machine. */
+export const computeTargetProvider = (
+  { provider, via }: Pick<ComputeSandboxTarget, "provider" | "via">,
+  resolve: M,
+) => computeProviderName(via?.provider ?? provider, resolve, via?.name);
+
 /** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
 export function formatMicros(micros: number): string {
   return new Intl.NumberFormat(undefined, {

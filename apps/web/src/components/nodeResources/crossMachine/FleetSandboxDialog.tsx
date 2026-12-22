@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
   computeUnsavedOf,
 } from "@t3tools/client-runtime/state/compute";
@@ -77,7 +77,7 @@ function Sandbox({
   return (
     <SandboxView
       title={computeShortName(target.name)}
-      description={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
+      description={`${computeTargetProvider(target, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
       error={unsaved ? null : error}
       footer={
         <>

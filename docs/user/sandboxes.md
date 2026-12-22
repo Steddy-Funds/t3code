@@ -40,7 +40,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there.
 
 1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
-2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. Only providers with **Create without asking** on can be used.
+2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. Only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it before you finish adding: until then **Add** is refused and changes nothing.
 
 If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
 
@@ -58,7 +58,7 @@ A provider you add has **Create without asking** on, unless you turn it off. Whi
 - **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
 - **Threads can create more sandboxes** in the sizes you chose for the provider and work in them, and so can the threads they start.
 
-With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first** or **Most room first**.
+With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first**, **Most room first**, or **Idle machines first**.
 
 Your spending cap and other limits still apply. The settings show what is in use now. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
 

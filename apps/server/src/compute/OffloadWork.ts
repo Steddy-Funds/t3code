@@ -220,9 +220,7 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
             "capture",
             true,
           );
-          const { files = [], count = 0 } = snapshot.leftOut ?? {};
-          // No save ever takes a file with a saved value.
-          return files.filter(({ savedValue }) => savedValue).length === count;
+          return !snapshot.leftOut?.count;
         }).pipe(
           alone({ threadId, target }),
           publicResult,

@@ -2803,7 +2803,9 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       };
       let lost = price === "hourly" ? [threadId] : [];
       const keepAll = () => Effect.sync(() => lost);
-      yield* reclaim(ports, previews, new Map(), capture, keepAll).stopUnused.pipe(Effect.forkScoped);
+      yield* reclaim(ports, previews, new Map(), capture, keepAll).stopUnused.pipe(
+        Effect.forkScoped,
+      );
       const at = Effect.fnUntraced(function* (minutes: number) {
         for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
           const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
@@ -3007,6 +3009,7 @@ it.effect.each([
           new Map(),
           new Map(),
           () => Effect.fail(failure("unavailable", "channel")),
+          () => Effect.succeed([]),
           refusals,
         ).stopUnused,
     ).pipe(Effect.forkScoped);

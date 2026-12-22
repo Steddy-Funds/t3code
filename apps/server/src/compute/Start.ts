@@ -448,9 +448,9 @@ export function starts(
     const ending = endings.get(threadId);
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
-    const { binding } = (yield* readBinding(store, threadId)).status;
     // The thread's own files would take the place of what its jobs do or left there.
     const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
+      const { binding } = (yield* readBinding(store, threadId)).status;
       if (binding && sameTarget(binding.target, made)) return true;
       const jobs = yield* store.jobs.forThread(threadId);
       if (jobs.some(({ value }) => sameTarget(value.target, made))) return false;

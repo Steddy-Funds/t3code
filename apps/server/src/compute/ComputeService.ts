@@ -44,6 +44,7 @@ import type {
   ComputeSnapshotInput,
   ComputeSnapshotPage,
   ComputeStopInput,
+  ComputeStopSandboxInput,
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeThreadStart,
@@ -119,6 +120,8 @@ export class ComputeService extends Context.Service<
     readonly lease: Call<ComputeLeaseInput, ComputeHold>;
     readonly release: Call<ComputeReleaseInput, ComputeHold>;
     readonly stop: Call<ComputeStopInput, void>;
+    /** Saves what it can and stops the sandbox, whoever uses it. Goes on if the caller leaves. */
+    readonly stopSandbox: Call<ComputeStopSandboxInput, void>;
     readonly dispatch: Call<ComputeDispatchInput, ComputeDispatchResult>;
     readonly job: Call<ComputeJobInput, ComputeJob>;
     readonly cancel: Call<ComputeJobInput, ComputeJob>;

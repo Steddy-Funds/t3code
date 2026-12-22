@@ -2068,6 +2068,73 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("stops a sandbox for a person, with the work of its threads saved where it can be", () =>
+  Effect.gen(function* () {
+    const { ports, state, store, calls } = yield* fixture([docker]);
+    const { capture } = ports.workspaces;
+    const hangs = yield* Deferred.make<void>();
+    const service = makeController({
+      ...ports,
+      workspaces: {
+        ...ports.workspaces,
+        capture: (access, options) =>
+          access.threadId === otherId
+            ? Deferred.succeed(hangs, undefined).pipe(Effect.andThen(Effect.never))
+            : capture(access, options),
+      },
+    });
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    yield* service.bind(other, { ...bind, threadId: otherId });
+    const { holdId } = yield* service.place(owner, request);
+    yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "job",
+      target: ref(docker),
+      holdId,
+      operation: { kind: "exec", command: "serve", cwd: "/src", detached: true },
+    });
+    const stop = (id: string, generation = docker.generation, actor: ComputeActor = admin) =>
+      service.stopSandbox(actor, {
+        clientRequestId: id,
+        target: { ...ref(docker), generation },
+      });
+    const stops = () => calls.filter((call) => call === "stop").length;
+
+    assert.equal((yield* stop("thread", 1, owner).pipe(Effect.flip)).code, "denied");
+    assert.deepInclude(yield* stop("old", 2).pipe(Effect.flip), {
+      code: "unavailable",
+      reason: "generation",
+    });
+    state.providerRefuses = failure("denied", "provider");
+    const refused = yield* stop("refused").pipe(Effect.flip, Effect.forkChild);
+    yield* Deferred.await(hangs);
+    assert.equal(stops(), 0);
+    yield* TestClock.adjust("2 minutes");
+    assert.equal((yield* Fiber.join(refused)).code, "denied");
+    assert.equal((yield* store.targets.get(docker.targetId))?.value.status, "running");
+    assert.lengthOf(yield* store.jobs.active(), 1);
+
+    state.providerRefuses = null;
+    const [first, second] = yield* Effect.all([
+      stop("first").pipe(Effect.forkChild),
+      stop("second").pipe(Effect.forkChild),
+    ]);
+    yield* TestClock.adjust("2 minutes");
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+    yield* stop("first");
+    yield* stop("later");
+    assert.equal(stops(), 2);
+    assert.lengthOf(yield* store.jobs.active(), 0);
+    assert.notEqual((yield* store.holds.get(holdId))?.value.state, "active");
+    const status = yield* service.binding(owner, { threadId });
+    assert.equal(status.ended?.reason, "stopped");
+    assert.isNumber(status.savedAtMs);
+    assert.notProperty(yield* service.binding(other, { threadId: otherId }), "savedAtMs");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect(
   "moves a thread from its own snapshot while a finished subagent saves the same files",
   () =>

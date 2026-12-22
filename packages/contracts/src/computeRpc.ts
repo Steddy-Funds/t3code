@@ -114,6 +114,13 @@ export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
 export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
 export type ComputeStopInput = typeof ComputeStopInput.Type;
 
+/** An administrator ends a sandbox, also one that threads still use. */
+export const ComputeStopSandboxInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  target: ComputeTargetRef,
+});
+export type ComputeStopSandboxInput = typeof ComputeStopSandboxInput.Type;
+
 // Resolve the current link incarnation at issuance. A client cannot supply it.
 export const ComputeGrantInput = Schema.Struct({
   ...Request,
@@ -267,6 +274,7 @@ export const COMPUTE_WS_METHODS = {
   computeLease: "compute.lease",
   computeRelease: "compute.release",
   computeStop: "compute.stop",
+  computeStopSandbox: "compute.stopSandbox",
   computeDispatch: "compute.dispatch",
   computeCapture: "compute.capture",
   computeCommits: "compute.commits",
@@ -321,6 +329,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeLease, { payload: ComputeLeaseInput, success: ComputeHold, error }),
   Rpc.make(M.computeRelease, { payload: ComputeReleaseInput, success: ComputeHold, error }),
   Rpc.make(M.computeStop, { payload: ComputeStopInput, success: Schema.Void, error }),
+  Rpc.make(M.computeStopSandbox, {
+    payload: ComputeStopSandboxInput,
+    success: Schema.Void,
+    error,
+  }),
   Rpc.make(M.computeDispatch, {
     payload: ComputeDispatchInput,
     success: ComputeDispatchResult,

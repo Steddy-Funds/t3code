@@ -38,6 +38,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (
     [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
     [WS_METHODS.computeRelease]: (input) => compute.release(computeActor, input),
     [WS_METHODS.computeStop]: (input) => compute.stop(computeActor, input),
+    [WS_METHODS.computeStopSandbox]: (input) => compute.stopSandbox(computeActor, input),
     [WS_METHODS.computeDispatch]: (input) => compute.dispatch(computeActor, input),
     [WS_METHODS.computeCapture]: (input) => compute.capture(computeActor, input),
     [WS_METHODS.computeCommits]: (input) => compute.commits(computeActor, input),

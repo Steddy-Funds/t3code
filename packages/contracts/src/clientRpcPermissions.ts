@@ -65,6 +65,7 @@ const computeRpcScopes = {
   [WS_METHODS.computeLease]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeRelease]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeStop]: [AuthOrchestrationOperateScope],
+  [WS_METHODS.computeStopSandbox]: [AuthComputeAdminScope, AuthOrchestrationOperateScope],
   [WS_METHODS.computeDispatch]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeCapture]: computeOperationScopes.capture,
   [WS_METHODS.computeCommits]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],

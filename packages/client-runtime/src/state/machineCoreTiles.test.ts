@@ -41,7 +41,11 @@ describe("layoutCoreTiles", () => {
       cpu: null,
       memory: null,
       perCore: [50],
-      samples: [0, 5, 10, 190, 195].map((second) => ({ atMs: second * 1000, perCore: [50] })),
+      samples: [0, 5, 10, 190, 195].map((second) => ({
+        atMs: second * 1000,
+        untilMs: (second + 20) * 1000,
+        perCore: [50],
+      })),
     };
     const paths = coreTilePaths(layoutCoreTiles([1], 300), [machine], {
       nowMs: 195_000,

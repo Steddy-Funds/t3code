@@ -106,6 +106,13 @@ export function computePlaceReason(
   }
 }
 
+/** Said before sending, where a sandbox is the default and this thread can't have one. */
+export const computePlaceBlockedLabel = (
+  problem: ComputeStartProblem,
+  runtimeMode: RuntimeMode,
+  resolve: M,
+) => `${resolve(msg("No sandbox"))} · ${computePlaceReason(problem, runtimeMode, resolve)}`;
+
 /**
  * The CPU and memory a sandbox was made with, which is what counts against the limits. It measures
  * a little less itself.

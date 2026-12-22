@@ -106,6 +106,7 @@ export function MachineResourcesSheet(props: {
               setMachine(next);
               setTab("machine");
             }}
+            onClose={props.onClose}
           />
         ) : (
           <ThisMachine

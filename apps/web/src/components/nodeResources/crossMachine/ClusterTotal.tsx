@@ -1,4 +1,4 @@
-import { useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
 import {
   CLUSTER_POINTS,
   type Cluster,
@@ -19,7 +19,7 @@ import { Unmeasured } from "../primitives/Unmeasured";
 import { CoreTiles } from "./CoreTiles";
 import { fleetClusterAtom } from "./fleetCluster";
 import { orderedMachinesAtom } from "./fleetOrder";
-import { fleetSandboxesAtom } from "./fleetSandboxes";
+import { openFleetSandboxAtom, sandboxFleetAtom } from "./fleetSandboxes";
 import { MemoryBlocks } from "./MemoryBlocks";
 
 const usedPercent = ({ used, total }: ClusterPool) => (used / total) * 100;
@@ -29,7 +29,8 @@ export function ClusterTotal() {
   const gt = useGT();
   const { total, machines, nowMs } = useAtomValue(fleetClusterAtom);
   const listed = useAtomValue(orderedMachinesAtom);
-  const sandboxes = useAtomValue(fleetSandboxesAtom);
+  const { sandboxes } = useAtomValue(sandboxFleetAtom);
+  const openSandbox = useAtomSet(openFleetSandboxAtom);
   const [ring] = useState(() => SeriesRing.create({ columns: 2, capacity: CLUSTER_POINTS }));
   const draw = useStableCallback(({ total: { history } }: Cluster) =>
     ring.seed([history.cpu, history.memory], history.stepMs, history.endAtMs),
@@ -39,7 +40,7 @@ export function ClusterTotal() {
   const opens = (id: string) => {
     const machine = listed.find(({ environmentId }) => environmentId === id);
     if (machine !== undefined) return machine.linked === null ? machine.environmentId : null;
-    return sandboxes.find(({ source }) => source.id === id)?.row.opens ?? null;
+    return sandboxes.some(({ source }) => source.id === id) ? () => openSandbox(id) : null;
   };
   const describe = ({ label, cpu, memory, perCore }: ClusterMachine) => {
     const parts = [

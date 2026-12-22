@@ -2,7 +2,6 @@ import { useGT } from "gt-react";
 import { Link } from "@tanstack/react-router";
 import { ServerIcon } from "lucide-react";
 
-import { SandboxInventory } from "~/components/compute/SandboxInventory";
 import { Button } from "~/components/ui/button";
 import {
   Empty,
@@ -16,6 +15,7 @@ import {
 import { useCapableMachines } from "./capableMachines";
 import { ClusterTotal } from "./crossMachine/ClusterTotal";
 import { CrossMachineList } from "./crossMachine/CrossMachineList";
+import { FleetSandboxDialog } from "./crossMachine/FleetSandboxDialog";
 
 /** CPU and memory over all of them, then every machine that reports resources and the sandboxes. */
 export function CrossMachineView() {
@@ -48,14 +48,7 @@ export function CrossMachineView() {
     <>
       <ClusterTotal />
       <CrossMachineList />
-      <Sandboxes />
+      <FleetSandboxDialog />
     </>
   );
-}
-
-/** Each machine with sandboxes on reports its own, so there is a card per machine that has some. */
-function Sandboxes() {
-  return useCapableMachines().map(({ environmentId }) => (
-    <SandboxInventory key={environmentId} environmentId={environmentId} />
-  ));
 }

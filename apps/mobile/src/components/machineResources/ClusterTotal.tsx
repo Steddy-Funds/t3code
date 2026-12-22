@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { ClusterMachine, ClusterPool } from "@t3tools/client-runtime/state/machineCluster";
 import { formatGiB, formatPercent } from "@t3tools/client-runtime/state/machineFormat";
 import { useGT } from "gt-react-native";
@@ -12,9 +12,10 @@ import { UNMEASURED } from "./FleetCard";
 import { MachineCard } from "./MachineCard";
 import {
   fleetClusterAtom,
-  fleetSandboxesAtom,
+  openFleetSandboxAtom,
   type OrderedMachine,
   orderedMachinesAtom,
+  sandboxFleetAtom,
 } from "./machineSheetState";
 import { MemoryBlocks } from "./MemoryBlocks";
 import { ThemedPath } from "./ThemedPath";
@@ -26,7 +27,8 @@ export function ClusterTotal(props: { readonly onSelect: (machine: OrderedMachin
   const gt = useGT();
   const { total, machines, nowMs } = useAtomValue(fleetClusterAtom);
   const listed = useAtomValue(orderedMachinesAtom);
-  const sandboxes = useAtomValue(fleetSandboxesAtom);
+  const { sandboxes } = useAtomValue(sandboxFleetAtom);
+  const openSandbox = useAtomSet(openFleetSandboxAtom);
   const [width, setWidth] = useState(0);
   const { cpu, memory, history, reporting, missing, pending } = total;
   const { asleep, unreachable } = missing;
@@ -35,7 +37,7 @@ export function ClusterTotal(props: { readonly onSelect: (machine: OrderedMachin
   const opens = (id: string) => {
     const machine = listed.find(({ environmentId }) => environmentId === id);
     if (machine !== undefined) return () => props.onSelect(machine);
-    return sandboxes.find(({ source }) => source.id === id)?.card.onPress ?? null;
+    return sandboxes.some(({ source }) => source.id === id) ? () => openSandbox(id) : null;
   };
   const describe = (machine: ClusterMachine) => {
     const parts = [

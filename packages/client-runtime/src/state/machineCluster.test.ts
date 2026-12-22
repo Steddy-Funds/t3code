@@ -207,4 +207,15 @@ describe("foldCluster", () => {
       0,
     ]);
   });
+
+  it("keeps a source that is read rarely in the total between its readings", () => {
+    const at = (receivedAtMs: number) => [
+      source("host", reading(8, 0.5, 32, 8, { receivedAtMs })),
+      source("sandbox", reading(4, 1, 8, 4, { holdsMs: 90_000 })),
+    ];
+    const total = (elapsedMs: number) =>
+      foldCluster(foldCluster(null, at(NOW)), at(NOW + elapsedMs)).total.cpu?.total;
+    expect(total(60_000)).toBe(12);
+    expect(total(95_000)).toBe(8);
+  });
 });

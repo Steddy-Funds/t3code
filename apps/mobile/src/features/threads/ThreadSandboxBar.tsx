@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   computeConnectionNote,
   computeEndReason,
@@ -21,10 +20,8 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useNowMinuteMs } from "../../lib/clock";
-import { computeEnvironment, useThreadCompute } from "../../state/compute";
+import { computeEnvironment, useSandboxHostName, useThreadCompute } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
-import { useLinkedEnvironments } from "../../state/peerLinks";
-import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 
 /** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
@@ -63,12 +60,7 @@ function BoundSandbox({
   const [expanded, setExpanded] = useState(false);
   const name = status.targetName;
   const connection = status.connection;
-  const linked = useLinkedEnvironments(threadRef.environmentId);
-  const connected = useAtomValue(environmentIdentitiesAtom);
-  const host =
-    connected.find(({ environmentId }) => environmentId === binding.environmentId)?.label ??
-    linked.get(binding.environmentId) ??
-    gt`Another machine`;
+  const host = useSandboxHostName(threadRef.environmentId, binding.environmentId);
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const state = computeStateLabel(binding, connection, m);
   const left = computeTimeLeft(status, useNowMinuteMs(), m);

@@ -15528,5 +15528,52 @@
   "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
   "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
   "6c0f803ddd9a0880": "Um fortzufahren, verschiebe den Thread in T3 Code im Web oder auf dem Desktop oder hol ihn dort zurück.",
-  "478c57c99bcac1a1": "Sandbox-Einrichtung"
+  "478c57c99bcac1a1": "Sandbox-Einrichtung",
+  "19df0160cfbbce63": "Wird gestartet",
+  "a21501dbf35f2d7b": "Läuft",
+  "4231d44ca8366ed8": "Wird gestoppt",
+  "fcd03c07807a6e6f": "Gestoppt",
+  "6e4244c979b3a465": "Fehlgeschlagen",
+  "a897e40be854c3fb": "Gelöscht",
+  "5549da51d591aa97": "Unbekannt",
+  "ebc709db9d69dce2": "Inaktiv",
+  "529562804f87ab7e": "Geteilt",
+  "e4a99ebc172fefa6": "Reserviert",
+  "d397b4c987d030bb": "Meldet sich nicht",
+  "14ec9a682dc943c7": ["zuletzt vor ", ["age"], " gesehen"],
+  "202796bbf78e8e80": ["teilt sich ", ["host"]],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Thread"],
+        "other": [["count"], " Threads"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " laufender Job"],
+        "other": [["count"], " laufende Jobs"]
+      }
+    ]
+  ],
+  "171154da713a0ed3": [["spent"], " von ", ["cap"], " ausgegeben oder reserviert"],
+  "a37b291e95377c9a": ["Die Sandboxes konnten nicht gelesen werden: ", ["reason"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " von ", ["total"]],
+  "b75d5a80b26637e6": ["Arbeitsspeicher ", ["used"], " von ", ["total"], " GB"],
+  "6422410c3a862339": ["Speicherplatz ", ["used"], " von ", ["total"], " GB"],
+  "53ed0f6261917a93": "Hat sich nie gemeldet",
+  "bb1d195de06bdbc8": ["Zuletzt gemeldet vor ", ["age"]],
+  "cde0a1933c345337": ["Gemeinsam genutzt bis ", ["until"], ", höchstens ", ["price"]],
+  "36b9ee9c264e76c4": ["Von einem Thread reserviert bis ", ["until"], ", höchstens ", ["price"]],
+  "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
+  "6556a9510af2abd8": ["Stoppt um ", ["time"]],
+  "aa45e138e873a9ef": ["bis ", ["until"], ", höchstens ", ["price"]],
+  "9ce5b65e946b7361": ["bis ", ["until"]],
+  "10c3638d0c60eb2d": "Keine Sandbox"
 }

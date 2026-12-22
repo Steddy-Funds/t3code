@@ -69,7 +69,7 @@ export const fingerprint = (value: unknown) =>
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 
 export const sandboxScope = (
-  authority: ComputeAuthority,
+  authority: Pick<ComputeAuthority, "grants">,
   target: ComputeTargetRef,
   permission: ComputeSandboxPermission,
 ) =>

@@ -716,8 +716,15 @@ it.effect("keeps a provider's refusal and gives back what was reserved for it", 
 
 it.effect("pins an override, preserves the default and rejects stale dispatch after unbind", () =>
   Effect.gen(function* () {
-    const { service, requests } = yield* fixture([docker, boat]);
+    const { service, ports, requests } = yield* fixture([docker, boat]);
     assert.isNull(yield* service.session(owner, { threadId }));
+    // A thread that isn't sent yet has no rights to read, and is not in a sandbox.
+    const draft = makeController({
+      ...ports,
+      policy: { ...ports.policy, resolve: () => Effect.fail(failure("not_found", "permission")) },
+    });
+    const unbound = { threadId, revision: 0, binding: null };
+    assert.deepEqual(yield* draft.binding(admin, { threadId }), unbound);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
     const input = {
       threadId,
@@ -735,6 +742,7 @@ it.effect("pins an override, preserves the default and rejects stale dispatch af
       (yield* service.session(owner, { threadId }))?.binding.target.targetId,
       docker.targetId,
     );
+    assert.equal((yield* draft.binding(admin, { threadId }).pipe(Effect.flip)).code, "not_found");
     yield* service.unbind(admin, { threadId, bindingRevision, clientRequestId: "leave" });
     assert.equal((yield* service.dispatch(owner, input).pipe(Effect.flip)).code, "stale_binding");
     assert.lengthOf(requests, 2);

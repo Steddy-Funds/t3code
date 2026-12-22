@@ -122,7 +122,14 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   while (id !== null) {
     if (seen.has(id)) return yield* failure("denied", "policy");
     seen.add(id);
-    const thread: OrchestrationV2AppThread = yield* readThread(threads, id);
+    const thread: OrchestrationV2AppThread | null = yield* readThread(threads, id).pipe(
+      Effect.catchIf(
+        // A deleted ancestor passes nothing on. The edge below it still limits the modes.
+        ({ code }) => code === "not_found" && id !== threadId,
+        () => Effect.succeed(null),
+      ),
+    );
+    if (thread === null) break;
     const edge: ComputeDelegation | null = (yield* store.delegations.get(id))?.value ?? null;
     if (edge && localParent(thread) !== edge.parentThreadId)
       return yield* failure("denied", "policy");
@@ -179,7 +186,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
 }, publicResult);
 
 export function delegation(
-  parent: ComputeAuthority,
+  parent: Pick<ComputeAuthority, "threadId" | "runtimeMode" | "interactionMode" | "grants">,
   child: OrchestrationV2AppThread,
   nowMs: number,
 ): ComputeDelegation {

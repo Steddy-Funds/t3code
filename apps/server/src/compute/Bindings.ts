@@ -107,9 +107,15 @@ export function bindings(ports: ControllerPorts) {
     actor: ComputeActor,
     { threadId }: ComputeThreadInput,
   ) {
-    yield* policy.resolve(actor, threadId);
     const { status } = yield* readBinding(store, threadId);
     const holds = (yield* store.holds.forThread(threadId)).map((row) => row.value);
+    // Clients and schedules ask this for every thread, also for one that isn't sent yet or whose
+    // parent is gone. The answer must not depend on compute rights the thread never had.
+    if (!status.binding && !holds.length) {
+      if (actor.kind === "client") yield* ports.verifyClient(actor);
+      return status;
+    }
+    yield* policy.resolve(actor, threadId);
     const target =
       status.binding && (yield* store.targets.get(status.binding.target.targetId))?.value;
     return {

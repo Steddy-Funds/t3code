@@ -77,12 +77,13 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
+type Adapter = ProviderInstance["orchestrationAdapter"];
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     driverKind: "codex",
     orchestrationAdapter: {
       computeInstructions: Effect.succeed("Spend nothing."),
-    } as ProviderInstance["orchestrationAdapter"],
+    } as Partial<Adapter> as Adapter,
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),

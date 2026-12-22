@@ -2517,7 +2517,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
       );
     }).pipe(
       Effect.scoped,
-      Effect.catchTag("ProviderSetupError", () => failure("unavailable", "startup_reads")),
+      Effect.catchTags({ ProviderSetupError: () => failure("unavailable", "startup_reads") }),
     ),
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {

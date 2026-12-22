@@ -191,6 +191,8 @@ export const ComputeWorkerResult = Schema.Union([
     offset: NonNegativeInt,
     base64: Chunk,
     final: Schema.Boolean,
+    /** The size of the whole blob. A worker from before it was added leaves it out. */
+    total: Schema.optionalKey(NonNegativeInt),
   }),
 ]);
 export type ComputeWorkerResult = typeof ComputeWorkerResult.Type;

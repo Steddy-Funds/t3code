@@ -88,7 +88,12 @@ const host = Effect.fn(function* () {
         [ -e boot ] || exit 125
         cat boot >&2
         read -r line && echo "released $line" >> calls
-        [ -s says ] && head -n 1 says >&2 && sleep 0.2 && head -n 1 says && sed -i 1d says && exit 0
+        if [ -s says ]; then
+          said=$(head -n 1 says)
+          # Before it is said, since the driver may end this as soon as it reads it.
+          sed -i 1d says
+          echo "$said" >&2 && sleep 0.2 && echo "$said" && exit 0
+        fi
         [ -e worker.mjs ] || exit 1
         exec '${process.execPath}' worker.mjs "$*" "$line" ;;
     esac`,

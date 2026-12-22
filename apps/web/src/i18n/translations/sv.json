@@ -20049,6 +20049,8 @@
   "a774aa2c6c2279af": "Pris per timme i dollar",
   "750281e013db36cf": ["Ta bort priset för ", ["product"]],
   "b9de7d14f4f74836": ["Pris för ", ["sandbox"]],
+  "5254691684294cc0": "Utgiftsgränserna har löpt ut. Spara ett senare datum först.",
+  "71934d243cc4a326": "Spara ett pris först.",
   "b25fcb75ef8734b7": [
     "Du behöver administratörsåtkomst för att ändra det här. Använd skrivbordsappen på ",
     {
@@ -20069,6 +20071,8 @@
   "2fe4486059f4ce5a": "Högst per sandlåda",
   "f7ee9e475078ca3b": "Priser för nya sandlådor, $ per timme",
   "44d7289e095e99dd": "Spara gränser",
+  "5f97429c78186aba": "Skapa utan att fråga",
+  "eac9f4d410183ab7": "Trådar med full åtkomst, och trådarna de startar, kan själva skapa sandlådor och arbeta i dem inom gränserna ovan.",
   "7df42b68a7c35187": ["Återansluter: ", ["error"]],
   "03c0131f9b8891fe": ["Anslutningen misslyckades: ", ["error"]],
   "217b8df0fc8e3f8c": "Urklipps-API:t är inte tillgängligt vid kopiering av MCP-URL:en.",

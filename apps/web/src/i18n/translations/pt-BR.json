@@ -20204,6 +20204,8 @@
   "a774aa2c6c2279af": "Preço por hora em dólares",
   "750281e013db36cf": ["Remover o preço de ", ["product"]],
   "b9de7d14f4f74836": ["Preço de ", ["sandbox"]],
+  "5254691684294cc0": "Os limites de gastos expiraram. Salve primeiro uma data posterior.",
+  "71934d243cc4a326": "Salve primeiro um preço.",
   "b25fcb75ef8734b7": [
     "Você precisa de acesso de administrador para alterar isto. Use o app para desktop em ",
     {
@@ -20224,6 +20226,8 @@
   "2fe4486059f4ce5a": "Máximo por sandbox",
   "f7ee9e475078ca3b": "Preços de novos sandboxes, $ por hora",
   "44d7289e095e99dd": "Salvar limites",
+  "5f97429c78186aba": "Criar sem perguntar",
+  "eac9f4d410183ab7": "Threads com acesso total, e os threads que eles iniciam, podem criar sandboxes e trabalhar neles por conta própria, dentro dos limites acima.",
   "7df42b68a7c35187": ["Reconectando: ", ["error"]],
   "03c0131f9b8891fe": ["Falha na conexão: ", ["error"]],
   "217b8df0fc8e3f8c": "A API da área de transferência não está disponível ao copiar a URL do MCP.",

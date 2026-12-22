@@ -20236,6 +20236,8 @@
   "a774aa2c6c2279af": "Preis pro Stunde in Dollar",
   "750281e013db36cf": ["Preis für ", ["product"], " entfernen"],
   "b9de7d14f4f74836": ["Preis für ", ["sandbox"]],
+  "5254691684294cc0": "Die Ausgabenlimits sind abgelaufen. Speichere zuerst ein späteres Datum.",
+  "71934d243cc4a326": "Speichere zuerst einen Preis dafür.",
   "b25fcb75ef8734b7": [
     "Du brauchst Admin-Zugriff, um das zu ändern. Verwende die Desktop-App auf ",
     {
@@ -20256,6 +20258,8 @@
   "2fe4486059f4ce5a": "Höchstens pro Sandbox",
   "f7ee9e475078ca3b": "Preise für neue Sandboxes, $ pro Stunde",
   "44d7289e095e99dd": "Limits speichern",
+  "5f97429c78186aba": "Ohne Nachfrage erstellen",
+  "eac9f4d410183ab7": "Threads mit Vollzugriff und die Threads, die sie starten, können innerhalb der Limits oben selbstständig Sandboxes erstellen und darin arbeiten.",
   "7df42b68a7c35187": ["Verbindung wird wiederhergestellt: ", ["error"]],
   "03c0131f9b8891fe": ["Verbindung fehlgeschlagen: ", ["error"]],
   "217b8df0fc8e3f8c": "Die Zwischenablage-API ist beim Kopieren der MCP-URL nicht verfügbar.",

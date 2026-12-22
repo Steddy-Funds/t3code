@@ -2621,6 +2621,8 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
   }
   if (
     name === "pull_request_create" &&
+    // A sandbox's branch is pushed from outside it, and is checked out nowhere.
+    !inSandbox(sample.testCase.setup) &&
     typeof input.head === "string" &&
     input.head !== checkedOutBranch(sample) &&
     world?.worktrees?.[input.head] === undefined

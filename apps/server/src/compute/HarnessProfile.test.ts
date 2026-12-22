@@ -242,7 +242,7 @@ it.effect("gives a session the user's own instructions, with what Claude imports
     for (const text of ["Mine.", "Absolute.", "Tilde.", "Near.", "Next."])
       assert.include(claude, text);
     assert.notMatch(claude, /Secret|Code\./);
-    assert.match(claude, /on the machine that runs T3, not in this sandbox/);
+    assert.match(claude, /on the machine that runs T3\. It does not exist in this sandbox/);
 
     yield* write("work/AGENTS.md", "Agents. @rules/near.md");
     const codex = yield* read("codex");

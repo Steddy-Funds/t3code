@@ -17,6 +17,7 @@ import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
+  computeClosesBrowser,
   computeCreatesUnasked,
   computeFirstSizes,
   computeNewProvider,
@@ -316,8 +317,13 @@ function Providers({
         </div>
       }
     >
-      {inProgress ? (
-        <DockerSetupProgress environmentId={environmentId} machine={machine} state={inProgress} />
+      {dockerSetup && inProgress ? (
+        <DockerSetupProgress
+          environmentId={environmentId}
+          machine={machine}
+          installer={dockerSetup.installer}
+          state={inProgress}
+        />
       ) : null}
       {providers.length === 0 ? (
         <Empty size="compact">
@@ -343,11 +349,21 @@ function Providers({
           {setup && offered ? (
             <EmptyContent>
               <div className="text-muted-foreground text-xs">
-                <DockerSetupNotes
-                  machine={machine}
-                  installer={installed ? null : (dockerSetup?.installer ?? null)}
-                  startsInSandbox={startsInSandbox}
-                />
+                {dockerSetup ? (
+                  <DockerSetupNotes
+                    machine={machine}
+                    installer={dockerSetup.installer}
+                    installed={installed}
+                    startsInSandbox={startsInSandbox}
+                  />
+                ) : (
+                  <>
+                    {computeClosesBrowser(machine, m)}
+                    {startsInSandbox ? (
+                      <> {gt`Once it is on, new threads start in a sandbox.`}</>
+                    ) : null}
+                  </>
+                )}
               </div>
             </EmptyContent>
           ) : null}

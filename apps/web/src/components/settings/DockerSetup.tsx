@@ -20,27 +20,43 @@ const TERMS = "https://www.docker.com/legal/docker-subscription-service-agreemen
 export function DockerSetupNotes({
   machine,
   installer,
+  installed,
   startsInSandbox,
+  keepsBrowser = false,
 }: {
   readonly machine: string;
-  /** Null where it is installed already. */
   readonly installer: ComputeSetup["installer"];
+  readonly installed: boolean;
   readonly startsInSandbox: boolean;
+  /** The press leaves alone whether sandboxes open pages in the machine's browser. */
+  readonly keepsBrowser?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
+  // Without an installer it may still be a Linux system, on which someone installed it by hand.
+  const asRoot = installer === "apt" || installer === null;
   return (
     <ul className="list-disc space-y-1 ps-4 text-start">
       {installer === "apt" ? (
-        <li>{gt`T3 Code adds Docker’s package source to ${{ machine }}, installs the package docker-sbx from it and lets your user there run virtual machines.`}</li>
-      ) : installer === "homebrew" ? (
+        installed ? (
+          <li>{gt`If the installation of the package docker-sbx was cut short, T3 Code finishes it.`}</li>
+        ) : (
+          <li>{gt`T3 Code refreshes the package lists of ${{ machine }} and installs the package docker-sbx. If Docker’s package source is missing there, a script from get.docker.com adds it first, with the packages ca-certificates and curl.`}</li>
+        )
+      ) : installed ? null : installer === "homebrew" ? (
         <li>{gt`T3 Code installs docker/tap/sbx on ${{ machine }} with Homebrew.`}</li>
       ) : installer === "winget" ? (
         <li>{gt`T3 Code installs Docker.sbx on ${{ machine }} with winget, for your user there.`}</li>
       ) : null}
+      {asRoot ? (
+        <>
+          <li>{gt`If your user on ${{ machine }} can’t run virtual machines yet, T3 Code adds it to the group kvm and gives it access to /dev/kvm.`}</li>
+          <li>{gt`This runs with administrator rights. If your user there has them without a password, T3 Code doesn’t ask for one. Otherwise it shows you the command to run.`}</li>
+        </>
+      ) : null}
       <li>{gt`You sign in with a Docker account, unless ${{ machine }} already is.`}</li>
       <li>{gt`Sandboxes get Docker’s “balanced” network rules, unless you have set others.`}</li>
-      <li>{computeClosesBrowser(machine, m)}</li>
+      {keepsBrowser ? null : <li>{computeClosesBrowser(machine, m)}</li>}
       {startsInSandbox ? <li>{gt`Once it is on, new threads start in a sandbox.`}</li> : null}
     </ul>
   );
@@ -49,6 +65,7 @@ export function DockerSetupNotes({
 function useStateCopy(
   state: ComputeSetupState,
   machine: string,
+  installer: ComputeSetup["installer"],
 ): { readonly title: string; readonly text?: string; readonly page?: string } {
   const gt = useGT();
   const m = useMessages();
@@ -70,8 +87,8 @@ function useStateCopy(
             ? {
                 title: gt`Sign in to Docker`,
                 text: state.signIn.code
-                  ? gt`Docker’s page must show the code ${{ code: state.signIn.code }}. It goes on here by itself once you have signed in.`
-                  : gt`It goes on here by itself once you have signed in.`,
+                  ? gt`Docker’s page must show the code ${{ code: state.signIn.code }}. It may also open on ${{ machine }} itself. It goes on here by itself once you have signed in.`
+                  : gt`Docker’s page may also open on ${{ machine }} itself. It goes on here by itself once you have signed in.`,
               }
             : { title: gt`Asking Docker for a sign-in…` };
         case "turning_on":
@@ -87,7 +104,19 @@ function useStateCopy(
         case "password":
           return {
             title: gt`One step needs an administrator’s password`,
-            text: gt`Run this in a terminal on ${{ machine }}, then choose Check again. T3 Code does the rest.`,
+            text: state.file
+              ? gt`Run this in a terminal on ${{ machine }}, then choose Check again. If it doesn’t find docker-sbx, correct Docker’s package source in ${{ file: state.file }} and run it again.`
+              : gt`Run this in a terminal on ${{ machine }}, then choose Check again. T3 Code does the rest.`,
+          };
+        case "packages":
+          return {
+            title: gt`Another installation on ${{ machine }} isn’t finished`,
+            text: gt`It has to end first, and T3 Code doesn’t do that by itself. Run this in a terminal on ${{ machine }}, then choose Check again.`,
+          };
+        case "source":
+          return {
+            title: gt`Docker’s package source on ${{ machine }} doesn’t offer docker-sbx`,
+            text: gt`It is in ${{ file: state.file ?? "/etc/apt" }}. Correct it, or remove it so that T3 Code adds Docker’s own, then choose Check again.`,
           };
         case "homebrew":
           return {
@@ -104,7 +133,10 @@ function useStateCopy(
         case "virtualization":
           return {
             title: gt`${{ machine }} can’t run virtual machines`,
-            text: gt`Each sandbox is one. Turn on virtualization in the BIOS or UEFI settings. If this is a virtual machine itself, its host must allow nested virtualization. Then choose Check again.`,
+            text:
+              installer === "homebrew"
+                ? gt`Each sandbox is one. If this Mac is a virtual machine itself, its host must allow nested virtualization. Then choose Check again.`
+                : gt`Each sandbox is one. Turn on virtualization in the BIOS or UEFI settings. If this is a virtual machine itself, its host must allow nested virtualization. Then choose Check again.`,
           };
         case "hypervisor":
           return {
@@ -158,16 +190,18 @@ function PageButton({ href, children }: { readonly href: string; readonly childr
 export function DockerSetupProgress({
   environmentId,
   machine,
+  installer,
   state,
 }: {
   readonly environmentId: EnvironmentId;
   readonly machine: string;
+  readonly installer: ComputeSetup["installer"];
   readonly state: ComputeSetupState;
 }) {
   const gt = useGT();
   const { setUpProvider, cancelSetUp } = useComputeProviderRequests(environmentId);
   const { pending, error, send } = useSandboxRequest();
-  const { title, text, page } = useStateCopy(state, machine);
+  const { title, text, page } = useStateCopy(state, machine, installer);
   const running = state.kind === "running";
   const command = state.kind === "needs" ? state.command : undefined;
   const signIn = running && !state.stopping ? state.signIn : undefined;

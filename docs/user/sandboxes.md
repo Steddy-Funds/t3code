@@ -27,16 +27,18 @@ A Boat key is kept on the machine that runs T3 Code and isn't shown again. When 
 
 ### Install Docker Sandboxes
 
-T3 Code installs Docker Sandboxes on the machine it runs on, with Docker's own packages. That works on Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, and Windows 11 on an Intel or AMD processor. The page says what it installs before you start, and the installation goes on if you leave it.
+T3 Code installs Docker Sandboxes on the machine it runs on, with Docker's own packages. That works on Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, and Windows 11 on an Intel or AMD processor. The page says what it installs and what runs with administrator rights before you start, and the installation goes on if you leave it.
 
 Some steps only you can do. T3 Code then stops, names the step, and goes on from there when you choose **Check again**:
 
-- **Sign in to Docker.** Open the sign-in page and compare the code. You can do this in any browser, also when T3 Code runs on another machine. Signing in accepts Docker's Subscription Service Agreement.
+- **Sign in to Docker.** Open the sign-in page and compare the code. You can do this in any browser, also when T3 Code runs on another machine. Docker may open the page on that machine too. Signing in accepts Docker's Subscription Service Agreement.
 - **Enter an administrator's password** on Ubuntu, unless your user there can run `sudo` without one. T3 Code shows the command to run in a terminal on that machine.
+- **Finish another installation** on Ubuntu, if one was cut short. T3 Code shows the command.
+- **Correct Docker's package source** on Ubuntu, if you have one that doesn't offer `docker-sbx`. T3 Code names the file. A source that offers it is used as it is.
 - **Install Homebrew** on a Mac, or **winget** on Windows, if it is missing.
 - **Turn on virtualization**, if the machine has it off. Each sandbox is a virtual machine.
 
-If a download is cut off, choose **Try again**. Docker Sandboxes is added as a provider only when everything works.
+If a download is cut off, choose **Try again**. After an installation that failed or was cancelled, T3 Code removes a package source it added. Docker Sandboxes is added as a provider only when everything works.
 
 Turning on Docker Sandboxes also stops sandboxes from opening pages in the browser of that machine, including those you make yourself. If you allow it again later, T3 Code creates nothing. Run this on that machine, then choose **Check again**:
 

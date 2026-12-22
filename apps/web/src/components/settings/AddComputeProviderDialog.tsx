@@ -313,7 +313,8 @@ export function AddComputeProviderDialog({
                   {docker ? (
                     <DockerSetupNotes
                       machine={machine}
-                      installer={installs(kind) ? docker.installer : null}
+                      installer={docker.installer}
+                      installed={!installs(kind)}
                       startsInSandbox={createWithoutAsking && limits?.startInSandbox !== false}
                     />
                   ) : (

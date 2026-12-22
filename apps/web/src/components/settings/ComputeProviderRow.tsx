@@ -22,6 +22,7 @@ import type {
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
+  ComputeSetup,
   EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -72,6 +73,13 @@ interface RowProps {
 }
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
 
+/** What T3 Code's own set-up can put right. */
+const canSetUpAgain = (docker: ComputeSetup | undefined, state: ComputeProviderEntry["state"]) =>
+  docker !== undefined &&
+  (state === "signed_out" ||
+    state === "not_running" ||
+    (state === "not_installed" && docker.installer !== null));
+
 /** Changes one provider, a request at a time. */
 function useProviderChange(
   { environmentId, compute, entry }: Omit<RowProps, "machine">,
@@ -90,6 +98,8 @@ function useProviderChange(
       : undefined;
   return {
     ...request,
+    // A set-up saves the provider as it was at the press, so nothing else may change it meanwhile.
+    pending: request.pending || Boolean(docker?.state),
     requests,
     offered,
     /** Where T3 Code sets this one up itself. */
@@ -132,7 +142,7 @@ export function ComputeProviderRow({
   const gt = useGT();
   const m = useMessages();
   const panelId = useId();
-  const { pending, error, save, docker, setUpAgain } = useProviderChange(props);
+  const { pending, error, save, docker } = useProviderChange(props);
   const {
     attributes,
     listeners,
@@ -149,6 +159,7 @@ export function ComputeProviderRow({
     ? name
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
+  const setsUpAgain = canSetUpAgain(docker, entry.state);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -212,14 +223,9 @@ export function ComputeProviderRow({
         )}
         {setup ? (
           <>
-            {trouble === null || docker?.state ? null : docker &&
-              (entry.state === "signed_out" || entry.state === "not_running") ? (
-              <Button size="xs" variant="outline" disabled={pending} onClick={setUpAgain}>
-                {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
-              </Button>
-            ) : open ? null : docker?.installer && entry.state === "not_installed" ? (
+            {trouble === null || docker?.state || open ? null : setsUpAgain ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
-                {gt`Set up again`}
+                {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
               </Button>
             ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
@@ -331,19 +337,31 @@ function ProviderEditor({
           }
         />
       ) : null}
-      {docker?.installer && docker.state === null && entry.state === "not_installed" ? (
+      {docker && docker.state === null && canSetUpAgain(docker, entry.state) ? (
         <SettingsRow
-          title={gt`Install it again`}
+          title={
+            entry.state === "not_installed"
+              ? gt`Install it again`
+              : entry.state === "signed_out"
+                ? gt`Sign in to Docker`
+                : gt`Set up again`
+          }
           status={
             <DockerSetupNotes
               machine={machine}
               installer={docker.installer}
+              installed={entry.state !== "not_installed"}
               startsInSandbox={false}
+              keepsBrowser={entry.state !== "not_installed"}
             />
           }
           control={
             <Button size="sm" disabled={pending} onClick={setUpAgain}>
-              <T>Install</T>
+              {entry.state === "not_installed"
+                ? gt`Install`
+                : entry.state === "signed_out"
+                  ? gt`Sign in`
+                  : gt`Set up again`}
             </Button>
           }
         />
@@ -381,7 +399,12 @@ function ProviderEditor({
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
         <ComputeError>{error}</ComputeError>
-        <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>
+        <Button
+          size="sm"
+          variant="ghost-destructive"
+          disabled={pending}
+          onClick={() => setRemoving(true)}
+        >
           <T>Remove…</T>
         </Button>
       </div>

@@ -352,7 +352,9 @@ export function bindings(
     ) {
       return yield* failure("busy", "workspace");
     }
-    if (yield* isTaken(store, threadId, target, scope.roots))
+    // Binding to the files that are there replaces none of them.
+    const fills = !("source" in input && input.source.kind === "worker");
+    if (fills && (yield* isTaken(store, threadId, target, scope.roots)))
       return yield* failure("busy", "roots");
     const checked = yield* verifyAccess(
       ports,

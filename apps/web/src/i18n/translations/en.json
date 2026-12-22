@@ -12820,6 +12820,7 @@
   "1193d16f4eb0caf2": "Move",
   "c93d97f6fb31d9f1": "No other sandbox is ready for this thread.",
   "86a08e8d5a67fad3": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
+  "08eee758a857280b": "Only the current branch comes along, with its last 100 commits. Other branches and stashes stay behind.",
   "98b33cb86baa13d8": "Lose the changes made since that snapshot",
   "537ec701af9e7cd6": "Copy contents",
   "ed8a4521c09af687": "Only its text files can be shown.",

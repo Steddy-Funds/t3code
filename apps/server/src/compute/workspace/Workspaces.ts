@@ -342,8 +342,7 @@ const make = Effect.gen(function* () {
       Effect.tap((found) =>
         Effect.sync(() => {
           compared.set(key, found);
-          for (const oldest of compared.keys())
-            if (compared.size > 8) compared.delete(oldest);
+          for (const oldest of compared.keys()) if (compared.size > 8) compared.delete(oldest);
         }),
       ),
     );

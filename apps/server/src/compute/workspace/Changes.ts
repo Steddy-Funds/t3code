@@ -119,13 +119,7 @@ async function compare(options: GitOptions, start: string, to?: string): Promise
       return parts.slice(0, parts.findIndex(sensitiveName) + 1).join("/");
     }),
   );
-  const range = [
-    "-M",
-    ...between,
-    "--",
-    ":/",
-    ...[...folders].flatMap(excluding),
-  ];
+  const range = ["-M", ...between, "--", ":/", ...[...folders].flatMap(excluding)];
   const files = changedFiles(
     await readNames([...diff, "--raw", "--numstat", "-z", ...range], options),
   );

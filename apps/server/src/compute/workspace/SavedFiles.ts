@@ -119,9 +119,7 @@ async function read({ repository, commit, latest, blobs }: Save, path: string) {
     }
   }
   const [record] =
-    commit && !value
-      ? await gitRecords([...listTree, commit, "--", path], repository)
-      : [];
+    commit && !value ? await gitRecords([...listTree, commit, "--", path], repository) : [];
   const [, mode, id] = /^(\d+) blob (\w+)\t/.exec(record ?? "") ?? [];
   if (!id) throw failure("not_found", "workspace");
   const chunks: Buffer[] = [];

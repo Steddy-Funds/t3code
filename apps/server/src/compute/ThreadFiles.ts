@@ -92,21 +92,21 @@ export function threadFiles(ports: ControllerPorts) {
         ),
       publicResult,
     ),
-    changes: Effect.fn("ComputeService.changes")(
-      function* (actor: ComputeActor, { known, ...input }: ComputeChangesRequest) {
-        const { savedAtMs, ...found } = yield* view(
-          actor,
-          input,
-          (from): Effect.Effect<ComputeChanges, ComputeFailure> => {
-            const read = workspaces.changes(from);
-            return "request" in from ? shared(from.workspaceId, read) : read;
-          },
-        );
-        const digest = fingerprint(found);
-        const same = known === digest && { files: [], patch: "", unchanged: true as const };
-        return { ...found, ...same, digest, ...(savedAtMs !== undefined && { savedAtMs }) };
-      },
-      publicResult,
-    ),
+    changes: Effect.fn("ComputeService.changes")(function* (
+      actor: ComputeActor,
+      { known, ...input }: ComputeChangesRequest,
+    ) {
+      const { savedAtMs, ...found } = yield* view(
+        actor,
+        input,
+        (from): Effect.Effect<ComputeChanges, ComputeFailure> => {
+          const read = workspaces.changes(from);
+          return "request" in from ? shared(from.workspaceId, read) : read;
+        },
+      );
+      const digest = fingerprint(found);
+      const same = known === digest && { files: [], patch: "", unchanged: true as const };
+      return { ...found, ...same, digest, ...(savedAtMs !== undefined && { savedAtMs }) };
+    }, publicResult),
   };
 }

@@ -331,7 +331,7 @@ export function capacity(
     return target;
   });
 
-  /** Frees the quota and the money of a create that made nothing. Anything else may have run. */
+  /** Frees the quota and the money of a create that made nothing. One that has ended is paid for. */
   const createFailed = Effect.fn("ComputeController.createFailed")(function* (
     { operationId, maxCostMicros }: ComputeProvision,
     error: ComputeFailure,
@@ -340,7 +340,8 @@ export function capacity(
     yield* store.transaction(
       Effect.gen(function* () {
         if (!(yield* waiting(operationId))) return;
-        yield* charge(store, maxCostMicros, "release");
+        const ended = error.code === "not_found" && error.reason === "expired";
+        yield* charge(store, maxCostMicros, ended ? "commit" : "release");
         yield* updateReceipt(store, operationId, { state: "failed", failure: error });
       }),
     );

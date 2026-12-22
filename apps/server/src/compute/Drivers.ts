@@ -660,6 +660,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         return yield* failure("unsupported_surface", "provider");
       const mark = provider.mark(operationId);
       const none = failure("not_found", "provider");
+      // It was made, so it cost something, but it is no use to anyone now.
+      const ended = failure("not_found", "expired");
       const look = Effect.gen(function* () {
         if (creating.has(mark)) return yield* failure("busy", "provider");
         const row = (yield* provider.list).find((row) => row.claim === mark);
@@ -668,7 +670,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         const known = managed.get(ComputeTargetId.make(fingerprint([adapterId, row.resourceId])));
         const mine = known?.createdAt === row.createdAt ? known : null;
         if (!mine && !claim) return yield* failure("unavailable", "generation");
-        if (ENDED.has(row.status)) return null;
+        if (ENDED.has(row.status)) return yield* ended;
         if (row.product !== product) return yield* failure("unavailable", "protocol");
         const expiresAtMs = mine?.expiresAtMs ?? claim?.expiresAtMs ?? 0;
         const cost = mine?.cost ?? (yield* provider.quote(input, expiresAtMs));
@@ -677,13 +679,13 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       }).pipe(recovering.withPermits(1), Effect.uninterruptible);
       const found = yield* look.pipe(
         Effect.retry({
-          while: ({ code }) => code === "not_found",
+          while: (error) => error === none,
           times: 5,
           schedule: Schedule.spaced("1 second"),
         }),
-        Effect.tapError(({ code }) => {
+        Effect.tapError((error) => {
           const claim = claims.get(mark);
-          return code === "not_found" && claim
+          return error === none && claim
             ? haltClaimed(claim).pipe(
                 Effect.retry({ times: 90, schedule: Schedule.spaced("10 seconds") }),
                 Effect.ignore,

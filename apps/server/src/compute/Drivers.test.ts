@@ -25,6 +25,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import type { ComputeRoute } from "./ComputePorts.ts";
 import { digest, ref } from "./Core.ts";
 import { make } from "./Drivers.ts";
+import { sandboxName } from "./SandboxProvider.ts";
 
 const environmentId = EnvironmentId.make("host");
 const KEY = "boat_secret_value";
@@ -528,6 +529,13 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const second = { ...input, operationId: ComputeOperationId.make("create-2") };
       assert.equal((yield* failed(drivers.create(route, second))).code, "outcome_unknown");
       assert.deepEqual(yield* failed(drivers.recover(route, second)), none);
+      yield* write("sbx.json", [
+        { id: "sb-late", name: sandboxName(second.operationId), status: "stopped" },
+      ]);
+      assert.deepEqual(yield* failed(drivers.recover(route, second)), {
+        code: "not_found",
+        reason: "expired",
+      });
     }),
   );
 

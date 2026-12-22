@@ -25636,6 +25636,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
   "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
   "e6b7152efc124781": "Hur mycket det är går inte att säga.",
   "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
@@ -25658,6 +25659,16 @@
       {
         "one": [["count"], " ocommittad fil"],
         "other": [["count"], " ocommittade filer"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil kan inte läggas i en ny worktree"],
+        "other": [["count"], " filer kan inte läggas i en ny worktree"]
       }
     ]
   ],

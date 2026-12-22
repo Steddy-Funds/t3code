@@ -25938,6 +25938,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Les fichiers ignorés par Git, les autres branches et les stashs sont perdus quand le bac à sable s’arrête.",
   "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
   "e6b7152efc124781": "On ne sait pas combien cela représente.",
   "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
@@ -25960,6 +25961,16 @@
       {
         "one": [["count"], " fichier non commité"],
         "other": [["count"], " fichiers non commités"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier ne peut pas aller dans un nouveau worktree"],
+        "other": [["count"], " fichiers ne peuvent pas aller dans un nouveau worktree"]
       }
     ]
   ],

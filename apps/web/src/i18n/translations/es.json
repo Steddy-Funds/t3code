@@ -25832,6 +25832,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
   "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
   "e6b7152efc124781": "No se sabe cuánto es.",
   "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
@@ -25854,6 +25855,16 @@
       {
         "one": [["count"], " archivo sin commit"],
         "other": [["count"], " archivos sin commit"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo no puede ir a un worktree nuevo"],
+        "other": [["count"], " archivos no pueden ir a un worktree nuevo"]
       }
     ]
   ],

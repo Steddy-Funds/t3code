@@ -4,6 +4,7 @@ import {
   type ComputeReturnInput,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -39,7 +40,7 @@ export const make = Effect.gen(function* () {
     return { thread, project };
   });
 
-  const returnToMachine = Effect.fn("SandboxReturn.returnToMachine")(function* (
+  const goBack = Effect.fn("SandboxReturn.returnToMachine")(function* (
     actor: ComputeActor,
     input: ComputeReturnInput,
   ) {
@@ -116,6 +117,11 @@ export const make = Effect.gen(function* () {
     return result;
     // A client that goes away must not leave the work between the two.
   }, Effect.uninterruptible);
+
+  // Two at once would both make a worktree, or fill the same one.
+  const returning = yield* KeyedLock.make<ThreadId>();
+  const returnToMachine = (actor: ComputeActor, input: ComputeReturnInput) =>
+    returning.withLock(input.threadId, goBack(actor, input));
 
   return { returnToMachine };
 });

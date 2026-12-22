@@ -25484,6 +25484,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
   "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
   "e6b7152efc124781": "How much that is isn’t known.",
   "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
@@ -25506,6 +25507,16 @@
       {
         "one": [["count"], " uncommitted file"],
         "other": [["count"], " uncommitted files"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file can’t go into a new worktree"],
+        "other": [["count"], " files can’t go into a new worktree"]
       }
     ]
   ],

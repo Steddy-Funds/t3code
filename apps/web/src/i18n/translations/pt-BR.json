@@ -25835,6 +25835,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Arquivos ignorados pelo Git, outras branches e stashes se perdem quando o sandbox para.",
   "2367d8339a984e15": "Se você voltar sem o trabalho do sandbox, ele se perde",
   "e6b7152efc124781": "Não se sabe quanto é.",
   "ff839a68d278b15b": "O sandbox não tem commits nem arquivos alterados a perder",
@@ -25857,6 +25858,16 @@
       {
         "one": [["count"], " arquivo sem commit"],
         "other": [["count"], " arquivos sem commit"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo não pode ir para um novo worktree"],
+        "other": [["count"], " arquivos não podem ir para um novo worktree"]
       }
     ]
   ],

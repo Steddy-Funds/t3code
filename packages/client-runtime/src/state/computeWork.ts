@@ -1,12 +1,18 @@
 import type {
   ComputeCommitProblem,
   ComputeCommits,
+  ComputeLeftOut,
   ComputeReturnResult,
   ComputeWork,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
-import { computeFailureOf, computeLeftOutFile } from "./compute.ts";
+import {
+  computeFailureOf,
+  computeLeftOutFile,
+  computeLeftOutLabel,
+  computeWithheldLabel,
+} from "./compute.ts";
 
 export const shortCommit = (id: string) => id.slice(0, 7);
 
@@ -129,7 +135,7 @@ export function computeReturnState(
     ? "see_why"
     : found === null && unread
       ? "read_again"
-      : failed && !failed.inFolder
+      : (failed && !failed.inFolder) || clash?.inNewWorktree
         ? "try_again"
         : "return";
   return {
@@ -147,25 +153,47 @@ export function computeReturnState(
 /** What a return without the sandbox's work loses. */
 export function computeReturnLoss(
   found: ComputeCommits | null,
+  {
+    leftOut,
+    withheldCount = 0,
+    withheld = [],
+    savedAt,
+  }: {
+    readonly leftOut?: ComputeLeftOut | undefined;
+    readonly withheldCount?: number | undefined;
+    readonly withheld?: readonly string[] | undefined;
+    /** When the files were saved that `found` was read from, as the reader's settings write it. */
+    readonly savedAt?: string | undefined;
+  },
   resolve: M,
 ): { readonly title: string; readonly lines: readonly string[] } {
+  const others = [
+    ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
+    ...(withheldCount > 0 ? [computeWithheldLabel(withheldCount, withheld, resolve)] : []),
+  ];
+  const unseen = resolve(
+    msg("Files Git ignores, other branches and stashes are lost when the sandbox stops."),
+  );
   if (found === null)
     return {
       title: resolve(msg("If you return without the sandbox’s work, it is lost")),
-      lines: [resolve(msg("How much that is isn’t known."))],
+      lines: [resolve(msg("How much that is isn’t known.")), ...others, unseen],
     };
   const { commits, problems, uncommitted } = found;
   const counted = problems.find((problem) => problem.count !== undefined)?.count;
   const count = counted ?? commits.length;
   const unknown = count === 0 && problems.length > 0;
-  if (!unknown && count === 0 && uncommitted === 0)
+  const saved =
+    savedAt === undefined ? [] : [resolve(msg`From the last saved files (${{ time: savedAt }})`)];
+  if (!unknown && count === 0 && uncommitted === 0 && others.length === 0)
     return {
       title: resolve(msg("The sandbox has no commits or changed files to lose")),
-      lines: [],
+      lines: [...saved, unseen],
     };
   return {
     title: resolve(msg("If you return without them, these are lost when the sandbox stops")),
     lines: [
+      ...saved,
       ...(unknown ? [resolve(msg("Its commits. How many isn’t known."))] : []),
       ...(count > 0
         ? [
@@ -181,14 +209,20 @@ export function computeReturnLoss(
             ),
           ]
         : []),
+      ...others,
+      unseen,
     ],
   };
 }
 
 export function computeReturnClashTitle(
-  { diverged, count, branch, unfinished, thread }: ComputeReturnClash,
+  { diverged, count, inNewWorktree, branch, unfinished, thread }: ComputeReturnClash,
   resolve: M,
 ) {
+  if (inNewWorktree)
+    return resolve(
+      msg`${plural({ count }, { one: part`${{ count }} file can’t go into a new worktree`, other: part`${{ count }} files can’t go into a new worktree` })}`,
+    );
   if (thread) return resolve(msg`“${{ title: thread.title }}” is working in the thread’s worktree`);
   if (unfinished)
     return resolve(msg`git ${{ command: unfinished }} isn’t finished in the thread’s worktree`);

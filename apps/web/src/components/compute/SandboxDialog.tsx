@@ -1319,7 +1319,26 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
     refused,
     unread,
   );
-  const loss = computeReturnLoss(found, m);
+  const savedAt =
+    found?.savedAtMs === undefined
+      ? undefined
+      : formatDayAwareTimestamp(
+          new Date(found.savedAtMs).toISOString(),
+          format,
+          undefined,
+          undefined,
+          m,
+        );
+  const loss = computeReturnLoss(
+    found,
+    {
+      leftOut: status.leftOut,
+      withheldCount: page?.snapshot.withheldCount,
+      withheld: page?.withheld.map(({ path }) => path),
+      savedAt,
+    },
+    m,
+  );
   const title = gt`Return to ${{ machine }}?`;
 
   const onReturned = (result: ComputeReturnResult) => {
@@ -1406,13 +1425,15 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               <AlertTitle>{computeReturnClashTitle(clash, m)}</AlertTitle>
               <AlertDescription>
                 <SandboxFiles files={clash.files} count={clash.count} />
-                <T>Nothing was changed. A new worktree keeps both.</T>
+                {clash.inNewWorktree ? null : (
+                  <T>Nothing was changed. A new worktree keeps both.</T>
+                )}
               </AlertDescription>
             </Alert>
           ) : null}
-          {found.savedAtMs === undefined ? null : (
+          {savedAt === undefined || canLeaveIt ? null : (
             <p className="text-muted-foreground">
-              {gt`From the last saved files (${{ time: formatDayAwareTimestamp(new Date(found.savedAtMs).toISOString(), format, undefined, undefined, m) }})`}
+              {gt`From the last saved files (${{ time: savedAt }})`}
             </p>
           )}
           <p>
@@ -1436,14 +1457,16 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               {gt`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`}
             </label>
           ) : null}
-          <p className="text-muted-foreground">
-            <T>
-              Files Git ignores, other branches and stashes don’t come along. They are lost when the
-              sandbox stops.
-            </T>
-            {page ? <Withheld page={page} /> : null}
-          </p>
-          {status.leftOut ? (
+          {canLeaveIt ? null : (
+            <p className="text-muted-foreground">
+              <T>
+                Files Git ignores, other branches and stashes don’t come along. They are lost when
+                the sandbox stops.
+              </T>
+              {page ? <Withheld page={page} /> : null}
+            </p>
+          )}
+          {status.leftOut && !canLeaveIt ? (
             <div className="flex flex-col gap-1">
               <p>
                 <T>These files don’t come along either:</T>

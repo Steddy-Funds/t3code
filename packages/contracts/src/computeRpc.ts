@@ -134,6 +134,8 @@ export const ComputeReturnResult = Schema.Union([
     /** The first files of the thread's own worktree that are in the way, and how many there are. */
     files: Schema.Array(Schema.String),
     count: NonNegativeInt,
+    /** They are files of the sandbox that a new worktree can't take either. */
+    inNewWorktree: Schema.optionalKey(Schema.Literal(true)),
     /** The worktree has commits the sandbox doesn't have. */
     diverged: Schema.optionalKey(Schema.Boolean),
     /** It is not on the branch it had when the thread went into its sandbox. Null for no branch. */

@@ -18,6 +18,11 @@ import { isGone } from "./WorkspaceAccess.ts";
 
 const listed = 50;
 
+const inTheWay = (files: readonly string[]) => ({
+  files: files.slice(0, listed),
+  count: files.length,
+});
+
 const stayedThere = ({ leftOut, withheldCount }: ComputeSnapshotManifest) => ({
   ...(leftOut && { leftOut }),
   ...(withheldCount && { withheldCount }),
@@ -114,12 +119,7 @@ export const returns = (
       if (arrival.kind === "problems") return arrival;
       if (arrival.kind === "clash") {
         const { files, diverged, ...why } = arrival;
-        return {
-          ...why,
-          files: files.slice(0, listed),
-          count: files.length,
-          ...(diverged && { diverged }),
-        };
+        return { ...why, ...inTheWay(files), ...(diverged && { diverged }) };
       }
       const { branch, commits, uncommitted } = arrival;
       return yield* go({ path: places.own, branch }, { commits, uncommitted });
@@ -130,17 +130,29 @@ export const returns = (
     const commits = found.head !== found.base;
     if (!commits && !(changes && (found.uncommitted || (yield* undid(snapshot)))))
       return done(yield* leave(actor, { ...bound, clientRequestId }, { arrived }));
-    const inTheWay = failure("busy", "workspace");
+    const refused = failure("busy", "workspace");
+    let clashes: readonly string[] = [];
     const into = (start: Parameters<ComputeReturnPlaces["create"]>[0]) =>
       places.create(start, (folder) =>
         Effect.gen(function* () {
           const arrival = yield* workspaces.arrive(folder.path, snapshot, { changes });
-          if (arrival.kind !== "arrived") return yield* inTheWay;
+          clashes = arrival.kind === "clash" ? arrival.files : [];
+          if (arrival.kind !== "arrived") return yield* refused;
           return yield* go(folder, { commits, uncommitted: arrival.uncommitted });
         }),
       );
     const intoNewBranch = Effect.flatMap(workspaces.branchName(threadId), (newRefName) =>
       into({ refName: found.head, newRefName }),
+    ).pipe(
+      Effect.catchIf(
+        (error) => error === refused && clashes.length > 0,
+        () =>
+          Effect.succeed({
+            kind: "clash" as const,
+            ...inTheWay(clashes),
+            inNewWorktree: true as const,
+          }),
+      ),
     );
     // A branch can be checked out in one folder only.
     if (!commits || (yield* workspaces.isCheckedOut(threadId, found.branch)))
@@ -148,7 +160,7 @@ export const returns = (
     return yield* into({ refName: found.branch }).pipe(
       // The person went on there, in a file that has uncommitted changes in the sandbox.
       Effect.catchIf(
-        (error) => error === inTheWay,
+        (error) => error === refused,
         () => intoNewBranch,
       ),
     );

@@ -91,15 +91,32 @@ export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation"
   return next;
 });
 
-/** A create paid for its sandbox until the end, so only the end or its thread's deletion frees it. */
+/** Whether a reservation came with the sandbox itself, which is paid for until its end. */
+const cameWithSandbox = (store: Store, { operationId }: ComputeHold) =>
+  Effect.map(store.operations.get(operationId), (row) => row?.value.verb === "create");
+
+/** Whether other threads work in a sandbox through the reservation that came with it. */
+export const letsOthersIn = Effect.fn("ComputeController.letsOthersIn")(function* (
+  store: Store,
+  hold: ComputeHold,
+) {
+  if (!(yield* cameWithSandbox(store, hold))) return false;
+  const bound = yield* store.bindings.forTarget(hold.target.targetId);
+  return bound.some(
+    ({ value: { threadId, binding } }) =>
+      threadId !== hold.threadId && binding && sameTarget(binding.target, hold.target),
+  );
+});
+
+/** Keeps what came with a sandbox, unless its thread is deleted and nobody else works there. */
 export const releaseThread = Effect.fn("ComputeController.releaseThread")(function* (
   store: Store,
   threadId: ThreadId,
   deleted = false,
 ) {
   for (const hold of yield* store.holds.forThread(threadId)) {
-    const paid = (yield* store.operations.get(hold.value.operationId))?.value.verb === "create";
-    if (deleted || !paid) yield* releaseAllocation(store, hold);
+    const kept = deleted ? letsOthersIn : cameWithSandbox;
+    if (!(yield* kept(store, hold.value))) yield* releaseAllocation(store, hold);
   }
 });
 

@@ -866,6 +866,21 @@ it.effect.each(["free", "hourly"] as const)(
       assert.equal((yield* service.stop(guest, stop).pipe(Effect.flip)).code, "denied");
       const { sharedWith } = yield* service.binding(owner, { threadId });
       assert.deepEqual(sharedWith, [guestId]);
+      // The guest works through the reservation that came with it, whatever its thread does.
+      for (const { value } of yield* store.holds.forTarget(target.targetId)) {
+        const release = { threadId, clientRequestId: "release", holdId: value.holdId };
+        assert.equal((yield* service.release(owner, release).pipe(Effect.flip)).code, "busy");
+      }
+      yield* store.transaction(
+        applySettlement(store, { threadId, sequence: 1, settledAtMs: now }, true),
+      );
+      yield* service.dispatch(guest, {
+        threadId: guestId,
+        bindingRevision,
+        clientRequestId: "after the deletion",
+        operation,
+      });
+      assert.lengthOf(yield* store.holds.forTarget(target.targetId), price === "hourly" ? 1 : 0);
       const { policy } = (yield* store.budget.get(1))!.value;
       yield* service.setBudget(admin, {
         ...nextBudget,

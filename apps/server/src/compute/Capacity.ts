@@ -63,9 +63,9 @@ import {
   type ControllerPorts,
 } from "./Routing.ts";
 
-/** What a thread may do in a sandbox it created. */
 /** Where the thread that a sandbox is made for works in it. */
 export const CREATED_ROOT = "/home/t3-job/project";
+/** What a thread may do in a sandbox it created. */
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "bind",
   "read",
@@ -467,7 +467,8 @@ export function capacity(
     if (state === "failed") return null;
     if (state !== "unknown" || !threadId || !adapterId || !product || !quote)
       return yield* failure("outcome_unknown", "provider");
-    const adapter = yield* getAdapter(store, adapterId, "create");
+    // One that is being emptied still says what it made.
+    const adapter = yield* getAdapter(store, adapterId, "inventory");
     const provision: ComputeProvision = {
       operationId: id,
       adapterId,

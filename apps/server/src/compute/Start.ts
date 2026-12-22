@@ -237,11 +237,14 @@ export function starts(
   });
 
   /**
-   * The sandbox T3 made for the thread, if it still runs and its folder is free there, and the
+   * The last `usable` sandbox T3 made for the thread that still runs, with its folder free, and the
    * providers that can't say what became of an earlier create. Those get no second one, since the
    * first may have worked.
    */
-  const latest = Effect.fn("ComputeStart.latest")(function* (threadId: ThreadId) {
+  const latest = Effect.fn("ComputeStart.latest")(function* (
+    threadId: ThreadId,
+    usable: (target: ComputeSandboxTarget) => boolean = () => true,
+  ) {
     const silent = new Set<ComputeAdapterId>();
     let target: ComputeSandboxTarget | null = null;
     for (const receipt of yield* startReceipts(threadId)) {
@@ -255,6 +258,7 @@ export function starts(
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
+        usable(made.value) &&
         !(yield* isTaken(store, threadId, made.value, [CREATED_ROOT]))
       )
         target = made.value;
@@ -389,22 +393,22 @@ export function starts(
     );
   });
 
-  /** The sandbox T3 made for the thread before, if it still runs and is `usable`, or a new one. */
+  /** The sandbox T3 made for the thread before, or a new one. */
   const obtain = Effect.fn("ComputeStart.obtain")(function* (
     input: MakeInput,
     start: ComputeSandboxStart,
     restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
-    usable: (target: ComputeSandboxTarget) => boolean,
+    usable?: (target: ComputeSandboxTarget) => boolean,
   ) {
     const { threadId } = input;
     const ending = endings.get(threadId);
     if (ending) yield* restore(Fiber.await(ending));
     endings.delete(threadId);
-    const { target, silent } = yield* restore(latest(threadId)).pipe(
+    const { target, silent } = yield* restore(latest(threadId, usable)).pipe(
       logged(threadId, "latest"),
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
-    return target && usable(target)
+    return target
       ? { target, start: { ...start, provider: target.provider } }
       : yield* makeOrEnd(input, start, silent, restore);
   });
@@ -505,7 +509,7 @@ export function starts(
       source && "commit" in source ? { commit: source.commit } : {};
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const { target, start } = yield* obtain(input, commit, restore, () => true);
+        const { target, start } = yield* obtain(input, commit, restore);
         const here: ComputeSandboxStart = { ...start, targetName: target.name };
         const { status } = yield* readBinding(store, threadId).pipe(
           Effect.mapError(() => cannotStart({ reason: "other" }, here)),

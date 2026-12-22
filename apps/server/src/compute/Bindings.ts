@@ -331,15 +331,20 @@ export function bindings(
         return yield* failure("denied", "grant");
       // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
       if (prior.snapshotDigest !== input.snapshotDigest)
-        return yield* failure("snapshot_mismatch", "digest");
+        return yield* "quietSinceMs" in input
+          ? failure("busy", "workspace")
+          : failure("snapshot_mismatch", "digest");
       if ("quietSinceMs" in input) {
         // Taken back, or ended, which leaves nothing to plan.
         if (over || !status.move || status.move.problem)
           return yield* failure("stale_binding", "workspace");
         if (!(yield* isQuiet(ports, prior, input.quietSinceMs)))
           return yield* failure("busy", "workspace");
-      } else if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
-        return yield* failure("approval_required", "recovery_gap");
+      } else if (!over) {
+        if (!input.acceptRecoveryGap || actor.kind !== "client")
+          return yield* failure("approval_required", "recovery_gap");
+        if (status.move && !status.move.problem) return yield* failure("busy", "workspace");
+      }
     } else if (
       prior &&
       (prior.snapshotDigest ||

@@ -59,14 +59,14 @@ import {
   recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
-import { failure, fingerprint, ref } from "./Core.ts";
+import { failure, fingerprint, publicResult, ref } from "./Core.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { reclaim, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
-import type { ControllerPorts } from "./Routing.ts";
+import { liveTarget, type ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -238,7 +238,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
     inTurn: false,
-    whileSaving: Effect.void,
+    whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
   };
   const started = new Set<string>();
@@ -1226,10 +1226,14 @@ it.effect("moves a thread after its turn, with what it did meanwhile, and stops 
       Effect.andThen(Deferred.await(restored)),
     );
     let saves = 0;
-    // The first save is before the new sandbox is made. The second is the last, but for this.
-    state.whileSaving = Effect.suspend(() =>
-      ++saves === 2 ? send("during the last save").pipe(Effect.orDie, Effect.asVoid) : Effect.void,
-    );
+    // The first save is before the new sandbox is made, while a command still writes. The second is
+    // the last, but for this.
+    state.whileSaving = Effect.suspend(() => {
+      if (++saves === 1) return Effect.fail(failure("busy", "workspace"));
+      return saves === 2
+        ? send("during the last save").pipe(Effect.orDie, Effect.asVoid)
+        : Effect.void;
+    });
     const over = { ...attempt, status: "completed" as const, completedAt: null };
     yield* recordAttempt(store, over, yield* DateTime.now);
     yield* eventually(Deferred.isDone(restoring));
@@ -1279,7 +1283,8 @@ it.effect.each([
 
 it.effect("takes a move back while it waits, and goes on with one after a restart", () =>
   Effect.gen(function* () {
-    const { state, status, store, ports, next, ask, takeBack } = yield* movable;
+    const made = yield* movable;
+    const { service, state, status, store, ports, next, ask, takeBack, binding: first } = made;
     state.inTurn = true;
     const { move } = yield* ask;
     yield* takeBack;
@@ -1288,11 +1293,28 @@ it.effect("takes a move back while it waits, and goes on with one after a restar
     assert.notProperty(yield* status, "move");
     assert.isUndefined(yield* next);
 
+    // What moves cut off by a restart had already made.
+    for (const [index, { adapterId }] of [boat, docker].entries()) {
+      state.createdName = ["next", "elsewhere"][index]!;
+      yield* service.create(owner, {
+        threadId,
+        clientRequestId: `start:${index + 1}`,
+        adapterId,
+        product: "small",
+        resources: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
+        ttlSeconds: 600,
+        maxCostMicros: 1,
+      });
+    }
+    state.createdName = "a second one";
     const { value, version } = (yield* store.bindings.get(threadId))!;
     yield* store.bindings.replace({ ...value, move: move! }, version);
+    // The new server has no line to the sandbox yet.
+    state.whileSaving = liveTarget(store, first.target).pipe(publicResult, Effect.asVoid);
     yield* eventually(Effect.map(status, ({ binding }) => binding?.provider === "boat")).pipe(
       Effect.provide(controllerLayer(Effect.succeed(ports))),
     );
+    assert.equal((yield* status).binding?.target.targetId, "next");
   }).pipe(Effect.provide(layer)),
 );
 

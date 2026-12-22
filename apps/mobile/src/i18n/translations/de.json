@@ -15426,6 +15426,7 @@
   "6f47c94508a62c91": [["time"], " beendet, als ihre Threads erledigt waren."],
   "b03cee2b5edecfd7": "Sie kann nicht länger laufen, weil das Ausgabenlimit erreicht ist.",
   "864c5656e0b9d1cc": "Sie kann nicht länger laufen, weil die Ausgabenlimits dann enden.",
+  "0ea28fe1f8764b5f": "Dann erreicht sie ihr Zeitlimit. Erhöhe das Limit in den Sandbox-Einstellungen, dann läuft sie weiter.",
   "a33c97f96246a133": "Sie kann nicht länger laufen, weil ihr Anbieter abgemeldet ist.",
   "a7963ac9c686b3d4": "Sie kann nicht länger laufen.",
   "fa9c4fc3506bab15": ["Noch ", ["minutes"], " Min."],

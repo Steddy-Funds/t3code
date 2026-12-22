@@ -43,8 +43,11 @@ import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { useSearchableSetting } from "./settingsSearch";
 
 const PROVIDERS: readonly ComputeProvider[] = ["sbx", "boat"];
-/** The kind a new price starts with: each provider's smallest. */
-const FIRST_PRODUCT: Partial<Record<ComputeProvider, string>> = { sbx: "shell", boat: "small" };
+/** The kinds new prices start with: the one T3 Code makes for several threads, then a smaller one. */
+const PRODUCTS: Partial<Record<ComputeProvider, readonly string[]>> = {
+  sbx: ["shell"],
+  boat: ["default", "small"],
+};
 
 /** Where sandboxes may run and what they may cost, for each server that has them. */
 export function SandboxSettings() {
@@ -347,8 +350,8 @@ function BudgetForm({
               {gt`${plural(
                 { room },
                 {
-                  one: part`Room for ${{ room }} more of 2 CPU and 4 GB, the size a new thread gets.`,
-                  other: part`Room for ${{ room }} more of 2 CPU and 4 GB, the size a new thread gets.`,
+                  one: part`Room for ${{ room }} more of 4 CPU and 8 GB, the size T3 Code gives a new one. It is smaller when less is left.`,
+                  other: part`Room for ${{ room }} more of 4 CPU and 8 GB, the size T3 Code gives a new one. It is smaller when less is left.`,
                 },
               )}`}
             </>
@@ -412,7 +415,13 @@ function BudgetForm({
                   {
                     key: randomUUID(),
                     adapterId,
-                    product: FIRST_PRODUCT[provider] ?? "",
+                    product:
+                      PRODUCTS[provider]?.find(
+                        (product) =>
+                          !current.rates.some(
+                            (rate) => rate.adapterId === adapterId && rate.product === product,
+                          ),
+                      ) ?? "",
                     hourly: "",
                   },
                 ],

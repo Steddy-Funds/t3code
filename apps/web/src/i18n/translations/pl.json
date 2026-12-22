@@ -27260,6 +27260,7 @@
   "6f47c94508a62c91": ["Zatrzymano ", ["time"], ", gdy jej wątki zostały dokończone."],
   "b03cee2b5edecfd7": "Nie może działać dłużej, ponieważ osiągnięto limit wydatków.",
   "864c5656e0b9d1cc": "Nie może działać dłużej, ponieważ wtedy kończą się limity wydatków.",
+  "0ea28fe1f8764b5f": "Wtedy osiągnie limit czasu. Zwiększ limit w ustawieniach piaskownic, a będzie działać dalej.",
   "a33c97f96246a133": "Nie może działać dłużej, ponieważ jej dostawca jest wylogowany.",
   "a7963ac9c686b3d4": "Nie może działać dłużej.",
   "fa9c4fc3506bab15": ["Zostało ", ["minutes"], " min"],
@@ -27535,7 +27536,7 @@
   "b640ef8bf9d50222": "Wybierz piaskownicę…",
   "c64ef5b624fb8d22": "Do zatrzymania",
   "78393691b472db8e": ["Obecnie w użyciu: ", ["resources"], "."],
-  "e3444d767a4de36f": [
+  "0ff3f95df5672f2a": [
     [
       "room",
       "plural",
@@ -27543,22 +27544,22 @@
         "one": [
           "Jest miejsce na jeszcze ",
           ["room"],
-          " z 2 CPU i 4 GB, czyli w rozmiarze dla nowego wątku."
+          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
         ],
         "other": [
           "Jest miejsce na jeszcze ",
           ["room"],
-          " z 2 CPU i 4 GB, czyli w rozmiarze dla nowego wątku."
+          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
         ],
         "few": [
           "Jest miejsce na jeszcze ",
           ["room"],
-          " z 2 CPU i 4 GB, czyli w rozmiarze dla nowego wątku."
+          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
         ],
         "many": [
           "Jest miejsce na jeszcze ",
           ["room"],
-          " z 2 CPU i 4 GB, czyli w rozmiarze dla nowego wątku."
+          " z 4 CPU i 8 GB, czyli w rozmiarze, jaki T3 Code nadaje nowej piaskownicy. Gdy zostaje mniej, jest ona mniejsza."
         ]
       }
     ]

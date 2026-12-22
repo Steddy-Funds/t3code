@@ -459,7 +459,7 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
-const DEFAULT_SANDBOX = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
+const DEFAULT_SANDBOX = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
 
 /** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
 export const computeSandboxesLeft = (

@@ -25652,6 +25652,7 @@
   "6f47c94508a62c91": ["Arrêté le ", ["time"], ", quand ses fils ont été clos."],
   "b03cee2b5edecfd7": "Il ne peut pas continuer plus longtemps, car la limite de dépenses est atteinte.",
   "864c5656e0b9d1cc": "Il ne peut pas continuer plus longtemps, car les limites de dépenses prennent fin à ce moment-là.",
+  "0ea28fe1f8764b5f": "Il atteint alors sa limite de temps. Augmentez la limite dans les paramètres des sandboxes et il continuera de fonctionner.",
   "a33c97f96246a133": "Il ne peut pas continuer plus longtemps, car son fournisseur est déconnecté.",
   "a7963ac9c686b3d4": "Il ne peut pas continuer plus longtemps.",
   "fa9c4fc3506bab15": ["Encore ", ["minutes"], " min"],
@@ -25920,7 +25921,7 @@
   "b640ef8bf9d50222": "Choisir un bac à sable…",
   "c64ef5b624fb8d22": "Jusqu’à son arrêt",
   "78393691b472db8e": ["Utilisé actuellement : ", ["resources"], "."],
-  "e3444d767a4de36f": [
+  "0ff3f95df5672f2a": [
     [
       "room",
       "plural",
@@ -25928,12 +25929,12 @@
         "one": [
           "De la place pour ",
           ["room"],
-          " de plus avec 2 CPU et 4 Go, la taille attribuée à un nouveau fil."
+          " de plus avec 4 CPU et 8 Go, la taille que T3 Code donne à un nouveau. Elle est plus petite quand il reste moins."
         ],
         "other": [
           "De la place pour ",
           ["room"],
-          " de plus avec 2 CPU et 4 Go, la taille attribuée à un nouveau fil."
+          " de plus avec 4 CPU et 8 Go, la taille que T3 Code donne à un nouveau. Elle est plus petite quand il reste moins."
         ]
       }
     ]

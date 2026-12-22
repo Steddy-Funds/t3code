@@ -16521,6 +16521,7 @@
   "6f47c94508a62c91": ["Zatrzymano ", ["time"], ", gdy jej wątki zostały dokończone."],
   "b03cee2b5edecfd7": "Nie może działać dłużej, ponieważ osiągnięto limit wydatków.",
   "864c5656e0b9d1cc": "Nie może działać dłużej, ponieważ wtedy kończą się limity wydatków.",
+  "0ea28fe1f8764b5f": "Wtedy osiągnie limit czasu. Zwiększ limit w ustawieniach piaskownic, a będzie działać dalej.",
   "a33c97f96246a133": "Nie może działać dłużej, ponieważ jej dostawca jest wylogowany.",
   "a7963ac9c686b3d4": "Nie może działać dłużej.",
   "fa9c4fc3506bab15": ["Zostało ", ["minutes"], " min"],

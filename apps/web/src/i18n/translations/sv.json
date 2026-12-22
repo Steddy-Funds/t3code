@@ -25350,6 +25350,7 @@
   "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
   "b03cee2b5edecfd7": "Den kan inte köras längre eftersom utgiftsgränsen är nådd.",
   "864c5656e0b9d1cc": "Den kan inte köras längre eftersom utgiftsgränserna upphör då.",
+  "0ea28fe1f8764b5f": "Då når den sin tidsgräns. Höj gränsen i sandlådeinställningarna så fortsätter den att köras.",
   "a33c97f96246a133": "Den kan inte köras längre eftersom leverantören är utloggad.",
   "a7963ac9c686b3d4": "Den kan inte köras längre.",
   "fa9c4fc3506bab15": [["minutes"], " min kvar"],
@@ -25618,13 +25619,21 @@
   "b640ef8bf9d50222": "Välj en sandlåda…",
   "c64ef5b624fb8d22": "Tills den stoppas",
   "78393691b472db8e": ["Används nu: ", ["resources"], "."],
-  "e3444d767a4de36f": [
+  "0ff3f95df5672f2a": [
     [
       "room",
       "plural",
       {
-        "one": ["Plats för ", ["room"], " till med 2 CPU och 4 GB, storleken en ny tråd får."],
-        "other": ["Plats för ", ["room"], " till med 2 CPU och 4 GB, storleken en ny tråd får."]
+        "one": [
+          "Plats för ",
+          ["room"],
+          " till med 4 CPU och 8 GB, storleken T3 Code ger en ny. Den blir mindre när mindre finns kvar."
+        ],
+        "other": [
+          "Plats för ",
+          ["room"],
+          " till med 4 CPU och 8 GB, storleken T3 Code ger en ny. Den blir mindre när mindre finns kvar."
+        ]
       }
     ]
   ],

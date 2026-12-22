@@ -25540,6 +25540,7 @@
   "6f47c94508a62c91": ["Detenido el ", ["time"], " al resolverse sus hilos."],
   "b03cee2b5edecfd7": "No puede seguir más tiempo porque se alcanzó el límite de gasto.",
   "864c5656e0b9d1cc": "No puede seguir más tiempo porque los límites de gasto terminan entonces.",
+  "0ea28fe1f8764b5f": "Entonces alcanza su límite de tiempo. Aumenta el límite en los ajustes de sandboxes y seguirá funcionando.",
   "a33c97f96246a133": "No puede seguir más tiempo porque su proveedor no tiene la sesión iniciada.",
   "a7963ac9c686b3d4": "No puede seguir más tiempo.",
   "fa9c4fc3506bab15": ["Quedan ", ["minutes"], " min"],
@@ -25808,7 +25809,7 @@
   "b640ef8bf9d50222": "Elegir un sandbox…",
   "c64ef5b624fb8d22": "Hasta que se detenga",
   "78393691b472db8e": ["En uso ahora: ", ["resources"], "."],
-  "e3444d767a4de36f": [
+  "0ff3f95df5672f2a": [
     [
       "room",
       "plural",
@@ -25816,12 +25817,12 @@
         "one": [
           "Hay sitio para ",
           ["room"],
-          " más de 2 CPU y 4 GB, el tamaño que recibe un hilo nuevo."
+          " más de 4 CPU y 8 GB, el tamaño que T3 Code da a cada sandbox nuevo. Es menor cuando queda menos."
         ],
         "other": [
           "Hay sitio para ",
           ["room"],
-          " más de 2 CPU y 4 GB, el tamaño que recibe un hilo nuevo."
+          " más de 4 CPU y 8 GB, el tamaño que T3 Code da a cada sandbox nuevo. Es menor cuando queda menos."
         ]
       }
     ]

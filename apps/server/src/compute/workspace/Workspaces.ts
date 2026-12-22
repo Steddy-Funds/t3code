@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
+import * as Struct from "effect/Struct";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
@@ -81,6 +82,7 @@ import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
 import { forgetRetiredValues } from "./RetiredValues.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
+import { changesOfCommit } from "./Changes.ts";
 import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
 import { makeTransfer, send } from "./Transfer.ts";
 import { headEntries } from "./Tree.ts";
@@ -483,6 +485,19 @@ const make = Effect.gen(function* () {
     return result.changes;
   });
 
+  const commitChanges = Effect.fn("ComputeWorkspaces.commitChanges")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    commit: string,
+  ) {
+    if (!("request" in from))
+      return yield* fromSave(from, ({ repository }) => changesOfCommit(repository, commit));
+    const result = yield* from.request({ kind: "changes", commit });
+    if (result.kind !== "changes") return yield* failure("unavailable", "protocol");
+    // Its worker is older than this request.
+    if (!result.commit) return yield* failure("unsupported_surface", "outdated");
+    return { ...result.commit, changes: result.changes };
+  });
+
   const commits = Effect.fn("ComputeWorkspaces.commits")(function* (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
@@ -491,12 +506,19 @@ const make = Effect.gen(function* () {
     const first = yield* commitsTo(input.branch ?? own, from, input);
     const taken = ({ problems: [problem] }: ComputeCommits) =>
       problem && isTaken(problem.rule) ? problem.rule : null;
-    const reason = input.branch ? null : taken(first);
+    const reason = taken(first);
     if (!reason) return first;
+    // A branch that a person names can have commits that never were in the sandbox.
+    if (input.branch) return reason === "diverged" ? Struct.omit(first, ["brought"]) : first;
+    let brought = first.brought ?? [];
     for (let at = 2; at < 100; at++) {
       const branch = `${own}-${at}`;
       const next = yield* commitsTo(branch, from, input);
-      if (!taken(next)) return { ...next, instead: { branch, reason } };
+      const newer = next.brought ?? [];
+      const known = new Set(newer.map(({ id }) => id));
+      brought = [...newer, ...brought.filter(({ id }) => !known.has(id))];
+      if (!taken(next))
+        return { ...next, ...(brought.length && { brought }), instead: { branch, reason } };
     }
     return first;
   });
@@ -819,6 +841,7 @@ const make = Effect.gen(function* () {
     files,
     file,
     changes,
+    commitChanges,
     projectFolder,
     receive,
     machineCommits,

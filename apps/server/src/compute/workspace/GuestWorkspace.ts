@@ -21,7 +21,7 @@ import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
-import { workspaceChanges } from "./Changes.ts";
+import { changesOfCommit, workspaceChanges } from "./Changes.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { indexOf, type JobUser } from "./Git.ts";
@@ -361,8 +361,12 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         await rootDirectory([root], root);
         await loadState(context);
         // Not exclusive: a save can take minutes, and this only reads.
-        const changes = await workspaceChanges({ cwd: root, user, signal }, command.start);
-        return { kind: "changes", changes };
+        const repository = { cwd: root, user, signal };
+        if (command.commit) {
+          const { changes, ...commit } = await changesOfCommit(repository, command.commit);
+          return { kind: "changes", changes, commit };
+        }
+        return { kind: "changes", changes: await workspaceChanges(repository, command.start) };
       }
       case "restore":
         return exclusive(() => restore(context, command));

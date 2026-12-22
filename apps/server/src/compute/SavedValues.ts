@@ -189,19 +189,18 @@ export function hideSavedValues(values: Values) {
         return { ...found, paths: found.paths.map((path) => hide(path)) };
     }
   };
+  const row = (commit: ComputeCommits["commits"][number]) => ({
+    ...commit,
+    subject: hide(commit.subject).slice(0, LONGEST_LINE),
+    author: hide(commit.author).slice(0, LONGEST_LINE),
+  });
   const commits = <A extends ComputeCommits & { readonly undone?: UndoneChanges }>(found: A): A => {
     const { branch, instead, pushProblem, undone } = found;
     return {
       ...found,
       branch: hide(branch),
-      commits: found.commits.map((commit) => {
-        const { subject, author } = commit;
-        return {
-          ...commit,
-          subject: hide(subject).slice(0, LONGEST_LINE),
-          author: hide(author).slice(0, LONGEST_LINE),
-        };
-      }),
+      commits: found.commits.map(row),
+      ...(found.brought && { brought: found.brought.map(row) }),
       ciFiles: found.ciFiles.map((path) => hide(path)),
       problems: found.problems.map((problem) =>
         problem.path ? { ...problem, path: hide(problem.path) } : problem,

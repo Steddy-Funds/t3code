@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share these Git readers.
-import type { ComputeChangedFile, ComputeChanges } from "@t3tools/contracts";
+import type { ComputeChangedFile, ComputeChanges, ComputeCommitChanges } from "@t3tools/contracts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -14,6 +14,7 @@ const fileLimit = 2000;
 const patchLimit = 1024 * 1024;
 /** One generated file must not take the place of all the others. */
 const filePatchLimit = 256 * 1024;
+const messageLimit = 10_000;
 const timeoutMs = 60_000;
 
 // A repository's own settings must not change the format, or run anything.
@@ -100,7 +101,7 @@ async function readPatch(args: readonly string[], options: GitOptions) {
 
 /** What differs between `start` and `to`, or the files as they are now. */
 async function compare(options: GitOptions, start: string, to?: string): Promise<ComputeChanges> {
-  const here = await git(["cat-file", "-e", `${start}^{commit}`], {
+  const here = await git(["cat-file", "-e", `${start}^{tree}`], {
     ...options,
     allow: [1, 128],
   });
@@ -134,6 +135,33 @@ async function compare(options: GitOptions, start: string, to?: string): Promise
 
 export const treeChanges = (options: GitOptions, start: string, tree: string) =>
   compare({ ...options, timeoutMs }, start, tree);
+
+/** What a commit changed since its first parent, or all it has if it has none. */
+export async function changesOfCommit(
+  repository: GitOptions,
+  commit: string,
+): Promise<ComputeCommitChanges> {
+  const options = { ...repository, timeoutMs };
+  const raw = await git(["cat-file", "commit", commit], { ...options, allow: [1, 128] });
+  if (!raw) throw failure("not_found", "workspace");
+  const text = raw.toString("utf8");
+  const end = text.indexOf("\n\n");
+  // Git's own names for them skip one that is missing in a shallow repository.
+  const [parent, ...others] = Array.from(
+    text.slice(0, end).matchAll(/^parent (\w+)$/gm),
+    ([, id = ""]) => id,
+  );
+  const start = parent ?? (await gitLine(["hash-object", "-t", "tree", "--stdin"], options));
+  if (!start) throw failure("unavailable", "workspace");
+  // A save has only the newest commits, and a branch merged since can have begun before them.
+  if (parent && !(await git(["cat-file", "-e", parent], { ...options, allow: [1, 128] })))
+    throw failure("not_found", "storage");
+  return {
+    message: text.slice(end + 2, end + 2 + messageLimit).trim(),
+    ...(others.length > 0 && { merge: true as const }),
+    changes: await compare(options, start, commit),
+  };
+}
 
 /** Runs in the sandbox, as the job's user. Writes nothing there. */
 export async function workspaceChanges(repository: GitOptions, from?: string) {

@@ -86,7 +86,7 @@ export function DurationField({
   value,
   onChange,
   maxSeconds = Number.POSITIVE_INFINITY,
-  durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds),
+  durations,
 }: {
   readonly value: number;
   readonly onChange: (seconds: number) => void;
@@ -95,7 +95,8 @@ export function DurationField({
 }) {
   const gt = useGT();
   const label = useDurationLabel();
-  const items = durations.map((seconds) => ({
+  const offered = durations ?? SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds);
+  const items = offered.map((seconds) => ({
     value: seconds,
     label: seconds === UNTIL_STOP ? gt`Until it stops` : label(seconds),
   }));

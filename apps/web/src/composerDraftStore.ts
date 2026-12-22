@@ -469,6 +469,18 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
   LegacyStickyModelFields &
   LegacyV2StoreFields;
 
+/** The sandbox run whose files and skills the thread starts with, and which files those are. */
+const DraftFromRun = Schema.Struct({
+  threadId: ThreadId,
+  runId: RunId,
+  files: Schema.Union([
+    Schema.Struct({ savedAtMs: Schema.Number }),
+    Schema.Struct({ commit: Schema.String }),
+  ]),
+});
+export type DraftFromRun = typeof DraftFromRun.Type;
+const isDraftFromRun = Schema.is(DraftFromRun);
+
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
   environmentId: Schema.String,
@@ -489,6 +501,7 @@ const PersistedDraftThreadState = Schema.Struct({
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   place: Schema.optionalKey(Schema.Literals(["sandbox", "machine"])),
+  fromRun: Schema.optionalKey(DraftFromRun),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -606,6 +619,8 @@ export interface DraftSessionState {
   worktreeRepositories?: ReadonlyArray<string>;
   /** Where the user chose to run this thread; absent follows the server's default. */
   place?: "sandbox" | "machine";
+  /** Set by "Run again", until another workspace, branch or project is picked. */
+  fromRun?: DraftFromRun;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -729,6 +744,7 @@ interface ComposerDraftStoreState {
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
       place?: "sandbox" | "machine";
+      fromRun?: DraftFromRun;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1902,10 +1918,29 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
-    ...(existingThread?.place ? { place: existingThread.place } : {}),
+    ...keptPlace(existingThread, projectChanged, options),
     ...(group ? { group } : {}),
     promotedTo: null,
   };
+}
+
+/** Files of a run go with the sandbox picked for them, so both end at any other choice. */
+function keptPlace(
+  existing: DraftThreadState | undefined,
+  projectChanged: boolean,
+  options:
+    | Pick<Partial<DraftThreadState>, "branch" | "worktreePath" | "envMode" | "place">
+    | undefined,
+): Pick<DraftThreadState, "place" | "fromRun"> {
+  const { place, fromRun } = existing ?? {};
+  const chosen =
+    projectChanged ||
+    options?.branch !== undefined ||
+    options?.worktreePath !== undefined ||
+    options?.envMode !== undefined ||
+    options?.place !== undefined;
+  if (fromRun && chosen) return {};
+  return { ...(place ? { place } : {}), ...(fromRun ? { fromRun } : {}) };
 }
 
 function worktreeRepositoriesEqual(
@@ -1968,6 +2003,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.place === right.place &&
+    left.fromRun?.runId === right.fromRun?.runId &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2165,6 +2201,9 @@ function normalizePersistedDraftThreads(
           : {}),
         ...(candidateDraftThread.place === "sandbox" || candidateDraftThread.place === "machine"
           ? { place: candidateDraftThread.place }
+          : {}),
+        ...(isDraftFromRun(candidateDraftThread.fromRun)
+          ? { fromRun: candidateDraftThread.fromRun }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
@@ -3025,6 +3064,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.place ? { place: persistedDraftThread.place } : {}),
+    ...(persistedDraftThread.fromRun ? { fromRun: persistedDraftThread.fromRun } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3299,7 +3339,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
-            const place = options.place ?? existing.place;
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3328,7 +3367,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : {}),
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
-              ...(place ? { place } : {}),
+              ...keptPlace(existing, projectChanged, options),
+              ...(options.place ? { place: options.place } : {}),
+              ...(options.fromRun ? { fromRun: options.fromRun } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3347,6 +3388,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.startFromOrigin === existing.startFromOrigin &&
               nextDraftThread.workspaceExplicit === existing.workspaceExplicit &&
               nextDraftThread.place === existing.place &&
+              nextDraftThread.fromRun?.runId === existing.fromRun?.runId &&
               checkoutPullRequestsEqual(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,

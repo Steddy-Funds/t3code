@@ -188,7 +188,7 @@ import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
-import type { DraftSessionState } from "../../composerDraftStore";
+import type { DraftFromRun, DraftSessionState } from "../../composerDraftStore";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
@@ -276,6 +276,8 @@ interface ComposerSendInput {
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
   /** Where a new thread runs; undefined leaves the choice to the server. */
   readonly place: "sandbox" | "machine" | undefined;
+  /** The run a new sandbox takes its files from. */
+  readonly fromRun: DraftFromRun | undefined;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -385,6 +387,7 @@ export function useComposerSend(input: ComposerSendInput) {
     sendEnvMode,
     worktreeRepositories,
     place,
+    fromRun,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1776,6 +1779,9 @@ export function useComposerSend(input: ComposerSendInput) {
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
                       place,
+                      ...(fromRun
+                        ? { fromRun: { threadId: fromRun.threadId, runId: fromRun.runId } }
+                        : {}),
                     },
                   }
                 : {

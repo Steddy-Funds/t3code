@@ -6,7 +6,7 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { MessageId, type RunId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   agentDelegateWorktrees,
@@ -16,7 +16,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { BoxIcon, GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -32,6 +32,7 @@ import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
+import { runDialog } from "../../state/compute";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { stripDocFencesToCleanMarkdown } from "@t3tools/shared/docDiff";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
@@ -318,14 +319,58 @@ function AssistantMessageMeta({
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
       )}
-      {!message.streaming && (
-        <SharedTooltipTrigger
-          render={<p className="text-muted-foreground text-xs tabular-nums" />}
-          label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
-        >
-          {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
-        </SharedTooltipTrigger>
-      )}
+      {message.runId && ctx.detailRuns.has(message.runId) ? (
+        <RunDetailsButton runId={message.runId} />
+      ) : null}
+      {!message.streaming && <MetaTime at={message.updatedAt} />}
+    </div>
+  );
+}
+
+function MetaTime({ at }: { readonly at: string }) {
+  const { timestampFormat } = use(TimelineRowCtx);
+  const m = useMessages();
+  return (
+    <SharedTooltipTrigger
+      render={<p className="text-muted-foreground text-xs tabular-nums" />}
+      label={formatChatTimestampTooltip(at, timestampFormat, m)}
+    >
+      {formatDayAwareTimestamp(at, timestampFormat, undefined, undefined, m)}
+    </SharedTooltipTrigger>
+  );
+}
+
+function RunDetailsButton({ runId }: { readonly runId: RunId }) {
+  const { threadRef } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!threadRef) return null;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => runDialog.open(threadRef, runId)}
+          aria-label={gt`Run details`}
+        />
+      }
+      label={<T>Run details</T>}
+    >
+      <BoxIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+export function RunMetaTimelineRow({
+  row,
+}: {
+  readonly row: Extract<TimelineRow, { kind: "run-meta" }>;
+}) {
+  return (
+    <div className="flex items-center gap-2 px-1">
+      <RunDetailsButton runId={row.runId} />
+      <MetaTime at={row.createdAt} />
     </div>
   );
 }

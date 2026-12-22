@@ -128,6 +128,12 @@ export function createComputeEnvironmentAtoms<R, E>(
     tag: WS_METHODS.computeSnapshot,
     idleTtlMs: 0,
   });
+  const run = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:run",
+    tag: WS_METHODS.computeRun,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
   // A sandbox's agent goes on committing, so what was shown before is no longer it.
   const commits = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:commits",
@@ -209,6 +215,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     targets,
     grants,
     snapshot,
+    run,
     commits,
     readFile,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),

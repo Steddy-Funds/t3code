@@ -740,6 +740,13 @@ type MessagesTimelineRowContent =
       assistantCopyStreaming: boolean;
     }
   | {
+      /** Stands in for the footer under a sandbox run that ended without a reply. */
+      kind: "run-meta";
+      id: string;
+      createdAt: string;
+      runId: RunId;
+    }
+  | {
       kind: "event";
       id: string;
       createdAt: string;
@@ -2000,6 +2007,8 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    /** Ended runs with details to open, and when each ended. */
+    detailRuns?: ReadonlyMap<RunId, string>;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -3008,8 +3017,11 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = attachTrailingToolGroupsToAssistant(
-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+  const result = attachRunMeta(
+    attachTrailingToolGroupsToAssistant(
+      attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+    ),
+    input.detailRuns,
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3024,6 +3036,37 @@ export function deriveMessagesTimelineRows(
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
+}
+
+/** A run without a reply has no footer to hold its details, so it gets a row of its own. */
+function attachRunMeta(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  detailRuns: ReadonlyMap<RunId, string> = new Map(),
+): ReadonlyArray<MessagesTimelineRow> {
+  const answered = new Set(
+    rows.flatMap((row) =>
+      row.kind === "assistant-meta" || (row.kind === "message" && row.showAssistantMeta)
+        ? [row.message.runId]
+        : [],
+    ),
+  );
+  const result: MessagesTimelineRow[] = [];
+  let open: RunId | null = null;
+  const close = () => {
+    const createdAt = open === null || answered.has(open) ? undefined : detailRuns.get(open);
+    if (open !== null && createdAt !== undefined)
+      result.push({ kind: "run-meta", id: `run-meta:${open}`, createdAt, runId: open });
+    open = null;
+  };
+  for (const row of rows) {
+    if (row.kind === "message" && row.message.role === "user" && row.message.runId !== open) {
+      close();
+      open = row.message.runId ?? null;
+    }
+    result.push(row);
+  }
+  close();
+  return result;
 }
 
 function timelineRowIsOwnUserMessage(
@@ -3395,6 +3438,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
 
+    case "run-meta":
+      return a.createdAt === b.createdAt;
+
     case "attempt-fold":
     case "turn-fold": {
       const bf = b as typeof a;
@@ -3548,7 +3594,7 @@ export function handoffRunsSignature(runs: ReadonlyArray<HandoffTimelineRun>): s
   return runs
     .map(
       (run) =>
-        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}\0${run.inSandbox === true && run.completedAt != null}`,
     )
     .join("\n");
 }

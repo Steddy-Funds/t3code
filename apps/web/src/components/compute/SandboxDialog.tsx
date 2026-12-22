@@ -26,7 +26,7 @@ import type {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   computeAdminAtom,
@@ -53,7 +53,7 @@ import { newSandboxes, takesNew } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { SandboxMoveActions, SandboxNote, SandboxState, useSandboxSnapshot } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
-import { SandboxName, SandboxView } from "./SandboxView";
+import { Fact, SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -575,15 +575,6 @@ function Folders({ roots }: { readonly roots: readonly string[] }) {
         ))}
       </Fact>
     </dl>
-  );
-}
-
-function Fact({ term, children }: { readonly term: ReactNode; readonly children: ReactNode }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{term}</dt>
-      <dd className="min-w-0 wrap-anywhere">{children}</dd>
-    </>
   );
 }
 

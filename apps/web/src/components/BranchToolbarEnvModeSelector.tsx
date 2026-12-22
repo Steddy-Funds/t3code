@@ -1,4 +1,3 @@
-import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { BoxIcon, FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
@@ -12,7 +11,12 @@ import {
   type EnvMode,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
-import { type DraftPlace, SandboxItemContent, useEachModelStarts } from "./BranchToolbarSandbox";
+import {
+  type DraftPlace,
+  SandboxItemContent,
+  useEachModelStarts,
+  useSandboxPlaceLabel,
+} from "./BranchToolbarSandbox";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import {
@@ -64,13 +68,14 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   );
   const showPreviousWorktree = Boolean(previousWorktreeLabel && onUsePreviousWorktree);
   const inSandbox = draftPlace?.place === "sandbox";
+  const sandboxLabel = useSandboxPlaceLabel(draftPlace);
   const workspaceLabel = inSandbox
-    ? computeNewSandboxLabel(m)
+    ? sandboxLabel
     : effectiveEnvMode === "worktree"
       ? resolveEnvModeLabel("worktree", m)
       : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const envModeItems = [
-    ...(draftPlace ? [{ value: "sandbox", label: computeNewSandboxLabel(m) }] : []),
+    ...(draftPlace ? [{ value: "sandbox", label: sandboxLabel }] : []),
     {
       value: "local",
       label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),

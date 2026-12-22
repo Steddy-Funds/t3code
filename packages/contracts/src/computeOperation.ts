@@ -49,7 +49,6 @@ export const ComputeFileOperation = Schema.Union([
     ...PathField,
     query: Command,
     glob: Schema.optionalKey(ComputePath),
-    regex: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     kind: Schema.Literal("write"),
@@ -89,11 +88,7 @@ export const ComputeInlineOperation = Schema.Union([
 ]);
 export type ComputeInlineOperation = typeof ComputeInlineOperation.Type;
 
-export const ComputeOperation = Schema.Union([
-  ComputeInlineOperation,
-  ComputeProcessOperation,
-  Schema.Struct({ kind: Schema.Literal("preview"), serviceJobId: ComputeJobId, port: PortSchema }),
-]);
+export const ComputeOperation = Schema.Union([ComputeInlineOperation, ComputeProcessOperation]);
 export type ComputeOperation = typeof ComputeOperation.Type;
 
 export function computeSandboxPermission(operation: ComputeOperation): ComputeSandboxPermission {
@@ -130,7 +125,6 @@ export function computeRawPermission(operation: ComputeOperation): ComputeRawPer
     case "service":
     case "exec":
       return "exec";
-    case "preview":
     case "skill":
       return null;
   }
@@ -157,7 +151,6 @@ export type ComputeJobInput = typeof ComputeJobInput.Type;
 export const ComputeTerminalAction = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("input"), data: InputText }),
   Schema.Struct({ kind: Schema.Literal("resize"), ...Dimensions }),
-  Schema.Struct({ kind: Schema.Literal("attach"), after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("close") }),
 ]);
 export type ComputeTerminalAction = typeof ComputeTerminalAction.Type;
@@ -216,12 +209,6 @@ export const ComputeDispatchResult = Schema.Union([
     kind: Schema.Literal("job"),
     job: ComputeJob,
     output: Schema.optionalKey(ComputeCommandOutput),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("preview"),
-    serviceJobId: ComputeJobId,
-    port: PortSchema,
-    previewId: TrimmedNonEmptyString,
   }),
 ]);
 export type ComputeDispatchResult = typeof ComputeDispatchResult.Type;

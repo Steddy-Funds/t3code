@@ -395,8 +395,6 @@ export function computeStateLabel(
       return resolve(msg({ context: "sandbox state" })`Blocked`);
     case "replacing":
       return resolve(msg({ context: "sandbox state, moving to another one" })`Moving`);
-    case "draining":
-      return resolve(msg({ context: "sandbox state, finishing its last work" })`Finishing`);
   }
 }
 
@@ -708,9 +706,7 @@ export function computeFailureCopy(
     case "unavailable":
       return resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
-      return reason === "unsupported_harness" ||
-        reason === "native_tools" ||
-        reason === "startup_reads"
+      return reason === "native_tools" || reason === "startup_reads"
         ? resolve(msg("This agent can’t run in a sandbox. Switch the thread to Codex or Claude."))
         : resolve(msg("That doesn’t work in a sandbox."));
     case "stale_binding":

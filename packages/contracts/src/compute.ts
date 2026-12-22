@@ -56,7 +56,6 @@ export const ComputeFailureReason = Schema.Literals([
   "policy",
   "roots",
   "expired",
-  "unsupported_harness",
   "native_tools",
   "startup_reads",
   "protocol",
@@ -477,7 +476,7 @@ export type ComputeDelegation = typeof ComputeDelegation.Type;
 export const ComputeBinding = Schema.Struct({
   threadId: ThreadId,
   revision: PositiveInt,
-  state: Schema.Literals(["preparing", "bound", "blocked", "replacing", "draining"]),
+  state: Schema.Literals(["preparing", "bound", "blocked", "replacing"]),
   target: ComputeTargetRef,
   provider: ComputeProvider,
   environmentId: EnvironmentId,

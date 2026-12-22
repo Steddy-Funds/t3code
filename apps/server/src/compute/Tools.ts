@@ -16,9 +16,9 @@ import {
   ComputeRunInput,
   ComputeSnapshotInput,
   ComputeStopInput,
-  ComputeTerminalInput,
   ComputeThreadInput,
-  ComputeOperation,
+  ComputeInlineOperation,
+  type ComputeOperation,
   TrimmedNonEmptyString,
   type ComputeCommits,
   type ComputeFailure,
@@ -68,10 +68,10 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
   return { name, description, inputSchema, invoke };
 }
 
-const dispatchHelp: Record<ComputeOperation["kind"], string> = {
+const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string> = {
   read: "Read a file in the workspace, or one attached to a message. Select base64 for a binary file.",
   list: "List one workspace directory.",
-  search: "Find literal text under a workspace directory. Omit regex. Use a glob to filter paths.",
+  search: "Find literal text under a workspace directory. Use a glob to filter paths.",
   write:
     "Write a workspace file. Use expectedDigest to reject a concurrent edit or null for a new file.",
   patch: "Apply a unified diff under cwd. Use a/ and b/ paths.",
@@ -80,8 +80,6 @@ const dispatchHelp: Record<ComputeOperation["kind"], string> = {
   test: "Run a test command in the workspace.",
   service:
     "Start a service and reserve its loopback port for previews. A restart of T3 or the sandbox ends it.",
-  terminal: "Open a terminal. Use compute_terminal_action with the resulting job ID.",
-  preview: "Select a service job and its reserved port for a preview.",
   skill: "Read a file from an installed skill by name and relative path.",
 };
 
@@ -104,12 +102,10 @@ function broughtOut(found: ComputeCommits) {
 
 const decodeDispatch = Schema.decodeUnknownEffect(ComputeDispatchInput);
 const dispatchFields = Struct.omit(ComputeDispatchInput.fields, ["operation", "threadId"]);
-const ops = [
-  ...ComputeFileOperation.members,
-  ...ComputeProcessOperation.members,
-  ComputeOperation.members[0].members[1],
-  ComputeOperation.members[2],
-];
+// No terminal: nothing would show an agent what it prints.
+const [git, exec, test, service] = ComputeProcessOperation.members;
+const [, skill] = ComputeInlineOperation.members;
+const ops = [...ComputeFileOperation.members, git, exec, test, service, skill];
 const dispatchTools = ops.map((schema) => {
   const { kind, ...fields } = schema.fields;
   return tool(
@@ -204,12 +200,6 @@ export const computeTools = [
     "Request cancellation and check for confirmed exit.",
     ComputeJobInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.cancel(a, i),
-  ),
-  tool(
-    "compute_terminal_action",
-    "Send input, resize, attach or close the original terminal job.",
-    ComputeTerminalInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.terminal(a, i),
   ),
   tool(
     "snapshot_compute",

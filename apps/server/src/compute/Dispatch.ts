@@ -133,22 +133,6 @@ export function dispatches(
     const offload = "snapshotDigest" in input;
     const receipt = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
     const { operationId } = receipt;
-    if (operation.kind === "preview") {
-      const { port, serviceJobId } = operation;
-      const { job } = yield* jobAccess(actor, { threadId, jobId: serviceJobId }, port);
-      if (
-        !sameTarget(job.target, target) ||
-        job.bindingRevision !== bindingRevision ||
-        job.state !== "running"
-      )
-        return yield* failure("denied", "job");
-      return {
-        kind: "preview",
-        serviceJobId,
-        port,
-        previewId: fingerprint([authority.namespace, serviceJobId, port]),
-      };
-    }
     // Threads in one sandbox share the installed skills, also those one of them has turned off.
     if (
       operation.kind === "skill" &&

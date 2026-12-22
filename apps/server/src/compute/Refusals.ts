@@ -101,9 +101,7 @@ function explain(failure: Refused) {
     case "approval_required":
       return forUser("The user has to approve this first.");
     case "unsupported_surface":
-      return reason === "unsupported_harness" ||
-        reason === "native_tools" ||
-        reason === "startup_reads"
+      return reason === "native_tools" || reason === "startup_reads"
         ? forUser("This thread's agent can't run in a sandbox. Only Codex and Claude threads can.")
         : forAgent("That does not work in a sandbox.");
     case "unavailable":

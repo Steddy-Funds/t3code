@@ -49,7 +49,7 @@ import {
 import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
+import { importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -145,12 +145,6 @@ const make = Effect.gen(function* () {
     return { workspaceId, target, roots, revision, snapshotDigest, ...origin, ...lost };
   });
 
-  const project = Effect.fn("ComputeWorkspaces.project")(function* (threadId: ThreadId) {
-    const { projectId } = yield* storage(projections.getThread(threadId));
-    const found = Option.getOrNull(yield* storage(projects.get(projectId)));
-    return found ? { id: projectId, title: found.title } : yield* failure("not_found", "workspace");
-  });
-
   const projectFolder = Effect.fn("ComputeWorkspaces.projectFolder")(function* (
     threadId: ThreadId,
   ) {
@@ -158,22 +152,6 @@ const make = Effect.gen(function* () {
     if (thread.worktreePath) return thread.worktreePath;
     const project = Option.getOrNull(yield* storage(projects.get(thread.projectId)));
     return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
-  });
-
-  const checkpointSource = Effect.fn("ComputeWorkspaces.checkpointSource")(function* (
-    threadId: ThreadId,
-    { checkpointId }: Extract<ComputeWorkspaceSource, { kind: "checkpoint" }>,
-  ) {
-    const { checkpoints, checkpointScopes } = yield* storage(
-      projections.getThreadRecords(threadId, ["checkpoints", "checkpointScopes"], {
-        checkpointIds: [checkpointId],
-      }),
-    );
-    const checkpoint = checkpoints.find(({ id }) => id === checkpointId);
-    const scope = checkpointScopes.find(({ id }) => id === checkpoint?.scopeId);
-    if (!checkpoint || !scope || checkpoint.status !== "ready" || checkpoint.conversationOnly)
-      return yield* failure("not_found", "workspace");
-    return { cwd: scope.cwd, ref: checkpoint.ref };
   });
 
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
@@ -192,25 +170,17 @@ const make = Effect.gen(function* () {
     // A project has one tree to import, so there is nothing to say which other root gets what.
     const [root] = roots;
     if (!root || roots.length > 1) return yield* failure("unsupported_surface", "roots");
-    const imported =
-      source.kind === "revision"
-        ? yield* projectFolder(threadId).pipe(
-            Effect.flatMap((cwd) =>
-              attempt(() => importRevision(cwd, source.commit, blobs, source.branch)),
-            ),
-          )
-        : yield* checkpointSource(threadId, source).pipe(
-            Effect.flatMap(({ cwd, ref }) => attempt(() => importCheckpoint(cwd, ref, blobs))),
-          );
-    const { base, entries, withheld } = imported;
+    const cwd = yield* projectFolder(threadId);
+    const { base, withheld } = yield* attempt(() =>
+      importRevision(cwd, source.commit, blobs, source.branch),
+    );
     const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
     const content: ManifestContent = {
       workspaceId,
       revision: 1,
       policyRevision,
-      checkpointId: source.kind === "checkpoint" ? source.checkpointId : null,
       bases: [{ root, commit: base.commit, treeDigest }],
-      entries,
+      entries: [],
       ...withheldFields([withheld]),
     };
     const snapshot: ComputeSnapshotManifest = {
@@ -561,7 +531,6 @@ const make = Effect.gen(function* () {
     capture,
     commits,
     projectFolder,
-    project,
     receive,
     branchName,
     branch,

@@ -589,7 +589,6 @@ it.effect(
         "compute_patch",
         "compute_git",
         "compute_exec",
-        "compute_preview",
         "list_compute",
         "bind_compute",
         "compute_service",

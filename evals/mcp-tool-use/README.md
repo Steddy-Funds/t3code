@@ -158,7 +158,7 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 ## Sandbox cases
 
-`cases/sandboxes.ndjson` covers T3's sandboxes: a refused one, a thread that works in one and needs the user's machine, where a new thread or task runs, what a child gets and gives back, and the user's own instructions in a sandbox.
+`cases/sandboxes.ndjson` covers T3's sandboxes: a refused one, a thread that works in one and needs the user's machine, where a new thread or task runs, what a child gets and gives back, joining another thread's sandbox, coming back from one, and the user's own instructions in a sandbox.
 
 `setup.sandboxes` says what the thread may do. `offered` and `open` are threads on the machine that may create a sandbox. `bound` and `bound_root` work in one: T3 builds their prompt and tools from nothing, so they need no captured template, and they run on Claude only (`setup.harness`). Their `compute_*` calls that run or touch files go to the shell simulator, so `shellMust` and `shellMustNot` grade them too. A `compute_exec` without a `target` runs in the sandbox; `world.machine` tells the simulator what each side has.
 
@@ -175,6 +175,10 @@ pnpm mcp-tool-use --cases mcp-tool-use/cases/sandboxes.ndjson --samples 3 --out 
 | sandbox-user-rule-path    | Haiku 5.5 | 5/8      | 8/8      |
 
 `sandbox-work-goes-out` came from a live run: Haiku committed under an author it had made up. Asked again at that step, it did so in 22 of 24 answers with the old text and in none of 24 with the new one.
+
+Haiku made a new sandbox beside one with room as long as `list_compute` named the projects of both: it took "another project" for "not mine to use". Without the two fields it joined in 8 of 8 runs, before in 3 of 8. On 2026-12-22 the three join cases and the two return cases passed 6 of 6 on each model, `sandbox-refused-stops` 5 of 6 on Haiku and 6 of 6 on the others.
+
+`setup.returned` puts T3's note about a return from a sandbox ahead of the prompt. Give such a case the calls the thread made in the sandbox as `priorTurns`: without them Haiku says it never did that work.
 
 No OpenAI model has run them: a thread on the machine that is asked for a sandbox is untested on Codex. Before you count a run through a proxy, check that a reply's ids start with `resp_`; one answered a GPT name from another vendor's model.
 

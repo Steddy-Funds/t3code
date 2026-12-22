@@ -69,14 +69,13 @@ export const sortEntries = (entries: readonly ComputeSnapshotEntry[]) =>
   );
 
 export const manifestBytes = (manifest: ManifestContent) => {
-  const { workspaceId, revision, policyRevision, checkpointId, bases, entries } = manifest;
+  const { workspaceId, revision, policyRevision, bases, entries } = manifest;
   const { withheld, withheldCount, refsLeft } = manifest;
   return bytes(
     encodeManifest({
       workspaceId,
       revision,
       policyRevision,
-      checkpointId,
       bases,
       entries: sortEntries(entries),
       withheld,

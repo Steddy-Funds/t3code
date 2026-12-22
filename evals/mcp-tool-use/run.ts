@@ -60,6 +60,7 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
+import { returnedText } from "../../apps/server/src/compute/Launch.ts";
 import { refusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
@@ -428,6 +429,10 @@ export const McpToolUseCase = Schema.Struct({
     /** Regexes on one part of a shell command. A match wins over the shell simulator. */
     shellMocks: Schema.optional(
       Schema.Array(Schema.Struct({ match: Schema.String, output: Schema.String })),
+    ),
+    /** The thread just came back from a sandbox: T3 says so ahead of `prompt`. */
+    returned: Schema.optional(
+      Schema.Struct({ machine: Schema.String, branch: Schema.optionalKey(Schema.String) }),
     ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
@@ -1417,7 +1422,9 @@ export const buildMessages = (sample: Sample) => {
   for (const turn of priorTurns) {
     const calls = (turn.toolCalls ?? []).map((call) => {
       const tool = findTool(base, call.tool);
-      if (tool === undefined) throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
+      // A returned thread keeps its calls of tools it had only in the sandbox.
+      if (tool === undefined && !testCase.setup.returned)
+        throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
       const builder = isDeviceTool(call.tool)
         ? "withDevices"
         : call.tool === "t3_background_wait"
@@ -1426,10 +1433,11 @@ export const buildMessages = (sample: Sample) => {
       if (call.result === "default" && builder && !sample.priorResults.has(call)) {
         throw new Error(`${testCase.id}: prior ${call.tool} needs T3's result; run ${builder}.`);
       }
-      return { ...call, id: `toolu_prior_${nextId++}`, name: tool.name, tool, prior: call };
+      const name = tool?.name ?? `${T3_PREFIX}${call.tool}`;
+      return { ...call, id: `toolu_prior_${nextId++}`, name, tool, prior: call };
     });
     // Prior T3 calls load their schemas first, as in a real deferred session.
-    const unloaded = [...new Set(calls.map((call) => call.tool))].filter(
+    const unloaded = [...new Set(calls.flatMap(({ tool }) => tool ?? []))].filter(
       (tool) => !hasTool(tools, tool.name),
     );
     if (unloaded.length > 0 && !base.codex) {
@@ -1440,10 +1448,10 @@ export const buildMessages = (sample: Sample) => {
       push("user", loadTools(tools, id, unloaded), text(TOOL_LOADED));
     }
     // One call per step, as most real turns run them.
-    for (const { id, name, input, result, tool, prior } of calls) {
+    for (const { id, name, input, result, prior } of calls) {
       push("assistant", { type: "tool_use", id, name, input });
       const replayed =
-        normalizeToolName(tool.name) === "orchestrator_capabilities"
+        normalizeToolName(name) === "orchestrator_capabilities"
           ? capabilities(sample, result)
           : (sample.priorResults.get(prior) ?? result);
       const answer = toolResult(id, replayed);
@@ -1456,8 +1464,11 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+  const { returned } = testCase.setup;
+  const returnedNote = returned ? `${returnedText(returned, base.environment.cwd)}\n\n` : "";
   const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+    returnedNote +
+    (sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText));
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push(

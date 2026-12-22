@@ -417,7 +417,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
           workspaceId: access.workspaceId,
           revision: 2,
           policyRevision: access.policyRevision,
-          checkpointId: null,
           bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
           entries: [
             {
@@ -434,7 +433,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
           verifiedAtMs: now,
         }),
       projectFolder: () => Effect.succeed("/src"),
-      project: () => Effect.succeed({ id: ProjectId.make("project"), title: "Project" }),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
         Effect.succeed({
@@ -838,8 +836,6 @@ it.effect.each(["free", "hourly"] as const)(
       const advised = yield* service.advise(guest, { threadId: guestId });
       assert.deepInclude(advised.sandboxes[0], {
         shared: true,
-        project: "Project",
-        sameProject: true,
         readingAgeSeconds: 10,
         threads: 1,
         threadsOnHost: 1,
@@ -2084,7 +2080,6 @@ it.effect(
           workspaceId: access.workspaceId,
           revision,
           policyRevision: 1,
-          checkpointId: null,
           bases: [{ root: "/src", commit: null, treeDigest: "e".repeat(64) }],
           entries: files,
           withheld: [],
@@ -2310,13 +2305,12 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
     });
     if (result.kind !== "job") return assert.fail("service must have a tracked job");
     const { jobId } = result.job;
-    const preview = {
-      threadId,
-      bindingRevision: status.revision,
-      clientRequestId: "preview",
-      operation: { kind: "preview" as const, serviceJobId: jobId, port: 9001 },
-    };
-    assert.equal((yield* service.dispatch(owner, preview).pipe(Effect.flip)).reason, "job");
+    const wrongPort = { threadId, serviceJobId: jobId, port: 9001 };
+    assert.equal(
+      (yield* service.tunnel(owner, wrongPort, Stream.never).pipe(Stream.runDrain, Effect.flip))
+        .reason,
+      "job",
+    );
     state.revoked = true;
     assert.equal(
       (yield* service.job(owner, { threadId, jobId }).pipe(Effect.flip)).reason,

@@ -1720,7 +1720,11 @@ export const t3Default = (
         Option.getOrUndefined,
       );
       return {
-        ...newThread(input, input.message),
+        // Without a message of its own, a thread from a run starts with that run's.
+        ...newThread(
+          input,
+          input.message ?? (strategy.fromRun === undefined ? undefined : "The message of that run."),
+        ),
         ...(startedFrom !== undefined && { startedFrom }),
       };
     }

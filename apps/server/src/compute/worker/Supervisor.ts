@@ -5,6 +5,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeStringDecoder from "node:string_decoder";
+import * as NodeUtil from "node:util";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
   type ComputeExitProof,
@@ -33,7 +34,7 @@ import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
-import { files, inside, rootDirectory } from "./Files.ts";
+import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
   asAccount,
   JOB_MARKER,
@@ -56,6 +57,25 @@ const FOREGROUND = "2 minutes";
 // variables of the hosting process never reach a job.
 const ENVIRONMENT =
   /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z]+|TZ|TMPDIR|(?:https?|no|all)_proxy|(?:HTTPS?|NO|ALL)_PROXY|SSL_CERT_(?:FILE|DIR)|NODE_EXTRA_CA_CERTS|NODE_USE_ENV_PROXY|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$/;
+
+const exec = NodeUtil.promisify(NodeChildProcess.execFile);
+// `realpath -m` also resolves a link that leads nowhere yet.
+const MAKE_ROOT = '[ "$(realpath -m -- "$0")" = "$0" ] && mkdir -p -- "$0"';
+
+/** Makes the granted root that holds `path`, which is missing until a sandbox's first operation. */
+const makeRoot = (account: JobAccount, roots: readonly string[], path: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const absolute = resolvePath(roots, path);
+      for (const root of roots.filter((candidate) => inside(candidate, absolute))) {
+        if (await NodeFSP.lstat(root).catch(() => null)) continue;
+        // Jobs can swap the folders above it at any time, so this has only a job's rights.
+        const [file, ...args] = asAccount(account, ["sh", "-c", MAKE_ROOT, root]);
+        await exec(file, args);
+      }
+    },
+    catch: () => failure("denied", "roots"),
+  });
 
 type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;
 
@@ -265,6 +285,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     { operation, resources }: ProcessCommand,
   ) {
     const { roots } = job.context;
+    if (options.account) yield* makeRoot(options.account, roots, operation.cwd);
     const cwd = yield* Effect.tryPromise({
       try: async () => {
         // Raw exec is a shell as the host user, so its roots limit file operations only.
@@ -479,6 +500,12 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             return { kind: "job", jobId: command.jobId, status: status(job) };
           }
           const { operation } = command;
+          if (options.account && (operation.kind === "write" || operation.kind === "patch"))
+            yield* makeRoot(
+              options.account,
+              context.roots,
+              operation.kind === "write" ? operation.path : operation.cwd,
+            );
           if (operation.kind !== "skill")
             return yield* options.files?.(message) ?? files(context.roots, operation);
           if (!options.skill) return yield* failure("unavailable", "skill_bundle");

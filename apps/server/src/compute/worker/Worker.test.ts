@@ -70,21 +70,24 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
   });
   const run = Effect.fnUntraced(function* (
     operation: ComputeProcessOperation,
-    options: { ttlMs?: number; memoryBytes?: number } = {},
+    options: { ttlMs?: number; memoryBytes?: number; roots?: string[] } = {},
   ) {
     const jobId = ComputeJobId.make(`job-${++counter}`);
     const result = yield* channel.request(
-      message({
-        kind: "dispatch",
-        operation,
-        jobId,
-        expiresAtMs: (yield* Clock.currentTimeMillis) + (options.ttlMs ?? 60_000),
-        resources: {
-          cpuMillicores: 1000,
-          memoryBytes: options.memoryBytes ?? 1024 ** 3,
-          diskBytes: 1024 ** 3,
+      message(
+        {
+          kind: "dispatch",
+          operation,
+          jobId,
+          expiresAtMs: (yield* Clock.currentTimeMillis) + (options.ttlMs ?? 60_000),
+          resources: {
+            cpuMillicores: 1000,
+            memoryBytes: options.memoryBytes ?? 1024 ** 3,
+            diskBytes: 1024 ** 3,
+          },
         },
-      }),
+        options.roots ? { roots: options.roots } : {},
+      ),
     );
     assert(result.kind === "job" && result.jobId === jobId);
     return { jobId, status: result.status };
@@ -476,6 +479,84 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.nestedPropertyVal(yield* channel.request(cancel), "status.state", "exited");
       // Nothing reaps orphans in this namespace, so the killed one stays as a zombie.
       assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
+
+      const first = (name: string) => {
+        const fresh = `${ACCOUNT}/fresh/${name}`;
+        return { fresh, at: { roots: [fresh] } };
+      };
+      const lines = "--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+x\n";
+      const unused = first("unused");
+      for (const operation of [
+        { kind: "read", path: `${unused.fresh}/a.txt`, offset: 0 },
+        { kind: "list", path: unused.fresh },
+        { kind: "search", path: unused.fresh, query: "x", regex: false },
+      ] as const)
+        assert.deepInclude(yield* Effect.flip(file(operation, [unused.fresh])), {
+          code: "not_found",
+          reason: "workspace",
+        });
+      yield* Effect.forEach(
+        [
+          (cwd) => ({ kind: "exec", command: "pwd", cwd, detached: false }),
+          (cwd) => ({ kind: "test", command: "pwd", cwd }),
+          (cwd) => ({ kind: "git", args: ["init", "-q"], cwd }),
+          (cwd) => ({ kind: "service", command: "pwd", cwd, port: 4310 }),
+          (cwd) => ({ kind: "terminal", cwd, columns: 80, rows: 24 }),
+        ] satisfies ReadonlyArray<(cwd: string) => ComputeProcessOperation>,
+        (operation, index) => {
+          const { fresh, at } = first(`job-${index}`);
+          return run(operation(fresh), at);
+        },
+        { concurrency: "unbounded" },
+      );
+      yield* file({ kind: "patch", cwd: first("patch").fresh, patch: lines }, [
+        first("patch").fresh,
+      ]);
+      const { fresh, at } = first("write");
+      yield* file({ kind: "write", path: `${fresh}/a.txt`, content: "x\n", encoding: "utf8" }, [
+        fresh,
+      ]);
+      assert.equal(
+        yield* output(`stat -c '%n %u:%g' ${ACCOUNT}/fresh/*`),
+        ["job-0", "job-1", "job-2", "job-3", "job-4", "patch", "write"]
+          .map((name) => `${ACCOUNT}/fresh/${name} 4321:4321\n`)
+          .join(""),
+      );
+
+      yield* output("ln -s /tmp there; ln -s /tmp/nowhere nowhere; echo x > plain");
+      for (const above of ["there", "nowhere", "plain"]) {
+        const linked = `${root}/${above}/project`;
+        for (const refused of [
+          file({ kind: "write", path: `${linked}/a`, content: "x", encoding: "utf8" }, [linked]),
+          run({ kind: "exec", command: "pwd", cwd: linked, detached: false }, { roots: [linked] }),
+        ])
+          assert.deepInclude(yield* Effect.flip(refused), { code: "denied", reason: "roots" });
+      }
+      assert.equal(yield* output("ls -d /tmp/project /tmp/nowhere 2>/dev/null"), "");
+
+      const change = {
+        kind: "write",
+        path: `${fresh}/a.txt`,
+        content: "y",
+        encoding: "utf8",
+      } as const;
+      for (const [operation, code, reason] of [
+        [{ ...change, expectedDigest: null }, "request_conflict", "digest"],
+        [{ ...change, encoding: "base64" }, "invalid_request", "protocol"],
+        [{ ...change, path: `${fresh}/none/a.txt` }, "not_found", "workspace"],
+        [{ ...change, path: `${fresh}/.env` }, "denied", "roots"],
+        [{ kind: "patch", cwd: fresh, patch: lines }, "request_conflict", "digest"],
+      ] as const)
+        assert.deepInclude(yield* Effect.flip(file(operation, [fresh])), { code, reason });
+
+      const captured = yield* channel.request(message({ kind: "capture", revision: 1 }, at));
+      assert(captured.kind === "manifest");
+      const restore = message({ kind: "restore", revision: 1, manifest: captured.digest }, at);
+      assert.equal((yield* Effect.flip(channel.request(restore))).code, "busy");
+      yield* output(`rm -r ${fresh}`);
+      yield* run({ kind: "exec", command: "true", cwd: fresh, detached: false }, at);
+      yield* channel.request(message(restore.command, at));
+      assert.equal(yield* output(`cat ${fresh}/a.txt`), "x\n");
 
       const terminal = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
       const typed = 'echo "[$(whoami)]" > "$(tty)"; exit\n';

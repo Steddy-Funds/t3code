@@ -25588,6 +25588,8 @@
   "ccf58550e32a948e": ["Inicia sesión en ", ["provider"], " en ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " no está en marcha"],
   "7c9f325323cb5878": ["Inícialo en ", ["machine"], "."],
+  "c279957cf44f0ac5": "El nuevo sandbox no respondió",
+  "7e20f0bd77fe754d": "Se detuvo. Inténtalo de nuevo para obtener otro.",
   "bddb7f75d22eff64": [["provider"], " no respondió"],
   "01ae4bc2f6ea0a9e": [["provider"], " necesita un ajuste"],
   "58d3be25954cfaee": ["Ejecuta esto en ", ["machine"], ":"],

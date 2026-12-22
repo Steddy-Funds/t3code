@@ -15445,6 +15445,8 @@
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " não está em execução"],
   "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
+  "c279957cf44f0ac5": "O novo sandbox não respondeu",
+  "7e20f0bd77fe754d": "Ele foi parado. Tente novamente para obter outro.",
   "bddb7f75d22eff64": [["provider"], " não respondeu"],
   "01ae4bc2f6ea0a9e": [["provider"], " precisa de uma configuração"],
   "58d3be25954cfaee": ["Execute isto em ", ["machine"], ":"],

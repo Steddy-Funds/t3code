@@ -5,7 +5,7 @@ import {
   computeUncommittedLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -47,7 +47,7 @@ export function useSandboxPlaceLabel(draftPlace: DraftPlace | undefined) {
   const formatTime = useSandboxTime();
   return draftPlace?.fromRun
     ? computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m)
-    : computeNewSandboxLabel(m);
+    : computeSandboxLabel(m);
 }
 
 /** Several models were asked at once: where each of them starts. */
@@ -55,8 +55,8 @@ export function useEachModelStarts(draftPlace: DraftPlace | undefined) {
   const gt = useGT();
   if (draftPlace?.place !== "sandbox") return gt`Each model starts in its own worktree.`;
   return draftPlace.chosen
-    ? gt`Each model starts in its own sandbox.`
-    : gt`Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.`;
+    ? gt`Each model starts in a sandbox with its own files.`
+    : gt`Each model starts in a sandbox with its own files, or in its own worktree where its agent can’t run in one.`;
 }
 
 export function SandboxItemContent({
@@ -71,7 +71,7 @@ export function SandboxItemContent({
     <span className="flex min-w-0 items-start gap-1.5">
       <BoxIcon className="mt-1 size-3 shrink-0" />
       <span className="flex min-w-0 flex-col">
-        <span>{computeNewSandboxLabel(m)}</span>
+        <span>{computeSandboxLabel(m)}</span>
         {problem ? (
           <span className="text-muted-foreground text-xs wrap-anywhere">
             {computePlaceReason(problem, runtimeMode, m)}

@@ -37,7 +37,7 @@ import type { ComputeStoreError } from "./ComputeStore.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { longestSave } from "./workspace/AutoCapture.ts";
-import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
+import { captureExceptions, contentDigest } from "./workspace/Manifest.ts";
 import {
   checkBound,
   isGone,
@@ -60,12 +60,6 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
     pathCount: manifest.entries.length,
   };
 }
-
-/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
-const content = (manifest: ComputeSnapshotManifest) => {
-  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
-  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
-};
 
 /** Null where the thread changed its sandbox or its rights meanwhile. */
 function problemOf({ code, reason }: ComputeFailure): ComputeSaveProblem["reason"] | null {
@@ -215,7 +209,7 @@ export function snapshots(ports: ControllerPorts) {
     });
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
-    if (actor.kind !== "client" && previous && content(previous) === content(result)) {
+    if (actor.kind !== "client" && previous && contentDigest(previous) === contentDigest(result)) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       const { saveProblem: _, ...rest } = status;
       if (row) yield* store.bindings.replace({ ...rest, savedAtMs }, row.version);
@@ -242,6 +236,7 @@ export function snapshots(ports: ControllerPorts) {
         if (
           !row ||
           status.binding?.state !== "bound" ||
+          status.binding.emptiedAtMs !== undefined ||
           binding.snapshotDigest !== status.binding.snapshotDigest
         )
           return yield* failure("stale_binding", "workspace");
@@ -261,7 +256,7 @@ export function snapshots(ports: ControllerPorts) {
         const { saveProblem: _, ...rest } = status;
         yield* written(
           yield* store.bindings.replace(
-            { ...rest, savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
+            { ...rest, savedAtMs, binding: { ...status.binding, snapshotDigest: result.digest } },
             row.version,
           ),
         );
@@ -285,7 +280,11 @@ export function snapshots(ports: ControllerPorts) {
     const {
       status: { binding },
     } = yield* readBinding(store, input.threadId);
-    if (!binding || !sandboxScope(authority, binding.target, "capture"))
+    // Nobody has a right to a sandbox whose folder was cleared, but the save is still the thread's.
+    if (
+      !binding ||
+      (binding.emptiedAtMs === undefined && !sandboxScope(authority, binding.target, "capture"))
+    )
       return yield* failure("denied", "grant");
     const { value } = yield* required(yield* store.snapshots.get(input.digest), "digest");
     if (value.workspaceId !== binding.workspaceId && input.digest !== binding.snapshotDigest)

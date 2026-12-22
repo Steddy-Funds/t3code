@@ -17,7 +17,9 @@ import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
+import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
+import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -26,15 +28,18 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
-  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
+  const arrivals: Arrivals = new Map();
+  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
   const saved = snapshots(ports);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
+  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, emptyLater);
+  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
+    sharing(ports, arrivals),
   );
   const { startPlace, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
@@ -44,6 +49,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     sandboxes,
     running,
     saved.capture,
+    emptyLater,
   );
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
@@ -72,7 +78,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
-  return { controller, resumeMoves: resume, stopUnused };
+  return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
 
 export const makeController = (ports: ControllerPorts, previews?: Previews) =>
@@ -172,7 +178,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -196,6 +202,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
+      yield* emptyUnused.pipe(Effect.forkScoped);
       return controller;
     }),
   );

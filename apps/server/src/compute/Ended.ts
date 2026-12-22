@@ -1,4 +1,8 @@
-import type { ComputeBindingStatus, ComputeSandboxTarget, ThreadId } from "@t3tools/contracts";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeSandboxTarget,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -29,8 +33,7 @@ const reasonOf = (
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
-  threadId: ThreadId,
-  bound: NonNullable<ComputeBindingStatus["binding"]>["target"],
+  { threadId, target: bound, emptiedAtMs }: ComputeBinding,
   target: ComputeSandboxTarget | undefined,
 ) {
   const { store } = ports;
@@ -38,10 +41,13 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const receipts = (yield* store.operations.ofTarget(bound.targetId)).flatMap(({ value }) =>
     value.target && sameTarget(value.target, bound) ? [value] : [],
   );
-  const ended = reasonOf(receipts, target, now);
+  // Its sandbox did not stop, so there is no time when it did.
+  const emptied = emptiedAtMs !== undefined;
+  const ended = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
-  const next = creator && madeByThread(creator) ? yield* goesOn(ports, threadId) : null;
+  const next =
+    emptied || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
   return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
 });

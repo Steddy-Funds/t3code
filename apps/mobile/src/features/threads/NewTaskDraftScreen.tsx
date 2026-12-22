@@ -1,7 +1,7 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -980,7 +980,7 @@ export function NewTaskDraftScreen(props: {
           actions={[
             {
               id: "sandbox",
-              title: computeNewSandboxLabel(m),
+              title: computeSandboxLabel(m),
               image: "cube",
               state: inSandbox ? "on" : "off",
               ...(placeOffer.problem
@@ -1009,7 +1009,7 @@ export function NewTaskDraftScreen(props: {
           }}
         >
           <ComposerInlineControl
-            accessibilityLabel={gt`Workspace: ${{ workspace: inSandbox ? computeNewSandboxLabel(m) : workspaceLabel }}`}
+            accessibilityLabel={gt`Workspace: ${{ workspace: inSandbox ? computeSandboxLabel(m) : workspaceLabel }}`}
             disabled={isComposerInteractionLocked}
             {...(inSandbox
               ? { icon: "cube" as const }
@@ -1022,7 +1022,7 @@ export function NewTaskDraftScreen(props: {
                     />
                   ),
                 })}
-            label={inSandbox ? computeNewSandboxLabel(m) : workspaceLabel}
+            label={inSandbox ? computeSandboxLabel(m) : workspaceLabel}
             maxWidth="100%"
           />
         </Menu>

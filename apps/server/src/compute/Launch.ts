@@ -46,6 +46,7 @@ export function computeInstructions(context: ComputeSessionContext) {
   return [
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "Work leaves the sandbox in three steps: commit, call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     JSON.stringify(location),
     instructions ? "Workspace instructions\n" + instructions : "",
     skillIndex ? "Available skills\n" + skillIndex : "",

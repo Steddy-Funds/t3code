@@ -122,6 +122,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     tag: WS_METHODS.computeSnapshot,
     idleTtlMs: 0,
   });
+  // A sandbox's agent goes on committing, so what was shown before is no longer it.
   const commits = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:commits",
     tag: WS_METHODS.computeCommits,

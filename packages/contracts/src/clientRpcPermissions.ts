@@ -73,6 +73,12 @@ const computeRpcScopes = {
   [WS_METHODS.computeTerminal]: [AuthOrchestrationReadScope, AuthTerminalOperateScope],
   [WS_METHODS.computeJobEvents]: [AuthOrchestrationReadScope, AuthTerminalReadScope],
   [WS_METHODS.computeCapture]: computeOperationScopes.capture,
+  [WS_METHODS.computeCommits]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeBringCommits]: [
+    AuthSourceControlWriteScope,
+    AuthOrchestrationOperateScope,
+    AuthFilesystemReadScope,
+  ],
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeOffload]: computeOperationScopes.offload,
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,

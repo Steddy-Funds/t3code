@@ -475,6 +475,12 @@ it.effect(
         "preview_open",
         "device_open",
         "request_secret",
+        "link_pull_request",
+        "watch_pull_request",
+        "pull_request_list",
+        "pull_request_review",
+        "pull_request_merge",
+        "ci_rerun",
         "unknown",
       ]) {
         for (const access of ["bound", "restricted"] as const) {
@@ -483,6 +489,16 @@ it.effect(
         }
         for (const access of [undefined, "open", "offered"] as const)
           assert.isTrue(permitted(access, "tools/call", name));
+      }
+      for (const name of [
+        "pull_request_create",
+        "pull_request_read",
+        "pull_request_update",
+        "pull_request_respond",
+        "ci_logs",
+      ]) {
+        assert.isTrue(permitted("bound", "tools/call", name));
+        assert.isFalse(permitted("restricted", "tools/call", name));
       }
       for (const name of ["create_compute", "compute_exec"]) {
         assert.isTrue(permitted("open", "tools/list", name));

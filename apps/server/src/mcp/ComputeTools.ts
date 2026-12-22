@@ -15,7 +15,13 @@ import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
-import { computeTools, isBoundTool, isComputeTool, isEntryTool } from "../compute/Tools.ts";
+import {
+  computeTools,
+  isBoundTool,
+  isComputeTool,
+  isDelegationTool,
+  isEntryTool,
+} from "../compute/Tools.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Invocation from "./McpInvocationContext.ts";
 
@@ -108,7 +114,8 @@ export const permitted = (access: Access, method: string, name: string) => {
     );
   if (!Invocation.isComputeConfined(access)) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
-  if (access === "bound" || access === "restricted") return isBoundTool(name);
+  if (access === "bound") return isBoundTool(name);
+  if (access === "restricted") return isDelegationTool(name);
   // Remote forwarding and indirect launches do not carry the compute delegation edge.
   return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
     name,

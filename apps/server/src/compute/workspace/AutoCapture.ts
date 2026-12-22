@@ -10,14 +10,14 @@ import { liveTarget } from "../Routing.ts";
 
 type Capture = ComputeService["Service"]["capture"];
 
-/** No save may take longer. */
-const longestSave = 10 * 60_000;
+/** No save may take longer, unless a person asked for it. */
+export const longestSave = 10 * 60_000;
 const lastMinutes = 5 * 60_000;
 
 /**
  * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. `partly`
- * means that some branches or stashes did not fit, and `later` that a new try can go better by
- * itself: it can once the sandbox answers again.
+ * means that it had to leave some files, branches or stashes out, and `later` that a new try can go
+ * better by itself: it can once the sandbox answers again.
  */
 export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(function* (
   capture: Capture,
@@ -26,9 +26,8 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
 ) {
   const input = { threadId, bindingRevision, clientRequestId };
   return yield* capture({ kind: "t3", threadId }, input).pipe(
-    Effect.timeout(longestSave),
     Effect.map((result) =>
-      result.kind === "captured" && result.snapshot.refsLeft
+      result.kind === "captured" && (result.snapshot.refsLeft || result.snapshot.leftOut)
         ? ("partly" as const)
         : ("saved" as const),
     ),

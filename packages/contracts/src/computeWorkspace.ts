@@ -18,6 +18,7 @@ import {
   ComputeGrantScope,
   ComputeJob,
   ComputeJobId,
+  ComputeLeftOut,
   ComputePath,
   ComputeProvider,
   ComputeRoots,
@@ -104,6 +105,7 @@ export const ComputeSnapshotManifest = Schema.Struct({
   withheldCount: NonNegativeInt,
   /** Other branches and stashes that did not fit. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
+  leftOut: Schema.optionalKey(ComputeLeftOut),
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotManifest = typeof ComputeSnapshotManifest.Type;
@@ -115,6 +117,7 @@ export const ComputeSnapshotSummary = Schema.Struct({
   pathCount: NonNegativeInt,
   withheldCount: NonNegativeInt,
   refsLeft: Schema.optionalKey(NonNegativeInt),
+  leftOut: Schema.optionalKey(ComputeLeftOut),
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotSummary = typeof ComputeSnapshotSummary.Type;
@@ -269,8 +272,9 @@ export const ComputeRunKept = Schema.Union([
 ]);
 export type ComputeRunKept = typeof ComputeRunKept.Type;
 
-/** Left out because of their names. The count is the total when the list is cut. */
+/** `withheld`: left out because of their names. The count is the total when the list is cut. */
 const RunWithheld = {
+  leftOut: Schema.optionalKey(ComputeLeftOut),
   withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
   withheldCount: NonNegativeInt,
 };

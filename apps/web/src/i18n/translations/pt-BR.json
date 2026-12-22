@@ -25434,7 +25434,6 @@
   "ea9701a295dd2604": "Mover para outro sandbox…",
   "8274649e8f0500ce": "Parar sandbox",
   "c0bf8d98471d1971": "Depois disso, nenhum thread poderá usá-lo. Ele não pode ser iniciado de novo por aqui.",
-  "1087755eb545a70d": "Os snapshots não podem salvar estes arquivos por conta própria. Sua resposta vale para exatamente estes arquivos como estão agora.",
   "f11dbb811dcbab9d": "Incluir e criar snapshot",
   "78d041e7faab4f71": "O novo sandbox começa do último snapshot. Comandos e terminais em execução são encerrados.",
   "1193d16f4eb0caf2": "Mover",
@@ -25868,7 +25867,6 @@
   "bc96be4ed92771e4": "Os arquivos são salvos assim que nenhum turno estiver em execução.",
   "56069298ddf2c497": "Criando o novo sandbox.",
   "53ad9a085c8e76d1": "Copiando os arquivos.",
-  "e90200d38df2e8ae": "Alguns arquivos precisam da sua aprovação primeiro. Crie um snapshot para vê-los.",
   "2dd31b0924611fc5": "As outras branches e stashes não cabem todas em um snapshot.",
   "d94913d1e4836ce3": "Não foi possível copiar os arquivos.",
   "5786ad7efb5cfbb9": "Um sandbox não respondeu.",
@@ -25877,7 +25875,6 @@
   "163a524159ca36fa": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
   "3f569994b3adf505": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
   "334c7e4f8021db21": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Eles se perdem quando este sandbox para depois da mudança.",
-  "af52d5611c054c96": "Criar snapshot…",
   "09f8b9ac3c89668c": "O provedor está sendo esvaziado e não aceita novos sandboxes.",
   "41b8518bb202867b": "Esvaziando",
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",
@@ -25886,24 +25883,6 @@
   "bb4d0c3327ec1af6": "Novas threads começam na máquina enquanto você esvazia o provedor acima.",
   "b2ad7ce8c6cf5aab": "Não foi parado: parte do trabalho desse sandbox não pôde ser salva.",
   "31510330c09c50fd": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, o que pode levar 10 minutos em um projeto grande. Se algo não puder ser salvo, o sandbox não é parado e você decide.",
-  "c1f1149823360813": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Não foi parado: o trabalho de ",
-          ["count"],
-          " thread não pôde ser salvo. Parar sem salvar perde:"
-        ],
-        "other": [
-          "Não foi parado: o trabalho de ",
-          ["count"],
-          " threads não pôde ser salvo. Parar sem salvar perde:"
-        ]
-      }
-    ]
-  ],
   "940d60ca8f6eb023": "tudo o que ele fez lá",
   "ab2a77238dcb6be9": ["tudo desde: ", ["time"]],
   "65fc0d85916969fc": "Parar sem salvar",
@@ -25992,5 +25971,52 @@
   "1abc8b7511c11260": "Mostrar",
   "48ef92be50724f15": "Ocultar",
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
-  "9fa2c77d640bbcc3": "Executar de novo em um novo sandbox…"
+  "9fa2c77d640bbcc3": "Executar de novo em um novo sandbox…",
+  "be85f674c63b8fd6": ["Perdido: ", ["files"]],
+  "aeb62cf21902c7d7": ["Os arquivos dele estão salvos até ", ["time"], "."],
+  "8302ebb1e6910d34": [["path"], " (link físico)"],
+  "5b19c7fd4d763759": [["path"], " (pode conter credenciais)"],
+  "7188d9b0cf44d096": [["path"], " (link para fora do projeto)"],
+  "2ae0552a98ff6f63": [["path"], " (repositório Git)"],
+  "e529ba0c9beace3e": [["named"], " e mais ", ["rest"]],
+  "8399de6a2107ddae": ["Não salvo: ", ["files"]],
+  "28f8d4235d16305e": "Um arquivo grande também é salvo quando muda depois. Qualquer outro é salvo apenas como está agora.",
+  "58f04cd10c2f65f4": "Não salvo",
+  "fa7a39a18dfb8a18": "Nada foi salvo ainda.",
+  "8c84183b3927b26d": ["Último salvamento: ", ["time"], ". Nada foi salvo desde então."],
+  "5409c95781701899": "O Git tem conflitos não resolvidos.",
+  "f59da688682937ad": "O projeto tem um submódulo.",
+  "6ccebdb1e3937eaf": "Mais de 2 GB foram alterados.",
+  "3a553710af340ba5": "O salvamento continua falhando.",
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Não foi parado: parte do trabalho de ",
+          ["count"],
+          " thread não pôde ser salva. Parar sem salvar perde:"
+        ],
+        "other": [
+          "Não foi parado: parte do trabalho de ",
+          ["count"],
+          " threads não pôde ser salva. Parar sem salvar perde:"
+        ]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], " e tudo desde: ", ["time"]],
+  "db0e30eb994b7a20": [
+    "Os arquivos foram junto, exceto ",
+    ["files"],
+    ". Os comandos e terminais do anterior foram encerrados."
+  ],
+  "d442b19b5b1051d0": ["Ficaria para trás: ", ["files"], "."],
+  "03026405cab70e81": "Agora está tudo salvo. Você pode tentar de novo.",
+  "04fde8b7f44bbdb9": "Perdido",
+  "a64356a7bd1f1a4d": "Não salvos, então estes também não vão junto:",
+  "9ebdff3b117e9934": "Não estão no snapshot, então estes também se perdem:",
+  "48d0946c736b25b0": "Salvar também…",
+  "75d13466f5e7b20b": "Mover mesmo assim"
 }

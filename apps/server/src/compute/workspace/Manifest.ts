@@ -4,6 +4,7 @@ import {
   ComputeSnapshotManifest,
   NonNegativeInt,
   type ComputeCaptureExceptions,
+  type ComputeLeftOut,
   type ComputeSnapshotEntry,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -79,7 +80,7 @@ export const sortEntries = (entries: readonly ComputeSnapshotEntry[]) =>
 
 export const manifestBytes = (manifest: ManifestContent) => {
   const { workspaceId, revision, policyRevision, bases, entries } = manifest;
-  const { withheld, withheldCount, refsLeft } = manifest;
+  const { withheld, withheldCount, refsLeft, leftOut } = manifest;
   return bytes(
     encodeManifest({
       workspaceId,
@@ -90,6 +91,7 @@ export const manifestBytes = (manifest: ManifestContent) => {
       withheld,
       withheldCount,
       ...(refsLeft && { refsLeft }),
+      ...(leftOut && { leftOut }),
     }),
   );
 };
@@ -97,6 +99,12 @@ export const manifestBytes = (manifest: ManifestContent) => {
 export function withheldFields(roots: readonly (readonly string[])[]) {
   const all = roots.flatMap((paths, root) => paths.map((path) => ({ root, path })));
   return { withheld: all.slice(0, 4096), withheldCount: all.length };
+}
+/** Lists what a save leaves out, if anything. */
+export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: ComputeLeftOut } {
+  if (!files.length) return {};
+  const sorted = files.toSorted((a, b) => a.root - b.root || compareText(a.path, b.path));
+  return { leftOut: { count: files.length, files: sorted.slice(0, 100) } };
 }
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>
@@ -125,7 +133,13 @@ export function readManifest(source: Uint8Array): ManifestContent {
     manifest.withheld.some(
       ({ root, path }) =>
         root >= manifest.bases.length || !validPath(path) || namePolicy(path) !== "withheld",
-    )
+    ) ||
+    (manifest.leftOut &&
+      (manifest.leftOut.count < manifest.leftOut.files.length ||
+        manifest.leftOut.files.some(
+          ({ root, path }) =>
+            root >= manifest.bases.length || !validPath(path) || namePolicy(path) === "withheld",
+        )))
   )
     throw failure("snapshot_mismatch", "policy");
   return manifest;

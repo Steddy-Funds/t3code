@@ -3,11 +3,15 @@ import { CSS } from "@dnd-kit/utilities";
 import { computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  COMPUTE_EMPTY_KEY,
   COMPUTE_MICROS,
   type ComputeProviderSave,
   type ComputeSignIn,
+  computeAccountLabel,
+  computeAmount,
   computeCapNote,
   computeChosenSizes,
+  computeIsPaid,
   computeNewTotal,
   computeOfferedSizes,
   computeProviderChange,
@@ -15,6 +19,8 @@ import {
   computeProviderFailureCopy,
   computeProviderTitle,
   computeProviderTrouble,
+  computeRemoveNote,
+  computeSignInReady,
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import type {
@@ -26,7 +32,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
-import { part, plural, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
@@ -34,7 +40,6 @@ import { cn } from "~/lib/utils";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { useSandboxHostName } from "~/state/compute";
 import { formatLastDay } from "~/timestampFormat";
-import { parseAmount } from "../compute/sandbox.logic";
 import { UnsavedThreads } from "../compute/UnsavedThreads";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import {
@@ -58,8 +63,6 @@ import {
   ComputeSignInField,
   ComputeSizesField,
   ComputeCheckResult,
-  emptyKey,
-  signInReady,
 } from "./ComputeProviderFields";
 import { SettingsRow } from "./settingsLayout";
 
@@ -268,7 +271,7 @@ function ProviderEditor({
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget?.policy;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
-  const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
+  const paid = computeIsPaid(offered);
   return (
     <>
       <SettingsRow
@@ -363,6 +366,7 @@ function RemoveDialog({
 }) {
   const { environmentId, entry, machine } = props;
   const gt = useGT();
+  const m = useMessages();
   const { pending, error, send, requests } = useProviderChange(props);
   const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
   const running = entry.running > 0;
@@ -389,13 +393,7 @@ function RemoveDialog({
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {running
-              ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-              : setup.account?.by === "key"
-                ? gt`Its API key is deleted from ${{ machine }}.`
-                : gt`You can add it again at any time.`}
-          </AlertDialogDescription>
+          <AlertDialogDescription>{computeRemoveNote(entry, machine, m)}</AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
           ) : (
@@ -429,15 +427,17 @@ function RemoveDialog({
 
 /** Who the provider is signed in as, a test of it, and the way to another key or account. */
 function AccountRow({
-  setup: { account = { by: "machine" } },
+  setup,
   machineAccount,
   ...props
 }: RowProps & { readonly setup: Setup; readonly machineAccount: string | undefined }) {
   const { entry } = props;
+  const { account } = setup;
+  const byKey = account?.by === "key";
   const gt = useGT();
   const m = useMessages();
   const signedOut = entry.state === "signed_out";
-  const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? emptyKey : null);
+  const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? COMPUTE_EMPTY_KEY : null);
   const { pending, error, save, send, requests, clear } = useProviderChange(props, signIn?.by);
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
   const start = (next: ComputeSignIn | null) => {
@@ -460,12 +460,10 @@ function AccountRow({
       status={
         signedOut ? (
           <span className="text-destructive">
-            {[account.name, computeProviderTrouble(entry, m)].filter(Boolean).join(" · ")}
+            {[account?.name, computeProviderTrouble(entry, m)].filter(Boolean).join(" · ")}
           </span>
         ) : (
-          [account.name, account.by === "key" ? gt`API key saved` : gt`This machine's sign-in`]
-            .filter(Boolean)
-            .join(" · ")
+          computeAccountLabel(setup, m)
         )
       }
       control={
@@ -486,9 +484,9 @@ function AccountRow({
               size="sm"
               variant="outline"
               disabled={pending}
-              onClick={() => start(account.by === "key" ? emptyKey : { by: "machine" })}
+              onClick={() => start(byKey ? COMPUTE_EMPTY_KEY : { by: "machine" })}
             >
-              {account.by === "key" ? gt`Replace` : gt`Change`}
+              {byKey ? gt`Replace` : gt`Change`}
             </Button>
           </>
         ) : null
@@ -513,7 +511,7 @@ function AccountRow({
           {check ? <ComputeCheckResult check={check} /> : null}
           {signIn ? (
             <div className="flex gap-2">
-              <Button size="sm" disabled={pending || !signInReady(signIn)} onClick={submit}>
+              <Button size="sm" disabled={pending || !computeSignInReady(signIn)} onClick={submit}>
                 {pending
                   ? gt`Trying the account…`
                   : gt({ context: "button, save an API key or account" })`Save`}
@@ -552,7 +550,7 @@ function CapRow({
   const saved = capMicros === null ? "" : String(capMicros / COMPUTE_MICROS);
   const [draft, setDraft] = useState(saved);
   const none = draft.trim() === "";
-  const next = none ? null : parseAmount(draft, COMPUTE_MICROS, 0);
+  const next = none ? null : computeAmount(draft, COMPUTE_MICROS, 0);
   const invalid = !none && next === null;
   const total = computeNewTotal(limits, next, useNowMinuteMs());
   return (

@@ -8,6 +8,7 @@ import {
   formatHourly,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
+import { COMPUTE_DURATIONS, computeAmount } from "@t3tools/client-runtime/state/compute-providers";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type {
   ComputeAdapterId,
@@ -30,13 +31,7 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import {
-  isActiveGrant,
-  parseAmount,
-  SANDBOX_DURATIONS,
-  takesNew,
-  UNTIL_STOP,
-} from "./sandbox.logic";
+import { isActiveGrant, takesNew, UNTIL_STOP } from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -68,7 +63,7 @@ export function ReserveSandboxForm({
   const [sent, setSent] = useState<number | null>(null);
   const { cost, expiresAtMs } = target;
   const { max, untilStop } = computeLeaseSeconds(target, inventory?.budget?.policy, now);
-  const durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= max);
+  const durations = COMPUTE_DURATIONS.filter((seconds) => seconds <= max);
   if (untilStop !== null && untilStop > 0 && untilStop <= max) durations.push(UNTIL_STOP);
   const choice = durations.includes(picked) ? picked : durations.at(-1);
   const seconds = sent ?? (choice === UNTIL_STOP ? untilStop : choice) ?? 0;
@@ -210,9 +205,9 @@ export function CreateSandboxForm({
       : [];
   });
   const chosen = options.find(({ value }) => value === picked) ?? options[0];
-  const cpuMillicores = parseAmount(cpu, 1000);
-  const memoryBytes = parseAmount(memory, GIB);
-  const diskBytes = parseAmount(disk, GIB);
+  const cpuMillicores = computeAmount(cpu, 1000);
+  const memoryBytes = computeAmount(memory, GIB);
+  const diskBytes = computeAmount(disk, GIB);
   const resources =
     cpuMillicores && memoryBytes && diskBytes ? { cpuMillicores, memoryBytes, diskBytes } : null;
   const inUse = inventory?.inUse;
@@ -352,7 +347,7 @@ function Amount({
         size="sm"
         inputMode="decimal"
         value={value}
-        aria-invalid={parseAmount(value, 1_000_000, allowZero ? 0 : 1) === null || undefined}
+        aria-invalid={computeAmount(value, 1_000_000, allowZero ? 0 : 1) === null || undefined}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
     </label>

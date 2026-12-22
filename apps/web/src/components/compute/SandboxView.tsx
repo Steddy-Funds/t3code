@@ -1,4 +1,5 @@
 import { computeShortName } from "@t3tools/client-runtime/state/compute";
+import { COMPUTE_DURATIONS } from "@t3tools/client-runtime/state/compute-providers";
 import { T, useGT, Var } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -13,7 +14,7 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
+import { UNTIL_STOP } from "./sandbox.logic";
 
 /** A sandbox in a list: its short name, and the full one on hover. */
 export function SandboxName({ name }: { readonly name: string }) {
@@ -111,7 +112,7 @@ export function DurationField({
 }) {
   const gt = useGT();
   const label = useDurationLabel();
-  const offered = durations ?? SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds);
+  const offered = durations ?? COMPUTE_DURATIONS.filter((seconds) => seconds <= maxSeconds);
   const items = offered.map((seconds) => ({
     value: seconds,
     label: seconds === UNTIL_STOP ? gt`Until it stops` : label(seconds),

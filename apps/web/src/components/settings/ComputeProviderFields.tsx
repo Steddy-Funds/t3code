@@ -1,7 +1,13 @@
 import {
+  COMPUTE_EMPTY_KEY,
+  COMPUTE_INSTALL_PAGES,
+  COMPUTE_KEY_PAGES,
   COMPUTE_MICROS,
   type ComputeSignIn,
   type ComputeSizeChoice,
+  computeAmount,
+  computeCheckLabel,
+  computeSignInReady,
   computeSizeLabel,
   computeSizeName,
   computeSizePrice,
@@ -9,22 +15,15 @@ import {
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
 import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
-import { part, plural, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId } from "react";
 
-import { parseAmount } from "../compute/sandbox.logic";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { SecretInput } from "./SecretInput";
-
-const KEY_PAGES: Partial<Record<ComputeProvider, string>> = { boat: "https://boat.dev/dashboard" };
-const INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
-  sbx: "https://docs.docker.com/ai/sandboxes/get-started/",
-  boat: "https://docs.boat.dev/quickstart",
-};
 
 function PageLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
   return (
@@ -40,7 +39,7 @@ function PageLink({ href, children }: { readonly href: string; readonly children
 }
 
 export function ComputeInstallLink({ provider }: { readonly provider: ComputeProvider }) {
-  const page = INSTALL_PAGES[provider];
+  const page = COMPUTE_INSTALL_PAGES[provider];
   return page ? (
     <PageLink href={page}>
       <T>How to install</T>
@@ -55,10 +54,6 @@ export function ComputeProviderIcon({
   const Icon = provider === "sbx" ? ContainerIcon : provider === "boat" ? SailboatIcon : BoxIcon;
   return <Icon aria-hidden {...props} />;
 }
-
-export const emptyKey: ComputeSignIn = { by: "key", key: "" };
-export const signInReady = (signIn: ComputeSignIn) =>
-  signIn.by === "machine" || signIn.key.trim() !== "";
 
 /** The two ways to an account: a key, or the one this machine's own command is signed in to. */
 export function ComputeSignInField({
@@ -79,7 +74,7 @@ export function ComputeSignInField({
   const gt = useGT();
   const m = useMessages();
   const keyId = useId();
-  const keyPage = KEY_PAGES[provider];
+  const keyPage = COMPUTE_KEY_PAGES[provider];
   const field = (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
@@ -93,7 +88,7 @@ export function ComputeSignInField({
           value={value.by === "key" ? value.key : ""}
           onChange={(event) => onChange({ by: "key", key: event.currentTarget.value })}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && signInReady(value)) {
+            if (event.key === "Enter" && computeSignInReady(value)) {
               event.preventDefault();
               onSubmit();
             }
@@ -120,7 +115,7 @@ export function ComputeSignInField({
     <RadioGroup
       value={value.by}
       disabled={disabled}
-      onValueChange={(by) => onChange(by === "machine" ? { by: "machine" } : emptyKey)}
+      onValueChange={(by) => onChange(by === "machine" ? { by: "machine" } : COMPUTE_EMPTY_KEY)}
       aria-label={gt`Account`}
     >
       <div className="flex flex-col gap-2">
@@ -143,25 +138,10 @@ export function ComputeSignInField({
 
 /** What an account answered to a test. */
 export function ComputeCheckResult({ check }: { readonly check: ComputeProviderCheck }) {
-  const gt = useGT();
-  const { account, canStart, startsLeft, hoursLeft } = check;
-  const hours = hoursLeft === null ? null : Math.floor(hoursLeft);
+  const m = useMessages();
   return (
     <p role="status" className="text-sm text-success-foreground">
-      {[
-        account === undefined ? gt`It works` : gt`Signed in as ${{ account }}`,
-        canStart === null
-          ? null
-          : gt`${plural({ canStart }, { one: part`${{ canStart }} more sandbox can start`, other: part`${{ canStart }} more sandboxes can start` })}`,
-        startsLeft === undefined
-          ? null
-          : gt`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
-        hours === null
-          ? null
-          : gt`${plural({ hours }, { one: part`${{ hours }} hour left`, other: part`${{ hours }} hours left` })}`,
-      ]
-        .filter((line) => line !== null)
-        .join(" · ")}
+      {computeCheckLabel(check, m)}
     </p>
   );
 }
@@ -221,7 +201,7 @@ export function ComputeSizesField({
                   aria-label={gt`Price of ${{ size: name }} an hour in dollars`}
                   value={typedMicros === null ? "" : String(typedMicros / COMPUTE_MICROS)}
                   onCommit={(text) => {
-                    const typed = parseAmount(text, COMPUTE_MICROS, 0);
+                    const typed = computeAmount(text, COMPUTE_MICROS, 0);
                     change(product, { typedMicros: typed, on: on && typed !== null });
                   }}
                 />

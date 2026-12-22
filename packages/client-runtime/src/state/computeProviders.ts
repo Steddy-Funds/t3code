@@ -1,13 +1,14 @@
 import type {
   ComputeBudgetPolicy,
   ComputeProvider,
+  ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
   ComputeSaveProviderInput,
   ComputeSize,
   ComputeStrategy,
 } from "@t3tools/contracts";
-import { type M, msg } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
 import {
   computeFailureCopy,
@@ -28,12 +29,57 @@ export type ComputeProviderSave = Omit<ComputeSaveProviderInput, "clientRequestI
 
 /** A new sign-in on its way to the server, which never gives a key back. */
 export type ComputeSignIn = NonNullable<ComputeProviderSave["account"]>;
+export const COMPUTE_EMPTY_KEY: ComputeSignIn = { by: "key", key: "" };
+export const computeSignInReady = (signIn: ComputeSignIn) =>
+  signIn.by === "machine" || signIn.key.trim() !== "";
+
+/** Where a person gets a key, and how they install a provider's command. */
+export const COMPUTE_KEY_PAGES: Partial<Record<ComputeProvider, string>> = {
+  boat: "https://boat.dev/dashboard",
+};
+export const COMPUTE_INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
+  sbx: "https://docs.docker.com/ai/sandboxes/get-started/",
+  boat: "https://docs.boat.dev/quickstart",
+};
+
+const HOUR_SECONDS = 3600;
+export const COMPUTE_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
+
+/** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
+export function computeAmount(text: string, unit: number, min: 0 | 1 = 1): number | null {
+  const value = Number(text.trim().replace(",", "."));
+  if (text.trim() === "" || !Number.isFinite(value)) return null;
+  const amount = Math.round(value * unit);
+  return Number.isSafeInteger(amount) && amount >= min ? amount : null;
+}
+
+/** When the money counts from: a new period starts when the old one ended, and none in the future. */
+export function computePeriodStart(
+  current: Pick<ComputeBudgetPolicy, "startsAtMs" | "endsAtMs"> | undefined,
+  nowMs: number,
+): number {
+  // On the hour, so a retry sends the same request.
+  const hourMs = HOUR_SECONDS * 1000;
+  const hour = Math.floor(nowMs / hourMs) * hourMs;
+  return current && nowMs < current.endsAtMs
+    ? Math.min(current.startsAtMs, hour)
+    : Math.max(current?.endsAtMs ?? 0, hour);
+}
+
+/** The limits with something changed, as the server takes them. */
+export const computeLimitChange = (
+  policy: ComputeBudgetPolicy,
+  change: Partial<ComputeBudgetPolicy>,
+) => ({
+  expectedRevision: policy.revision,
+  policy: { ...policy, ...change, revision: policy.revision + 1 },
+});
 
 /** What everything may use together when the first provider is added. */
-export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSave["limits"]> => ({
+const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSave["limits"]> => ({
   capMicros: 10 * COMPUTE_MICROS,
   endsAtMs: nowMs + 30 * 86_400_000,
-  maxTtlSeconds: 4 * 3600,
+  maxTtlSeconds: 4 * HOUR_SECONDS,
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
 
@@ -89,9 +135,7 @@ export const computeSizeChoices = (
   });
 
 /** A new provider starts with its smallest size. */
-export const computeFirstSizes = (
-  offered: readonly ComputeSize[],
-): readonly ComputeSizeChoice[] => {
+const computeFirstSizes = (offered: readonly ComputeSize[]): readonly ComputeSizeChoice[] => {
   const first = offered.find((size) => size.hourlyMicros !== null && !size.unavailable);
   return computeSizeChoices(
     offered,
@@ -106,33 +150,88 @@ export const computeChosenSizes = (
     on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
   );
 
-/** A new provider, as the server takes it. The first one brings the limits for everything. */
-export function computeNewProvider(
-  kind: Pick<Kind, "provider" | "accounts">,
-  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking"> & {
-    readonly sizes: readonly ComputeSizeChoice[];
-    readonly signIn: ComputeSignIn;
-    readonly capMicros: number | null;
-    readonly total?: ComputeProviderSave["total"] | undefined;
-  },
-  hasLimits: boolean,
+/** A provider about to be added, as the form holds it. */
+export interface ComputeProviderDraft {
+  readonly name: string;
+  readonly signIn: ComputeSignIn;
+  readonly sizes: readonly ComputeSizeChoice[];
+  readonly createWithoutAsking: boolean;
+  /** Dollars, as typed. Empty for no limit of its own. */
+  readonly cap: string;
+}
+
+export function computeProviderDraft(
+  { provider, sizes }: Pick<Kind, "provider" | "sizes">,
+  { providers, setup }: Pick<ComputeProviders, "providers" | "setup">,
   nowMs: number,
-): ComputeProviderSave {
-  const { name, createWithoutAsking, sizes, signIn, capMicros, total } = input;
-  const first = computeFirstLimits(nowMs);
+  resolve: M,
+): ComputeProviderDraft {
+  const budget = setup?.budget;
+  const left = budget
+    ? Math.max(0, budget.policy.capMicros - budget.committedMicros - budget.reservedMicros)
+    : computeFirstLimits(nowMs).capMicros;
   return {
-    expectedRevision: 0,
-    provider: kind.provider,
-    name: name.trim(),
-    enabled: true,
-    ...(kind.accounts && { account: signIn }),
-    sizes: computeChosenSizes(sizes),
-    createWithoutAsking,
-    ...(capMicros !== null && { capMicros }),
-    ...(total && { total }),
-    ...(!hasLimits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+    name: computeProviderNewName(provider, providers, resolve),
+    signIn: COMPUTE_EMPTY_KEY,
+    sizes: computeFirstSizes(sizes),
+    createWithoutAsking: true,
+    cap: String(left / COMPUTE_MICROS),
   };
 }
+
+export const computeIsPaid = (sizes: readonly Pick<ComputeSize, "hourlyMicros">[]) =>
+  sizes.some(({ hourlyMicros }) => hourlyMicros !== 0);
+
+/** What the form would save, or null while something is missing. The first provider brings the limits. */
+export function computeDraftSave(
+  { provider, accounts, sizes }: Pick<Kind, "provider" | "accounts" | "sizes">,
+  draft: ComputeProviderDraft,
+  policy: ComputeBudgetPolicy | undefined,
+  nowMs: number,
+) {
+  const paid = computeIsPaid(sizes);
+  const none = draft.cap.trim() === "";
+  const capMicros = paid && !none ? computeAmount(draft.cap, COMPUTE_MICROS, 0) : null;
+  const capInvalid = paid && (none ? policy === undefined : capMicros === null);
+  const total = computeNewTotal(policy, capMicros, nowMs);
+  const chosen = computeChosenSizes(draft.sizes);
+  const name = draft.name.trim();
+  const ready =
+    name !== "" &&
+    !capInvalid &&
+    chosen.length > 0 &&
+    (!accounts || computeSignInReady(draft.signIn));
+  const first = computeFirstLimits(nowMs);
+  const save: ComputeProviderSave | null = ready
+    ? {
+        expectedRevision: 0,
+        provider,
+        name,
+        enabled: true,
+        ...(accounts && { account: draft.signIn }),
+        sizes: chosen,
+        createWithoutAsking: draft.createWithoutAsking,
+        ...(capMicros !== null && { capMicros }),
+        ...(total && { total }),
+        ...(!policy && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+      }
+    : null;
+  return { capInvalid, total, save };
+}
+
+/** Turns a kind on as it is on this machine, with nothing to fill in. */
+export const computeTurnOn = (
+  kind: Kind,
+  compute: Pick<ComputeProviders, "providers" | "setup">,
+  nowMs: number,
+  resolve: M,
+) =>
+  computeDraftSave(
+    kind,
+    { ...computeProviderDraft(kind, compute, nowMs, resolve), signIn: { by: "machine" } },
+    compute.setup?.budget?.policy,
+    nowMs,
+  ).save;
 
 /** What a provider offers: as it last said, or as its kind does while it doesn't answer. */
 export const computeOfferedSizes = (
@@ -178,7 +277,7 @@ export function computeProviderTitle(
 }
 
 /** The first free name for another provider of a kind: "Boat", then "Boat 2". */
-export function computeProviderNewName(
+function computeProviderNewName(
   provider: ComputeProvider,
   providers: readonly Pick<ComputeProviderEntry, "name">[],
   resolve: M,
@@ -209,6 +308,71 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
   hourlyMicros === 0
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
+
+/** Beside a kind on offer: what it costs, or why it can't be added. */
+export const computeKindNote = (
+  { problem, sizes }: Pick<Kind, "problem" | "sizes">,
+  machine: string,
+  resolve: M,
+): string =>
+  problem === "not_installed"
+    ? resolve(msg`Not installed on ${{ machine }}`)
+    : problem === "added"
+      ? resolve(msg("Already added"))
+      : computeIsPaid(sizes)
+        ? resolve(msg("Paid by the hour"))
+        : resolve(msg`Free, runs on ${{ machine }}`);
+
+/** What an account answered to a test. */
+export function computeCheckLabel(
+  { account, canStart, startsLeft, hoursLeft }: ComputeProviderCheck,
+  resolve: M,
+): string {
+  const hours = hoursLeft === null ? null : Math.floor(hoursLeft);
+  return [
+    account === undefined ? resolve(msg("It works")) : resolve(msg`Signed in as ${{ account }}`),
+    canStart === null
+      ? null
+      : resolve(
+          msg`${plural({ canStart }, { one: part`${{ canStart }} more sandbox can start`, other: part`${{ canStart }} more sandboxes can start` })}`,
+        ),
+    startsLeft === undefined
+      ? null
+      : resolve(
+          msg`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
+        ),
+    hours === null
+      ? null
+      : resolve(
+          msg`${plural({ hours }, { one: part`${{ hours }} hour left`, other: part`${{ hours }} hours left` })}`,
+        ),
+  ]
+    .filter((line) => line !== null)
+    .join(" · ");
+}
+
+/** Who a provider is signed in as, and by which of the two ways. */
+export const computeAccountLabel = ({ account }: Pick<Setup, "account">, resolve: M): string =>
+  [
+    account?.name,
+    account?.by === "key" ? resolve(msg("API key saved")) : resolve(msg("This machine's sign-in")),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** What removing a provider means, said before it is done. */
+export const computeRemoveNote = (
+  { running, setup }: Pick<ComputeProviderEntry, "running" | "setup">,
+  machine: string,
+  resolve: M,
+): string =>
+  running > 0
+    ? resolve(
+        msg`${plural({ count: running }, { one: part`${{ count: running }} sandbox still runs there.`, other: part`${{ count: running }} sandboxes still run there.` })}`,
+      )
+    : setup?.account?.by === "key"
+      ? resolve(msg`Its API key is deleted from ${{ machine }}.`)
+      : resolve(msg("You can add it again at any time."));
 
 /** What a provider costs: its lowest price, and how much of its own limit is gone. */
 export function computeProviderCost(

@@ -14,14 +14,16 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import {
+  COMPUTE_DURATIONS,
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
+  computeAmount,
   computeCreatesUnasked,
-  computeFirstSizes,
-  computeNewProvider,
-  computeProviderNewName,
+  computeLimitChange,
+  computePeriodStart,
   computeStartsInSandbox,
+  computeTurnOn,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
 import type {
@@ -37,13 +39,7 @@ import { type ReactNode, useState } from "react";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useComputeSupported } from "~/state/compute";
 import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProviders";
-import {
-  endOfDayMs,
-  lastDayOf,
-  parseAmount,
-  periodStartMs,
-  SANDBOX_DURATIONS,
-} from "../compute/sandbox.logic";
+import { endOfDayMs, lastDayOf } from "../compute/sandbox.logic";
 import { formatLastDay } from "~/timestampFormat";
 import { useDurationLabel } from "../compute/SandboxView";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
@@ -169,14 +165,7 @@ function useLimitChange(environmentId: EnvironmentId, policy: ComputeBudgetPolic
     pending,
     error,
     save: (change: Partial<ComputeBudgetPolicy>) => {
-      const revision = policy.revision + 1;
-      if (!pending)
-        void send(
-          setBudget({
-            expectedRevision: policy.revision,
-            policy: { ...policy, ...change, revision },
-          }),
-        );
+      if (!pending) void send(setBudget(computeLimitChange(policy, change)));
     },
   };
 }
@@ -331,24 +320,10 @@ function Providers({
                 <Button
                   size="sm"
                   disabled={pending}
-                  onClick={() =>
-                    void send(
-                      saveProvider(
-                        computeNewProvider(
-                          docker,
-                          {
-                            name: computeProviderNewName("sbx", [], m),
-                            signIn: { by: "machine" },
-                            sizes: computeFirstSizes(docker.sizes),
-                            createWithoutAsking: true,
-                            capMicros: null,
-                          },
-                          setup.budget !== null,
-                          Date.now(),
-                        ),
-                      ),
-                    )
-                  }
+                  onClick={() => {
+                    const save = computeTurnOn(docker, compute, Date.now(), m);
+                    if (save) void send(saveProvider(save));
+                  }}
                 >
                   <T>Turn on</T>
                 </Button>
@@ -473,9 +448,9 @@ function QuotaRow({
     disk: String(quota.diskBytes / GIB),
   };
   const [draft, setDraft] = useState(saved);
-  const cpuMillicores = parseAmount(draft.cpu, 1000);
-  const memoryBytes = parseAmount(draft.memory, GIB);
-  const diskBytes = parseAmount(draft.disk, GIB);
+  const cpuMillicores = computeAmount(draft.cpu, 1000);
+  const memoryBytes = computeAmount(draft.memory, GIB);
+  const diskBytes = computeAmount(draft.disk, GIB);
   const next =
     cpuMillicores !== null && memoryBytes !== null && diskBytes !== null
       ? { cpuMillicores, memoryBytes, diskBytes }
@@ -543,7 +518,7 @@ function SpendRow({
     lastDay: lastDayOf(policy.endsAtMs),
   };
   const [draft, setDraft] = useState(saved);
-  const capMicros = parseAmount(draft.cap, COMPUTE_MICROS, 0);
+  const capMicros = computeAmount(draft.cap, COMPUTE_MICROS, 0);
   const endsAtMs = endOfDayMs(draft.lastDay);
   const dayInvalid = endsAtMs === null || endsAtMs <= now;
   const ended = policy.endsAtMs <= now;
@@ -568,7 +543,7 @@ function SpendRow({
           onSubmit={(event) => {
             event.preventDefault();
             if (capMicros !== null && endsAtMs !== null && !dayInvalid)
-              save({ capMicros, endsAtMs, startsAtMs: periodStartMs(policy, now) });
+              save({ capMicros, endsAtMs, startsAtMs: computePeriodStart(policy, now) });
           }}
         >
           $
@@ -613,7 +588,7 @@ function LongestRunRow({
   const gt = useGT();
   const duration = useDurationLabel();
   const { pending, error, save } = useLimitChange(environmentId, policy);
-  const items = [...new Set([...SANDBOX_DURATIONS, policy.maxTtlSeconds])]
+  const items = [...new Set([...COMPUTE_DURATIONS, policy.maxTtlSeconds])]
     .sort((a, b) => a - b)
     .map((value) => ({ value, label: duration(value) }));
   return (

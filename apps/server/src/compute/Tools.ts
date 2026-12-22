@@ -173,7 +173,10 @@ const dispatchTools = ops.map((schema) => {
   );
 });
 
-/** Asks for the switch and queues what its agent goes on with, or says what holds it. */
+/**
+ * Asks for the switch and queues what its agent goes on with, or says what holds it. Without that
+ * message nobody would go on there, so the switch is taken back.
+ */
 const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
   service: Service,
   actor: Caller,
@@ -190,8 +193,13 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
       switched: false,
       problem: childrenProblem(problem.children ?? [], `switch_to_${to}`),
     };
+  if (!(yield* say(switchRequestId(switching)))) {
+    const clientRequestId = operationId();
+    yield* service.switchTo(actor, { threadId, bindingRevision, clientRequestId, to: null });
+    return { switched: false, problem: notQueued };
+  }
   return {
-    continues: yield* say(switchRequestId(switching)),
+    continues: true,
     next: "It happens when this turn ends. End it now, without further work.",
   };
 });

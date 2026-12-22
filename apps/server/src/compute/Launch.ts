@@ -295,6 +295,10 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
 
+/** Why a switch was not asked for after all: nothing would have gone on in the other place. */
+export const notQueued =
+  "T3 could not queue your `continuationPrompt`, so this thread does not switch and still works where it did. Call this tool once more. If that fails too, do what can be done here, and tell the user what is left undone.";
+
 const noSandbox = {
   not_allowed: "T3 may not make a sandbox without asking here",
   limits_ended: "The time that the user's limits allow sandboxes for is over",

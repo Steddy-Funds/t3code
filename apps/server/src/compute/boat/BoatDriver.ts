@@ -211,8 +211,7 @@ const hoursLast = (
   return renewAtMs === null || ends ? {} : { hoursRenewAtMs: renewAtMs };
 };
 
-const noStarts = (when: NoStarts) =>
-  new ComputeFailure({ code: "busy", reason: "rate", ...when });
+const noStarts = (when: NoStarts) => new ComputeFailure({ code: "busy", reason: "rate", ...when });
 
 const protocol = () => failure("unavailable", "protocol");
 

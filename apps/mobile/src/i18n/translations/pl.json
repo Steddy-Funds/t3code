@@ -8397,8 +8397,8 @@
   "aa6264e104264833": "Bez dodatkowych kosztów",
   "6d4ba75fa556904d": [["price"], " za godzinę"],
   "563850c207aad291": "Koszt nieznany",
-  "40b2764462ccfde8": "W planie dostawcy nie ma na razie więcej uruchomień",
-  "6e943b057aa27f4a": ["W planie ", ["provider"], " nie ma na razie więcej uruchomień"],
+  "6b8b195eb78e5a12": "Plan dostawcy nie pozwala teraz na uruchomienie",
+  "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
   "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
   "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
@@ -16599,6 +16599,7 @@
     ["provider"],
     " są zachowane dla Twoich własnych wątków"
   ],
+  "ace73a1bb8e254aa": [["provider"], " nie podaje, kiedy będzie ich więcej."],
   "9871e7e2c4466030": [
     "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
     ["time"],

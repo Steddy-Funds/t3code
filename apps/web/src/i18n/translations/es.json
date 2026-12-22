@@ -25169,8 +25169,8 @@
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
-  "40b2764462ccfde8": "Al plan del proveedor no le quedan inicios por ahora",
-  "6e943b057aa27f4a": ["Al plan de ", ["provider"], " no le quedan inicios por ahora"],
+  "6b8b195eb78e5a12": "El plan del proveedor no permite ningún inicio ahora",
+  "6e08f19e9577bcc0": ["El plan de ", ["provider"], " no permite ningún inicio ahora"],
   "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
   "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
   "2d2c2ccfd714000a": [
@@ -25591,6 +25591,7 @@
     ["provider"],
     " se guardan para tus propios hilos"
   ],
+  "ace73a1bb8e254aa": [["provider"], " no indica cuándo habrá más."],
   "9871e7e2c4466030": [
     "Las tareas, también las programadas, pueden volver a iniciarse a las ",
     ["time"],

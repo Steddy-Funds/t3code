@@ -400,15 +400,14 @@ export function computeCostLabel(
 }
 
 /** A time of day, with its date unless that is today. */
-export const computeTimeLabel = (atMs: number) =>
-  new Intl.DateTimeFormat(undefined, {
-    ...(new Date(atMs).toDateString() !== new Date().toDateString() && {
-      month: "short",
-      day: "numeric",
-    }),
+export const computeTimeLabel = (atMs: number) => {
+  const day = new Intl.DateTimeFormat(undefined, { dateStyle: "short" });
+  return new Intl.DateTimeFormat(undefined, {
+    ...(day.format(atMs) !== day.format(Date.now()) && { month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
   }).format(atMs);
+};
 
 /** A size in GB, without the zero of a whole one. */
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));

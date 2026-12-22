@@ -291,11 +291,7 @@ export const make = Effect.gen(function* () {
   }, Effect.asVoid);
 
   const prepare = Effect.fn("SandboxThreadStart.prepare")(function* (
-    {
-      commandId,
-      projectId,
-      workspaceStrategy: strategy,
-    }: SandboxPreparation,
+    { commandId, projectId, workspaceStrategy: strategy }: SandboxPreparation,
     threadId: ThreadId,
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,

@@ -83,14 +83,69 @@ type Sent = readonly [status: string, by: keyof typeof by];
 
 it.effect.each<[boolean, string, "user" | "agent", boolean, ReadonlyArray<Sent>]>([
   [true, "a person's thread", "user", true, [["preparing", "person"]]],
-  [true, "one that goes on by itself", "user", true, [["completed", "person"], ["running", "agent"]]],
+  [
+    true,
+    "one that goes on by itself",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
   [false, "one that an agent started", "agent", true, [["preparing", "agent"]]],
-  [true, "a person who writes in that one", "agent", true, [["failed", "agent"], ["queued", "person"]]],
-  [false, "what its agent then does", "agent", true, [["completed", "person"], ["running", "agent"]]],
+  [
+    true,
+    "a person who writes in that one",
+    "agent",
+    true,
+    [
+      ["failed", "agent"],
+      ["queued", "person"],
+    ],
+  ],
+  [
+    false,
+    "what its agent then does",
+    "agent",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
   [false, "a schedule's thread", "user", true, [["preparing", "schedule"]]],
-  [false, "one that goes on after it", "user", true, [["completed", "schedule"], ["running", "agent"]]],
-  [false, "a schedule in a person's thread", "user", true, [["completed", "person"], ["running", "schedule"]]],
-  [true, "a schedule that waits there", "user", true, [["completed", "person"], ["running", "agent"], ["queued", "schedule"]]],
+  [
+    false,
+    "one that goes on after it",
+    "user",
+    true,
+    [
+      ["completed", "schedule"],
+      ["running", "agent"],
+    ],
+  ],
+  [
+    false,
+    "a schedule in a person's thread",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "schedule"],
+    ],
+  ],
+  [
+    true,
+    "a schedule that waits there",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+      ["queued", "schedule"],
+    ],
+  ],
   [false, "a task or a linked machine's thread", "user", false, [["preparing", "agent"]]],
 ])("%s: a plan's kept starts are for %s", ([expected, , createdBy, own, sent]) =>
   Effect.gen(function* () {

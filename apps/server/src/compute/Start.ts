@@ -82,9 +82,7 @@ export const noStartsText = ({
   startsKept,
 }: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">) => {
   const time =
-    startsAgainAtMs === undefined
-      ? null
-      : DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
+    startsAgainAtMs === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
   if (startsKept)
     return `The sandbox provider's plan keeps its last starts of the day for threads a person starts, and no other is left. ${time ? `By ${time} there are more.` : "The provider doesn't say when there are more."}`;
   return time ? `The sandbox provider's plan has no starts left until ${time}.` : TEXT.no_starts;
@@ -389,12 +387,7 @@ export function starts(
         Effect.match({ onFailure: () => false, onSuccess: (problem) => problem === null }),
       ),
     );
-    if (
-      full &&
-      !stopped() &&
-      Option.isSome(yield* possible) &&
-      (yield* makeRoom(threadId, full))
-    ) {
+    if (full && !stopped() && Option.isSome(yield* possible) && (yield* makeRoom(threadId, full))) {
       firstRefusal = null;
       const again = yield* tryAll;
       if (again) return again;

@@ -152,28 +152,31 @@ const OPEN = new Set<OrchestrationV2Run["status"]>([
  * Whether what the thread needs now is for a person: one waits for an answer in it, or started it
  * themselves. `own` is its authority's.
  */
-export const isPersons = Effect.fn("ComputePolicy.isPersons")(function* (
-  threads: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
-  threadId: ThreadId,
-  own: boolean,
-) {
-  const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
-  const open = runs.filter((run) => OPEN.has(run.status));
-  const first = runs.toSorted((a, b) => a.ordinal - b.ordinal)[0];
-  const asked = [...(first ? [first] : []), ...open];
-  const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
-    messageIds: asked.map((run) => run.userMessageId),
-  });
-  const waiting = new Set(open.map((run) => run.userMessageId));
-  if (messages.some((message) => waiting.has(message.id) && sentByPerson(message))) return true;
-  const queued = new Set(
-    runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
-  );
-  const scheduled = messages.some(
-    (message) => message.scheduledTaskId !== undefined && !queued.has(message.id),
-  );
-  return own && thread.createdBy === "user" && !scheduled;
-}, Effect.mapError(() => failure("unavailable", "storage")));
+export const isPersons = Effect.fn("ComputePolicy.isPersons")(
+  function* (
+    threads: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+    threadId: ThreadId,
+    own: boolean,
+  ) {
+    const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    const open = runs.filter((run) => OPEN.has(run.status));
+    const first = runs.toSorted((a, b) => a.ordinal - b.ordinal)[0];
+    const asked = [...(first ? [first] : []), ...open];
+    const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
+      messageIds: asked.map((run) => run.userMessageId),
+    });
+    const waiting = new Set(open.map((run) => run.userMessageId));
+    if (messages.some((message) => waiting.has(message.id) && sentByPerson(message))) return true;
+    const queued = new Set(
+      runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+    );
+    const scheduled = messages.some(
+      (message) => message.scheduledTaskId !== undefined && !queued.has(message.id),
+    );
+    return own && thread.createdBy === "user" && !scheduled;
+  },
+  Effect.mapError(() => failure("unavailable", "storage")),
+);
 
 export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(function* (
   store: Store,

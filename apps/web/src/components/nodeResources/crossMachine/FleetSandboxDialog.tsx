@@ -14,7 +14,7 @@ import {
   fleetUnsavedNote,
 } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeFailure, ScopedThreadRef } from "@t3tools/contracts";
+import type { ComputeFailure, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
@@ -71,7 +71,7 @@ function Sandbox({
   const { pending, error, send } = useSandboxRequest();
   const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
   const stops = mayStop && state !== "ended";
-  const request = async (choice: { readonly withoutSaving?: true }) => {
+  const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setUnsaved(null);
     const { targetId, generation } = target;
     const result = await send(
@@ -138,7 +138,9 @@ function Sandbox({
           <Button
             variant="destructive-outline"
             size="sm"
-            onClick={() => void request({ withoutSaving: true })}
+            onClick={() =>
+              void request({ withoutSaving: unsaved.map((thread) => thread.threadId) })
+            }
           >
             <T>Stop without saving</T>
           </Button>

@@ -1,4 +1,4 @@
-import type { ComputeBinding, ComputeTargetRef } from "@t3tools/contracts";
+import type { ComputeBinding, ComputeTargetRef, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -49,14 +49,15 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
 });
 
 /**
- * Saves every workspace in a sandbox and answers with the threads whose work is not all saved. One
- * that stops answering ends the wait.
+ * Saves every workspace in a sandbox and answers with the threads whose work is not all saved, also
+ * the ones in `skip`. A sandbox that stops answering ends the wait.
  */
 export const saveAll = Effect.fn("ComputeSnapshots.saveAll")(function* (
   store: Store,
   capture: Capture,
   target: ComputeTargetRef,
   clientRequestId: string,
+  skip: readonly ThreadId[] = [],
 ) {
   const bound = (yield* store.bindings.forTarget(target.targetId)).flatMap(
     ({ value: { binding } }) =>
@@ -70,7 +71,10 @@ export const saveAll = Effect.fn("ComputeSnapshots.saveAll")(function* (
   const results = yield* Effect.forEach(
     bound,
     (binding) =>
-      captureQuietly(capture, binding, clientRequestId).pipe(
+      (skip.includes(binding.threadId)
+        ? Effect.succeed("failed" as const)
+        : captureQuietly(capture, binding, clientRequestId)
+      ).pipe(
         Effect.raceFirst(silent),
         Effect.map((result) => ({ binding, result })),
       ),

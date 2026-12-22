@@ -74,7 +74,7 @@ function Details({
   const titleOf = (threadId: ThreadId) =>
     titles.get(threadId) ?? gt`Thread ${{ id: threadId.slice(-8) }}`;
   const threads = threadIds.map((threadId) => ({ threadId, title: titleOf(threadId) }));
-  const send = async (choice: { readonly withoutSaving?: true }) => {
+  const send = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setStopping(true);
     setError(null);
     setUnsaved(null);
@@ -169,7 +169,8 @@ function Details({
                   message: losses.join("\n"),
                   confirmText: gt`Stop without saving`,
                   destructive: true,
-                  onConfirm: () => void send({ withoutSaving: true }),
+                  onConfirm: () =>
+                    void send({ withoutSaving: unsaved.map((thread) => thread.threadId) }),
                 })
               }
             />

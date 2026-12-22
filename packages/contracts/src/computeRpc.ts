@@ -120,10 +120,10 @@ export const ComputeStopSandboxInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   target: ComputeTargetRef,
   /**
-   * Without it, a sandbox with work that can't be saved runs on, and the request fails with the
-   * reason `unsaved`. Only a person who was told so may send it.
+   * A sandbox with work that can't be saved runs on, and the request fails with the reason
+   * `unsaved`. These are the threads a person was shown then and gives up. Others are still saved.
    */
-  withoutSaving: Schema.optionalKey(Schema.Literal(true)),
+  withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
 });
 export type ComputeStopSandboxInput = typeof ComputeStopSandboxInput.Type;
 

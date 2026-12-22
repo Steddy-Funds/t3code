@@ -2,6 +2,7 @@ import {
   ComputeFailure,
   ComputeGrantId,
   type ComputeAdapter,
+  type ComputeBinding,
   type ComputeBudget,
   type ComputeConfigureAdapterInput,
   type ComputeGrant,
@@ -284,7 +285,7 @@ export function administration(
     actor: ComputeActor,
     input: ComputeStopSandboxInput,
   ) {
-    const { target, clientRequestId, withoutSaving } = input;
+    const { target, clientRequestId, withoutSaving = [] } = input;
     const namespace = yield* authenticate(actor);
     const receipt = yield* newReceipt(namespace, "stop", input);
     /** Null once it is stopped or stopping, by this request or another. */
@@ -297,9 +298,12 @@ export function administration(
     });
     const save = Effect.gen(function* () {
       const from = yield* Clock.currentTimeMillis;
-      let left = yield* saveAll(store, capture, target, `stop:${clientRequestId}`);
-      if (!left.length && (yield* Clock.currentTimeMillis) - from > quickSave)
-        left = yield* saveAll(store, capture, target, `stop-again:${clientRequestId}`);
+      const given = ({ threadId }: Pick<ComputeBinding, "threadId">) =>
+        withoutSaving.includes(threadId);
+      const saves = (id: string) => saveAll(store, capture, target, id, withoutSaving);
+      let left = yield* saves(`stop:${clientRequestId}`);
+      if (left.every(given) && (yield* Clock.currentTimeMillis) - from > quickSave)
+        left = yield* saves(`stop-again:${clientRequestId}`);
       const unsaved = [];
       for (const binding of left) {
         const { threadId } = binding;
@@ -308,7 +312,8 @@ export function administration(
         if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
         unsaved.push({ threadId, ...(last && { savedAtMs: last.atMs }) });
       }
-      if (unsaved.length)
+      // Names the given ones again, as the next answer has to cover them too.
+      if (!unsaved.every(given))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
     });
     const stopping = store.transaction(
@@ -327,7 +332,7 @@ export function administration(
     if (!row) return;
     yield* getAdapter(store, row.value.adapterId, "stop");
     // Confirmed by a person, so a window closed meanwhile does not keep it running.
-    const fiber = yield* (withoutSaving ? Effect.void : save).pipe(
+    const fiber = yield* save.pipe(
       Effect.andThen(stopping),
       Effect.flatMap((sent) => (sent ? stopTarget(ports, sent, target) : Effect.void)),
       Effect.forkDetach,

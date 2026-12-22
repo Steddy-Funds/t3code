@@ -2539,6 +2539,8 @@ it.effect("asks a person before it stops a sandbox whose work can't be saved", (
     const { ports, state, store, calls } = yield* fixture([docker]);
     const { capture } = ports.workspaces;
     const hangs = yield* Deferred.make<void>();
+    let saves = 0;
+    let cut = false;
     const service = makeController({
       ...ports,
       workspaces: {
@@ -2546,7 +2548,9 @@ it.effect("asks a person before it stops a sandbox whose work can't be saved", (
         capture: (access, options) =>
           access.threadId === otherId
             ? Deferred.succeed(hangs, undefined).pipe(Effect.andThen(Effect.never))
-            : capture(access, options),
+            : cut
+              ? Effect.fail(failure("unavailable", "channel"))
+              : capture(access, options).pipe(Effect.tap(() => Effect.sync(() => saves++))),
       },
     });
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
@@ -2564,7 +2568,7 @@ it.effect("asks a person before it stops a sandbox whose work can't be saved", (
       service.stopSandbox(actor, {
         clientRequestId: id,
         target: { ...ref(docker), generation },
-        ...(id !== "asks" && { withoutSaving: true }),
+        ...(id !== "asks" && { withoutSaving: [otherId] }),
       });
     const stops = () => calls.filter((call) => call === "stop").length;
 
@@ -2575,16 +2579,27 @@ it.effect("asks a person before it stops a sandbox whose work can't be saved", (
     });
     const asks = yield* stop("asks").pipe(Effect.flip, Effect.forkChild);
     yield* Deferred.await(hangs);
-    const row = (yield* store.targets.get(docker.targetId))!;
-    yield* store.targets.replace({ ...row.value, channelReady: false }, row.version);
+    const answers = Effect.fnUntraced(function* (channelReady: boolean) {
+      const row = (yield* store.targets.get(docker.targetId))!;
+      yield* store.targets.replace({ ...row.value, channelReady }, row.version);
+    });
+    yield* answers(false);
     yield* TestClock.adjust("5 seconds");
     const { code, reason, unsaved } = yield* Fiber.join(asks);
     assert.deepEqual([code, reason], ["approval_required", "unsaved"]);
     assert.deepEqual(unsaved, [{ threadId: otherId }]);
+    // The first thread has worked on, which nobody was shown.
+    cut = true;
+    const more = yield* stop("more").pipe(Effect.flip);
+    assert.sameMembers(more.unsaved?.map((thread) => thread.threadId) ?? [], [threadId, otherId]);
     assert.equal(stops(), 0);
+    assert.equal(saves, 1);
 
+    cut = false;
+    yield* answers(true);
     state.providerRefuses = failure("denied", "provider");
     assert.equal((yield* stop("refused").pipe(Effect.flip)).code, "denied");
+    assert.equal(saves, 2);
     assert.equal((yield* store.targets.get(docker.targetId))?.value.status, "running");
     assert.lengthOf(yield* store.jobs.active(), 1);
 

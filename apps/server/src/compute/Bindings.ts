@@ -300,6 +300,10 @@ export function bindings(
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      ...(sandbox?.sample?.node &&
+        context.projects?.length && {
+          tools: { node: sandbox.sample.node, projects: context.projects },
+        }),
       ...(inherited &&
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))

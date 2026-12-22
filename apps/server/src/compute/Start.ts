@@ -131,6 +131,9 @@ export function parentUnsaved({ code, reason }: ComputeFailure, approve: readonl
   });
 }
 
+/** Docker downloads an image it has published since, and `sbx` doesn't say so. */
+const IMAGE_DOWNLOAD_AFTER = "30 seconds";
+
 export interface ComputeStartInput {
   readonly threadId: ThreadId;
   /** Null when it can't be read. Then only a saved snapshot can fill the sandbox. */
@@ -344,7 +347,15 @@ export function starts(
                 adapterId,
                 product: rate.product,
                 ...plan,
-              }),
+              }).pipe(
+                Effect.raceFirst(
+                  onProgress("create", { ...here, downloadsImage: true }).pipe(
+                    Effect.delay(IMAGE_DOWNLOAD_AFTER),
+                    Effect.when(Effect.succeed(provider === "sbx")),
+                    Effect.andThen(Effect.never),
+                  ),
+                ),
+              ),
             ),
             logged(threadId, "create"),
             Effect.result,

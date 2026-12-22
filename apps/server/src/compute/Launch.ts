@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
+import { projectToolsText } from "./workspace/ProjectTools.ts";
 
 export const launchBinding = Effect.gen(function* () {
   const { bindings } = yield* ComputeStore;
@@ -76,6 +77,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     sandboxName,
     hostName,
     machines,
+    tools,
   } = context;
   const location = {
     provider: binding.provider,
@@ -93,10 +95,14 @@ export function computeInstructions(context: ComputeSessionContext) {
     "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "A running command holds up nothing in the sandbox, but a call you make after one that you wait for starts only when that one is done. Start anything longer than a few seconds with `detached`, and go on reading, searching and using Git. Writes happen in the order you make them.",
     "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
-    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail: use the pull_request_* tools, and ci_logs for checks.",
+    `\`docker\` may be installed too, but no Docker runs here and you can't start one. ${machines?.length ? "For work that needs it, call request_machine_access for one of the `machines` below." : "Tell the user what you could not run without it."}`,
+    "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit.",
+    projectToolsText(tools),
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
       : "",

@@ -180,6 +180,8 @@ export interface SupervisorOptions {
   readonly threadVariable?: string;
   /** Runs every job as this account, and allows only roots below its home. */
   readonly account?: JobAccount;
+  /** The version of the image's own Node. */
+  readonly node?: string | undefined;
   /** Serves file operations instead of this process, which may hold more rights than a job. */
   readonly files?: ComputeWorkerChannel["request"];
   /** Handles capture, restore, blobs and skill installation. */
@@ -369,7 +371,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
     let plain = options.account
-      ? asAccount(options.account, ["env", `PATH=${options.account.path}`, ...wanted])
+      ? asAccount(options.account, [
+          "env",
+          `PATH=${options.account.home}/.local/bin:${options.account.path}`,
+          ...wanted,
+        ])
       : wanted;
     // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
     if (options.account && operation.kind === "terminal")
@@ -564,7 +570,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           return {
             kind: "sample",
             sample: yield* Effect.tryPromise({
-              try: () => takeSample(environment.HOME ?? "/", now),
+              try: async () => ({
+                ...(await takeSample(environment.HOME ?? "/", now)),
+                ...(options.node && { node: options.node }),
+              }),
               catch: () => failure("unavailable", "stale_sample"),
             }),
           };

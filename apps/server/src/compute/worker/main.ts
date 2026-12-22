@@ -20,7 +20,7 @@ import { makeGuestWorkspace } from "../workspace/GuestWorkspace.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
-import { asAccount, type JobAccount, prepareJobGroups } from "./Processes.ts";
+import { asAccount, imageNode, type JobAccount, prepareJobGroups } from "./Processes.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const readTarget = Schema.decodeUnknownEffect(ComputeTargetRef);
@@ -90,6 +90,7 @@ const main = Effect.gen(function* () {
       target,
       environment,
       account,
+      node: yield* Effect.promise(() => imageNode(jobPath)),
       files: yield* makeFileHelper({
         target,
         // Jobs can read this process's environment.

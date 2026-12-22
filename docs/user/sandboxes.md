@@ -80,7 +80,8 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 ## What is different in a sandbox
 
 - **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
-- **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
+- **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there. T3 Code tells the agent which versions of Node and the package manager your project asks for, and how to get them.
+- **A copy of the Git history.** It holds at most the last 100 commits of a branch and has no remote, so the agent can't fetch or look further back.
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
@@ -160,6 +161,7 @@ A thread that created a sandbox billed by the hour keeps it reserved, even when 
 
 ## If something doesn't work
 
+- **Creating a Docker sandbox takes minutes**: when Docker has published a new image, the first sandbox after that waits for its download. The next ones start faster.
 - **One of these folders can't be used**: choose folders below `/home/t3-job`.
 - **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Environments → Sandboxes**: they count all sandboxes together.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

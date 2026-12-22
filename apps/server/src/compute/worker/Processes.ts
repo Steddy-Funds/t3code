@@ -173,6 +173,21 @@ export async function limited(
   ];
 }
 
+/** The Node on the image's own path. That path is not trusted, so root doesn't run it. */
+export async function imageNode(path: string): Promise<string | undefined> {
+  const nobody = { uid: 65534, gid: 65534, home: "/", path };
+  const [file, ...args] = asAccount(nobody, ["env", `PATH=${path}`, "node", "--version"]);
+  try {
+    const { stdout } = await exec(file, args, {
+      cwd: "/",
+      timeout: 5_000,
+    });
+    return /^v(\d+\.\d+\.\d+)\s*$/.exec(stdout)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 export async function takeSample(path: string, now: number): Promise<ComputeSample> {
   const disk = await NodeFSP.statfs(path);
   const cpu = NodeOS.availableParallelism() * 1000;

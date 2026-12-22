@@ -11375,7 +11375,17 @@ describe("ClaudeAdapter sandbox threads", () => {
       });
       for (const native of ["canUseTool", "hooks", "additionalDirectories", "extraArgs"])
         assert.notProperty(options, native);
-      assert.deepInclude(settings, { disableAllHooks: true, autoMemoryEnabled: false });
+      const locked = {
+        disableAllHooks: true,
+        autoMemoryEnabled: false,
+        permissions: { deny: ["Read"] },
+      };
+      assert.deepInclude(settings, locked);
+      // A setting changed while Claude runs opens nothing again.
+      const changed: object = ComputeClaude.withLockedSettings({
+        permissions: { allow: ["Read"] },
+      });
+      assert.deepInclude(changed, locked);
       assert.include(systemPrompt, "guest skill index");
       assert.include(cwd, "t3-isolated-");
       assert.include(env?.CLAUDE_CONFIG_DIR, "t3-isolated-");

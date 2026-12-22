@@ -47,7 +47,9 @@ import {
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, checkpointId, withheldCount, verifiedAtMs } = manifest;
+  const { refsLeft } = manifest;
   return {
+    ...(refsLeft && { refsLeft }),
     digest,
     workspaceId,
     revision,

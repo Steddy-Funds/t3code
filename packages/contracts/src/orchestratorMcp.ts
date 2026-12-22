@@ -294,9 +294,10 @@ const OrchestratorMcpChildWork = Schema.Struct({
   branch: Schema.optional(Schema.String),
   uncommitted: Schema.optional(Schema.Number),
   problem: Schema.optional(Schema.String),
+  note: Schema.optional(Schema.String),
 }).annotate({
   description:
-    "What an ended child leaves from its own sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought.",
+    "What an ended child leaves from its own sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought. `note` says when it was last saved, if later changes may be missing.",
 });
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({

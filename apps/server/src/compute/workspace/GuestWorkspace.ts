@@ -19,7 +19,7 @@ import { digest, failure, fingerprint } from "../Core.ts";
 import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
-import { exportBase } from "./Base.ts";
+import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
@@ -135,12 +135,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     blobs: Blobs,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
+    const { start = null } = command;
     const cache: LeafCache = new Map();
     const read = async () => {
       const result = [];
       for (const root of roots) {
         const user = await ownerOf(root);
-        result.push({ root, user, state: await readRoot(root, user, cache) });
+        const found = await readRoot(root, user, cache);
+        const refs = found.git ? await refsBeside({ cwd: root, user }, found.commit, start) : [];
+        result.push({ root, user, state: found, refs });
       }
       return result;
     };
@@ -162,17 +165,21 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       return { kind: "approval", exceptions };
     checkSize({ entries }, []);
     const bases: WorkspaceBase[] = [];
-    for (const { root, user, state: found } of before) {
+    for (const { root, user, state: found, refs } of before) {
       await saveChanges(root, user, found, blobs);
       const { commit, branch } = found;
-      const known = state.bases.find((base) => commit !== null && base.commit === commit);
+      const wanted = refs.length ? fingerprint(refs) : undefined;
+      const known = state.bases.find(
+        (base) => base.pack && base.commit === commit && base.beside?.found === wanted,
+      );
       if (known?.pack && (await blobs.size(known.pack.digest)) !== null)
         bases.push({ ...known, branch });
-      else if (commit) bases.push(await exportBase({ cwd: root, user }, commit, branch, blobs));
+      else if (commit || refs.length)
+        bases.push(await exportBase({ cwd: root, user }, commit, branch, blobs, { refs, start }));
       else bases.push({ git: found.git, branch, commit, shallow: [], pack: null });
     }
-    if (fingerprint((await read()).map((r) => r.state)) !== fingerprint(before.map((r) => r.state)))
-      throw failure("busy", "workspace");
+    const seen = (roots: typeof before) => fingerprint(roots.map((r) => [r.state, r.refs]));
+    if (seen(await read()) !== seen(before)) throw failure("busy", "workspace");
     const treeDigests = await Promise.all(bases.map((base) => blobs.put(baseBytes(base))));
     const manifest = await blobs.put(
       manifestBytes({
@@ -187,6 +194,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         })),
         entries,
         ...withheldFields(before.map((read) => read.state.withheld)),
+        refsLeft: bases.reduce((total, { beside }) => total + (beside?.left ?? 0), 0),
       }),
     );
     await writeRecord(statePath(context), { ...state, revision: command.revision, bases });

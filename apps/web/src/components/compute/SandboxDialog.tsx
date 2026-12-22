@@ -1000,8 +1000,8 @@ function MoveSandbox({
       </dl>
       <p>
         <T>
-          Only the current branch comes along, with its last 100 commits. Other branches and stashes
-          stay behind.
+          The current branch comes along, with its last 100 commits. So do other local branches and
+          stashes.
         </T>
       </p>
       <label className="flex cursor-pointer items-start gap-2.5">

@@ -201,6 +201,8 @@ export interface ComputeChildWork {
   /** Changed files that are not on the branch. */
   readonly uncommitted?: number;
   readonly problem?: string;
+  /** Says how old the work is where the sandbox itself could not be asked. */
+  readonly note?: string;
 }
 
 export interface ComputeWorkspacePort {

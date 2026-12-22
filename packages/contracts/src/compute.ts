@@ -550,6 +550,8 @@ const ComputeContinued = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Files left out of the snapshot for their credential names. */
   withheldCount: Schema.optionalKey(NonNegativeInt),
+  /** Other branches and stashes that did not fit in it. */
+  refsLeft: Schema.optionalKey(NonNegativeInt),
 });
 
 // Retaining the last revision after unbind fences retries from earlier sessions.
@@ -583,7 +585,10 @@ export const ComputeBindingStatus = Schema.Struct({
   continues: Schema.optionalKey(Schema.Boolean),
   /** It would, but for this. A message sent now gives the failed start. */
   cannotContinue: Schema.optionalKey(ComputeStartProblem),
-  /** Files may have changed after `savedAtMs`, or since the start where nothing was saved. */
+  /**
+   * Not everything is saved: files may have changed after `savedAtMs`, or since the start where
+   * nothing was, or the snapshot had no room for some branches or stashes.
+   */
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),

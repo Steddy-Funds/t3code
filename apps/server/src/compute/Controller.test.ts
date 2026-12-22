@@ -219,6 +219,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     title: "thread",
     brought: [] as string[],
     pushed: [] as string[],
+    refsLeft: 0,
     received: [] as string[],
     unlisted: false,
     recovers: null as ComputeFailure | null,
@@ -427,6 +428,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
               approval: "policy",
             },
           ],
+          ...(state.refsLeft && { refsLeft: state.refsLeft }),
           withheld: Array.from({ length: 101 }, (_, i) => ({ root: 0, path: `.env.${i}` })),
           withheldCount: 5000,
           verifiedAtMs: now,
@@ -1182,12 +1184,16 @@ it.effect.each(["hourly", "free", "started", "task"] as const)(
       yield* recordStatus(store, started.job.jobId, { state: "running", handle: "process" });
 
       let reachable = true;
+      let partly = false;
       let tries = 0;
       yield* stopUnused(ports, previews, (actor, input) => {
         tries++;
-        return reachable
-          ? service.capture(actor, input)
-          : Effect.fail(failure("unavailable", "channel"));
+        if (!reachable) return Effect.fail(failure("unavailable", "channel"));
+        return Effect.map(service.capture(actor, input), (result) =>
+          partly && result.kind === "captured"
+            ? { ...result, snapshot: { ...result.snapshot, refsLeft: 1 } }
+            : result,
+        );
       }).pipe(Effect.forkScoped);
       const at = Effect.fnUntraced(function* (minutes: number) {
         for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
@@ -1237,7 +1243,14 @@ it.effect.each(["hourly", "free", "started", "task"] as const)(
       assert.isFalse(yield* at(142));
       assert.equal(tries, price === "free" ? 0 : 1);
       reachable = true;
-      assert.equal(yield* at(146), price !== "free");
+      if (price === "started") {
+        // Some of its branches did not fit, so it is not given up.
+        partly = true;
+        assert.isFalse(yield* at(146));
+        assert.equal(tries, 2);
+        partly = false;
+      }
+      assert.equal(yield* at(price === "started" ? 152 : 146), price !== "free");
       if (price === "free") {
         // A fork that still works here keeps it, from its source's agent too.
         const edge = {
@@ -1778,6 +1791,7 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     const { service, state, store } = yield* fixture([docker, boat]);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
     const { revision } = yield* service.bind(other, { ...bind, threadId: otherId });
+    state.refsLeft = 2;
     yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "last" });
     const next = { threadId, bindingRevision, target: ref(boat) };
     const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
@@ -1807,11 +1821,13 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.equal((yield* go("lost").pipe(Effect.flip)).code, "unavailable");
     const kept = yield* service.binding(owner, { threadId });
     assert.deepInclude(kept.binding, { state: "bound", target: ref(docker) });
+    assert.isTrue(kept.changedSinceSave);
     state.fail = false;
     const { status, savedAtMs, withheldCount } = yield* go("now");
     assert.deepInclude(status.binding, { state: "bound", target: ref(boat) });
     assert.equal(status.binding?.snapshotDigest, kept.binding?.snapshotDigest);
     assert.deepEqual([savedAtMs, withheldCount], [now, 5000]);
+    assert.equal(status.continued?.refsLeft, 2);
 
     // Nothing was saved, so it starts from a commit again.
     const unsaved = { ...next, threadId: otherId, bindingRevision: revision };
@@ -1865,7 +1881,9 @@ it.effect("brings a child's work to where its parent works", () =>
     const old = (yield* store.targets.get(boat.targetId))!;
     yield* store.targets.replace({ ...old.value, status: "stopped" }, old.version);
     requests.length = 0;
-    yield* bring(true);
+    const { branch, note = "" } = (yield* bring(true)) ?? {};
+    assert.equal(branch, "t3-child/thread");
+    assert.include(note, "1970-01-01");
     assert.deepEqual([requests, state.received.length], [[], 3]);
     // Never the other way round.
     const back = { threadId: childThreadId, childThreadId: threadId };

@@ -230,6 +230,7 @@ const make = Effect.gen(function* () {
       kind: "capture",
       revision,
       ...(exceptions ? { exceptions } : {}),
+      ...(workspace.startCommit && { start: workspace.startCommit }),
     });
     if (result.kind === "approval") return result.exceptions;
     if (result.kind !== "manifest") return yield* failure("snapshot_mismatch", "protocol");

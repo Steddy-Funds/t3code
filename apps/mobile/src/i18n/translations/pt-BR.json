@@ -15512,7 +15512,11 @@
       }
     ]
   ],
-  "6adf51568f767e0a": ["Só ", ["machine"], " pode salvar o trabalho que está nele. Se algo ainda não foi salvo, o sandbox não é parado e você decide."],
+  "6adf51568f767e0a": [
+    "Só ",
+    ["machine"],
+    " pode salvar o trabalho que está nele. Se algo ainda não foi salvo, o sandbox não é parado e você decide."
+  ],
   "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastos ou reservados"],
   "a37b291e95377c9a": ["Não foi possível ler os sandboxes: ", ["reason"]],
   "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
@@ -15553,7 +15557,13 @@
   "c919c11e3c94ecb2": "Entre na conta por lá, em Configurações → Computação.",
   "b2ad7ce8c6cf5aab": "Não foi parado: parte do trabalho desse sandbox não pôde ser salva.",
   "31510330c09c50fd": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, o que pode levar 10 minutos em um projeto grande. Se algo não puder ser salvo, o sandbox não é parado e você decide.",
-  "720abaa5b5bd4795": ["Não foi parado: ", ["machine"], " tem trabalho não salvo neste sandbox, e só ", ["machine"], " pode salvá-lo. Parar sem salvar pode fazer com que ele se perca."],
+  "720abaa5b5bd4795": [
+    "Não foi parado: ",
+    ["machine"],
+    " tem trabalho não salvo neste sandbox, e só ",
+    ["machine"],
+    " pode salvá-lo. Parar sem salvar pode fazer com que ele se perca."
+  ],
   "7d78550a67f82540": "Não foi parado: parte do trabalho deste sandbox não pôde ser salva. Parar sem salvar faz com que ela se perca.",
   "940d60ca8f6eb023": "tudo o que ele fez lá",
   "ab2a77238dcb6be9": ["tudo desde: ", ["time"]],

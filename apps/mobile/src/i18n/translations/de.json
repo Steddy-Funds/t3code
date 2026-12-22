@@ -15579,7 +15579,11 @@
       }
     ]
   ],
-  "6adf51568f767e0a": ["Nur ", ["machine"], " kann die Arbeit darin speichern. Ist etwas noch nicht gespeichert, wird die Sandbox nicht gestoppt und du entscheidest."],
+  "6adf51568f767e0a": [
+    "Nur ",
+    ["machine"],
+    " kann die Arbeit darin speichern. Ist etwas noch nicht gespeichert, wird die Sandbox nicht gestoppt und du entscheidest."
+  ],
   "171154da713a0ed3": [["spent"], " von ", ["cap"], " ausgegeben oder reserviert"],
   "a37b291e95377c9a": ["Die Sandboxes konnten nicht gelesen werden: ", ["reason"]],
   "00aa2be94be95913": ["CPU ", ["used"], " von ", ["total"]],
@@ -15620,7 +15624,13 @@
   "c919c11e3c94ecb2": "Melde dich dort unter Einstellungen → Rechenleistung an.",
   "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
   "31510330c09c50fd": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher gespeichert, das kann bei einem großen Projekt 10 Minuten dauern. Lässt sich etwas nicht speichern, wird die Sandbox nicht gestoppt und du entscheidest.",
-  "720abaa5b5bd4795": ["Nicht gestoppt: ", ["machine"], " hat in dieser Sandbox Arbeit, die nicht gespeichert ist, und nur ", ["machine"], " kann sie speichern. Beim Stoppen ohne Speichern kann sie verloren gehen."],
+  "720abaa5b5bd4795": [
+    "Nicht gestoppt: ",
+    ["machine"],
+    " hat in dieser Sandbox Arbeit, die nicht gespeichert ist, und nur ",
+    ["machine"],
+    " kann sie speichern. Beim Stoppen ohne Speichern kann sie verloren gehen."
+  ],
   "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
   "940d60ca8f6eb023": "alles, was er dort gemacht hat",
   "ab2a77238dcb6be9": ["alles seit ", ["time"]],
@@ -15783,7 +15793,10 @@
   "6c7acfe260732be7": "Aktualisiere zuerst T3 Code auf dem anderen Rechner.",
   "91af52bddebae9ef": "Nichts geändert: Der andere Rechner hat nicht geantwortet. Versuche es erneut.",
   "c39cf12adbdb25a9": ["eine, die gerade erstellt wird (", ["machine"], ")"],
-  "b673dea00adb5b7d": ["Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ", ["sandboxes"]],
+  "b673dea00adb5b7d": [
+    "Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ",
+    ["sandboxes"]
+  ],
   "5c28b49792e6fb96": [["provider"], " hat diesen Schlüssel nicht akzeptiert."],
   "67dcd19023516c74": [["provider"], " hat diese Anmeldung nicht akzeptiert."],
   "750a5e2194c6d8f4": [["provider"], " nutzt dieses Konto bereits."],

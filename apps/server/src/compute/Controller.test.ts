@@ -4545,7 +4545,7 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         assert.deepInclude(yield* service.stopSandbox(admin, stop).pipe(Effect.flip), {
           reason: "unsaved",
           unsaved: [],
-          linked: [{ machine: "Laptop", name: (yield* kept)?.name }],
+          linked: [{ machine: "Laptop", name: (yield* kept)!.name }],
         });
         const lent = (yield* hub.store.targets.get(target.targetId))!.value;
         const provider = (yield* hub.store.adapters.get(lent.adapterId))!.value;
@@ -4797,12 +4797,10 @@ it.effect("counts what a machine makes at a provider it linked in an earlier ver
     assert.sameMembers(yield* seen(lender.older(link)), [before.targetId, made.targetId]);
     assert.deepEqual(yield* seen(lender.older("other")), [before.targetId]);
     assert.deepEqual(
-      yield* lender
-        .transport(link)
-        .inventory({
-          ...route,
-          adapter: { ...route.adapter, adapterId: lentAdapterId(environmentId) },
-        }),
+      yield* lender.transport(link).inventory({
+        ...route,
+        adapter: { ...route.adapter, adapterId: lentAdapterId(environmentId) },
+      }),
       [],
     );
     const refused = yield* lender.older("other").stop(route, made).pipe(Effect.flip);

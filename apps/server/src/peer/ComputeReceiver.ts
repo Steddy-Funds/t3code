@@ -13,10 +13,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
-import type {
-  ComputeLender,
-  ComputeWorkerChannel,
-} from "../compute/ComputePorts.ts";
+import type { ComputeLender, ComputeWorkerChannel } from "../compute/ComputePorts.ts";
 import type { ComputeReceipt } from "../compute/ComputeReceipt.ts";
 import type { ComputeStoreError } from "../compute/ComputeStore.ts";
 import {

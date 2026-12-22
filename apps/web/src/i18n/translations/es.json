@@ -17751,7 +17751,22 @@
   "193ef0f7d070bed2": [["via"], " no pudo obtener un código de emparejamiento de ", ["target"]],
   "bd3cdefd7c725f7f": "Introduce su dirección y un código de emparejamiento de esa máquina.",
   "0e731b3862330fb5": "No se pudo vincular el entorno",
-  "99dc9c990d0be6bb": [["count", "plural", {"one": [["count"], " sandbox de allí trabaja para hilos de aquí. Si vuelves a vincular, se detiene y se pierde lo que aún no esté guardado."], "other": [["count"], " sandboxes de allí trabajan para hilos de aquí. Si vuelves a vincular, se detienen y se pierde lo que aún no esté guardado."]}]],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox de allí trabaja para hilos de aquí. Si vuelves a vincular, se detiene y se pierde lo que aún no esté guardado."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes de allí trabajan para hilos de aquí. Si vuelves a vincular, se detienen y se pierde lo que aún no esté guardado."
+        ]
+      }
+    ]
+  ],
   "97f7b4eb0cb13847": [["source"], " y ", ["target"], " vinculados en ambos sentidos"],
   "eb9b861bbe2728a8": [["label"], " vinculado"],
   "f9d267be945341da": ["No se pudo vincular ", ["target"], " de vuelta a ", ["source"]],
@@ -17778,7 +17793,22 @@
     ["label"],
     " también termina si responde."
   ],
-  "0733c59366c0ff8c": [["count", "plural", {"one": [["count"], " sandbox de allí trabaja para hilos de aquí. Se detendrá y se perderá lo que aún no esté guardado."], "other": [["count"], " sandboxes de allí trabajan para hilos de aquí. Se detendrán y se perderá lo que aún no esté guardado."]}]],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox de allí trabaja para hilos de aquí. Se detendrá y se perderá lo que aún no esté guardado."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes de allí trabajan para hilos de aquí. Se detendrán y se perderá lo que aún no esté guardado."
+        ]
+      }
+    ]
+  ],
   "0c2beb684fd0c722": [["label"], " no respondió"],
   "17acf807aa38a29a": [
     "Revoca \"T3 Code · …\" en Compartir y acceso de ",
@@ -25282,7 +25312,11 @@
       }
     ]
   ],
-  "6adf51568f767e0a": ["Solo ", ["machine"], " puede guardar el trabajo que contiene. Si queda algo sin guardar, el sandbox no se detiene y decides tú."],
+  "6adf51568f767e0a": [
+    "Solo ",
+    ["machine"],
+    " puede guardar el trabajo que contiene. Si queda algo sin guardar, el sandbox no se detiene y decides tú."
+  ],
   "53ed0f6261917a93": "Nunca ha respondido",
   "bb1d195de06bdbc8": ["Última respuesta hace ", ["age"]],
   "36b9ee9c264e76c4": ["Reservado por un hilo hasta ", ["until"], ", máximo ", ["price"]],
@@ -25839,7 +25873,13 @@
   "c919c11e3c94ecb2": "Inicia sesión allí, en Ajustes → Cómputo.",
   "b2ad7ce8c6cf5aab": "No se detuvo: parte del trabajo de ese sandbox no se pudo guardar.",
   "31510330c09c50fd": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos, lo que puede tardar 10 minutos en un proyecto grande. Si algo no se puede guardar, el sandbox no se detiene y tú decides.",
-  "720abaa5b5bd4795": ["No se detuvo: ", ["machine"], " tiene trabajo sin guardar en este sandbox y solo ", ["machine"], " puede guardarlo. Si lo detienes sin guardar, puede perderse."],
+  "720abaa5b5bd4795": [
+    "No se detuvo: ",
+    ["machine"],
+    " tiene trabajo sin guardar en este sandbox y solo ",
+    ["machine"],
+    " puede guardarlo. Si lo detienes sin guardar, puede perderse."
+  ],
   "7d78550a67f82540": "No se detuvo: parte del trabajo de este sandbox no se pudo guardar. Si lo detienes sin guardar, se pierde.",
   "940d60ca8f6eb023": "todo lo que hizo allí",
   "ab2a77238dcb6be9": ["todo desde: ", ["time"]],

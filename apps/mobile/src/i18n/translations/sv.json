@@ -15375,7 +15375,11 @@
       }
     ]
   ],
-  "6adf51568f767e0a": ["Bara ", ["machine"], " kan spara arbetet i den. Om något inte är sparat än stoppas inte sandlådan, och du bestämmer."],
+  "6adf51568f767e0a": [
+    "Bara ",
+    ["machine"],
+    " kan spara arbetet i den. Om något inte är sparat än stoppas inte sandlådan, och du bestämmer."
+  ],
   "171154da713a0ed3": [["spent"], " av ", ["cap"], " använt eller reserverat"],
   "a37b291e95377c9a": ["Det gick inte att läsa sandlådorna: ", ["reason"]],
   "00aa2be94be95913": ["CPU ", ["used"], " av ", ["total"]],
@@ -15416,7 +15420,13 @@
   "c919c11e3c94ecb2": "Logga in där, i Inställningar → Beräkningskraft.",
   "b2ad7ce8c6cf5aab": "Inte stoppad: en del av arbetet i den sandlådan kunde inte sparas.",
   "31510330c09c50fd": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först, vilket kan ta 10 minuter för ett stort projekt. Om något inte kan sparas stoppas inte sandlådan och du bestämmer.",
-  "720abaa5b5bd4795": ["Inte stoppad: ", ["machine"], " har arbete i den här sandlådan som inte är sparat, och bara ", ["machine"], " kan spara det. Det kan gå förlorat om du stoppar utan att spara."],
+  "720abaa5b5bd4795": [
+    "Inte stoppad: ",
+    ["machine"],
+    " har arbete i den här sandlådan som inte är sparat, och bara ",
+    ["machine"],
+    " kan spara det. Det kan gå förlorat om du stoppar utan att spara."
+  ],
   "7d78550a67f82540": "Inte stoppad: en del av arbetet i den här sandlådan kunde inte sparas. Det går förlorat om du stoppar utan att spara.",
   "940d60ca8f6eb023": "allt den gjorde där",
   "ab2a77238dcb6be9": ["allt sedan ", ["time"]],
@@ -15579,7 +15589,10 @@
   "6c7acfe260732be7": "Uppdatera T3 Code på den maskinen först.",
   "91af52bddebae9ef": "Inget har ändrats: den maskinen svarade inte. Försök igen.",
   "c39cf12adbdb25a9": ["en som fortfarande skapas (", ["machine"], ")"],
-  "b673dea00adb5b7d": ["Stoppa de här först, här eller på maskinen som skapade dem: ", ["sandboxes"]],
+  "b673dea00adb5b7d": [
+    "Stoppa de här först, här eller på maskinen som skapade dem: ",
+    ["sandboxes"]
+  ],
   "5c28b49792e6fb96": [["provider"], " godtog inte nyckeln."],
   "67dcd19023516c74": [["provider"], " godtog inte inloggningen."],
   "750a5e2194c6d8f4": [["provider"], " använder redan kontot."],

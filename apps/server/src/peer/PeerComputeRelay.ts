@@ -119,8 +119,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   });
   /** What holds for a sandbox there once the link is over, instead of the error. */
   const orUnlinked =
-    <A>(environmentId: EnvironmentId, over: Effect.Effect<A, ComputeFailure>) =>
-    (call: Effect.Effect<A, ComputeFailure>) =>
+    <B>(environmentId: EnvironmentId, over: Effect.Effect<B, ComputeFailure>) =>
+    <A>(call: Effect.Effect<A, ComputeFailure>) =>
       call.pipe(
         Effect.catch((error) =>
           linkId(environmentId).pipe(
@@ -270,8 +270,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
         return result.targets;
       },
-      (effect, { adapter }) =>
-        effect.pipe(orUnlinked(adapter.environmentId, Effect.succeed([]))),
+      (effect, { adapter }) => effect.pipe(orUnlinked(adapter.environmentId, Effect.succeed([]))),
     ),
     create: Effect.fn("PeerComputeRelay.create")(function* (route, request) {
       const result = yield* call(

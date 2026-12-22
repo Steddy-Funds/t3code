@@ -15529,7 +15529,11 @@
       }
     ]
   ],
-  "6adf51568f767e0a": ["Solo ", ["machine"], " puede guardar el trabajo que contiene. Si queda algo sin guardar, el sandbox no se detiene y decides tú."],
+  "6adf51568f767e0a": [
+    "Solo ",
+    ["machine"],
+    " puede guardar el trabajo que contiene. Si queda algo sin guardar, el sandbox no se detiene y decides tú."
+  ],
   "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastados o reservados"],
   "a37b291e95377c9a": ["No se pudieron leer los sandboxes: ", ["reason"]],
   "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
@@ -15570,7 +15574,13 @@
   "c919c11e3c94ecb2": "Inicia sesión allí, en Ajustes → Cómputo.",
   "b2ad7ce8c6cf5aab": "No se detuvo: parte del trabajo de ese sandbox no se pudo guardar.",
   "31510330c09c50fd": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos, lo que puede tardar 10 minutos en un proyecto grande. Si algo no se puede guardar, el sandbox no se detiene y tú decides.",
-  "720abaa5b5bd4795": ["No se detuvo: ", ["machine"], " tiene trabajo sin guardar en este sandbox y solo ", ["machine"], " puede guardarlo. Si lo detienes sin guardar, puede perderse."],
+  "720abaa5b5bd4795": [
+    "No se detuvo: ",
+    ["machine"],
+    " tiene trabajo sin guardar en este sandbox y solo ",
+    ["machine"],
+    " puede guardarlo. Si lo detienes sin guardar, puede perderse."
+  ],
   "7d78550a67f82540": "No se detuvo: parte del trabajo de este sandbox no se pudo guardar. Si lo detienes sin guardar, se pierde.",
   "940d60ca8f6eb023": "todo lo que hizo allí",
   "ab2a77238dcb6be9": ["todo desde: ", ["time"]],

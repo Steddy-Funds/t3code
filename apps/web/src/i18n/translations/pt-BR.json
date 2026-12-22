@@ -12989,6 +12989,7 @@
   "5bc2d24a95a4f0ca": "Dar acesso…",
   "0f94bc680024ab17": "Nenhum sandbox e nenhuma outra máquina.",
   "2978d4520f6f6087": "Revogar",
+  "963a6b09890c0169": "Threads no mesmo sandbox podem alterar os arquivos e os comandos em execução umas das outras.",
   "eb213dee3b48a2b3": "Ler arquivos",
   "50ec331e2d73329a": "Ler e alterar arquivos",
   "2a5527fa01dcbda7": "Executar comandos",

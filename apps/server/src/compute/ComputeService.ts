@@ -33,6 +33,7 @@ import type {
   ComputeJobEvent,
   ComputeJobEventsInput,
   ComputeJobInput,
+  ComputeJobResult,
   ComputeLeaseInput,
   ComputeListInput,
   ComputeMachine,
@@ -219,6 +220,8 @@ export class ComputeService extends Context.Service<
     readonly stopSandbox: Call<ComputeStopSandboxInput, void>;
     readonly dispatch: Call<ComputeDispatchInput, ComputeDispatchResult>;
     readonly job: Call<ComputeJobInput, ComputeJob>;
+    /** The same with the last `chars` of each stream, as long as its worker still has them. */
+    readonly jobOutput: Call<ComputeJobInput & { readonly chars: number }, ComputeJobResult>;
     readonly cancel: Call<ComputeJobInput, ComputeJob>;
     readonly terminal: Call<ComputeTerminalInput, void>;
     readonly jobEvents: (

@@ -277,6 +277,8 @@ export const ComputeSandboxStart = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   targetName: Schema.optionalKey(Id),
   commit: Schema.optionalKey(Id),
+  /** The provider takes so long to create it that it is likely downloading a new image first. */
+  downloadsImage: Schema.optionalKey(Schema.Literal(true)),
   /** The thread's earlier sandbox ended, and it goes on in this one. */
   continues: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it got were saved. */
@@ -359,6 +361,8 @@ export const ComputeSample = Schema.Struct({
   receivedAtMs: NonNegativeInt,
   total: ComputeResourceRequest,
   available: ComputeResources,
+  /** The Node a command finds before anything is installed. */
+  node: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type ComputeSample = typeof ComputeSample.Type;
 
@@ -951,6 +955,17 @@ export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
 const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 
+/** What a project names for its own commands, under the root it is in. */
+export const ComputeProjectTools = Schema.Struct({
+  root: ComputePath,
+  node: Schema.optionalKey(Schema.Struct({ version: Schema.String, file: Schema.String })),
+  packageManager: Schema.optionalKey(
+    Schema.Struct({ name: Schema.String, version: Schema.String }),
+  ),
+  vitePlus: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeProjectTools = typeof ComputeProjectTools.Type;
+
 export const ComputeSessionContext = Schema.Struct({
   binding: ComputeBinding,
   /** What the thread may do now, at the revisions a run is admitted with. */
@@ -974,6 +989,10 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** The Node the sandbox came with, and what the projects in it ask for. */
+  tools: Schema.optionalKey(
+    Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),
+  ),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
@@ -1002,11 +1021,23 @@ export const ComputeSessionContext = Schema.Struct({
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
+/** Why the kernel ended a job for lack of memory. What it did not say is left out. */
+export const ComputeOutOfMemory = Schema.Struct({
+  /** What was used up: the job's own share, that of all jobs together, or the whole sandbox. */
+  limit: Schema.optionalKey(
+    Schema.Struct({ of: Schema.Literals(["job", "jobs", "sandbox"]), bytes: NonNegativeInt }),
+  ),
+  /** The process it picked. The rest of the job ended with it. */
+  process: Schema.optionalKey(Id),
+});
+export type ComputeOutOfMemory = typeof ComputeOutOfMemory.Type;
+
 export const ComputeExitProof = Schema.Struct({
   kind: Schema.Literals(["exited", "terminated"]),
   confirmedAtMs: NonNegativeInt,
   exitCode: Schema.NullOr(Schema.Int),
   signal: Schema.NullOr(Id),
+  outOfMemory: Schema.optionalKey(ComputeOutOfMemory),
 });
 export type ComputeExitProof = typeof ComputeExitProof.Type;
 

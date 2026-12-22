@@ -1058,7 +1058,7 @@ const buildSandboxBase = (
     nativeTools: t3,
     t3,
     deferred: [],
-    sandbox: { context, preamble: turnPreamble(context)(context) },
+    sandbox: { context, preamble: turnPreamble(context).turn(context) },
   };
 };
 

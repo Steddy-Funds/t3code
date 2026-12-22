@@ -3,6 +3,7 @@ import {
   type ComputeCommandOutput,
   type ComputeCommits,
   type ComputeDispatchResult,
+  type ComputeJob,
   type ComputeLeftOut,
   type ComputeOperation,
 } from "@t3tools/contracts";
@@ -141,9 +142,9 @@ export function hideSavedValues(values: Values) {
     const shown = hideParts(bytes, latin1, cut);
     return shown === bytes ? content : Buffer.from(shown, "latin1").toString("base64");
   };
-  const output = ({ stdout, stderr, truncated }: ComputeCommandOutput) => {
-    // It loses its beginning.
-    const cut = { start: truncated };
+  const output = ({ stdout, stderr, truncated }: ComputeCommandOutput, { exit }: ComputeJob) => {
+    // It loses its beginning, and of a command that still runs the rest is to come.
+    const cut = { start: truncated, end: exit === null };
     return { stdout: hide(stdout, cut), stderr: hide(stderr, cut), truncated };
   };
   const inPath = <A extends { readonly path: string }>(at: A): A => ({
@@ -158,7 +159,7 @@ export function hideSavedValues(values: Values) {
     if (!secrets.length) return found;
     switch (found.kind) {
       case "job":
-        return found.output ? { ...found, output: output(found.output) } : found;
+        return found.output ? { ...found, output: output(found.output, found.job) } : found;
       case "content": {
         const { content, encoding, truncated } = found;
         const start = operation.kind === "read" && (operation.offset ?? 0) > 0;
@@ -229,5 +230,5 @@ export function hideSavedValues(values: Values) {
     found.leftOut
       ? { ...found, leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) } }
       : found;
-  return { text: (text: string) => hide(text), inPath, result, commits, leftOut };
+  return { text: (text: string) => hide(text), output, inPath, result, commits, leftOut };
 }

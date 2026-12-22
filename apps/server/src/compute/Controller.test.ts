@@ -3309,12 +3309,12 @@ it.effect("connects again after a start or a dropped line, and says when the san
   Effect.gen(function* () {
     const { service, ports, store, state, started } = yield* fixture([docker]);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
-    const send = (clientRequestId: string) =>
+    const send = (clientRequestId: string, detached = true) =>
       service.dispatch(owner, {
         threadId,
         bindingRevision,
         clientRequestId,
-        operation: { kind: "exec", cwd: "/src", command: "serve", detached: true },
+        operation: { kind: "exec", cwd: "/src", command: "serve", detached },
       });
     const connection = service
       .binding(owner, { threadId })
@@ -3362,6 +3362,23 @@ it.effect("connects again after a start or a dropped line, and says when the san
     assert.isUndefined(yield* run("third"));
     assert.lengthOf(yield* store.jobs.active(), 1);
 
+    // The agent got the result of a command that failed while its turn still ran.
+    yield* TestClock.adjust("1 second");
+    const waitedFor = yield* send("fails in the turn", false);
+    if (waitedFor.kind !== "job") return assert.fail("a command must have a tracked job");
+    const { jobId } = waitedFor.job;
+    started.delete(jobId);
+    assert.equal((yield* service.job(owner, { threadId, jobId })).state, "failed");
+    yield* TestClock.adjust("1 second");
+    const third = {
+      id: RunAttemptId.make("third"),
+      status: "completed",
+      completedAt: null,
+    } as const;
+    yield* recordAttempt(store, third, yield* DateTime.now);
+    assert.isUndefined(yield* run("fourth"));
+    assert.lengthOf(yield* store.jobs.active(), 1);
+
     state.unlisted = true;
     assert.isTrue(yield* reconcile(ports));
     assert.equal(yield* connection, "connecting");
@@ -3384,7 +3401,8 @@ it.effect("connects again after a start or a dropped line, and says when the san
 it.effect("runs a terminal, a service and three commands at once in a 2-CPU sandbox", () =>
   Effect.gen(function* () {
     const gib = 1024 ** 3;
-    const size = { cpuMillicores: 2000, memoryBytes: 8 * gib, diskBytes: 20 * gib };
+    // Where these tests run as a job themselves, no command may get more disk than that job has.
+    const size = { cpuMillicores: 2000, memoryBytes: 8 * gib, diskBytes: gib };
     const machine = yield* realWorker;
     const { store, service } = yield* fixture(
       [
@@ -3461,6 +3479,26 @@ it.effect("gives a saved value to the command that names it, and shows it to no 
     const path = NodePath.join(machine.root, "token.txt");
     assert.equal(yield* Effect.promise(() => NodeFSP.readFile(path, "utf8")), token);
     assert.deepInclude(yield* send({ kind: "read", path }), { content: "***" });
+
+    // A look at a running command can cut the value anywhere.
+    const running = yield* send({
+      kind: "exec",
+      command: 'printf %s "$NPM_TOKEN"; sleep 300',
+      cwd: machine.root,
+      savedValues: ["NPM_TOKEN"],
+      detached: true,
+    });
+    if (running.kind !== "job") return assert.fail("a command needs a tracked job");
+    const { jobId } = running.job;
+    yield* service
+      .jobEvents(owner, { threadId, jobId, after: 0 })
+      .pipe(Stream.take(1), Stream.runDrain);
+    for (const chars of [9, 8_000])
+      assert.equal(
+        (yield* service.jobOutput(owner, { threadId, jobId, chars })).output?.stdout,
+        "***",
+      );
+    yield* service.cancel(owner, { threadId, jobId });
 
     // Pages, a line of a longer value, and values that run into each other.
     const line = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
@@ -5116,7 +5154,12 @@ it.effect.each(["sandbox", "raw"] as const)(
         bindingRevision: revision,
         clientRequestId: "sleep",
         ...(kind === "raw" ? { target: ref(host) } : {}),
-        operation: { kind: "exec", command: "sleep 300", cwd: machine.root, detached: true },
+        operation: {
+          kind: "exec",
+          command: "echo up; sleep 300",
+          cwd: machine.root,
+          detached: true,
+        },
       });
       if (result.kind !== "job") return assert.fail("a command needs a tracked job");
       const { job } = result;
@@ -5129,6 +5172,11 @@ it.effect.each(["sandbox", "raw"] as const)(
       );
       assert.equal(job.state, "running");
       assert.isTrue(yield* running);
+      const asked = { threadId, jobId: job.jobId };
+      yield* service.jobEvents(owner, { ...asked, after: 0 }).pipe(Stream.take(1), Stream.runDrain);
+      const last = { ...asked, chars: 2 };
+      assert.equal((yield* service.jobOutput(owner, last)).output?.stdout, "p\n");
+      yield* service.jobOutput(other, { ...last, threadId: otherId }).pipe(Effect.flip);
       yield* service.revoke(admin, {
         threadId,
         grantId: ComputeGrantId.make(kind === "raw" ? "machine" : docker.targetId),

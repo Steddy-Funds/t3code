@@ -21,7 +21,7 @@ import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
-import { workspaceChanges } from "./Changes.ts";
+import { changesOfCommit, workspaceChanges } from "./Changes.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { indexOf, type JobUser } from "./Git.ts";
@@ -366,8 +366,11 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const repository = { cwd: root, user, signal };
         if (command.kind === "searchFiles")
           return { kind: "foundFiles", found: await searchWorkspace(repository, command) };
-        const changes = await workspaceChanges(repository, command.start);
-        return { kind: "changes", changes };
+        if (command.commit) {
+          const { changes, ...commit } = await changesOfCommit(repository, command.commit);
+          return { kind: "changes", changes, commit };
+        }
+        return { kind: "changes", changes: await workspaceChanges(repository, command.start) };
       }
       case "restore":
         return exclusive(() => restore(context, command));

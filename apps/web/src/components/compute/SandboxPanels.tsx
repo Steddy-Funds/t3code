@@ -8,6 +8,7 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeChangedFile,
+  ComputeChanges,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
@@ -120,8 +121,6 @@ export function SandboxChanges({
   elsewhere,
 }: SandboxPanelProps) {
   const gt = useGT();
-  const m = useMessages();
-  const wordWrap = useClientSettings((settings) => settings.wordWrap);
   const { data, error, isPending, refresh } = useEnvironmentQuery(
     revisionedQuery(
       computeEnvironment.changes({
@@ -132,11 +131,6 @@ export function SandboxChanges({
       { queued: true },
     ),
   );
-  const gaps = data === null ? null : computeChangesGaps(data, m);
-  const list = (select?: (path: string) => void, selectedPath: string | null = null) =>
-    data === null ? null : (
-      <ChangedFiles files={data.files} selectedPath={selectedPath} onSelect={select} />
-    );
   return (
     <div className="@container/file-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <PanelTitle title={gt`Changes`} status={status} source={data}>
@@ -154,33 +148,58 @@ export function SandboxChanges({
       ) : (
         <>
           {error === null ? null : <FileSurfaceNotice>{error}</FileSurfaceNotice>}
-          {gaps === null ? null : (
-            <p role="status" className="shrink-0 px-3 py-2 text-muted-foreground text-xs">
-              {gaps}
-            </p>
-          )}
-          {data.patch !== "" ? (
-            <PatchFilePreview
-              name="changes.diff"
-              text={data.patch}
-              cacheKey={`sandbox:${environmentId}:${threadId}`}
-              wordWrap={wordWrap}
-              renderFiles={list}
-            />
-          ) : data.files.length > 0 ? (
-            list()
-          ) : gaps !== null ? null : (
-            <Empty size="compact">
-              <EmptyHeader>
-                <EmptyDescription>
-                  <T>Nothing has changed since this sandbox started.</T>
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
+          <ChangesView
+            changes={data}
+            cacheKey={`sandbox:${environmentId}:${threadId}`}
+            empty={<T>Nothing has changed since this sandbox started.</T>}
+          />
         </>
       )}
     </div>
+  );
+}
+
+/** The changed files over their patch. */
+export function ChangesView({
+  changes: { files, patch, ...left },
+  cacheKey,
+  empty,
+}: {
+  readonly changes: ComputeChanges;
+  readonly cacheKey: string;
+  readonly empty: ReactNode;
+}) {
+  const m = useMessages();
+  const wordWrap = useClientSettings((settings) => settings.wordWrap);
+  const gaps = computeChangesGaps(left, m);
+  const list = (select?: (path: string) => void, selectedPath: string | null = null) => (
+    <ChangedFiles files={files} selectedPath={selectedPath} onSelect={select} />
+  );
+  return (
+    <>
+      {gaps === null ? null : (
+        <p role="status" className="shrink-0 px-3 py-2 text-muted-foreground text-xs">
+          {gaps}
+        </p>
+      )}
+      {patch !== "" ? (
+        <PatchFilePreview
+          name="changes.diff"
+          text={patch}
+          cacheKey={cacheKey}
+          wordWrap={wordWrap}
+          renderFiles={list}
+        />
+      ) : files.length > 0 ? (
+        list()
+      ) : gaps !== null ? null : (
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyDescription>{empty}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+    </>
   );
 }
 

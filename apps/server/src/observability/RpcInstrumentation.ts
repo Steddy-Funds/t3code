@@ -158,6 +158,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeFile]: "compute",
   [WS_METHODS.computeChanges]: "compute",
   [WS_METHODS.computeSearchFiles]: "compute",
+  [WS_METHODS.computeCommitChanges]: "compute",
   [WS_METHODS.computeReplace]: "compute",
   [WS_METHODS.computeMove]: "compute",
   [WS_METHODS.computeSwitch]: "compute",

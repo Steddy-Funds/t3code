@@ -96,6 +96,8 @@ export const ComputeFailureReason = Schema.Literals([
   "saved_value",
   /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
   "origin_gone",
+  /** The sandbox started before an update that this needs. */
+  "outdated",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

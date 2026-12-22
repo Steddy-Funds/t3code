@@ -41,6 +41,7 @@ import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 import {
   ComputeCaptureExceptions,
   ComputeChanges,
+  ComputeCommitDetails,
   ComputeFileSearch,
   ComputeFoundFiles,
 } from "./computeWorkspace.ts";
@@ -93,7 +94,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
     tip: Schema.NullOr(ComputeCommit),
   }),
   // Only reads. Without a start it compares with `HEAD`.
-  Schema.Struct({ kind: Schema.Literal("changes"), start: Schema.optionalKey(ComputeCommit) }),
+  Schema.Struct({
+    kind: Schema.Literal("changes"),
+    start: Schema.optionalKey(ComputeCommit),
+    /** Only what this commit changed. A worker from before it was added compares all files. */
+    commit: Schema.optionalKey(ComputeCommit),
+  }),
   // Only reads.
   Schema.Struct({ kind: Schema.Literal("searchFiles"), ...ComputeFileSearch.fields }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
@@ -209,7 +215,12 @@ export const ComputeWorkerResult = Schema.Union([
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
-  Schema.Struct({ kind: Schema.Literal("changes"), changes: ComputeChanges }),
+  Schema.Struct({
+    kind: Schema.Literal("changes"),
+    changes: ComputeChanges,
+    /** Of the `commit` that was asked for. */
+    commit: Schema.optionalKey(ComputeCommitDetails),
+  }),
   Schema.Struct({ kind: Schema.Literal("foundFiles"), found: ComputeFoundFiles }),
   Schema.Struct({
     kind: Schema.Literal("received"),

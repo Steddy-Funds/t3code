@@ -50,7 +50,7 @@ export function InSandboxDialog({
               openSandboxDialog(threadRef, "return");
             }}
           >
-            {gt`Return to ${{ machine }}…`}
+            {gt`Leave the sandbox…`}
           </Button>
         </DialogFooter>
       </DialogPopup>

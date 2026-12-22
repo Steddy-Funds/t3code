@@ -645,7 +645,7 @@ function SwitchToMachine({
   );
 }
 
-/** The next sandbox, the thread's own machine, and what few people need under More. */
+/** The next sandbox, and what few people need under More. */
 function WaysOn({
   threadRef,
   status,
@@ -674,14 +674,6 @@ function WaysOn({
             <T>New sandbox…</T>
           </Button>
         ) : null}
-        <Button
-          size="sm-multiline"
-          variant="outline"
-          className="max-w-full wrap-anywhere"
-          onClick={() => onShow("return")}
-        >
-          {gt`Return to ${{ machine }}…`}
-        </Button>
       </div>
       <Menu>
         <MenuTrigger render={<InlineButton tone="muted" className="self-start" />}>
@@ -689,6 +681,7 @@ function WaysOn({
           <ChevronDownIcon aria-hidden className="size-3" />
         </MenuTrigger>
         <MenuPopup align="start">
+          <MenuItem onClick={() => onShow("return")}>{gt`Leave the sandbox…`}</MenuItem>
           {actions.has("move") || actions.has("replace") ? (
             <MenuItem onClick={() => onShow("move")}>
               <T>Move to a sandbox I choose…</T>

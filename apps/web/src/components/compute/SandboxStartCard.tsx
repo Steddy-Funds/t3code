@@ -240,7 +240,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
                 variant="outline"
                 onClick={() => openSandboxDialog(threadRef, "return")}
               >
-                {gt`Return to ${{ machine }}…`}
+                {gt`Leave the sandbox…`}
               </Button>
             )}
           </div>

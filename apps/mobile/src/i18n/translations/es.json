@@ -71,7 +71,7 @@
   "e7bd97e7e42f893c": "Elegir una carpeta de trabajo",
   "84b2622c626d0b01": "Trabajo del subagente",
   "20bf98d0d72fad93": "Commits del sandbox",
-  "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
+  "ad27d45160da8c66": "¿Salir del sandbox?",
   "eeab50854085cc43": "Mover a otro sandbox",
   "1985556666eb4e8a": "Ejecutar en un sandbox",
   "8e13d7c081a05ceb": "Editar grupo",
@@ -3951,7 +3951,6 @@
   "8e052dbae6bb304d": "Cuánto tiempo",
   "b329b359dcf4ab7a": "Ningún otro hilo puede usarlo hasta que se acabe el tiempo o lo liberes.",
   "a78e4bbde9a45c8c": "Liberar",
-  "4c43b68c424d1ff1": ["Volver a ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
       "count",
@@ -3974,7 +3973,6 @@
     ["machine"],
     ". Los archivos cambiados en el sandbox se quedan en el sandbox."
   ],
-  "556e58b8567a34ff": ["Volver a ", ["machine"]],
   "b24ac369bafb3a7e": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
   "2466d7f567f2cd39": "El nuevo sandbox empieza desde la última instantánea. Los comandos y terminales en ejecución terminan.",
   "9791b1b2b9a47c2d": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
@@ -3997,8 +3995,8 @@
   "abb04a985c76807e": "Cerrar",
   "5db48bed62463610": "No se cambió nada. Un worktree nuevo conserva ambos.",
   "5dae4d9080e99a9e": "El trabajo del sandbox no se puede traer",
+  "363745826d82ba19": "Salir sin ellos",
   "bfe2c0f13490abe0": "Ver por qué",
-  "b18f56295a78caa1": "Volver sin ellos",
   "222755476f7e0bc8": ["Push de ", ["branch"], " hecho"],
   "62e56510442c59bc": [["branch"], " está en ", ["machine"]],
   "8edf502f870f3691": "Pedir un pull request",
@@ -4017,8 +4015,9 @@
   ],
   "c79fff251a2f9285": "Los archivos que Git ignora, las demás ramas y los stashes no se trasladan. Se pierden cuando el sandbox se detiene.",
   "179de5ef0b5a3dd1": "Estos archivos tampoco se trasladan:",
+  "a96549720425000f": "Salir del sandbox",
   "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
-  "482710c129d4d1c9": "Si vuelves sin ellos, esto se pierde cuando el sandbox se detiene",
+  "cadf46e69d84674b": "Si sales sin ellos, esto se pierde cuando el sandbox se detiene",
   "2c316ae29d4972f5": "Sus commits. No se sabe cuántos.",
   "c7a5ce82a5328a00": [
     [
@@ -15488,6 +15487,7 @@
   "034c7e16b16c6e4f": "Este agente",
   "ab3dd925953b6d78": "Los archivos de este hilo están en su sandbox.",
   "759755bea6d644e7": ["La copia de ", ["machine"], " no tiene sus cambios."],
+  "19a7b6f8762a68e7": "Salir del sandbox…",
   "e0685fd9688a1419": ["Abrir la copia de ", ["machine"]],
   "52a9e566676cab87": ["Ejecutar en ", ["machine"]],
   "4613958e305723c0": [["more"], " más"],
@@ -15516,6 +15516,7 @@
     ]
   ],
   "f17df72edbff1dd4": "Hacer commit…",
+  "41c271f38c1061aa": "Más",
   "71f59fa4b99e3b03": ["«", ["title"], "» está trabajando en el worktree del hilo"],
   "1df3b42363f35c4f": ["git ", ["command"], " no ha terminado en el worktree del hilo"],
   "c448ad1f7e2b56a0": [
@@ -15775,7 +15776,7 @@
   "e542a04199695cda": ["Compartido con ", ["title"], " y ", ["more"], " más"],
   "e953b05bfec4827f": "No hay skills en este sandbox",
   "94eb25cf803e7007": "No desde un sandbox",
-  "14c421ee1606635d": "Esto usaría los archivos del equipo del hilo, no los de su sandbox. Para continuar, devuelve primero el hilo a ese equipo. Los archivos modificados en el sandbox se quedan en el sandbox.",
+  "5a4fd3bd3bacbf4e": "Esto usaría los archivos de la máquina del hilo, no los de su sandbox. Para continuar, sal primero del sandbox. El hilo puede llevarse sus commits y cambios.",
   "e097e8fb5337e02d": [
     "No hay sitio para él. Todos los sandboxes juntos pueden usar ",
     ["limit"],
@@ -15991,6 +15992,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
+  "2f8304c9228b6536": "Si sales sin el trabajo del sandbox, se pierde",
   "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
   "d16295b74aca1bcc": "El sandbox vuelve a responder, así que antes se guardan de nuevo sus archivos.",
   "14f76841d51a6017": [
@@ -16008,7 +16010,6 @@
       }
     ]
   ],
-  "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
   "e6b7152efc124781": "No se sabe cuánto es.",
   "d5628089e372e490": [["git"], " rechazó el push"],
   "67033087f8728b3e": [["machine"], " no puede iniciar sesión en ", ["git"]],

@@ -343,7 +343,7 @@ export function detailScreens(m: MessageResolver) {
           title:
             params.step === "commits"
               ? m(msg("Commits from the sandbox"))
-              : m(msg`Return to ${{ machine: params.machine }}?`),
+              : m(msg("Leave the sandbox?")),
         })}
       />
       <DetailStack.Screen

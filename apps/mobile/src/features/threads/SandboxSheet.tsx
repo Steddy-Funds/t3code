@@ -136,7 +136,7 @@ export function ReturnButton({
   const gt = useGT();
   const machine = useThreadMachineName(environmentId);
   return useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId)) ? (
-    <Button {...button} label={gt`Return to ${{ machine }}…`} />
+    <Button {...button} label={gt`Leave the sandbox…`} />
   ) : null;
 }
 
@@ -161,7 +161,7 @@ export function SandboxSheet({
   const props = { threadRef, status, binding: status.binding, machine, request, onClose };
   return (
     <Sheet
-      title={step === "commits" ? gt`Commits from the sandbox` : gt`Return to ${{ machine }}?`}
+      title={step === "commits" ? gt`Commits from the sandbox` : gt`Leave the sandbox?`}
       onClose={onClose}
     >
       <ScrollView
@@ -276,7 +276,7 @@ function ReturnWithWork({
   };
   const leave = canLeaveIt ? (
     <Button
-      label={gt`Return without them`}
+      label={gt`Leave without them`}
       fullWidth
       disabled={pending}
       onPress={() => void send(unbind({ environmentId, input }), onClose)}
@@ -410,7 +410,7 @@ function ReturnWithWork({
       {canLeaveIt ? <ReturnLoss found={found} status={status} page={page} /> : null}
       <Footer error={error}>
         <Button
-          label={next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+          label={next === "try_again" ? gt`Try again` : gt`Leave the sandbox`}
           tone="primary"
           fullWidth
           loading={pending}
@@ -424,7 +424,7 @@ function ReturnWithWork({
   );
 }
 
-/** What `Return without them` gives up. */
+/** What `Leave without them` gives up. */
 function ReturnLoss({
   found,
   status: { leftOut, changedSinceSave },
@@ -585,7 +585,7 @@ function Return({ threadRef, status, binding, machine, request, go, onClose }: S
       {wayOn ? <Text className="text-sm text-foreground">{wayOn}</Text> : null}
       <Footer error={request.error}>
         <Button
-          label={gt`Return to ${{ machine }}`}
+          label={gt`Leave the sandbox`}
           tone="primary"
           fullWidth
           loading={request.pending}

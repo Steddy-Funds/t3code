@@ -433,7 +433,7 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
                 </MenuItem>
               ) : null}
               <MenuItem onClick={() => openSandboxDialog(threadRef, "return")}>
-                {gt`Return to ${{ machine }}…`}
+                {gt`Leave the sandbox…`}
               </MenuItem>
             </MenuPopup>
           </Menu>
@@ -476,7 +476,7 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
         </Button>
       ) : null}
       <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
-        {gt`Return to ${{ machine }}…`}
+        {gt`Leave the sandbox…`}
       </Button>
     </>
   );

@@ -2,6 +2,7 @@ import {
   ComputeAdapterId,
   type ComputeBinding,
   type ComputeBindingStatus,
+  type ComputeEligibility,
   type ComputeInventory,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
@@ -18,6 +19,7 @@ import {
   resolveVisibleWorktreeSetup,
   sandboxStartRun,
 } from "../worktreeSetup.ts";
+import { computeMoveChoice } from "./computeChoice.ts";
 import {
   computeActivityLabel,
   computeNextLabel,
@@ -115,6 +117,55 @@ it("prices a new sandbox by the size its thread gets, not by the cheapest one", 
   ]);
   // It doesn't say how large its products are.
   expect(newSandboxes(older, { ...thread, size: "standard" })[0]).not.toHaveProperty("size");
+});
+
+it("goes on in a running sandbox before a new one, and gives up unsaved work only when told", () => {
+  const adapter = { enabled: true, capabilities: ["create"] };
+  const inventory = {
+    adapters: [
+      { ...adapter, adapterId: "cheap" },
+      { ...adapter, adapterId: "own" },
+    ],
+    budget: {
+      policy: {
+        createWithoutAsking: ["cheap", "own"],
+        rates: [
+          { adapterId: "cheap", product: "small", hourlyMicros: 1 },
+          { adapterId: "own", product: "small", hourlyMicros: 2 },
+        ],
+      },
+    },
+  } as unknown as ComputeInventory;
+  const binding = { state: "bound", revision: 3, snapshotDigest: "saved" } as ComputeBinding;
+  const target = { targetId: "running", generation: 1 };
+  const chosen = { target } as ComputeEligibility;
+  const choose = (
+    status: Parameters<typeof computeMoveChoice>[1],
+    running: ComputeEligibility | undefined,
+    picked: string | null = null,
+    accepted = false,
+  ) =>
+    computeMoveChoice(
+      binding,
+      status,
+      inventory,
+      { chosen: running, gone: false },
+      { picked, accepted, wanted: { size: "standard", isTask: false } },
+    );
+  const own = { pickedAdapterId: ComputeAdapterId.make("own") };
+  const ready = { ...own, connection: "ready" } as const;
+  expect(choose(ready, chosen).move?.to).toEqual({ kind: "sandbox", target });
+  expect(choose(ready, undefined).move?.to).toEqual({ kind: "new", adapterId: "own" });
+  expect(choose({ connection: "ready" }, undefined).move?.to).toEqual({
+    kind: "new",
+    adapterId: "cheap",
+  });
+  expect(choose(ready, undefined, "new:cheap").move?.to).toMatchObject({ adapterId: "cheap" });
+  const nothing = { move: null, replace: null };
+  expect(choose({ ...own, connection: "connecting" }, chosen, null, true)).toMatchObject(nothing);
+  const ended = { ...own, connection: "stopped" } as const;
+  expect(choose(ended, chosen)).toMatchObject(nothing);
+  expect(choose(ended, chosen, null, true)).toMatchObject({ move: null, replace: { target } });
 });
 
 const problem = { reason: "no_room" } as const;

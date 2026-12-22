@@ -120,13 +120,14 @@ export function computeSandboxChoice(
  * Where a thread goes on from the sandbox it is in, and the request for it once there is nothing
  * left to answer. While that sandbox answers, everything in it comes along (`planned`), also to a
  * new one. Otherwise only the last snapshot is left, and `accepted` gives up what came after it.
- * One that is only reconnecting is waited for.
+ * One that is only reconnecting is waited for. With nothing picked, a new one is made only where no
+ * running one is offered.
  */
 export function computeMoveChoice(
   binding: ComputeBinding,
   status: Pick<ComputeBindingStatus, "connection" | "leftOut" | "move" | "pickedAdapterId">,
   inventory: ComputeInventory | null,
-  { chosen, hold, gone }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "hold" | "gone">,
+  { chosen, gone }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "gone">,
   {
     picked,
     accepted,
@@ -144,8 +145,10 @@ export function computeMoveChoice(
   // The provider a person picked for the thread comes first, and is its provider again.
   const own = fresh.find(({ adapter }) => adapter.adapterId === status.pickedAdapterId);
   const madeNew =
-    picked === null && hold === undefined
-      ? (own ?? fresh[0])
+    picked === null
+      ? chosen
+        ? undefined
+        : (own ?? fresh[0])
       : fresh.find(({ key }) => key === picked);
   const existing = madeNew ? undefined : chosen;
   const to: ComputeMoveInput["to"] = madeNew
@@ -206,7 +209,7 @@ export function computeNoChoiceLabel(bound: boolean, admin: boolean, resolve: M)
       );
 }
 
-/** The new and the running sandboxes in the order they are offered, each with what decides. */
+/** The running and the new sandboxes in the order they are offered, each with what decides. */
 export function computeChoiceRows(
   fresh: readonly NewSandbox[],
   options: readonly ComputeEligibility[],
@@ -214,6 +217,18 @@ export function computeChoiceRows(
   resolve: M,
 ): ReadonlyArray<{ readonly value: string; readonly name: string; readonly detail: string }> {
   return [
+    ...options.map(({ target, available }) => ({
+      value: target.targetId,
+      name: computeShortName(target.name),
+      detail: [
+        [
+          computeCostLabel(target.cost, resolve),
+          computeProviderName(target.provider, resolve),
+          hostName(target.environmentId),
+        ].join(" · "),
+        resolve(msg`${{ resources: computeResourcesLabel(available, resolve) }} free`),
+      ].join("\n"),
+    })),
     ...fresh.map(({ key, adapter, hourlyMicros, size }) => ({
       value: key,
       name: computeNewSandboxLabel(resolve),
@@ -226,18 +241,6 @@ export function computeChoiceRows(
         computeProviderName(adapter.provider, resolve, adapter.name),
         hostName(adapter.environmentId),
       ].join(" · "),
-    })),
-    ...options.map(({ target, available }) => ({
-      value: target.targetId,
-      name: computeShortName(target.name),
-      detail: [
-        [
-          computeCostLabel(target.cost, resolve),
-          computeProviderName(target.provider, resolve),
-          hostName(target.environmentId),
-        ].join(" · "),
-        resolve(msg`${{ resources: computeResourcesLabel(available, resolve) }} free`),
-      ].join("\n"),
     })),
   ];
 }

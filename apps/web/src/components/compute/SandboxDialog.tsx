@@ -949,7 +949,12 @@ function MoveSandbox({
         ) : (
           <Button
             size="sm"
-            disabled={pending || (moveInput === null && replaceInput === null)}
+            disabled={
+              pending ||
+              // The list decides whether a running one is there to go on in.
+              (targets.data === null && targets.error === null) ||
+              (moveInput === null && replaceInput === null)
+            }
             onClick={() => {
               if (moveInput) void send(move({ environmentId, input: moveInput }), onClose);
               else if (replaceInput)
@@ -1111,7 +1116,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
   const count = status.work?.newCommits ?? 0;
   return (
     <SandboxView
-      title={gt`Return to ${{ machine }}?`}
+      title={gt`Leave the sandbox?`}
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
@@ -1125,7 +1130,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
             )
           }
         >
-          {gt`Return to ${{ machine }}`}
+          {gt`Leave the sandbox`}
         </Button>
       }
     >
@@ -1206,7 +1211,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
     },
     m,
   );
-  const title = gt`Return to ${{ machine }}?`;
+  const title = gt`Leave the sandbox?`;
 
   const onReturned = (result: ComputeReturnResult) => {
     if (result.kind !== "returned") return setRefused(result);
@@ -1249,7 +1254,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               disabled={pending}
               onClick={() => void send(unbind({ environmentId, input }), onClose)}
             >
-              <T>Return without them</T>
+              {gt`Leave without them`}
             </Button>
           ) : null}
           {next === "see_why" ? (
@@ -1267,7 +1272,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               onClick={() => void bringBack()}
             >
               {pending ? <Spinner size="xs" /> : null}
-              {next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+              {next === "try_again" ? gt`Try again` : gt`Leave the sandbox`}
             </Button>
           )}
         </>

@@ -71,7 +71,7 @@
   "e7bd97e7e42f893c": "Wybierz folder roboczy",
   "84b2622c626d0b01": "Praca subagenta",
   "20bf98d0d72fad93": "Commity z piaskownicy",
-  "a24ebe6d3068cc24": ["Wrócić na ", ["machine"], "?"],
+  "ad27d45160da8c66": "Opuścić piaskownicę?",
   "eeab50854085cc43": "Przenieś do innej piaskownicy",
   "1985556666eb4e8a": "Uruchom w piaskownicy",
   "8e13d7c081a05ceb": "Edytuj grupę",
@@ -4074,7 +4074,6 @@
   "8e052dbae6bb304d": "Jak długo",
   "b329b359dcf4ab7a": "Żaden inny wątek nie może jej używać, dopóki nie minie czas albo jej nie zwolnisz.",
   "a78e4bbde9a45c8c": "Zwolnij",
-  "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
       "count",
@@ -4099,7 +4098,6 @@
     ["machine"],
     ". Pliki zmienione w piaskownicy zostają w piaskownicy."
   ],
-  "556e58b8567a34ff": ["Wróć na ", ["machine"]],
   "b24ac369bafb3a7e": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
   "2466d7f567f2cd39": "Nowa piaskownica zaczyna od ostatniej migawki. Działające polecenia i terminale zostaną zakończone.",
   "9791b1b2b9a47c2d": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
@@ -4124,8 +4122,8 @@
   "abb04a985c76807e": "Zamknij",
   "5db48bed62463610": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
   "5dae4d9080e99a9e": "Nie można przenieść pracy z piaskownicy",
+  "363745826d82ba19": "Opuść bez nich",
   "bfe2c0f13490abe0": "Zobacz dlaczego",
-  "b18f56295a78caa1": "Wróć bez nich",
   "222755476f7e0bc8": ["Wypchnięto ", ["branch"]],
   "62e56510442c59bc": [["branch"], " jest na ", ["machine"]],
   "8edf502f870f3691": "Poproś o pull request",
@@ -4146,8 +4144,9 @@
   ],
   "c79fff251a2f9285": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
   "179de5ef0b5a3dd1": "Te pliki też nie są przenoszone:",
+  "a96549720425000f": "Opuść piaskownicę",
   "ff839a68d278b15b": "W piaskownicy nie ma commitów ani zmienionych plików, które mogłyby przepaść",
-  "482710c129d4d1c9": "Jeśli wrócisz bez nich, to przepadnie, gdy piaskownica się zatrzyma",
+  "cadf46e69d84674b": "Jeśli wyjdziesz bez nich, przepadną, gdy piaskownica się zatrzyma",
   "2c316ae29d4972f5": "Jej commity. Nie wiadomo ile.",
   "c7a5ce82a5328a00": [
     [
@@ -16639,6 +16638,7 @@
   "034c7e16b16c6e4f": "Ten agent",
   "ab3dd925953b6d78": "Pliki tego wątku są w jego piaskownicy.",
   "759755bea6d644e7": ["Kopia na ", ["machine"], " nie zawiera jego zmian."],
+  "19a7b6f8762a68e7": "Opuść piaskownicę…",
   "e0685fd9688a1419": ["Otwórz kopię na ", ["machine"]],
   "52a9e566676cab87": ["Uruchom na ", ["machine"]],
   "4613958e305723c0": ["jeszcze ", ["more"]],
@@ -16671,6 +16671,7 @@
     ]
   ],
   "f17df72edbff1dd4": "Zacommituj…",
+  "41c271f38c1061aa": "Więcej",
   "71f59fa4b99e3b03": ["„", ["title"], "” pracuje w worktree wątku"],
   "1df3b42363f35c4f": ["git ", ["command"], " nie zostało dokończone w worktree wątku"],
   "c448ad1f7e2b56a0": [
@@ -16944,7 +16945,7 @@
   "e542a04199695cda": ["Wspólna z: ", ["title"], " i ", ["more"], " innymi"],
   "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
   "94eb25cf803e7007": "Nie z piaskownicy",
-  "14c421ee1606635d": "Użyte zostałyby pliki z komputera wątku, a nie te z jego piaskownicy. Aby kontynuować, najpierw przywróć wątek na ten komputer. Pliki zmienione w piaskownicy zostają w piaskownicy.",
+  "5a4fd3bd3bacbf4e": "Użyłoby to plików na komputerze wątku, a nie tych w jego piaskownicy. Aby kontynuować, najpierw opuść piaskownicę. Wątek może zabrać swoje commity i zmiany.",
   "e097e8fb5337e02d": [
     "Brak na nią miejsca. Wszystkie piaskownice razem mogą używać ",
     ["limit"],
@@ -17167,6 +17168,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
+  "2f8304c9228b6536": "Jeśli opuścisz piaskownicę bez jej pracy, przepadnie",
   "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",
   "d16295b74aca1bcc": "Piaskownica znów odpowiada, więc jej pliki zostaną najpierw ponownie zapisane.",
   "14f76841d51a6017": [
@@ -17186,7 +17188,6 @@
       }
     ]
   ],
-  "2367d8339a984e15": "Jeśli wrócisz bez pracy z piaskownicy, przepadnie ona",
   "e6b7152efc124781": "Nie wiadomo, ile tego jest.",
   "d5628089e372e490": [["git"], " odrzucił push"],
   "67033087f8728b3e": [["machine"], " nie może zalogować się do ", ["git"]],

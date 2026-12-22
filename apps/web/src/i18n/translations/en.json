@@ -24169,6 +24169,7 @@
   "3f225cccb28ff1cd": "paused",
   "f26673643fcdec9c": "Try now",
   "166d7e9f9693261d": "Labs settings",
+  "19a7b6f8762a68e7": "Leave the sandbox…",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
   "3c1b66a2c683daa3": "Send",
   "8952c7b5414527c2": "Add to message",
@@ -25123,7 +25124,6 @@
   "597a2dbab28dc273": ["Give access to ", ["sandbox"]],
   "349a0ac3761b5717": "Starting sandboxes",
   "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
-  "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
   "23829f350745ecd0": [
     "The next message runs on ",
     ["machine"],
@@ -25150,7 +25150,8 @@
   "2de369b3318ad385": ["Stop ", ["sandbox"], "?"],
   "e817682762f1387d": "Save these files too?",
   "9e8cbc760cea2b39": "Move to a sandbox you choose",
-  "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
+  "ad27d45160da8c66": "Leave the sandbox?",
+  "a96549720425000f": "Leave the sandbox",
   "60bf9f175ada8d1f": [
     [
       "count",
@@ -25171,7 +25172,6 @@
       }
     ]
   ],
-  "556e58b8567a34ff": ["Return to ", ["machine"]],
   "794ff79e07ca8623": "The thread’s worktree has commits the sandbox doesn’t have",
   "e32c5b223f8a5e0f": [
     [
@@ -25374,6 +25374,7 @@
     ["machine"],
     ". Changes made in the sandbox don’t come along. The sandbox stops soon after, and they are lost then."
   ],
+  "363745826d82ba19": "Leave without them",
   "f8652658724bcda4": "Use another provider",
   "910a8dde637e0064": "The spending limits ended.",
   "c3ef4d843c1b2116": "The spending limit is reached.",
@@ -25471,7 +25472,7 @@
   "e542a04199695cda": ["Shared with ", ["title"], " and ", ["more"], " more"],
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
-  "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "5a4fd3bd3bacbf4e": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
   "e097e8fb5337e02d": [
     "No room for it. All sandboxes together may use ",
     ["limit"],
@@ -25670,13 +25671,13 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
+  "2f8304c9228b6536": "If you leave without the sandbox’s work, it is lost",
   "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
   "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",
   "14f76841d51a6017": ["From the last saved files (", ["time"], "). Later changes are lost."],
-  "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
   "e6b7152efc124781": "How much that is isn’t known.",
   "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
-  "482710c129d4d1c9": "If you return without them, these are lost when the sandbox stops",
+  "cadf46e69d84674b": "If you leave without them, these are lost when the sandbox stops",
   "2c316ae29d4972f5": "Its commits. How many isn’t known.",
   "c7a5ce82a5328a00": [
     [
@@ -25981,7 +25982,6 @@
   "441e9e95d412c9c9": "The thread goes on with the files saved last. The current branch comes along with its last 100 commits. So do other local branches and stashes.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "4f74c6359e7a50b8": "Return without them",
   "aa6259452b23c975": "The sandbox’s work can’t come along",
   "0020ecd80f39f857": "See why",
   "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",

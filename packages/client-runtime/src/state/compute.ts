@@ -1414,7 +1414,7 @@ export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
 
 /** Where such an action was opened anyway. */
 export const RETURN_FROM_SANDBOX_FIRST = msg(
-  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
 );
 
 /** The providers that take nothing new because an administrator is emptying them. */

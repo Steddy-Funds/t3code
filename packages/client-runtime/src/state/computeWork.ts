@@ -219,7 +219,7 @@ export function computeReturnLoss(
   );
   if (found === null)
     return {
-      title: resolve(msg("If you return without the sandbox’s work, it is lost")),
+      title: resolve(msg("If you leave without the sandbox’s work, it is lost")),
       lines: [resolve(msg("How much that is isn’t known.")), ...others, unseen],
     };
   const { commits, problems, uncommitted } = found;
@@ -234,7 +234,7 @@ export function computeReturnLoss(
       lines: [...saved, unseen],
     };
   return {
-    title: resolve(msg("If you return without them, these are lost when the sandbox stops")),
+    title: resolve(msg("If you leave without them, these are lost when the sandbox stops")),
     lines: [
       ...saved,
       ...(unknown ? [resolve(msg("Its commits. How many isn’t known."))] : []),

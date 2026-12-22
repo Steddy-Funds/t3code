@@ -24484,6 +24484,7 @@
   "3f225cccb28ff1cd": "en pausa",
   "f26673643fcdec9c": "Intentar ahora",
   "166d7e9f9693261d": "Ajustes de Labs",
+  "19a7b6f8762a68e7": "Salir del sandbox…",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
   "3c1b66a2c683daa3": "Send",
   "8952c7b5414527c2": "Add to message",
@@ -25452,7 +25453,6 @@
   "597a2dbab28dc273": ["Dar acceso a ", ["sandbox"]],
   "349a0ac3761b5717": "Sandboxes que se están iniciando",
   "ee4780e75f6d2869": ["Reservado hasta ", ["until"], " por un máximo de ", ["price"]],
-  "4c43b68c424d1ff1": ["Volver a ", ["machine"], "…"],
   "23829f350745ecd0": [
     "El siguiente mensaje se ejecuta en ",
     ["machine"],
@@ -25479,7 +25479,8 @@
   "2de369b3318ad385": ["¿Detener ", ["sandbox"], "?"],
   "e817682762f1387d": "¿Guardar también estos archivos?",
   "9e8cbc760cea2b39": "Mover a un sandbox que elijas",
-  "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
+  "ad27d45160da8c66": "¿Salir del sandbox?",
+  "a96549720425000f": "Salir del sandbox",
   "60bf9f175ada8d1f": [
     [
       "count",
@@ -25500,7 +25501,6 @@
       }
     ]
   ],
-  "556e58b8567a34ff": ["Volver a ", ["machine"]],
   "794ff79e07ca8623": "El worktree del hilo tiene commits que el sandbox no tiene",
   "e32c5b223f8a5e0f": [
     [
@@ -25717,6 +25717,7 @@
     ["machine"],
     ". Los cambios hechos en el sandbox no se trasladan. El sandbox se detiene poco después, y entonces se pierden."
   ],
+  "363745826d82ba19": "Salir sin ellos",
   "f8652658724bcda4": "Usar otro proveedor",
   "910a8dde637e0064": "Los límites de gasto han terminado.",
   "c3ef4d843c1b2116": "Se alcanzó el límite de gasto.",
@@ -25814,7 +25815,7 @@
   "e542a04199695cda": ["Compartido con ", ["title"], " y ", ["more"], " más"],
   "e953b05bfec4827f": "No hay skills en este sandbox",
   "94eb25cf803e7007": "No desde un sandbox",
-  "14c421ee1606635d": "Esto usaría los archivos del equipo del hilo, no los de su sandbox. Para continuar, devuelve primero el hilo a ese equipo. Los archivos modificados en el sandbox se quedan en el sandbox.",
+  "5a4fd3bd3bacbf4e": "Esto usaría los archivos de la máquina del hilo, no los de su sandbox. Para continuar, sal primero del sandbox. El hilo puede llevarse sus commits y cambios.",
   "e097e8fb5337e02d": [
     "No hay sitio para él. Todos los sandboxes juntos pueden usar ",
     ["limit"],
@@ -26020,6 +26021,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
+  "2f8304c9228b6536": "Si sales sin el trabajo del sandbox, se pierde",
   "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
   "d16295b74aca1bcc": "El sandbox vuelve a responder, así que antes se guardan de nuevo sus archivos.",
   "14f76841d51a6017": [
@@ -26027,10 +26029,9 @@
     ["time"],
     "). Los cambios posteriores se pierden."
   ],
-  "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
   "e6b7152efc124781": "No se sabe cuánto es.",
   "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
-  "482710c129d4d1c9": "Si vuelves sin ellos, esto se pierde cuando el sandbox se detiene",
+  "cadf46e69d84674b": "Si sales sin ellos, esto se pierde cuando el sandbox se detiene",
   "2c316ae29d4972f5": "Sus commits. No se sabe cuántos.",
   "c7a5ce82a5328a00": [
     [
@@ -26355,7 +26356,6 @@
   "441e9e95d412c9c9": "El hilo continúa con los últimos archivos guardados. Se traslada la rama actual con sus últimos 100 commits. También se trasladan las demás ramas locales y los stashes.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
-  "4f74c6359e7a50b8": "Volver sin ellos",
   "aa6259452b23c975": "El trabajo del sandbox no se puede traer",
   "0020ecd80f39f857": "Ver por qué",
   "b51cd3bbc970bded": "No se cambió nada. Un worktree nuevo conserva ambos.",

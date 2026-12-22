@@ -333,6 +333,7 @@ export const make = Effect.gen(function* () {
       machineResources: true,
       computeV1: true,
       computeAdapterV1: true,
+      computeDeployV1: true,
       computeSandboxRows: true,
       linkedMachines: true,
       machineOwnership: true,

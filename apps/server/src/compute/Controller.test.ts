@@ -435,6 +435,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       inTurn: () => Effect.sync(() => state.inTurn),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      machineTarget: () => Effect.succeed(null),
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
@@ -455,6 +456,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
               snapshotDigest: null,
             }),
       attach: () => Effect.void,
+      pack: () => Effect.fail(failure("denied", "workspace")),
+      send: () => Effect.fail(failure("denied", "workspace")),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access) =>
         Effect.as(

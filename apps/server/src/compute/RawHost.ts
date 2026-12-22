@@ -7,6 +7,7 @@ import type { Receiver } from "../peer/ComputeReceiver.ts";
 import { rawEnvelope } from "../peer/PeerComputeRelay.ts";
 import type { ComputePeerPort, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { failure, fingerprint, sameTarget } from "./Core.ts";
+import type { DeployHost } from "./DeployHost.ts";
 import { files } from "./worker/Files.ts";
 
 /** The machine this server runs on, held to the grant that a linked one would check. */
@@ -33,6 +34,7 @@ const raw = Schema.is(ComputeRawPeerRequest);
 export function rawHost(
   enabled: boolean,
   processes: (principal: string) => ComputeWorkerChannel,
+  deploy?: DeployHost,
 ): Receiver["raw"] {
   return Effect.fn("RawHost.open")(function* (session, message) {
     if (!enabled) return yield* failure("unsupported_surface", "policy");
@@ -53,6 +55,15 @@ export function rawHost(
           if (command.operation.kind === "skill") return Effect.fail(failure("denied", "grant"));
           return files(context.roots, command.operation);
         }
+        if (
+          command.kind === "fetchBlob" ||
+          command.kind === "stageBlob" ||
+          command.kind === "deliver"
+        )
+          return (
+            deploy?.(principal, command) ??
+            Effect.fail(failure("unsupported_surface", "workspace"))
+          );
         return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
       },
       events: (request) =>

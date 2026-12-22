@@ -272,6 +272,7 @@ const make = Effect.gen(function* () {
     if (!target) return yield* failure("denied", "link");
     return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
   });
+  const machineTarget = (environmentId: EnvironmentId) => currentRaw(own, links, environmentId);
   const thisMachine = Effect.map(own.getDescriptor, ({ label }) => label);
   return ComputePolicy.of({
     thisMachine,
@@ -279,6 +280,7 @@ const make = Effect.gen(function* () {
     grantScope,
     inTurn,
     machines,
+    machineTarget,
   });
 });
 

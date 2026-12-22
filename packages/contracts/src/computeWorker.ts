@@ -98,6 +98,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     digest: ComputeDigest,
     sizeBytes: NonNegativeInt,
   }),
+  /** Makes one archive of a folder or file within the roots. */
+  Schema.Struct({ kind: Schema.Literal("pack"), path: ComputePath }),
   Schema.Struct({
     kind: Schema.Literal("fetchBlob"),
     digest: ComputeDigest,
@@ -131,6 +133,8 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  /** Only for a machine itself: puts a staged archive there as the whole content of `folder`. */
+  Schema.Struct({ kind: Schema.Literal("deliver"), digest: ComputeDigest, folder: ComputePath }),
   ComputeWorkspaceCommand,
 ]);
 export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;
@@ -185,6 +189,17 @@ export const ComputeWorkerResult = Schema.Union([
     status: ComputeWorkerJobStatus,
   }),
   Schema.Struct({ kind: Schema.Literal("manifest"), digest: ComputeDigest }),
+  Schema.Struct({
+    kind: Schema.Literal("packed"),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("delivered"),
+    files: NonNegativeInt,
+    /** Where the last delivery went, because something in it had changed since. */
+    kept: Schema.optionalKey(ComputePath),
+  }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
   Schema.Struct({
     kind: Schema.Literal("commits"),
@@ -326,7 +341,11 @@ export const ComputeRawPeerRequest = Schema.Struct({
         case "terminal":
         case "cancel":
         case "inspect":
+        case "fetchBlob":
+        case "stageBlob":
           return scope.operations.includes("exec");
+        case "deliver":
+          return scope.operations.includes("exec") && context.roots.includes(command.folder);
         default:
           return false;
       }

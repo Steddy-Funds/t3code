@@ -33,6 +33,7 @@ import {
   taskParent,
   written,
 } from "./Core.ts";
+import { deployments } from "./Deploy.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -340,5 +341,6 @@ export function snapshots(ports: ControllerPorts) {
     );
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
-  return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };
+  const { deploy } = deployments(ports, lockOf);
+  return { deploy, parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };
 }

@@ -38,6 +38,7 @@ import {
   WorkspaceBase,
 } from "./Manifest.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { pack } from "./Pack.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile } from "./Tree.ts";
 
 type Command<K> = Extract<ComputeGuestWorkspaceRequest["command"], { kind: K }>;
@@ -353,6 +354,13 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           await installSkills(skillsDir, command.manifest, blobs);
           await writeRecord(statePath(context), { ...state, skills: command.manifest });
           return { kind: "ack" };
+        });
+      case "pack":
+        // A capture clears the store, so the two must not overlap.
+        return exclusive(async () => {
+          await loadState(context);
+          const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+          return { kind: "packed", ...(await pack(context.roots, command.path, blobs, user)) };
         });
       case "attach": {
         await loadState(context);

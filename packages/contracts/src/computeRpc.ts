@@ -32,6 +32,7 @@ import {
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
+  ComputePath,
   ComputeProvider,
   ComputeProviderInstanceId,
   ComputeRawScope,
@@ -160,6 +161,28 @@ export const ComputeAskMachineInput = Schema.Struct({
   minutes: Schema.optionalKey(PositiveInt),
 });
 export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
+
+/** Puts what a sandbox built on a machine. */
+export const ComputeDeployInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+  /** Its name or environment ID. */
+  machine: TrimmedNonEmptyString,
+  /** A folder or file in the sandbox. */
+  path: ComputePath,
+  /** On the machine. It holds exactly what was sent, and nothing else. */
+  folder: ComputePath,
+});
+export type ComputeDeployInput = typeof ComputeDeployInput.Type;
+
+export interface ComputeDeployment {
+  readonly machine: string;
+  readonly folder: string;
+  readonly files: number;
+  readonly sizeBytes: number;
+  /** What was in the folder before, if anything of it had changed since the last time. */
+  readonly kept?: string;
+}
 
 /** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
 export const ComputeAnswerMachineInput = Schema.Struct({

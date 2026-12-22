@@ -1,4 +1,9 @@
-import type { ComputeBinding, ComputeWorkspaceId, ThreadId } from "@t3tools/contracts";
+import {
+  ComputeTargetId,
+  type ComputeBinding,
+  type ComputeDigest,
+  type ComputeWorkspaceId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -7,10 +12,12 @@ import { goesOn } from "./Allowance.ts";
 import { lastSave } from "./Bindings.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
-  lineage,
+  failure,
+  fingerprint,
   madeByThread,
   publicResult,
   readBinding,
+  required,
   sameTarget,
   START,
   taskParent,
@@ -20,24 +27,58 @@ import {
 import { doneIdleAfter, isQuiet, ownJobs, retryAfter } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { captureQuietly } from "./workspace/AutoCapture.ts";
+import { contentDigest } from "./workspace/Manifest.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
+/** Where a thread is whose folder was deleted. No sandbox has this name, so it reads as ended. */
+const nowhere = { targetId: ComputeTargetId.make("emptied"), generation: 1 };
+
+interface Left {
+  readonly binding: ComputeBinding;
+  /** No thread has worked in it. */
+  readonly unused?: boolean;
+  /** Those that go on from the save once their folder is deleted, as they were before. */
+  readonly group?: ReadonlyArray<ComputeBinding>;
+}
+
 /**
- * Deletes what threads leave in a sandbox that others keep running, so that its disk lasts. A task's
- * files go once it is over and a snapshot has all of them, from which its next message goes on.
+ * Deletes the folders that threads leave in a sandbox that others keep running, so that its disk
+ * lasts. A task's folder goes once it is over, and only while a snapshot has everything in it that
+ * Git doesn't ignore. The worker decides that. The thread's next message goes on from the snapshot.
  */
 export function emptying(ports: ControllerPorts, capture: ComputeService["Service"]["capture"]) {
   const { store, policy } = ports;
   /** A restart forgets these. They then stay until the sandbox ends. */
-  const left = new Map<ComputeWorkspaceId, ComputeBinding>();
+  const left = new Map<ComputeWorkspaceId, Left>();
   const retryAt = new Map<ComputeWorkspaceId, number>();
+  /** What can't all be saved, and since when. Another try helps only once something has changed. */
+  const kept = new Map<ComputeWorkspaceId, { readonly saves: string; readonly atMs: number }>();
 
-  /** For a thread that works in another sandbox now, with all its files. */
-  const emptyLater = (binding: ComputeBinding) =>
+  /** For a thread that works elsewhere with all its files, or a copy that a failed start left. */
+  const emptyLater = (binding: ComputeBinding, unused = false) =>
     Effect.sync(() => {
-      left.set(binding.workspaceId, binding);
+      left.set(binding.workspaceId, { binding, unused });
       retryAt.delete(binding.workspaceId);
     });
+
+  const savesOf = Effect.fn("ComputeEmptying.savesOf")(function* (
+    group: ReadonlyArray<ComputeBinding>,
+  ) {
+    const saves = yield* Effect.forEach(group, ({ threadId }) => readBinding(store, threadId));
+    return fingerprint(saves.map(({ status }) => status.binding?.snapshotDigest));
+  });
+
+  const hasChanged = Effect.fn("ComputeEmptying.hasChanged")(function* (
+    id: ComputeWorkspaceId,
+    group: ReadonlyArray<ComputeBinding>,
+  ) {
+    const last = kept.get(id);
+    if (!last || last.saves !== (yield* savesOf(group))) return true;
+    const sent = yield* Effect.forEach(group, ({ threadId }) =>
+      store.operations.sentSince(threadId, last.atMs),
+    );
+    return sent.some((receipts) => receipts.length > 0);
+  });
 
   const isOver = Effect.fn("ComputeEmptying.isOver")(function* (
     binding: ComputeBinding,
@@ -87,74 +128,148 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
       if (over.length < groups.size) found.push(...over);
     }
     if (!found.length) return found;
-    // A task that waits for its own subagents goes on once they are done.
-    const awaited = new Set<ThreadId>();
-    for (const { value } of yield* store.bindings.active()) {
-      const { threadId } = value;
-      if ((yield* store.runs.active(threadId)) || (yield* policy.inTurn(threadId)))
-        for (const above of yield* lineage(store, threadId)) awaited.add(above);
+    // A task that waits for its own subagents goes on once they are done, wherever they work.
+    const waits = Effect.fnUntraced(function* ({ threadId }: ComputeBinding) {
+      for (const { value } of yield* store.delegations.below(threadId))
+        if ((yield* store.runs.active(value.threadId)) || (yield* policy.inTurn(value.threadId)))
+          return true;
+      return false;
+    });
+    return yield* Effect.filter(found, (group) =>
+      Effect.map(Effect.forEach(group, waits), (all) => !all.includes(true)),
+    );
+  });
+
+  const contentOf = Effect.fn("ComputeEmptying.contentOf")(function* (digest: string | null) {
+    const row = digest === null ? null : yield* store.snapshots.get(digest);
+    return contentDigest((yield* required(row, "digest")).value);
+  });
+
+  const ask = Effect.fn("ComputeEmptying.ask")(function* (
+    binding: ComputeBinding,
+    revision: number,
+    saved: ComputeDigest | null,
+    check?: true,
+  ) {
+    const { threadId } = binding;
+    const actor = { kind: "t3", threadId } as const;
+    const authority = yield* policy.resolve(actor, threadId);
+    const access = workspaceAccess(ports, actor, authority, { ...binding, revision }, "capture");
+    yield* access.request({ kind: "empty", saved, ...(check && { check }) });
+  });
+
+  /** Changes the bindings of a group at once, if they are all as `isAsBefore` wants them. */
+  const update = Effect.fn("ComputeEmptying.update")(function* (
+    group: ReadonlyArray<ComputeBinding>,
+    isAsBefore: (now: ComputeBinding, before: ComputeBinding) => boolean,
+    change: (now: ComputeBinding, before: ComputeBinding) => ComputeBinding,
+  ) {
+    const rows = [];
+    for (const before of group) {
+      const { row, status } = yield* readBinding(store, before.threadId);
+      const { binding } = status;
+      if (!row || binding?.state !== "bound" || binding.revision !== before.revision) return false;
+      if (status.move || !isAsBefore(binding, before)) return false;
+      rows.push({ row, next: { ...status, binding: change(binding, before) } });
     }
-    return found.filter((group) => !group.some(({ threadId }) => awaited.has(threadId)));
+    for (const { row, next } of rows)
+      yield* written(yield* store.bindings.replace(next, row.version));
+    return true;
   });
 
   const saveAndLeave = Effect.fn("ComputeEmptying.saveAndLeave")(function* (
     group: ReadonlyArray<ComputeBinding>,
     now: number,
   ) {
-    const saved = yield* Effect.forEach(group, (binding) =>
+    const last = group.at(-1);
+    if (!last || !(yield* hasChanged(last.workspaceId, group))) return;
+    const { workspaceId, target } = last;
+    const keep = Effect.map(savesOf(group), (saves) => {
+      kept.set(workspaceId, { saves, atMs: now });
+    });
+    const results = yield* Effect.forEach(group, (binding) =>
       captureQuietly(capture, binding, `empty:${now}`),
     );
-    if (saved.some((result) => result !== "saved")) return;
+    if (results.includes("later")) return;
+    if (results.some((result) => result !== "saved")) return yield* keep;
+    const saved: ComputeBinding[] = [];
+    for (const before of group) {
+      const { binding } = (yield* readBinding(store, before.threadId)).status;
+      if (binding) saved.push({ ...before, snapshotDigest: binding.snapshotDigest });
+    }
+    const contents = yield* Effect.forEach(saved, (one) => contentOf(one.snapshotDigest));
+    const [content] = contents;
+    if (!content || contents.length < group.length || contents.some((one) => one !== content))
+      return;
+    const whole = yield* ask(last, last.revision, content, true).pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        (error) => error._tag === "ComputeFailure" && error.code === "unsupported_surface",
+        () => Effect.succeed(false),
+      ),
+    );
+    if (!whole) return yield* keep;
     const emptied = yield* store.transaction(
       Effect.gen(function* () {
         const emptiedAtMs = yield* Clock.currentTimeMillis;
-        for (const { threadId, revision, workspaceId } of group) {
-          const { row, status } = yield* readBinding(store, threadId);
-          const { binding } = status;
-          if (!row || binding?.state !== "bound" || binding.revision !== revision) return false;
-          if (status.move || (yield* isGone(store, binding))) return false;
+        for (const binding of group) {
+          const { status } = yield* readBinding(store, binding.threadId);
           const save = yield* lastSave(store, status);
-          if (!save || save.partly || !(yield* isQuiet(ports, binding, now))) return false;
-          const there = yield* store.bindings.forTarget(binding.target.targetId);
-          if (
-            there.some(
-              ({ value }) =>
-                value.binding?.workspaceId === workspaceId &&
-                !group.some((known) => known.threadId === value.threadId),
-            )
-          )
-            return false;
+          if (!save || save.partly || (yield* isGone(store, binding))) return false;
+          if (!(yield* isQuiet(ports, binding, now))) return false;
         }
-        for (const { threadId } of group) {
-          const { row, status } = yield* readBinding(store, threadId);
-          if (row && status.binding)
-            yield* written(
-              yield* store.bindings.replace(
-                { ...status, binding: { ...status.binding, emptiedAtMs } },
-                row.version,
-              ),
-            );
-        }
-        return true;
+        const there = yield* store.bindings.forTarget(target.targetId);
+        if (
+          there.filter(({ value }) => value.binding?.workspaceId === workspaceId).length >
+          group.length
+        )
+          return false;
+        return yield* update(
+          saved,
+          (binding, before) =>
+            sameTarget(binding.target, target) && binding.snapshotDigest === before.snapshotDigest,
+          (binding) => ({ ...binding, target: nowhere, emptiedAtMs }),
+        );
       }),
     );
-    const [first] = group;
-    if (emptied && first) yield* emptyLater(first);
+    if (!emptied) return;
+    kept.delete(workspaceId);
+    retryAt.delete(workspaceId);
+    left.set(workspaceId, { binding: saved.at(-1) ?? last, group: saved });
   });
 
-  const empty = Effect.fn("ComputeEmptying.empty")(function* (binding: ComputeBinding) {
-    const { threadId, workspaceId, target } = binding;
-    const there = yield* store.bindings.forTarget(target.targetId);
-    // A fork can have stayed in the same files.
-    if (
-      !(yield* isGone(store, binding)) &&
-      !there.some(({ value }) => value.binding?.workspaceId === workspaceId)
-    ) {
-      const actor = { kind: "t3", threadId } as const;
-      const { revision } = (yield* readBinding(store, threadId)).status;
-      const authority = yield* policy.resolve(actor, threadId);
-      const access = workspaceAccess(ports, actor, authority, { ...binding, revision }, "capture");
-      yield* access.request({ kind: "empty" });
+  const empty = Effect.fn("ComputeEmptying.empty")(function* ({ binding, unused, group }: Left) {
+    const { threadId, workspaceId, target, roots, snapshotDigest } = binding;
+    // The worker is told this one, and a thread that comes back meanwhile has another.
+    const { revision } = (yield* readBinding(store, threadId)).status;
+    if (!(yield* isGone(store, binding))) {
+      // A fork can have stayed in the same files, and a thread can have come back to them.
+      const there = yield* store.bindings.forTarget(target.targetId);
+      if (
+        there.some(
+          ({ value }) =>
+            value.binding &&
+            value.binding.state !== "blocked" &&
+            (value.binding.workspaceId === workspaceId ||
+              value.binding.roots.some((root) => roots.includes(root))),
+        )
+      )
+        return yield* failure("stale_binding", "workspace");
+      const saved = unused ? null : yield* contentOf(snapshotDigest);
+      yield* ask(binding, revision, saved).pipe(
+        // It deleted nothing, so the threads stay where they are.
+        Effect.tapError(({ code }) =>
+          group && (code === "unsupported_surface" || code === "snapshot_mismatch")
+            ? store.transaction(
+                update(
+                  group,
+                  ({ emptiedAtMs }) => emptiedAtMs !== undefined,
+                  ({ emptiedAtMs: _, ...now }, before) => ({ ...now, target: before.target }),
+                ),
+              )
+            : Effect.void,
+        ),
+      );
     }
     left.delete(workspaceId);
   });
@@ -184,7 +299,7 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
     emptyUnused: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       for (const [id, at] of retryAt) if (at <= now) retryAt.delete(id);
-      for (const [id, binding] of left) yield* attempt(id, now, empty(binding));
+      for (const [id, one] of left) yield* attempt(id, now, empty(one));
       for (const group of yield* finished(now))
         if (group[0]) yield* attempt(group[0].workspaceId, now, saveAndLeave(group, now));
     }).pipe(

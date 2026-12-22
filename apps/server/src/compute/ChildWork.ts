@@ -59,7 +59,9 @@ export const childWork = (
       branch: string | null,
     ) => {
       const [problem] = found.problems;
-      const old = !fresh && found.savedAtMs !== undefined && last;
+      // A folder that was deleted had nothing newer.
+      const old =
+        !fresh && child.binding?.emptiedAtMs === undefined && found.savedAtMs !== undefined && last;
       return {
         ...(branch && { branch }),
         ...(found.uncommitted && { uncommitted: found.uncommitted }),

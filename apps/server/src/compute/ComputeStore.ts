@@ -94,7 +94,10 @@ export class ComputeStore extends Context.Service<
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
     };
-    readonly delegations: Immutable<ThreadId, ComputeDelegation>;
+    readonly delegations: Immutable<ThreadId, ComputeDelegation> & {
+      /** The subagents of a thread, theirs, and so on. */
+      readonly below: (threadId: ThreadId) => Rows<ComputeDelegation>;
+    };
     readonly grants: Mutable<ComputeGrantId, ComputeGrant> & {
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
@@ -249,7 +252,6 @@ export const make = Effect.gen(function* () {
     ComputeWorkspace,
     (w) => w.workspaceId,
   );
-  const filled = sql`json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`;
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
   const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
@@ -301,10 +303,21 @@ export const make = Effect.gen(function* () {
     },
     bindings: {
       ...bindings.mutable,
-      active: () => bindings.select(sql`target_id IS NOT NULL AND ${filled}`),
-      forTarget: (id) => bindings.select(sql`target_id = ${id} AND ${filled}`),
+      active: () =>
+        bindings.select(sql`target_id IS NOT NULL
+          AND json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`),
+      forTarget: (id) => bindings.select(sql`target_id = ${id}`),
     },
-    delegations: delegations.immutable,
+    delegations: {
+      ...delegations.immutable,
+      below: (id) =>
+        delegations.select(sql`thread_id <> ${id} AND thread_id IN (
+          WITH RECURSIVE family(id) AS (
+            SELECT ${id} UNION
+            SELECT thread_id FROM compute_delegations JOIN family ON parent_id = family.id
+            WHERE coalesce(json_extract(record_json, '$.fork'), 0) = 0)
+          SELECT id FROM family)`),
+    },
     grants: {
       ...grants.mutable,
       forThread: (id) => grants.select(sql`thread_id = ${id}`),

@@ -31,6 +31,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
+import { readManifest } from "../workspace/Manifest.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
@@ -858,10 +859,42 @@ while True:
       const save = { kind: "capture", revision: 2, leaveOut: "unapproved" } as const;
       yield* channel.request(one.message(save)).pipe(Effect.ignore, Effect.forkScoped);
       yield* one.exec("while [ ! -e frozen ]; do sleep 0.1; done");
-      assert.equal((yield* channel.request(other.message(save, at))).kind, "manifest");
+      const saved = yield* channel.request(other.message(save, at));
+      assert(saved.kind === "manifest");
 
-      yield* output(other, "mkdir -p ~/closed/in; echo x > ~/closed/in/x; chmod 0 ~/closed");
-      yield* output(other, `for at in ${folders.join(" ")}; do echo x > $at/x; done`);
+      const fetched = Effect.fn(function* (id: string) {
+        const blob = yield* channel.request(
+          other.message({ kind: "fetchBlob", digest: id, offset: 0 }, at),
+        );
+        assert(blob.kind === "blob" && blob.final);
+        return blob.base64;
+      });
+      const manifest = readManifest(Buffer.from(yield* fetched(saved.digest), "base64"));
+      const parts = manifest.entries.flatMap(({ value }) =>
+        value.kind === "file" ? [value.digest] : [],
+      );
+      const copied = Effect.fn(function* (name: string) {
+        const as = { workspaceId: ComputeWorkspaceId.make(name) };
+        for (const id of [saved.digest, ...manifest.bases.map((base) => base.treeDigest), ...parts])
+          yield* channel.request(
+            other.message(
+              { kind: "stageBlob", digest: id, offset: 0, base64: yield* fetched(id), final: true },
+              as,
+            ),
+          );
+        yield* channel.request(
+          other.message({ kind: "restore", revision: 2, manifest: saved.digest }, as),
+        );
+        return as;
+      });
+      const empty = { kind: "empty", saved: null } as const;
+      yield* output(other, "rm -rf ../project");
+      const unused = yield* copied("unused");
+      yield* output(other, "mkdir -p closed/in; echo x > closed/in/x; chmod 0 closed");
+      yield* channel.request(other.message(empty, unused));
+      assert.equal(yield* output(other, "ls -A"), "");
+
+      const swapping = yield* copied("swapping");
       yield* output(other, `echo own > a.txt; ln -s ${one.root} ../link`);
       const swap = `import ctypes
 libc = ctypes.CDLL(None)
@@ -875,15 +908,8 @@ while True: libc.renameat2(-100, b"${other.root}", -100, b"/home/t3-0000000b/lin
       assert.include(seen, "own\n");
       assert.notInclude(seen.join(""), "secret");
 
-      const empty = { kind: "empty" } as const;
-      assert.equal(
-        (yield* Effect.flip(channel.request(other.message(empty)))).code,
-        "stale_binding",
-      );
       // What it deletes can be swapped for a link to another thread's files at any moment.
-      yield* channel.request(other.message(empty, at)).pipe(Effect.retry({ times: 5 }));
-      assert.equal(yield* output(other, "ls -A ~"), "project\n");
-      assert.equal(yield* output(other, `ls -A ${folders.join(" ")} | grep x`), "");
+      yield* channel.request(other.message(empty, swapping)).pipe(Effect.retry({ times: 5 }));
       assert.equal(yield* output(one, "cat a.txt /tmp/x"), "secret\nx\n");
     }),
   );

@@ -41,13 +41,13 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const receipts = (yield* store.operations.ofTarget(bound.targetId)).flatMap(({ value }) =>
     value.target && sameTarget(value.target, bound) ? [value] : [],
   );
-  const ended =
-    emptiedAtMs === undefined
-      ? reasonOf(receipts, target, now)
-      : { reason: "idle" as const, atMs: emptiedAtMs };
+  // Its sandbox did not stop, so there is no time when it did.
+  const emptied = emptiedAtMs !== undefined;
+  const ended = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
-  const next = creator && madeByThread(creator) ? yield* goesOn(ports, threadId) : null;
+  const next =
+    emptied || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
   return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
 });

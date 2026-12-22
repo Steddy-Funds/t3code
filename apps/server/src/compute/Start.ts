@@ -44,7 +44,7 @@ import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
 import type { sharing } from "./Sharing.ts";
-import { isTaken } from "./WorkspaceAccess.ts";
+import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
 const AMOUNT = {
@@ -151,8 +151,28 @@ export interface ComputeStartInput {
   ) => Effect.Effect<void>;
 }
 
-/** The threads that work there can hold a new one up. After this it gets a sandbox of its own. */
-const JOINS_WITHIN = "5 minutes";
+/**
+ * The threads that work there can hold a new one up. Once nothing has moved for so long, it gets a
+ * sandbox of its own. A large project may take longer than that in all.
+ */
+const STUCK_AFTER_MS = 5 * 60_000;
+
+const whileMoving = Effect.fn("ComputeStart.whileMoving")(function* <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+) {
+  let movedAtMs = yield* Clock.currentTimeMillis;
+  const moved = Effect.map(Clock.currentTimeMillis, (now) => {
+    movedAtMs = now;
+  });
+  const stuck = Effect.gen(function* () {
+    while (true) {
+      const left = movedAtMs + STUCK_AFTER_MS - (yield* Clock.currentTimeMillis);
+      if (left <= 0) return yield* failure("unavailable", "channel");
+      yield* Effect.sleep(left);
+    }
+  });
+  return yield* Effect.raceFirst(Effect.provideService(effect, CopyMoved, moved), stuck);
+});
 
 /** The person sees one of the reasons above. Only the log tells what was refused. */
 const logged =
@@ -508,9 +528,7 @@ export function starts(
   const worksIn = Effect.fn("ComputeStart.worksIn")(function* (threadId: ThreadId) {
     const { binding } = (yield* readBinding(store, threadId)).status;
     const target =
-      binding?.state === "bound" &&
-      binding.emptiedAtMs === undefined &&
-      (yield* store.targets.get(binding.target.targetId));
+      binding?.state === "bound" && (yield* store.targets.get(binding.target.targetId));
     return target &&
       connectionOf(target.value, binding.target, yield* Clock.currentTimeMillis) !== "stopped"
       ? target.value
@@ -560,7 +578,7 @@ export function starts(
         Effect.flatMap(({ value: target }) =>
           enter(input, target, { ...start, provider: target.provider }),
         ),
-        Effect.timeout(JOINS_WITHIN),
+        whileMoving,
         Effect.catch(() => Effect.as(arrived(threadId), null)),
       );
       if (joined) return joined;

@@ -75,7 +75,9 @@ A sandbox has a time limit. One that T3 Code started gets more time while it is 
 
 T3 Code also stops a sandbox when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. A sandbox whose threads are all settled stops after 20 minutes, unless a thread comes back to it. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up.
 
-While other threads keep a sandbox running, T3 Code makes room on its disk. 5 minutes after a task is done and all its files are saved, its home folder in the sandbox is emptied, with what Git ignores, such as `node_modules`. Your next message to it goes on from the saved files.
+While other threads keep a sandbox running, T3 Code makes room on its disk. 5 minutes after a task and its subagents are done, T3 Code saves the task's project folder and deletes it from the sandbox, with what Git ignores, such as `node_modules`. The task then shows **Cleared**, and your next message to it goes on from the saved files.
+
+A folder with anything that is neither in the snapshot nor ignored by Git stays until the sandbox ends: a file that was [too large to save or held back for its name](#snapshots), such as a new `.env` that Git doesn't ignore, or a tag, a hook, or a remote the agent added. What the agent wrote outside the project folder stays too, except for package caches.
 
 In the last 15 minutes, the cube in the thread's header shows the time left. When a sandbox in use can't get more time, for example because the spending cap is reached, the cube shows it in the last hour, and why. Raise the cap before it ends, and the sandbox runs on.
 

@@ -103,6 +103,12 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
       () => "Dec 22, 3:10 AM",
       mSource,
     )?.detail;
+  const cleared = { ...stopped, emptiedAtMs: 2 };
+  expect(computeStateLabel(cleared, "stopped", mSource)).toBe("Cleared");
+  const status = { connection: "stopped", continues: true } as const;
+  expect(computeConnectionNote(cleared, status, String, mSource)?.detail).toBe(
+    "Its files are saved, and your next message goes on from them.",
+  );
   const lost = { savedAtMs: 1, changedSinceSave: true } as const;
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");

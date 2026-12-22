@@ -19,6 +19,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import type { JobUser } from "./Git.ts";
 import { makeGuestWorkspace } from "./GuestWorkspace.ts";
 
 export const scratch = Effect.acquireRelease(
@@ -53,7 +54,7 @@ export function worker(
   roots: readonly string[],
   thread = "thread-a",
   id = "work-a",
-  user?: { uid: number; gid: number },
+  user?: JobUser,
 ) {
   const guest = makeGuestWorkspace({
     stateDir,

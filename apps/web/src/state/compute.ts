@@ -75,9 +75,6 @@ const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(canUseSandboxAtom(environmentId));
 
-export const useComputeSupported = (environmentId: EnvironmentId | null) =>
-  useAtomValue(sandboxes.supportedAtom(environmentId));
-
 export const useComputeProvidersSupported = (environmentId: EnvironmentId | null) =>
   useAtomValue(sandboxes.providersSupportedAtom(environmentId));
 

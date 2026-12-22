@@ -42,6 +42,7 @@ import {
   ComputeRoots,
   ComputeSandboxes,
   ComputeSandboxTarget,
+  ComputeStartChoice,
   ComputeStartPlace,
   ComputeStartProblem,
   ComputeStrategy,
@@ -284,16 +285,6 @@ export const ComputeThreadStartInput = Schema.Struct({
 });
 export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
 
-/** A provider a new sandbox can be made at without asking, and the most one costs there. */
-export const ComputeStartChoice = Schema.Struct({
-  adapterId: ComputeAdapterId,
-  provider: ComputeProvider,
-  name: TrimmedNonEmptyString,
-  maxCostMicros: NonNegativeInt,
-  ttlSeconds: PositiveInt,
-});
-export type ComputeStartChoice = typeof ComputeStartChoice.Type;
-
 /** What the server is set to, and why this thread can't have a sandbox although it is. */
 export const ComputeThreadStart = Schema.Struct({
   default: ComputeStartPlace,
@@ -346,8 +337,13 @@ export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
  * running commands end. Answers at once; `move` in the binding tells how far it is.
  */
 export const ComputeMoveInput = Schema.Struct({
-  ...BoundRequest,
-  /** Null takes a move back, until its files are being copied. */
+  ...Request,
+  /** 0 for a thread whose first sandbox was never made. */
+  bindingRevision: NonNegativeInt,
+  /**
+   * Null takes a move back, until its files are being copied. With `new`, a thread that a provider
+   * was picked for and that has no running sandbox moves its pick: its next one is made there.
+   */
   to: Schema.NullOr(ComputeMoveTo),
   /** The `leftOut` a person was shown and gives up. The move fails if a save leaves out more. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),

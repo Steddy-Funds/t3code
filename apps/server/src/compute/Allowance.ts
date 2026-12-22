@@ -4,6 +4,7 @@ import type {
   ComputeBudget,
   ComputeCreateGrant,
   ComputeProvider,
+  ComputeStartChoice,
   ComputeStartProblem,
   ThreadId,
 } from "@t3tools/contracts";
@@ -12,7 +13,7 @@ import * as Effect from "effect/Effect";
 
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
-import { taskParent, type Store } from "./Core.ts";
+import { pickedProvider, taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
@@ -139,17 +140,63 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   return { plan: { resources, ttlSeconds, maxCostMicros } };
 });
 
+/** Why the provider a person picked for the thread makes no sandbox. */
+export const pickedProblem = Effect.fn("ComputeAllowance.pickedProblem")(function* (
+  store: Store,
+  adapterId: ComputeAdapterId,
+) {
+  const adapter = (yield* store.adapters.get(adapterId))?.value;
+  const problem: ComputeStartProblem =
+    adapter?.draining && takesNew({ ...adapter, draining: false })
+      ? { reason: "emptying" }
+      : { reason: "provider_off", ...(adapter && { adapterName: adapter.name }) };
+  return problem;
+});
+
+type Next = {
+  readonly adapter: ComputeAdapter;
+  readonly plan: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">;
+};
+export const choiceOf = ({
+  adapter: { adapterId, provider, name },
+  plan: { maxCostMicros, ttlSeconds },
+}: Next): ComputeStartChoice => ({ adapterId, provider, name, maxCostMicros, ttlSeconds });
+
+/** Where else than at `picked` the thread could have one now. Only a person can choose it. */
+export const otherChoices = Effect.fn("ComputeAllowance.otherChoices")(function* (
+  ports: Pick<ControllerPorts, "store" | "providers">,
+  threadId: ThreadId,
+  picked: ComputeAdapterId,
+) {
+  const found = yield* readChoices(ports);
+  const others: ComputeStartChoice[] = [];
+  for (const { adapter, rate } of found?.choices ?? []) {
+    if (!found || adapter.adapterId === picked) continue;
+    const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
+    if ("plan" in allowed) others.push(choiceOf({ adapter, plan: allowed.plan }));
+  }
+  return others;
+});
+
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   ports: Pick<ControllerPorts, "store" | "providers">,
   threadId: ThreadId,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+  /** Only there. */
+  picked?: ComputeAdapterId | null,
 ) {
   const found = yield* readChoices(ports, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
-  if (!found.choices.length) return { problem: { reason: "emptying" } as const };
+  const choices = found.choices.filter(({ adapter }) => !picked || adapter.adapterId === picked);
+  if (!choices.length)
+    return {
+      problem: picked
+        ? yield* pickedProblem(ports.store, picked)
+        : ({ reason: "emptying" } satisfies ComputeStartProblem),
+    };
   let first: ComputeStartProblem | null = null;
-  for (const { adapter, rate } of found.choices) {
+  for (const { adapter, rate } of choices) {
     const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
     if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
     first ??= allowed.problem;
@@ -162,7 +209,8 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
   threadId: ThreadId,
 ) {
-  const next = yield* nextSandbox(ports, threadId);
+  const picked = yield* pickedProvider(ports.store, threadId);
+  const next = yield* nextSandbox(ports, threadId, undefined, picked);
   if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
   const authority = yield* ports.policy
     .resolve({ kind: "thread", threadId }, threadId)
@@ -172,7 +220,7 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   const rights = authority.grants.flatMap(({ issuer, scope }) =>
     issuer === "setting" && scope.kind === "create" ? [scope] : [],
   );
-  if (rights.length) return yield* nextSandbox(ports, threadId, rights);
+  if (rights.length) return yield* nextSandbox(ports, threadId, rights, picked);
   if (authority.interactionMode === "plan")
     return { problem: { reason: "interaction_mode" } as const };
   if (authority.runtimeMode !== "full-access")

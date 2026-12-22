@@ -163,6 +163,32 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
   return seen;
 });
 
+/** The provider a person picked for the thread, or for the one it does a task for. */
+export const pickedProvider = Effect.fn("ComputeController.pickedProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  for (const id of yield* lineage(store, threadId, "fork")) {
+    const { pickedAdapterId } = (yield* readBinding(store, id)).status;
+    if (pickedAdapterId) return pickedAdapterId;
+  }
+  return null;
+});
+
+export const pickProvider = Effect.fn("ComputeController.pickProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+  pickedAdapterId: ComputeAdapterId,
+  revision?: number,
+) {
+  const { row, status } = yield* readBinding(store, threadId, revision);
+  const next: ComputeBindingStatus = { ...status, pickedAdapterId };
+  yield* written(
+    yield* row ? store.bindings.replace(next, row.version) : store.bindings.insert(next),
+  );
+  return next;
+});
+
 /** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */
 export const madeByThread = ({ namespace, threadId }: ComputeReceipt) =>
   threadId !== null && namespace === fingerprint(["thread", threadId]);

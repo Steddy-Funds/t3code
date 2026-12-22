@@ -206,6 +206,7 @@ export const ComputeStartProblem = Schema.Struct({
     "no_answer",
     "needs_setting",
     "copy",
+    "provider_off",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -223,8 +224,20 @@ export const ComputeStartProblem = Schema.Struct({
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
+  /** `provider_off`: the picked provider, which was switched off or removed. */
+  adapterName: Schema.optionalKey(Id),
 });
 export type ComputeStartProblem = typeof ComputeStartProblem.Type;
+
+/** A provider a new sandbox can be made at without asking, and the most one costs there. */
+export const ComputeStartChoice = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  provider: ComputeProvider,
+  name: Id,
+  maxCostMicros: NonNegativeInt,
+  ttlSeconds: PositiveInt,
+});
+export type ComputeStartChoice = typeof ComputeStartChoice.Type;
 
 /** What is known so far of the sandbox a new thread starts in. */
 export const ComputeSandboxStart = Schema.Struct({
@@ -239,6 +252,8 @@ export const ComputeSandboxStart = Schema.Struct({
   /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
   startedFrom: Schema.optionalKey(Schema.Literals(["branch", "start"])),
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** Where else it could start now. A person has to choose one, since it may cost money. */
+  otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
 });
 export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
 
@@ -673,6 +688,8 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** The provider a person picked for the thread. T3 makes none of its sandboxes anywhere else. */
+  pickedAdapterId: Schema.optionalKey(ComputeAdapterId),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -696,8 +713,12 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /** Where that one is made. */
+  next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
   cannotContinue: Schema.optionalKey(ComputeStartProblem),
+  /** With `cannotContinue`: where else it could go on, once a person chooses it. */
+  otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
   /**
    * Not everything is saved: files may have changed after `savedAtMs`, or since the start where
    * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.

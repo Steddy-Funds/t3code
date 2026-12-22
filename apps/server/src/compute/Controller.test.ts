@@ -1899,6 +1899,59 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["comes back", "stays away", "had no room"] as const)(
+  "has a thread that starts right after a restart wait for a shared sandbox: one that %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { start, state, store, ports, calls } = yield* roomy;
+      yield* start(threadId);
+      if (how === "had no room") {
+        state.inTurn = true;
+        yield* start(thirdId);
+      }
+      const running = state.targets;
+      yield* TestClock.adjust("1 second");
+      const connecting = { channelReady: false, connection: "connecting", sample: null } as const;
+      state.targets = running.map((row) => ({ ...row, ...connecting, lastPingAtMs: null }));
+      yield* store.transaction(recoverPreparations(store));
+      const before = yield* Clock.currentTimeMillis;
+      let createdAt = before;
+      const { whileCreating } = state;
+      state.whileCreating = Effect.gen(function* () {
+        yield* whileCreating;
+        createdAt = yield* Clock.currentTimeMillis;
+        const read = { sampledAtMs: createdAt, receivedAtMs: createdAt };
+        state.createdSample = { ...state.createdSample, ...read };
+      });
+      calls.length = 0;
+      const next = yield* Effect.forkChild(
+        makeController(ports).startSandbox({
+          threadId: fourthId,
+          source: { commit: "a".repeat(40) },
+          onProgress: () => Effect.void,
+        }),
+      );
+      if (how === "comes back") {
+        // It looks again every second.
+        yield* eventually(Effect.sync(() => calls.includes("inventory")));
+        yield* TestClock.adjust("5 seconds");
+        assert.isUndefined(next.pollUnsafe());
+        const at = yield* Clock.currentTimeMillis;
+        state.targets = running.map(
+          answeringAt(at, { ...state.createdSample, sampledAtMs: at, receivedAtMs: at }),
+        );
+      }
+      if (how !== "had no room")
+        yield* eventually(Effect.sync(() => next.pollUnsafe() !== undefined));
+      const { targetName } = yield* Fiber.join(next);
+      const made = calls.filter((call) => call === "create").length;
+      assert.deepEqual([targetName, made], how === "comes back" ? ["box 1", 0] : ["box 2", 1]);
+      const waited = (createdAt - before) / 1000;
+      if (how === "stays away") assert.isTrue(waited >= 30 && waited < 60, `${waited} seconds`);
+      if (how === "had no room") assert.equal(waited, 0);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["fails", "hangs"] as const)(
   "makes a sandbox for a thread whose start in a shared one %s, which stays",
   (how) =>

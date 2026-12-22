@@ -88,6 +88,7 @@ interface LaunchFixtureOptions {
   readonly workspaceRoot: string;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;
+  readonly folders?: TaskFoldersTestState;
   readonly generateBranchName?: TextGeneration.TextGeneration["Service"]["generateBranchName"];
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
@@ -163,11 +164,13 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
       ),
     ),
     options.taskFolders ??
-      layerTaskFoldersWithGit({
-        workspaceRoot: options.workspaceRoot,
-        trackedFolders: [],
-        thread: null,
-      }).pipe(Layer.orDie),
+      layerTaskFoldersWithGit(
+        options.folders ?? {
+          workspaceRoot: options.workspaceRoot,
+          trackedFolders: [],
+          thread: null,
+        },
+      ).pipe(Layer.orDie),
     Layer.effect(
       ManagedProjectFolders.ManagedProjectFolders,
       Effect.map(ManagedProjectFolders.ManagedProjectFolders, (service) =>
@@ -1514,8 +1517,13 @@ it.effect.each(["nothing", "a message"])(
   },
 );
 
-it.effect("chooses a sandbox only for a thread that can work there", () => {
+it.live("chooses a sandbox only for a thread that can work there", () => {
   let readable = true;
+  const folders: TaskFoldersTestState = {
+    workspaceRoot: process.cwd(),
+    trackedFolders: [],
+    thread: null,
+  };
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }, claudeAdapter],
     compute: layerStub({
@@ -1523,6 +1531,7 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
         readable ? Effect.succeed({ default: "sandbox" }) : Effect.fail(failure("unavailable")),
     }),
     git: sandboxGit,
+    folders,
   });
   return Effect.gen(function* () {
     const { placeOf, threadStart } = yield* ThreadLaunch.ThreadLaunchService;
@@ -1570,6 +1579,14 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
         reason,
       );
     }
+    yield* withGitRepo("launch-several-", ({ repo }) =>
+      Effect.gen(function* () {
+        folders.trackedFolders = [{ name: "api", path: repo }];
+        const problem = { reason: "repositories" } as const;
+        assert.deepEqual(yield* placeOf(thread), { place: "machine", problem });
+        folders.trackedFolders = [];
+      }),
+    );
     readable = false;
     assert.deepEqual(yield* placeOf(thread), { place: "machine", problem: { reason: "other" } });
   }).pipe(Effect.provide(harness.layer));

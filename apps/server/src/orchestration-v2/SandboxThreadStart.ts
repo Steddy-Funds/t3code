@@ -26,6 +26,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { FIRST_ISOLATED } from "./Adapters/ComputeCodex.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadLaunchService.ts";
@@ -57,6 +58,7 @@ export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const taskFolders = yield* TaskFolders.TaskFolders;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -118,8 +120,14 @@ export const make = Effect.gen(function* () {
     const modules = yield* fileSystem
       .readFileString(path.join(cwd, ".gitmodules"))
       .pipe(Effect.orElseSucceed(() => ""));
-    return modules.includes("[submodule")
-      ? ({ reason: "submodules" } satisfies ComputeStartProblem)
+    if (modules.includes("[submodule"))
+      return { reason: "submodules" } satisfies ComputeStartProblem;
+    const plan = yield* taskFolders.plan({ projectId }).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not read a project's folders", cause)),
+      Effect.orElseSucceed(() => null),
+    );
+    return plan?.trackedRepositories.length
+      ? ({ reason: "repositories" } satisfies ComputeStartProblem)
       : null;
   });
 

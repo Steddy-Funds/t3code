@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  ComputeAdapterId,
   ComputeTargetId,
   ComputeWorkspaceId,
   EventId,
@@ -21,6 +22,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -36,12 +38,14 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
-import { failure } from "../Core.ts";
+import { failure, newReceipt } from "../Core.ts";
+import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
+import { forgetRetiredValues } from "./RetiredValues.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
@@ -200,7 +204,12 @@ const addProject = Effect.fn(function* (id: string, workspaceRoot: string) {
   });
 });
 
-const addThread = Effect.fn(function* (project: string, id = threadId, projectId = "project") {
+const addThread = Effect.fn(function* (
+  project: string,
+  id = threadId,
+  projectId = "project",
+  worktreePath: string | null = null,
+) {
   yield* addProject(projectId, project);
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -221,7 +230,7 @@ const addThread = Effect.fn(function* (project: string, id = threadId, projectId
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: null,
+      worktreePath,
       activeProviderThreadId: null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
       forkedFrom: null,
@@ -315,6 +324,8 @@ describe("ComputeWorkspaces", () => {
         yield* clean(endedAtMs + 13 * day);
         assert.isAbove((yield* workspaces.keptBytes(later)) ?? 0, 0);
         assert.strictEqual((yield* workspaces.runFile(run, "log"))?.sizeBytes, 3);
+        const opened = NodePath.basename(yield* workspaces.attachRunFile(first.access, run, "log"));
+        assert.strictEqual(text(first.stateDir, `attachments/${opened}`), "{}\n");
         NodeFS.truncateSync(log, 5 * 1024 ** 3);
         yield* clean(endedAtMs + 13 * day);
         assert.isNull(yield* workspaces.keptBytes(later));
@@ -472,7 +483,8 @@ describe("ComputeWorkspaces", () => {
           .prepare(revision.access, { ...chosen, branch: "a..b" })
           .pipe(Effect.flip);
         assert.strictEqual(invalid.code, "denied");
-        yield* workspaces.prepare(revision.access, chosen);
+        const { startCommit, startBranch } = yield* workspaces.prepare(revision.access, chosen);
+        assert.deepEqual([startCommit, startBranch], [commit, chosen.branch]);
         assert.strictEqual(git(revision.root, "rev-parse", "HEAD").trim(), commit);
         assert.strictEqual(git(revision.root, "branch", "--show-current").trim(), chosen.branch);
         assert.strictEqual(text(revision.root, "run.sh"), "echo hi\n");
@@ -630,6 +642,30 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
       const digest = yield* Effect.promise(() => blobs.put(manifestBytes(content)));
       const restored = yield* workspaces.restore(later.access, { ...moved, digest });
       assert.strictEqual(restored.startCommit, start);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("takes a thread's commits from its own worktree, and counts what stays there", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const project = NodePath.join(dir, "project");
+      const worktree = NodePath.join(dir, "worktree");
+      repository(project);
+      const start = git(project, "rev-parse", "HEAD").trim();
+      git(project, "worktree", "add", "-qb", "topic", worktree);
+      yield* addThread(project, threadId, "project", worktree);
+      write(worktree, "done.md", "done\n");
+      const head = commitAll(worktree, "on the machine");
+      write(worktree, "loose.md", "in no commit\n");
+      write(project, "one.md", "the user's\n");
+      write(project, "two.md", "the user's\n");
+      const workspaces = yield* ComputeWorkspaces;
+      const found = yield* workspaces.machineCommits(threadId, { start, tip: null, from: "HEAD" });
+      assert.deepInclude(found, { head, ahead: 1, uncommitted: 1 });
+      assert.isNotNull(found.pack);
+      assert.isTrue(exists(worktree, "loose.md"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -1081,6 +1117,180 @@ it.effect.each(refusals)("refuses commits with $name", ({ rule, path, make }) =>
       const said = problemText(result.problems[0]!, result);
       if (rule !== "too_many") assert.include(said, commit.slice(0, 12));
       if (path) assert.include(said, `\`${path}\``);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("neither saves nor brings out a file that holds a saved value", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, bring } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      const token = "npm_0123456789abcdef";
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        projectSettingsOverrides: {
+          [ProjectId.make("project")]: {
+            savedValues: {
+              NPM_TOKEN: { enabled: false, value: token },
+              "not a name": { enabled: true, value: token },
+              SHORT: { enabled: true, value: "short" },
+            },
+          },
+        },
+      });
+      const retired = [token, "npm_replaced_4567"].map((value) => ({
+        name: "NPM_TOKEN",
+        value,
+        retiredAtMs: 1,
+      }));
+      Object.assign(settings, { retiredSavedValues: () => Effect.succeed(retired) });
+      assert.deepEqual(yield* workspaces.savedValues(threadId), [
+        { name: "NPM_TOKEN", value: token, enabled: false },
+        { name: "NPM_TOKEN", value: "npm_replaced_4567", enabled: false, retired: true },
+      ]);
+      const holding = {
+        root: 0,
+        path: "report.txt",
+        reason: "name",
+        savedValue: "NPM_TOKEN",
+      } as const;
+      // Across two of the pieces that a file is read in.
+      write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
+      git(root, "add", "report.txt");
+      write(root, "report.txt", "clean again\n");
+      write(root, "note.txt", "no short value\n");
+      write(root, "old.txt", "npm_replaced_4567");
+      const old = { ...holding, path: "old.txt", savedValueRetired: true };
+      const saved = snapshotOf(yield* workspaces.capture(access, {}));
+      assert.deepEqual(saved.leftOut, { count: 2, files: [old, holding] });
+      assert.deepEqual(
+        saved.entries.map(({ path }) => path),
+        ["note.txt"],
+      );
+      assert.deepEqual(snapshotOf(yield* workspaces.capture(access, {})).leftOut, saved.leftOut);
+
+      const before = everything(project);
+      write(root, "old.txt", "nothing\n");
+      write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
+      const subject = "a".repeat(250);
+      const commit = commitAll(root, `${subject}${token}`);
+      write(root, "report.txt", "clean again\n");
+      commitAll(root, "clean");
+      const result = yield* bring();
+      assert.isFalse(result.applied);
+      const [problem] = result.problems;
+      assert.deepEqual(problem, {
+        rule: "withheld_file",
+        commit,
+        path: "report.txt",
+        savedValue: "NPM_TOKEN",
+      });
+      assert.strictEqual(everything(project), before);
+      assert.include(problemText(problem!, result), "holds the saved value NPM_TOKEN");
+      const hide = hideSavedValues(yield* workspaces.savedValues(threadId));
+      assert.equal(hide.commits(result).commits.at(-1)?.subject, `${subject}***`);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("lets a file keep a saved value the project already had there, but not get one", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const token = "npm_0123456789abcdef";
+      const { access, root, bring } = yield* startedFrom(dir, Buffer.from(`${token}\n`));
+      const workspaces = yield* ComputeWorkspaces;
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        projectSavedValues: { [ProjectId.make("project")]: { NPM_TOKEN: { value: token } } },
+      });
+      const save = workspaces.capture(access, {}).pipe(
+        Effect.map((saved) => {
+          const { entries, leftOut } = snapshotOf(saved);
+          return [entries.map(({ path }) => path), leftOut?.files.map(({ path }) => path)];
+        }),
+      );
+      write(root, "bulk.bin", `more\n${token}\n`);
+      write(root, "copy.txt", token);
+      assert.deepEqual(yield* save, [["bulk.bin"], ["copy.txt"]]);
+      write(root, "bulk.bin", `${token}\n${token}\n`);
+      write(root, "copy.txt", "nothing\n");
+      assert.deepEqual(yield* save, [["copy.txt"], ["bulk.bin"]]);
+
+      write(root, "bulk.bin", `more\n${token}\n`);
+      commitAll(root, "around it");
+      const { applied, problems } = yield* bring();
+      assert.deepEqual([applied, problems], [true, []]);
+      write(root, "bulk.bin", "nothing\n");
+      commitAll(root, "without it");
+      write(root, "bulk.bin", `${token}\n`);
+      commitAll(root, "as it was");
+      assert.deepEqual((yield* bring()).problems, []);
+      write(root, "bulk.bin", `${token}\n${token}\n`);
+      const commit = commitAll(root, "once more");
+      const held = { rule: "withheld_file" as const, savedValue: "NPM_TOKEN" };
+      assert.deepEqual((yield* bring()).problems, [{ ...held, commit, path: "bulk.bin" }]);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("forgets a removed saved value once no sandbox or save can still hold it", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      yield* addThread(NodePath.join(dir, "project"));
+      const store = yield* ComputeStore.ComputeStore;
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      const threads = yield* ProjectionStore.ProjectionStoreV2;
+      const forgotten: number[] = [];
+      const forget = forgetRetiredValues(store, projects, threads, {
+        retiredSavedValues: () => Effect.succeed([{ name: "KEY", value: "old", retiredAtMs: 400 }]),
+        forgetSavedValues: (_, beforeMs) => Effect.sync(() => void forgotten.push(beforeMs)),
+      });
+      yield* TestClock.setTime(1000);
+      yield* forget;
+
+      const { workspaceId, roots } = bindingOf(threadId);
+      const workspace = { workspaceId, roots, target, revision: 1, snapshotDigest: null };
+      yield* store.workspaces.insert(workspace);
+      const status = { threadId, revision: 1, binding: bindingOf(threadId) };
+      yield* store.bindings.insert(status);
+      // The sandbox has ended and left nothing.
+      yield* forget;
+      const saved = bindingOf(threadId, { snapshotDigest: "a".repeat(64) });
+      yield* store.bindings.replace({ ...status, binding: saved }, 1);
+      yield* forget;
+      yield* store.workspaces.replace({ ...workspace, filledAtMs: 500 }, 1);
+      yield* forget;
+
+      const { environmentId, provider } = saved;
+      const adapterId = ComputeAdapterId.make("sbx:main");
+      yield* store.targets.insert({
+        ...target,
+        kind: "sandbox",
+        adapterId,
+        environmentId,
+        provider,
+        resourceId: "sandbox",
+        name: "sandbox",
+        product: "small",
+        status: "running",
+        channelReady: true,
+        lastPingAtMs: 1000,
+        expiresAtMs: null,
+        sample: null,
+        cost: { kind: "unknown" },
+      });
+      yield* forget;
+      const receipt = yield* newReceipt("b".repeat(64), "create", {
+        threadId,
+        clientRequestId: "create",
+      });
+      yield* store.operations.insert({ ...receipt, createdAtMs: 300, target });
+      yield* forget;
+      assert.deepEqual(forgotten, [1000, 1000, 0, 500, 0, 300]);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

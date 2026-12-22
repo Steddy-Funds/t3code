@@ -19,6 +19,7 @@ import type {
   OrchestrationV2ModelSwitch,
   OrchestrationV2ProjectedTurnItem,
   ProviderInstanceId,
+  ScopedThreadRef,
   ServerProvider,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -30,9 +31,11 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { environmentThreadDetails } from "../../state/threads";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { ThreadContextDivider } from "./thread-context-divider";
+import { useOpenThreadLink } from "./useOpenThreadLink";
 
 type HandoffProvider = ServerProvider & {
   readonly driverKind: ServerProvider["driver"];
@@ -106,6 +109,34 @@ export function ThreadMovedDivider(props: {
         </View>
       </ThreadContextDivider>
     </View>
+  );
+}
+
+const selectTitle = (shell: { readonly title: string } | null) => shell?.title.trim();
+
+/** Leads a thread that started with the files and skills of an earlier run. */
+export function ThreadFromRunDivider(props: { source: ScopedThreadRef; iconColor: ColorValue }) {
+  const gt = useGT();
+  const openThreadLink = useOpenThreadLink(props.source.environmentId);
+  const title = useQuietThreadShellSelector(props.source, selectTitle);
+  if (!title)
+    return (
+      <ThreadContextDivider
+        label={gt`Started from an earlier run`}
+        icon="cube"
+        iconColor={props.iconColor}
+      />
+    );
+  const label = gt`Started from a run in ${{ title }}`;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      className="active:opacity-70"
+      onPress={() => openThreadLink(props.source)}
+    >
+      <ThreadContextDivider label={label} icon="cube" iconColor={props.iconColor} />
+    </Pressable>
   );
 }
 

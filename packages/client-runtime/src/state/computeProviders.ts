@@ -147,6 +147,12 @@ export const computeChosenSizes = (
     on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
   );
 
+/** Said wherever Docker Sandboxes is turned on, since `computeNewProvider` asks for it. */
+export const computeClosesBrowser = (machine: string, resolve: M) =>
+  resolve(
+    msg`Sandboxes on ${{ machine }} can then no longer open pages in its browser, including those you make yourself.`,
+  );
+
 /** A new provider, as the server takes it. The first one brings the limits for everything. */
 export function computeNewProvider(
   kind: Pick<Kind, "provider" | "accounts">,
@@ -169,6 +175,7 @@ export function computeNewProvider(
     ...(kind.accounts && { account: signIn }),
     sizes: computeChosenSizes(sizes),
     createWithoutAsking,
+    ...(kind.provider === "sbx" && { closeBrowser: true as const }),
     ...(capMicros !== null && { capMicros }),
     ...(total && { total }),
     ...(!hasLimits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
@@ -284,6 +291,23 @@ export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "pro
 export const computeStartsInSandbox = (compute: ComputeProviders) =>
   computeCreatesUnasked(compute) && compute.setup?.budget?.policy.startInSandbox !== false;
 
+/** That sandboxes there weren't seen to stop when their time was up, or null. */
+export const computeOverdueLabel = (
+  { overdue }: Pick<ComputeProviderEntry, "overdue">,
+  resolve: M,
+): string | null =>
+  overdue === undefined
+    ? null
+    : resolve(
+        msg`${plural(
+          { overdue },
+          {
+            one: part`${{ overdue }} sandbox is past its time`,
+            other: part`${{ overdue }} sandboxes are past their time`,
+          },
+        )}`,
+      );
+
 /** What is left of an account's plan, or null where it has none. */
 export function computePlanLeft(
   {
@@ -319,23 +343,6 @@ export function computePlanLeft(
   ].filter((line) => line !== null);
   return parts.length ? parts.join(" · ") : null;
 }
-
-/** That sandboxes there weren't seen to stop when their time was up, or null. */
-export const computeOverdueLabel = (
-  { overdue }: Pick<ComputeProviderEntry, "overdue">,
-  resolve: M,
-): string | null =>
-  overdue === undefined
-    ? null
-    : resolve(
-        msg`${plural(
-          { overdue },
-          {
-            one: part`${{ overdue }} sandbox is past its time`,
-            other: part`${{ overdue }} sandboxes are past their time`,
-          },
-        )}`,
-      );
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(

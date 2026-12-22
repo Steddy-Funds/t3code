@@ -19,6 +19,7 @@ import {
   COMPUTE_STRATEGY_LABELS,
   computeCreatesUnasked,
   computeFirstSizes,
+  computeClosesBrowser,
   computeLimitsEnded,
   computeMonthStart,
   computeNewProvider,
@@ -335,7 +336,16 @@ function Providers({
             </EmptyTitle>
             <EmptyDescription>
               {gt`Threads run on ${{ machine }}.`}
-              {installed ? <> {gt`Docker Sandboxes is installed.`}</> : null}
+              {installed ? (
+                <>
+                  {" "}
+                  {gt`Docker Sandboxes is installed.`}{" "}
+                  {setup?.budget?.policy.startInSandbox === false
+                    ? null
+                    : gt`Once it is on, new threads start in a sandbox.`}{" "}
+                  {computeClosesBrowser(machine, m)}
+                </>
+              ) : null}
             </EmptyDescription>
           </EmptyHeader>
           {setup ? (
@@ -363,7 +373,7 @@ function Providers({
                     )
                   }
                 >
-                  <T>Turn on</T>
+                  {pending ? <T>Turning on…</T> : <T>Turn on</T>}
                 </Button>
               ) : null}
               <Button

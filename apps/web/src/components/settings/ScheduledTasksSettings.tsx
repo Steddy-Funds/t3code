@@ -50,7 +50,7 @@ import {
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceReason,
   scheduledTaskPlace,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -2360,7 +2360,7 @@ function ScheduledTaskEditorForm({
                 <SelectTrigger size="sm" id="scheduled-task-workspace">
                   <SelectValue>
                     {inSandbox
-                      ? computeNewSandboxLabel(messages)
+                      ? computeSandboxLabel(messages)
                       : messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}
                   </SelectValue>
                 </SelectTrigger>
@@ -2368,10 +2368,10 @@ function ScheduledTaskEditorForm({
                   {placeOffer || inSandbox ? (
                     <SelectItem
                       value="sandbox"
-                      label={computeNewSandboxLabel(messages)}
+                      label={computeSandboxLabel(messages)}
                       disabled={placeOffer?.problem !== undefined}
                     >
-                      <SandboxItemContent problem={placeOffer?.problem} runtimeMode={runtimeMode} />
+                      <SandboxItemContent offer={placeOffer} runtimeMode={runtimeMode} />
                     </SelectItem>
                   ) : null}
                   <SelectItem value="worktree">

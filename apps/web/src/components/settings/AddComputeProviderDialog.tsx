@@ -4,6 +4,7 @@ import {
   COMPUTE_MICROS,
   type ComputeSignIn,
   computeCapNote,
+  computeClosesBrowser,
   computeFirstLimits,
   computeFirstSizes,
   computeNewProvider,
@@ -261,7 +262,7 @@ export function AddComputeProviderDialog({
               </SettingsRow>
               <SettingsRow
                 title={gt`Create without asking`}
-                description={gt`Any thread with full access may create these sizes, inside the limits.`}
+                description={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
                 control={
                   <Switch
                     aria-label={gt`Create without asking`}
@@ -291,6 +292,11 @@ export function AddComputeProviderDialog({
                     </>
                   }
                 />
+              ) : null}
+              {kind.provider === "sbx" ? (
+                <p className="px-4 py-2 text-muted-foreground text-xs">
+                  {computeClosesBrowser(machine, m)}
+                </p>
               ) : null}
               {kind.accounts ? null : <ComputeError>{error}</ComputeError>}
             </SettingsGroup>

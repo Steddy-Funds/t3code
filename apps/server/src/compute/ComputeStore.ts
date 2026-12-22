@@ -21,7 +21,7 @@ import {
   type ComputeWorkspaceId,
   RunAttemptId,
   type RunId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -69,6 +69,7 @@ interface Active<A> {
 
 const KeptRun = Schema.Struct({
   attemptId: RunAttemptId,
+  threadId: ThreadId,
   endedAtMs: Schema.NullOr(Schema.Number),
   /** What each of its starts got. */
   snapshots: Schema.fromJsonString(Schema.Array(ComputeDigest)),
@@ -89,11 +90,15 @@ export class ComputeStore extends Context.Service<
       readonly all: () => Rows<ComputeSandboxTarget>;
       readonly forAdapter: (adapterId: ComputeAdapterId) => Rows<ComputeSandboxTarget>;
     };
+    /** Lists leave out those whose files there were deleted. */
     readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
     };
-    readonly delegations: Immutable<ThreadId, ComputeDelegation>;
+    readonly delegations: Immutable<ThreadId, ComputeDelegation> & {
+      /** What the thread started and what that started, without forks. */
+      readonly below: (threadId: ThreadId) => Rows<ComputeDelegation>;
+    };
     readonly grants: Mutable<ComputeGrantId, ComputeGrant> & {
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
@@ -152,6 +157,8 @@ export class ComputeStore extends Context.Service<
         beforeMs: number,
         limit: number,
       ) => Rows<ComputeRunRecord>;
+      /** Whether any thread that still exists has one. */
+      readonly some: () => Effect.Effect<boolean, PersistenceSqlError>;
       /** Every attempt in a thread that still exists: first those that go on, then the last to end. */
       readonly kept: () => Effect.Effect<ReadonlyArray<KeptRun>, ComputeStoreError>;
       /** Every instruction text a run started with. */
@@ -258,6 +265,9 @@ export const make = Effect.gen(function* () {
   const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
     WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
+    UNION SELECT json_extract(record_json, '$.onMachine.snapshotDigest')
+    FROM compute_bindings
+    WHERE json_extract(record_json, '$.onMachine.snapshotDigest') IS NOT NULL
     UNION SELECT json_extract(workspace.record_json, '$.parentSnapshot')
     FROM compute_bindings AS bound JOIN compute_workspaces AS workspace
       ON workspace.workspace_id = json_extract(bound.record_json, '$.binding.workspaceId')
@@ -271,7 +281,8 @@ export const make = Effect.gen(function* () {
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
-    '$.jobs', '$.endedAtMs', '$.costMicros', '$.outcome', '$.failureCode', '$.checkpointId', '$.restarts')`;
+    '$.jobs', '$.endedAtMs', '$.costMicros', '$.outcome', '$.failureCode', '$.checkpointId', '$.restarts',
+    '$.savedValues')`;
   const runs = table(
     "compute_runs",
     "attempt_id",
@@ -305,10 +316,23 @@ export const make = Effect.gen(function* () {
     },
     bindings: {
       ...bindings.mutable,
-      active: () => bindings.select(sql`target_id IS NOT NULL`),
+      active: () =>
+        bindings.select(sql`target_id IS NOT NULL
+          AND json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`),
       forTarget: (id) => bindings.select(sql`target_id = ${id}`),
     },
-    delegations: delegations.immutable,
+    delegations: {
+      ...delegations.immutable,
+      below: (id) =>
+        delegations.select(sql`thread_id IN (
+          WITH RECURSIVE below(id) AS (
+            SELECT thread_id FROM compute_delegations
+            WHERE parent_id = ${id} AND coalesce(json_extract(record_json, '$.fork'), 0) = 0
+            UNION
+            SELECT thread_id FROM compute_delegations JOIN below ON parent_id = below.id
+            WHERE coalesce(json_extract(record_json, '$.fork'), 0) = 0)
+          SELECT id FROM below)`),
+    },
     grants: {
       ...grants.mutable,
       forThread: (id) => grants.select(sql`thread_id = ${id}`),
@@ -425,7 +449,7 @@ export const make = Effect.gen(function* () {
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
       attempts: (threadId, runId) =>
         runs.select(sql`json_extract(record_json, '$.threadId') = ${threadId}
-          AND json_extract(record_json, '$.runId') = ${runId}
+          AND json_extract(record_json, '$.runId') = ${runId} AND ${inThread}
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC`),
       family: (threadId, beforeMs, limit) =>
         runs.select(sql`json_extract(record_json, '$.threadId') IN (
@@ -436,9 +460,17 @@ export const make = Effect.gen(function* () {
             SELECT id FROM family)
           AND json_extract(record_json, '$.startedAtMs') < ${beforeMs} AND ${inThread}
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT ${limit}`),
+      some: Effect.fn("ComputeStore.someRun")(function* () {
+        const rows = yield* sql`SELECT 1 FROM compute_runs WHERE ${inThread} LIMIT 1`.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError(toPersistenceSqlError("compute_runs")),
+        );
+        return rows.length > 0;
+      }),
       kept: Effect.fn("ComputeStore.keptRuns")(function* () {
         const rows = yield* sql`
-          SELECT attempt_id AS attemptId, json_extract(record_json, '$.endedAtMs') AS endedAtMs,
+          SELECT attempt_id AS attemptId, json_extract(record_json, '$.threadId') AS threadId,
+            json_extract(record_json, '$.endedAtMs') AS endedAtMs,
             (SELECT json_group_array(named.value) FROM json_tree(record_json) AS named
               WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL) AS snapshots
           FROM compute_runs WHERE ${inThread} ORDER BY endedAtMs IS NOT NULL, endedAtMs DESC

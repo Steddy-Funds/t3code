@@ -209,6 +209,7 @@ const ThreadLaunchResult = Schema.Struct({
   runId: Schema.NullOr(RunId),
   place: Schema.optional(ComputeStartPlace),
   placeReason: Schema.optional(Schema.String),
+  runtimeModeReason: Schema.optional(Schema.String),
 });
 
 const toolFailureDetail = (result: typeof ToolResult.Type) => {
@@ -1156,7 +1157,9 @@ const threadStartCommand = Command.make("start", {
     Flag.optional,
   ),
   place: Flag.Literals("place", ComputeStartPlace.literals).pipe(
-    Flag.withDescription("Run in a sandbox or on this machine. Defaults to the server's setting."),
+    Flag.withDescription(
+      "Run in a sandbox, or on this machine from the start. Defaults to the server's setting.",
+    ),
     Flag.optional,
   ),
   outputSchema: outputSchemaFlag,
@@ -1194,6 +1197,8 @@ const threadStartCommand = Command.make("start", {
           );
           if (launched.placeReason && !flags.json)
             yield* Console.error(`Runs on this machine: ${launched.placeReason}`);
+          if (launched.runtimeModeReason && !flags.json)
+            yield* Console.error(launched.runtimeModeReason);
           if (flags.wait && launched.runId !== null) {
             if (!flags.json) yield* Console.error(`Thread ${launched.threadId}`);
             return yield* finishRun(tools, {

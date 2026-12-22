@@ -23,6 +23,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { typedLengthOf } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -460,6 +461,14 @@ export const layer: Layer.Layer<
             );
           const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(serverSettings);
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
+          const text = withMessageSenderNote(
+            message,
+            projectComposerContextForProvider(
+              { text: message.text, records: message.context?.records ?? [] },
+              { reviewReplies },
+            ),
+          );
+          const typedLength = typedLengthOf(message, text);
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,
             input.threadId,
@@ -476,13 +485,7 @@ export const layer: Layer.Layer<
               ...(appContext.length === 0 ? {} : { appContext }),
               message: {
                 messageId: message.id,
-                text: withMessageSenderNote(
-                  message,
-                  projectComposerContextForProvider(
-                    { text: message.text, records: message.context?.records ?? [] },
-                    { reviewReplies },
-                  ),
-                ),
+                text,
                 attachments: message.attachments,
                 createdBy: message.createdBy,
                 creationSource: message.creationSource,
@@ -492,6 +495,7 @@ export const layer: Layer.Layer<
                 ...(message.senderThreadId === undefined
                   ? {}
                   : { senderThreadId: message.senderThreadId }),
+                ...(typedLength === undefined ? {} : { typedLength }),
               },
             })
             .pipe(

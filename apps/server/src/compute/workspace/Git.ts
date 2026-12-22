@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
@@ -11,6 +12,10 @@ import { failure } from "../Core.ts";
 export interface JobUser {
   readonly uid: number;
   readonly gid: number;
+  /** As in `JobAccount`. */
+  readonly home?: string;
+  /** As in `JobAccount`. */
+  readonly temporary?: string | null;
 }
 
 export interface GitOptions {
@@ -24,6 +29,7 @@ export interface GitOptions {
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
   readonly timeoutMs?: number;
+  readonly onWarning?: (line: string) => void;
 }
 
 const outputLimit = 1024 ** 3;
@@ -41,23 +47,53 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs">;
+/**
+ * Enters a folder that jobs can swap for a link, with only the rights of whoever runs this. Started
+ * in `/`: a process that root starts in a folder got there with root's rights, and keeps it.
+ */
+export const inFolder = (
+  folder: string,
+  command: readonly [string, ...string[]],
+): [string, ...string[]] => [
+  "sh",
+  "-c",
+  // No caller allows this code, so it never reads as an answer of the command.
+  'cd -- "$0" && [ "$(pwd -P)" = "$0" ] || exit 126; exec "$@"',
+  folder,
+  ...command,
+];
+
+type RunOptions = Pick<
+  GitOptions,
+  "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs" | "onWarning"
+>;
 
 export async function runTo(
   command: string,
   args: readonly string[],
-  { cwd, user, input, env = environment, allow = [], timeoutMs = 10 * 60_000 }: RunOptions,
+  {
+    cwd,
+    user,
+    input,
+    env = environment,
+    allow = [],
+    timeoutMs = 10 * 60_000,
+    onWarning,
+  }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
-  const child = NodeChildProcess.spawn(command, args, {
-    cwd,
+  const [file, ...rest] = user ? inFolder(cwd, [command, ...args]) : [command, ...args];
+  const child = NodeChildProcess.spawn(file, rest, {
+    cwd: user ? "/" : cwd,
     env,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: "pipe",
     timeout: timeoutMs,
     // A job can stop a child of its own user, and a stopped process never sees SIGTERM.
     killSignal: "SIGKILL",
     ...(user ? { uid: user.uid, gid: user.gid } : {}),
   });
+  if (onWarning) NodeReadline.createInterface({ input: child.stderr }).on("line", onWarning);
+  else child.stderr.resume();
   const exit = new Promise<number>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) => resolve(code ?? -1));

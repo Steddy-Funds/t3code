@@ -26,6 +26,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import { ComputeStartPlace, SandboxSize } from "./compute.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { DEFAULT_SNOOZE_REASONS, SnoozeReasonSettings } from "./snoozeLog.ts";
@@ -84,6 +85,7 @@ import {
   McpServerProjectOverrides,
   McpServers,
 } from "./agentTools.ts";
+import { SavedValuePatch, SavedValues } from "./savedValues.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -1323,13 +1325,24 @@ export const WorktreeCleanup = Schema.NullOr(
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
+/** Narrower modes can't start a sandbox. */
+export const AgentTaskSandboxMode = Schema.Literals(["auto", "full-access"]);
+export type AgentTaskSandboxMode = typeof AgentTaskSandboxMode.Type;
+
+/** Where new threads start that name no place. `server` leaves it to `startInSandbox`. */
+export const NewThreadPlace = Schema.Literals(["server", ...ComputeStartPlace.literals]);
+export type NewThreadPlace = typeof NewThreadPlace.Type;
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "worktreeCleanup",
   "defaultModelSelection",
   "defaultRuntimeMode",
   "defaultThreadEnvMode",
+  "newThreadPlace",
   "newWorktreesStartFromOrigin",
   "worktreeSubmodules",
+  "sandboxDocker",
+  "sandboxSize",
   "defaultAutoPull",
   "defaultProjectScripts",
   "enableAgentBrowserAccess",
@@ -1368,8 +1381,11 @@ export const ProjectSettingsOverrides = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
+  newThreadPlace: ForwardCompatibleOptional(NewThreadPlace),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: ForwardCompatibleOptional(WorktreeSubmodules),
+  sandboxDocker: Schema.optionalKey(Schema.Boolean),
+  sandboxSize: ForwardCompatibleOptional(SandboxSize),
   defaultAutoPull: Schema.optionalKey(Schema.Boolean),
   defaultProjectScripts: Schema.optionalKey(Schema.Array(ProjectScript)),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
@@ -1397,7 +1413,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
+  /** Only a project has them. A replacement without this key keeps the stored ones. */
+  savedValues: ForwardCompatibleOptional(SavedValues),
+} satisfies Record<ProjectScopedServerSettingKey | "providerInstances" | "savedValues", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
@@ -1639,6 +1657,13 @@ export const ServerSettings = Schema.Struct({
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
   ),
+  /** The most a task or thread that an agent starts may do, on this machine and in a sandbox. */
+  agentTaskMachineMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
+  ),
+  agentTaskSandboxMode: AgentTaskSandboxMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
+  ),
 
   projectSettingsOverrides: Schema.Record(
     ProjectId,
@@ -1762,6 +1787,9 @@ export const ServerSettings = Schema.Struct({
   environmentName: EnvironmentName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Null inherits t3.json, then local; omit it on the wire for older clients requiring a literal. */
   defaultThreadEnvMode: OmittedWhenNull(ThreadEnvMode),
+  newThreadPlace: NewThreadPlace.pipe(
+    Schema.withDecodingDefault(Effect.succeed("server" as const)),
+  ),
   newWorktreesStartFromOrigin: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -1769,6 +1797,9 @@ export const ServerSettings = Schema.Struct({
   worktreeSubmodules: ForwardCompatibleNullable(WorktreeSubmodules).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** A sandbox T3 makes for a thread gets Docker, and only that thread's subagents may join it. */
+  sandboxDocker: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  sandboxSize: SandboxSize.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2304,8 +2335,12 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
+  "retire-saved-value",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
+
+/** For each project. T3 reads every one of them again for each save and each text it shows. */
+export const MAX_RETIRED_SAVED_VALUES = 200;
 
 /** Why a provider the administrator's policy leaves out cannot be used. */
 export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
@@ -2336,6 +2371,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
         this.providerLabel ?? this.providerInstanceId ?? "this",
       );
     }
+    if (this.operation === "retire-saved-value")
+      return `T3 already goes on hiding ${MAX_RETIRED_SAVED_VALUES} removed or replaced values of this project, and can't keep another one. Nothing was changed. Say that the value wasn't a secret when you remove it, or delete threads whose sandboxes and saved work you no longer need.`;
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
     const variable =
@@ -2453,8 +2490,14 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
+  agentTaskMachineMode: Schema.optionalKey(RuntimeMode),
+  agentTaskSandboxMode: Schema.optionalKey(AgentTaskSandboxMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
+  /**
+   * Replaces each project's override set; null removes it. Omitted providerInstances retains its
+   * stored value. Of savedValues only what holds a value is taken, since an older app sends back
+   * what it once read: `projectSavedValues` switches and removes them.
+   */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(
       ProjectId,
@@ -2523,8 +2566,11 @@ export const ServerSettingsPatch = Schema.Struct({
   environmentIcon: Schema.optionalKey(Schema.NullOr(EnvironmentMachineKind)),
   environmentName: Schema.optionalKey(EnvironmentName),
   defaultThreadEnvMode: Schema.optionalKey(Schema.NullOr(ThreadEnvMode)),
+  newThreadPlace: Schema.optionalKey(NewThreadPlace),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
+  sandboxDocker: Schema.optionalKey(Schema.Boolean),
+  sandboxSize: Schema.optionalKey(SandboxSize),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
@@ -2600,6 +2646,20 @@ export const ServerSettingsPatch = Schema.Struct({
   removeProjectMcpServer: Schema.optionalKey(
     Schema.Struct({ projectId: ProjectId, name: McpServerName }),
   ),
+  /** Changes only the saved values it names. `null` removes one, or all of a project. */
+  projectSavedValues: Schema.optionalKey(
+    Schema.Record(
+      ProjectId,
+      Schema.NullOr(Schema.Record(TrimmedNonEmptyString, Schema.NullOr(SavedValuePatch))),
+    ),
+  ),
+  /**
+   * Names whose removed and replaced values were no secrets, also those this patch takes away. T3
+   * keeps no copy of them and stops looking for them. A value a name has after the patch stays.
+   */
+  forgetSavedValues: Schema.optionalKey(
+    Schema.Record(ProjectId, Schema.Array(TrimmedNonEmptyString)),
+  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -2664,6 +2724,15 @@ export function requiredScopesForServerSettingsPatch(
     Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
       Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
+  ) {
+    changesProviders = true;
+  }
+  // So is a login. Switching a saved one on or off, or removing it, is a setting.
+  if (
+    [
+      ...Object.values(patch.projectSettingsOverrides ?? {}).map((entry) => entry?.savedValues),
+      ...Object.values(patch.projectSavedValues ?? {}),
+    ].some((values) => Object.values(values ?? {}).some((saved) => saved?.value))
   ) {
     changesProviders = true;
   }

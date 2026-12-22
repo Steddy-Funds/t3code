@@ -584,6 +584,8 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
+  /** The thread works in a sandbox, or this draft starts in one. */
+  sandboxed: boolean;
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
   threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
@@ -794,6 +796,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     getShortcutContext,
     terminalOpen,
     gitCwd,
+    sandboxed,
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
@@ -1317,6 +1320,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     managedPolicy,
     m,
     runtimeModeLimits,
+    sandboxed,
   );
   // A thread or draft already above the ceiling would be refused; offer the broadest mode left.
   const runtimeModeCeilingDenial = runtimeModeDenial(managedPolicy, compatibleRuntimeMode, m);

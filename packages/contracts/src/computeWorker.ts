@@ -90,6 +90,13 @@ export const ComputeWorkspaceCommand = Schema.Union([
     head: ComputeCommit,
     pack: ComputeDigest,
   }),
+  // Deletes the workspace's folders, only while the snapshot with the content `saved` has all that is
+  // in them and Git doesn't ignore. `check` only asks. Null is for a copy that no thread worked in.
+  Schema.Struct({
+    kind: Schema.Literal("empty"),
+    saved: Schema.NullOr(ComputeDigest),
+    check: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
   Schema.Struct({
@@ -122,6 +129,8 @@ export const ComputeWorkerCommand = Schema.Union([
     jobId: ComputeJobId,
     expiresAtMs: PositiveInt,
     resources: Schema.NullOr(ComputeResourceRequest),
+    /** The saved values that `operation` names. Nothing keeps or logs them. */
+    environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
   Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
   Schema.Struct({

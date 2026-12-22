@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import type { ComputeSample } from "@t3tools/contracts";
 
+import { attachmentsDirectory } from "../workspace/Attach.ts";
+
 // Inherited by every descendant, so one that leaves the process group is still found.
 export const JOB_MARKER = "T3_COMPUTE_JOB";
 
@@ -65,13 +67,21 @@ export function signalProcess(pid: number, signal: NodeJS.Signals) {
   }
 }
 
-/** The account a sandbox runs jobs as, apart from the supervisor that watches them. */
+/** An account a sandbox runs jobs as, apart from the supervisor that watches them. */
 export interface JobAccount {
+  readonly name: string;
   readonly uid: number;
   readonly gid: number;
+  /** Docker's, where jobs may use it. Whoever is in it can become root. */
+  readonly docker?: number;
   readonly home: string;
   /** Where its jobs look for programs. Root never does: a job may be able to write there. */
   readonly path: string;
+  /**
+   * Holds what its jobs see as `/tmp`, `/var/tmp`, `/dev/shm` and the folder of attached files. Null
+   * leaves them those of the whole sandbox.
+   */
+  readonly temporary: string | null;
 }
 
 type Command = [string, ...string[]];
@@ -128,12 +138,38 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
   };
 }
 
-/** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
-export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command => [
+/** Shell for root. The image of Docker's sandboxes has no `mount`, but it has Python. */
+export const MOUNTS = `bind() { mount --bind "$1" "$2"; }
+tmpfs() { mount -t tmpfs -o nosuid,nodev t3-shm "$1"; }
+if ! command -v mount > /dev/null; then
+  call() {
+    python3 -I -c 'import ctypes, sys
+source, target, kind, flags = (arg.encode() for arg in sys.argv[1:])
+sys.exit(ctypes.CDLL(None).mount(source, target, kind, ctypes.c_ulong(int(flags)), None) != 0)' "$@"
+  }
+  bind() { call "$1" "$2" none 4096; }
+  tmpfs() { call t3-shm "$1" tmpfs 6; }
+fi
+`;
+const OWN_TEMPORARY = `${MOUNTS}set -e
+bind "$0/tmp" /tmp
+bind "$0/var" /var/tmp
+bind "$0/shm" /dev/shm
+bind "$0/attachments" ${attachmentsDirectory}
+exec "$@"`;
+
+/** Starts a command as the job account, for good: no groups but Docker's, and no way to gain privileges. */
+export const asAccount = (
+  { uid, gid, docker, temporary }: JobAccount,
+  command: Readonly<Command>,
+): Command => [
+  ...(temporary
+    ? (["unshare", "--mount", "sh", "-c", OWN_TEMPORARY, temporary] as const)
+    : ([] as const)),
   "setpriv",
   `--reuid=${uid}`,
   `--regid=${gid}`,
-  "--clear-groups",
+  docker === undefined ? "--clear-groups" : `--groups=${docker}`,
   "--no-new-privs",
   "--",
   ...command,

@@ -158,6 +158,12 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
       Effect.orElseSucceed(() => 0),
     ),
 
+    closeBrowser: Effect.fn("ComputeInstances.closeBrowser")(function* (provider: ComputeProvider) {
+      const { driver } = yield* machineOf(provider);
+      if (!driver.closeBrowser || !(yield* driver.available)) return yield* unsupported();
+      yield* driver.closeBrowser;
+    }),
+
     /** Null only when a start there is known to be possible for one that leaves `keepStarts`. */
     noStarts: Effect.fn("ComputeInstances.noStarts")(function* (
       adapterId: ComputeAdapterId,

@@ -43,9 +43,11 @@ import {
   ComputeRoots,
   ComputeSandboxes,
   ComputeSandboxTarget,
+  ComputeStartChoice,
   ComputeStartPlace,
   ComputeStartProblem,
   ComputeStrategy,
+  ComputeSwitch,
   ComputeTargetId,
   ComputeTargetRef,
 } from "./compute.ts";
@@ -237,6 +239,11 @@ export const ComputeSaveProviderInput = Schema.Struct({
     }),
   ).check(Schema.isMaxLength(64)),
   createWithoutAsking: Schema.Boolean,
+  /**
+   * Also turns off the provider's setting that lets sandboxes open pages in the browser of its
+   * machine, which none is made with. Only with a person's yes: it holds for all sandboxes there.
+   */
+  closeBrowser: Schema.optionalKey(Schema.Literal(true)),
   capMicros: Schema.optionalKey(NonNegativeInt),
   /**
    * `capMicros` starts again every month from then. Null: with the total for everything. Absent:
@@ -299,10 +306,14 @@ export const ComputeThreadStartInput = Schema.Struct({
 });
 export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
 
-/** What the server is set to, and why this thread can't have a sandbox although it is. */
+/** Where the thread starts by default, and why it can't have a sandbox although it should. */
 export const ComputeThreadStart = Schema.Struct({
   default: ComputeStartPlace,
+  /** Whether its project or the setting for all projects says so. Absent for the budget's own. */
+  setBy: Schema.optionalKey(Schema.Literals(["project", "projects"])),
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** In the order they are tried. */
+  choices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 
@@ -349,13 +360,32 @@ export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
  * running commands end. Answers at once; `move` in the binding tells how far it is.
  */
 export const ComputeMoveInput = Schema.Struct({
-  ...BoundRequest,
-  /** Null takes a move back, until its files are being copied. */
+  ...Request,
+  /** 0 for a thread whose first sandbox was never made. */
+  bindingRevision: NonNegativeInt,
+  /**
+   * Null takes a move back, until its files are being copied. `new` also picks the provider for
+   * the thread. Without a running sandbox it does only that: the next one is made there.
+   */
   to: Schema.NullOr(ComputeMoveTo),
   /** The `leftOut` a person was shown and gives up. The move fails if a save leaves out more. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),
 });
 export type ComputeMoveInput = typeof ComputeMoveInput.Type;
+
+/**
+ * Moves the thread between its sandbox and the machine it belongs to, when its next turn starts. The
+ * sandbox is saved first, and the thread stays in it if that fails.
+ */
+export const ComputeSwitchInput = Schema.Struct({
+  ...BoundRequest,
+  /** Null takes the switch back, or removes one that failed. */
+  to: Schema.NullOr(ComputeSwitch.fields.to),
+  reason: ComputeSwitch.fields.reason,
+  /** Without it, the switch is kept back with the problem `children` while there are any. */
+  withChildren: ComputeSwitch.fields.withChildren,
+});
+export type ComputeSwitchInput = typeof ComputeSwitchInput.Type;
 
 export const ComputeCommitsInput = Schema.Struct({
   threadId: ThreadId,
@@ -416,6 +446,7 @@ export const COMPUTE_WS_METHODS = {
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
+  computeSwitch: "compute.switch",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -529,4 +560,5 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeSwitch, { payload: ComputeSwitchInput, success: ComputeBindingStatus, error }),
 ] as const;

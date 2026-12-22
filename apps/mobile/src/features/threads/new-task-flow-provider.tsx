@@ -82,6 +82,7 @@ import {
   useSavedRemoteConnections,
 } from "../../state/use-remote-environment-registry";
 import { computeUncommitted } from "@t3tools/client-runtime/state/compute";
+import type { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
@@ -165,6 +166,8 @@ type NewTaskFlowContextValue = {
   readonly place: ComputeStartPlace | undefined;
   /** Why the draft fell back to the machine although a sandbox is the default. */
   readonly placeBlocked: ReturnType<typeof computePlaceBlocked>;
+  /** The sandbox run the thread starts from, in place of a branch. */
+  readonly fromRun: DraftFromRun | undefined;
   /** What of the checkout a sandbox starts without. */
   readonly uncommitted: ReturnType<typeof computeUncommitted>;
   readonly isGitRepo: boolean;
@@ -593,28 +596,38 @@ export function NewTaskFlowProvider(
     selection !== undefined &&
     (selection.pullRequestReference !== undefined || selection.worktreePath !== null);
   const placeOf = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    placeOffer ? computePlace(placeOffer, selection?.place, picksWorktree(selection)) : undefined;
+    selection?.fromRun
+      ? "sandbox"
+      : placeOffer
+        ? computePlace(placeOffer, selection?.place, picksWorktree(selection))
+        : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    resolveMachineWorkspace(
-      placeOf(selection) === "sandbox"
-        ? { branch: null, worktreePath: null, ...selection, mode: "worktree" }
-        : selection,
-    );
+    selection?.fromRun
+      ? selection
+      : resolveMachineWorkspace(
+          placeOf(selection) === "sandbox"
+            ? { branch: null, worktreePath: null, ...selection, mode: "worktree" }
+            : selection,
+        );
   const workspaceSelection = resolveWorkspaceSelection(selectedProjectDraft.workspaceSelection);
   const workspaceMode = workspaceSelection.mode;
   const selectedBranchName = workspaceSelection.branch;
   const selectedWorktreePath = workspaceSelection.worktreePath;
   const place = placeOf(selectedProjectDraft.workspaceSelection);
-  const placeBlocked = placeOffer
-    ? computePlaceBlocked(
-        placeOffer,
-        draftPlace,
-        picksWorktree(selectedProjectDraft.workspaceSelection),
-      )
-    : undefined;
+  const { fromRun } = workspaceSelection;
+  const placeBlocked =
+    placeOffer && !fromRun
+      ? computePlaceBlocked(
+          placeOffer,
+          draftPlace,
+          picksWorktree(selectedProjectDraft.workspaceSelection),
+        )
+      : undefined;
   const uncommitted =
-    place === "sandbox" ? computeUncommitted(projectGitStatus.data, selectedBranchName) : null;
+    place === "sandbox" && !fromRun
+      ? computeUncommitted(projectGitStatus.data, selectedBranchName)
+      : null;
 
   const setPrompt = (value: string) => {
     if (!selectedProjectDraftKey) {
@@ -796,7 +809,8 @@ export function NewTaskFlowProvider(
             : mode === "local"
               ? localSelection.worktreePath
               : selectedWorktreePath,
-        ...(placeOffer ? { place: choice === "sandbox" ? "sandbox" : "machine" } : {}),
+        // A run-again draft offers the sandbox too, also before the offer is known.
+        ...(placeOffer || fromRun ? { place: choice === "sandbox" ? "sandbox" : "machine" } : {}),
         ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
         ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
         // Refs have not named the current branch yet; the selection follows it.
@@ -940,6 +954,7 @@ export function NewTaskFlowProvider(
         projectCwd: selectedProject.workspaceRoot,
         workspaceMode: mode,
         ...(place ? { place } : {}),
+        ...(workspaceSelection.fromRun ? { fromRun: workspaceSelection.fromRun } : {}),
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
           : {}),
@@ -947,7 +962,9 @@ export function NewTaskFlowProvider(
         branch: resolveProjectThreadCreationBranch({
           workspaceMode: mode,
           selectedBranch: workspaceSelection?.branch ?? null,
-          currentCheckoutBranch: options?.currentCheckoutBranch ?? null,
+          currentCheckoutBranch: workspaceSelection.fromRun
+            ? null
+            : (options?.currentCheckoutBranch ?? null),
         }),
         worktreePath: mode === "worktree" ? null : (workspaceSelection?.worktreePath ?? null),
         ...((workspaceSelection?.startFromOrigin ?? startFromOrigin)
@@ -1056,6 +1073,7 @@ export function NewTaskFlowProvider(
     placeOffer,
     place,
     placeBlocked,
+    fromRun,
     uncommitted,
     isGitRepo,
     isGitRepoKnown: knownIsGitRepo !== null,

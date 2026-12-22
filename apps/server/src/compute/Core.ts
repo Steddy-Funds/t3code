@@ -3,6 +3,7 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeOperationId,
+  isRuntimeModeAbove,
   type ComputeBindingStatus,
   type ComputeDelegation,
   type ComputeFailureCode,
@@ -96,6 +97,13 @@ export const sandboxScope = (
         scope.operations.includes(permission),
     );
 
+/** Whether an agent may do everything in its own sandbox. Only full access also reaches machines. */
+export const mayRunInSandbox = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
+  interactionMode === "default" && !isRuntimeModeAbove("auto", runtimeMode);
+
 const SHARED = "shared:";
 export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
@@ -138,8 +146,32 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
+/** What anyone but T3 may see of a binding's record. */
+export const publicStatus = ({
+  untold: _,
+  ...status
+}: ComputeBindingStatus): ComputeBindingStatus => status;
+/**
+ * Where a thread works in a sandbox that T3 made. The home folder names the account that its
+ * commands run as, so no other thread there may have the same.
+ */
+export const threadRoot = (threadId: ThreadId) =>
+  `/home/t3-${fingerprint(threadId).slice(0, 8)}/project`;
+
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";
+
+/** Whether the thread's sandbox, or its last one, has Docker because it asked for that itself. */
+export const askedForDocker = Effect.fn("ComputeController.askedForDocker")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const { binding, onMachine } = (yield* readBinding(store, threadId)).status;
+  const left = onMachine?.workspaceId && (yield* store.workspaces.get(onMachine.workspaceId));
+  const { target } = binding ?? (left ? left.value : { target: null });
+  const made = target ? yield* store.operations.ofTarget(target.targetId) : [];
+  return made.some(({ value }) => value.dockerAsked === true);
+});
 
 /** The thread it does a task for. A fork works for the user, as any thread of theirs. */
 export const taskParent = Effect.fn("ComputeController.taskParent")(function* (
@@ -164,6 +196,31 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
     id = upTo === "fork" && edge?.fork ? undefined : edge?.parentThreadId;
   }
   return seen;
+});
+
+/**
+ * The provider a person picked for the thread. It has its own from the start, as its parent's was
+ * then, and only a person's press changes it.
+ */
+export const pickedProvider = Effect.fn("ComputeController.pickedProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  return (yield* readBinding(store, threadId)).status.pickedAdapterId ?? null;
+});
+
+export const pickProvider = Effect.fn("ComputeController.pickProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+  pickedAdapterId: ComputeAdapterId,
+  revision?: number,
+) {
+  const { row, status } = yield* readBinding(store, threadId, revision);
+  const next: ComputeBindingStatus = { ...status, pickedAdapterId };
+  yield* written(
+    yield* row ? store.bindings.replace(next, row.version) : store.bindings.insert(next),
+  );
+  return next;
 });
 
 /** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */

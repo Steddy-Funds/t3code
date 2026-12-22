@@ -16,8 +16,8 @@ import {
   computeMonthStart,
   computeNewTotal,
   computeOfferedSizes,
-  computePlanLeft,
   computeOverdueLabel,
+  computePlanLeft,
   computeProviderChange,
   computeProviderCost,
   computeProviderFailureCopy,
@@ -143,8 +143,8 @@ export function ComputeProviderRow({
     ? name
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
-  const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
   const problem = trouble ?? computeOverdueLabel(entry, m);
+  const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
   const facts = (
     <>
       <ComputeProviderIcon
@@ -348,7 +348,7 @@ function ProviderEditor({
       </SettingsRow>
       <SettingsRow
         title={gt`Create without asking`}
-        description={gt`Any thread with full access may create these sizes, inside the limits.`}
+        description={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
         control={
           <Switch
             aria-label={gt`Create without asking`}

@@ -38,6 +38,7 @@ import {
   computeCostMicros,
   computeErrorCopy,
   computeLeaseSeconds,
+  computeSandboxRow,
   computeStateLabel,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
@@ -101,10 +102,16 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
       () => "Dec 22, 3:10 AM",
       mSource,
     )?.detail;
+  const cleared = { ...stopped, emptiedAtMs: 2 };
+  expect(computeStateLabel(cleared, "stopped", mSource)).toBe("Cleared");
+  const status = { connection: "stopped", continues: true } as const;
+  expect(computeConnectionNote(cleared, status, String, mSource)?.detail).toBe(
+    "Its files are saved, and your next message goes on from them.",
+  );
   const lost = { savedAtMs: 1, changedSinceSave: true } as const;
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
-  expect(detail({ changedSinceSave: true })).toContain("no snapshot");
+  expect(detail({ changedSinceSave: true })).toBe("None of its files were saved.");
   const files = ["a", "b", "c", "d", "e", "f"].map(
     (path) => ({ root: 0, path, reason: "size", sizeBytes: 48 * 1024 ** 2 }) as const,
   );
@@ -121,6 +128,35 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toContain(
     "tries to make some",
   );
+});
+
+it("says above the composer what the next message does, and nothing while the sandbox works", () => {
+  const row = (
+    status: Parameters<typeof computeSandboxRow>[1],
+    state: ComputeBinding["state"] = "bound",
+  ) => computeSandboxRow({ state }, status, () => "14:20", mSource);
+  const ended = { connection: "stopped", savedAtMs: 1 } as const;
+  const lost = { ...ended, changedSinceSave: true } as const;
+  expect(row({ connection: "ready" })).toBeNull();
+  expect(row({ connection: "connecting" })).toBeNull();
+  expect(row(ended, "replacing")).toBeNull();
+  expect(row({ connection: "unreachable" })).toBe("The sandbox doesn’t answer");
+  expect(row({ ...ended, continues: true })).toBe(
+    "Sandbox ended · your next message starts a new one",
+  );
+  expect(row({ ...lost, continues: true })).toBe(
+    "Sandbox ended · your next message starts a new one with the files of 14:20",
+  );
+  expect(row({ connection: "stopped", changedSinceSave: true, continues: true })).toContain(
+    "without its changes",
+  );
+  expect(row({ ...lost, continues: true, cannotContinue: { reason: "spending_cap" } })).toBe(
+    "Sandbox ended · spending limit reached · changes after 14:20 are lost",
+  );
+  expect(row({ ...ended, cannotContinue: { reason: "spending_cap" } })).toBe(
+    "Sandbox ended · spending limit reached",
+  );
+  expect(row(lost, "blocked")).toBe("Sandbox ended · its files are saved up to 14:20");
 });
 
 it("never calls a sandbox ready from its binding alone", () => {

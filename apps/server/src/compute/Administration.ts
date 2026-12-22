@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
 import { currentBudget, monthAt, observe, reconcileHolds, reservedSince } from "./Accounting.ts";
+import { productSize } from "./Allowance.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -218,7 +219,13 @@ export function administration(
             ...(idleSinceMs && { idleSinceMs }),
           })),
         );
-        return { ...view, items };
+        const { adapters, budget } = view;
+        const sizes = (budget?.policy.rates ?? []).flatMap(({ adapterId, product }) => {
+          const adapter = adapters.find((one) => one.adapterId === adapterId);
+          const fixed = adapter && productSize(adapter.provider, product);
+          return fixed ? [{ adapterId, product, ...fixed }] : [];
+        });
+        return { ...view, items, sizes };
       }),
     );
   }, publicResult);

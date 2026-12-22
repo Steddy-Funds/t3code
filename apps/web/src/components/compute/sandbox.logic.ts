@@ -1,12 +1,4 @@
-import type {
-  ComputeAdapter,
-  ComputeBudgetPolicy,
-  ComputeCommitProblem,
-  ComputeCommits,
-  ComputeGrant,
-  ComputeInventory,
-  ComputeRawPermission,
-} from "@t3tools/contracts";
+import type { ComputeBudgetPolicy, ComputeGrant, ComputeRawPermission } from "@t3tools/contracts";
 
 /** One path a line, as typed. */
 export const parseLines = (text: string): string[] => [
@@ -20,40 +12,6 @@ export const parseLines = (text: string): string[] => [
 
 /** Skills come from one fixed commit, so only its full hash will do. */
 export const isFullCommit = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(text);
-
-export const shortCommit = (id: string) => id.slice(0, 7);
-
-/** The commits are fine then. Only the branch can't take them. */
-export const isTakenBranch = (rule: ComputeCommitProblem["rule"]) =>
-  rule === "diverged" || rule === "checked_out";
-
-export const COMMIT_PROMPT = "Commit your changes.";
-export const pullRequestPrompt = (branch: string) => `Open a pull request for \`${branch}\`.`;
-
-/** Asks the agent to change its commits so that all of them can leave the sandbox. */
-export function fixCommitsPrompt({
-  base,
-  problems,
-}: Pick<ComputeCommits, "base" | "problems">): string {
-  const again = problems.find(({ rule }) => rule === "history" || rule === "invalid_object");
-  if (again) {
-    const start = again.rule === "history" ? again.commit : base;
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
-    return `Your commits can't leave the sandbox as they are. Run \`git reset --soft ${start}\` and commit the work again with normal Git commands.`;
-  }
-  if (problems.some(({ rule }) => rule === "too_many")) {
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
-    return `At most 100 commits can leave the sandbox at once. Squash yours, for example with \`git rebase -i ${base}\`.`;
-  }
-  return [
-    "These changes can't leave the sandbox:",
-    ...problems.map(
-      ({ rule, commit, path }) =>
-        `- ${path === undefined ? "a file" : JSON.stringify(path)} in commit ${shortCommit(commit)} (${rule.replaceAll("_", " ")})`,
-    ),
-    "Take them out of those commits themselves, for example with fixup commits and `git rebase -i --autosquash`. A later commit on top does not help.",
-  ].join("\n");
-}
 
 const HOUR_SECONDS = 3600;
 export const SANDBOX_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
@@ -112,44 +70,3 @@ export function periodStartMs(
     ? Math.min(current.startsAtMs, hour)
     : Math.max(current?.endsAtMs ?? 0, hour);
 }
-
-/** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
-export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
-  enabled && !draining && !off && capabilities.includes("create");
-
-/** A new sandbox at one provider, which T3 makes without a grant at the lowest price saved for it. */
-export interface NewSandbox {
-  readonly key: string;
-  readonly adapter: ComputeAdapter;
-  readonly hourlyMicros: number;
-  /** The most its start may cost, once the plan has none left. */
-  readonly startMicros?: number;
-}
-
-export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly NewSandbox[] =>
-  (budget?.policy.createWithoutAsking ?? [])
-    .flatMap((adapterId) => {
-      const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
-      const prices = (budget?.policy.rates ?? []).flatMap((rate) =>
-        rate.adapterId === adapterId ? [rate.hourlyMicros] : [],
-      );
-      const startMicros = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts
-        ?.maxMicros;
-      return adapter && takesNew(adapter) && prices.length > 0
-        ? [
-            {
-              key: `new:${adapterId}`,
-              adapter,
-              hourlyMicros: Math.min(...prices),
-              ...(startMicros && { startMicros }),
-            },
-          ]
-        : [];
-    })
-    .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
-
-/** `github.com`, of a remote given as `host/owner/repository`. A remote on disk is named by its folder. */
-export const gitHost = (remote: string) => {
-  const parts = remote.split("/").filter(Boolean);
-  return (/^([/.~]|[a-z]:|file:)/i.test(remote) ? parts.at(-1) : parts[0]) ?? remote;
-};

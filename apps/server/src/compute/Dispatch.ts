@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { reconcileHolds } from "./Accounting.ts";
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
@@ -41,6 +41,7 @@ import { fits, unreserved } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
 import { addRunJob } from "./records/RunRecords.ts";
 import { awaitConnection, channel, rawChannel, type ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 import { restoreOffload } from "./Snapshots.ts";
 import { checkBound, verifyAccess, workspaceId } from "./WorkspaceAccess.ts";
 
@@ -53,6 +54,8 @@ const inlineReply = (
   (operation.kind === "list" && result.kind === "entries") ||
   (operation.kind === "search" && result.kind === "matches") ||
   ((operation.kind === "write" || operation.kind === "patch") && result.kind === "changed");
+const savedValuesOf = (operation: ComputeOperation) =>
+  ("savedValues" in operation && operation.savedValues) || [];
 const waitedFor = (operation: ComputeProcessOperation) =>
   operation.kind === "exec"
     ? !operation.detached
@@ -143,10 +146,31 @@ export function dispatches(
       (yield* ports.workspaces.skillDisabled(threadId, operation.name))
     )
       return yield* failure("denied", "skill_bundle");
+    const readValues =
+      actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
+    let values = yield* readValues;
+    const environmentOf = Effect.fnUntraced(function* ({
+      foreign,
+      orphaned,
+      narrowed,
+    }: ComputeAuthority) {
+      const environment: Record<string, string> = {};
+      for (const name of new Set(savedValuesOf(operation))) {
+        const saved = values.find((value) => value.name === name);
+        if (orphaned) return yield* failure("denied", "origin_gone");
+        if (narrowed && !raw) return yield* failure("denied", "narrower_task");
+        if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
+        environment[name] = saved.value;
+      }
+      return environment;
+    });
+    yield* environmentOf(authority);
+    const shown = (result: ComputeDispatchResult) =>
+      hideSavedValues(values).result(result, operation);
     const old = yield* replay(store, receipt);
     if (old?.jobId)
       return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
-    if (old?.changedPaths) return { kind: "changed", paths: old.changedPaths };
+    if (old?.changedPaths) return shown({ kind: "changed", paths: old.changedPaths });
     const mutation =
       processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
     const selected = offload ? workspaceId() : initial.selected;
@@ -194,6 +218,10 @@ export function dispatches(
             return { kind: "dispatch", operation };
           }
           const allocation = raw ? null : yield* allocate(input, live);
+          // One can be switched off, replaced or removed while the sandbox is made ready.
+          values = yield* readValues;
+          const environment = yield* environmentOf(live.authority);
+          const names = Object.keys(environment);
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;
           const timeout =
@@ -223,7 +251,7 @@ export function dispatches(
             ...(offload ? { sourceSnapshotDigest: input.snapshotDigest } : {}),
           };
           yield* written(yield* store.jobs.insert(job));
-          if (actor.kind === "thread") yield* addRunJob(store, threadId, jobId);
+          if (actor.kind === "thread") yield* addRunJob(store, threadId, jobId, names);
           const dispatched: ComputeReceipt = {
             ...base,
             jobId,
@@ -243,6 +271,7 @@ export function dispatches(
             jobId,
             expiresAtMs,
             resources: allocation?.resources ?? null,
+            ...(names.length && { environment }),
           };
         }),
       )
@@ -296,13 +325,13 @@ export function dispatches(
         recorded.state === "cancel_requested" ? yield* deliverCancel(recorded.jobId) : recorded;
       if (result.status.state === "unknown")
         return yield* new ComputeFailure({ code: "outcome_unknown", operationId });
-      return {
+      return shown({
         kind: "job",
         job,
         ...(result.status.state === "exited" && result.status.output
           ? { output: result.status.output }
           : {}),
-      };
+      });
     }
     if (!inlineReply(operation, result)) {
       if (mutation) return yield* unknownOutcome(store, operationId);
@@ -310,7 +339,7 @@ export function dispatches(
     }
     if (result.kind === "changed")
       yield* updateReceipt(store, operationId, { state: "succeeded", changedPaths: result.paths });
-    return result;
+    return shown(result);
   }, publicResult);
 
   return { dispatch, offload: dispatch };

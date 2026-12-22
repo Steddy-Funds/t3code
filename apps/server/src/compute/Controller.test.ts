@@ -251,6 +251,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     savedValues: [] as ComputeSavedValue[],
     foreign: false,
     orphaned: false,
+    pushFails: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     file: null as string | null,
@@ -603,6 +604,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       push: (_threadId, { branch }) =>
         Effect.sync(() => {
+          if (state.pushFails) {
+            state.pushed = state.pushed.filter((name) => name !== branch);
+            return { pushed: false };
+          }
           state.pushed.push(branch);
           return { pushed: true };
         }),
@@ -3869,6 +3874,47 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
       withheldCount: 5000,
     });
     assert.lengthOf(used, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent works in layers on branches the thread made", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const bound = { threadId, bindingRevision };
+    const work = Effect.map(service.binding(owner, { threadId }), (status) => status.work);
+    const push = (layer?: string) =>
+      Effect.map(
+        service.bringCommits(owner, { ...bound, ...(layer && { layer }), push: true }),
+        ({ branch }) => branch,
+      );
+    assert.equal(yield* push(), "t3/thread");
+    assert.equal(yield* push("retries"), "t3/retries");
+    const layers = { branch: "t3/retries", earlier: ["t3/thread"], named: true as const };
+    assert.deepInclude(yield* work, layers);
+
+    // The newest layer stays the thread's branch, so work on top never lands in a lower one.
+    for (const [layer, branch] of [
+      ["t3/thread", "t3/thread"],
+      [undefined, "t3/retries"],
+    ] as const)
+      assert.equal(yield* push(layer), branch);
+    yield* service.capture(owner, { ...bound, clientRequestId: "turn" });
+    assert.deepInclude(yield* work, layers);
+
+    // Only the exact name of a branch the thread made means that one.
+    assert.equal(yield* push("thread-2"), "t3/thread-2");
+    assert.equal(yield* push("main"), "t3/main");
+    assert.deepInclude(yield* work, { earlier: ["t3/thread", "t3/retries", "t3/thread-2"] });
+
+    // A lower layer's failed push stays in sight until it went out.
+    state.pushFails = true;
+    yield* push("t3/retries");
+    yield* service.capture(owner, { ...bound, clientRequestId: "later" });
+    assert.deepInclude(yield* work, { branch: "t3/main", pushFailed: ["t3/retries"] });
+    state.pushFails = false;
+    yield* push("t3/retries");
+    assert.notProperty(yield* work, "pushFailed");
   }).pipe(Effect.provide(layer)),
 );
 

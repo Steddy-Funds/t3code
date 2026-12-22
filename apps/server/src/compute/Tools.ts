@@ -294,12 +294,16 @@ export const computeTools = [
   ),
   tool(
     "push_compute_commits",
-    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create.",
+    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. For work in layers, one pull request on top of another, push the first layer before you commit the next, then pass `branch` with two to five words for the next layer's own branch. Calls without `branch` go to the newest layer. To change an earlier one, check it out, commit there, push with its exact name, t3/…, as `branch`, then merge it into the layers above: T3 takes no rewritten commits. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create, for each layer with its own branch as `head` and the branch below it as `base`.",
     Schema.Struct({
       bindingRevision: ComputeBringCommitsInput.fields.bindingRevision,
       name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+      branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
     }),
-    (s, a, i) => s.bringCommits(a, { ...i, push: true }).pipe(Effect.map(broughtOut)),
+    (s, a, { branch: layer, ...i }) =>
+      s
+        .bringCommits(a, { ...i, ...(layer === undefined ? {} : { layer }), push: true })
+        .pipe(Effect.map(broughtOut)),
   ),
   tool(
     "bring_child_work",
@@ -505,7 +509,7 @@ const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel", "t3_submit_output"]);
 export const isDelegationTool = (name: string) => delegation.has(name);
-/** They reach the forge with this server's login, so a sandbox gets them for its own branch only. */
+/** They reach the forge with this server's login, so a sandbox gets them for its own branches only. */
 const ownBranch = new Set([
   "pull_request_create",
   "pull_request_read",

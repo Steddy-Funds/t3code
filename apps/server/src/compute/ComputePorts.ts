@@ -224,6 +224,8 @@ export type ComputeCaptureRequest = Pick<
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
   /** The thread's own branch, used when no `branch` is given. */
   readonly own: string;
+  /** All branches the thread made, the newest first. */
+  readonly layers?: readonly string[];
   /** Without it, only says what would happen. */
   readonly apply: boolean;
   /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
@@ -251,6 +253,8 @@ export interface ComputeBringRequest
     Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
   /** What an agent calls its work. It names the thread's branch unless that has one. */
   readonly name?: string;
+  /** The exact name of one of the thread's branches. Anything else is words for a further one. */
+  readonly layer?: string;
 }
 
 export interface ComputeChildWorkInput {
@@ -392,7 +396,7 @@ export interface ComputeWorkspacePort {
     threadId: ThreadId,
     commits: { readonly start: string; readonly tip: string | null; readonly from: string },
   ) => Result<Omit<Extract<ComputeWorkerResult, { readonly kind: "commits" }>, "kind">>;
-  /** A free branch name from `name` or the thread's title. */
+  /** A free branch name from `name`, or from the thread's title if nothing in it can be used. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (
     threadId: ThreadId,

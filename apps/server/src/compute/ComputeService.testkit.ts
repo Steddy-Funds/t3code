@@ -67,6 +67,9 @@ const untouched: ComputeService["Service"] = {
     transport: () => {
       throw new Error("unexpected compute call");
     },
+    older: () => {
+      throw new Error("unexpected compute call");
+    },
     lent: unexpected,
   },
   inventory: unexpected,

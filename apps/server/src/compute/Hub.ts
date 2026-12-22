@@ -93,12 +93,11 @@ export function hub(
     entered.add(target.targetId);
   };
 
-  /** The linked machine a sandbox was made for, or null if it was made for nobody else. */
+  /** The create for a linked machine or a thread that came from one, or null for anything else. */
   const madeFor = Effect.fnUntraced(function* ({ targetId }: Pick<ComputeTargetRef, "targetId">) {
-    for (const { value } of yield* store.operations.ofTarget(targetId)) {
-      const { verb, link, threadId, namespace } = value;
-      if (verb === "create" && link !== undefined && threadId === null) return { link, namespace };
-    }
+    for (const { value } of yield* store.operations.ofTarget(targetId))
+      if (value.verb === "create" && value.link !== undefined)
+        return { ...value, link: value.link };
     return null;
   });
 
@@ -527,7 +526,7 @@ export function hub(
 
   const borrowerOf = Effect.fn("ComputeHub.borrowerOf")(function* (target: ComputeTargetRef) {
     const owner = yield* madeFor(target);
-    return owner && (yield* ports.linkName(owner.link));
+    return owner && isLent(owner) ? yield* ports.linkName(owner.link) : null;
   });
   /** The machine that may have unsaved work in a sandbox made for it. Only that one can save it. */
   const waitsFor = (target: ComputeTargetRef) =>

@@ -844,6 +844,19 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         channel.request(thread.message({ kind: "dispatch", operation: attached }));
       assert.equal((yield* readAttached(other)).kind, "content");
       assert.equal((yield* Effect.flip(readAttached(one))).code, "not_found");
+
+      yield* output(other, `echo own > a.txt; ln -s ${one.root} ../link`);
+      const swap = `import ctypes
+libc = ctypes.CDLL(None)
+while True: libc.renameat2(-100, b"${other.root}", -100, b"/home/t3-0000000b/link", 2)`;
+      yield* other.exec(`exec python3 -c '${swap}'`, { detached: true });
+      const seen = yield* Effect.forEach(
+        Array.from({ length: 200 }),
+        () => output(other, "cat a.txt").pipe(Effect.orElseSucceed(() => "")),
+        { concurrency: 8 },
+      );
+      assert.include(seen, "own\n");
+      assert.notInclude(seen.join(""), "secret");
     }),
   );
 });

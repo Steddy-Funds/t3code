@@ -27,7 +27,9 @@ chmod 0700 "/home/$0"
 if [ "$0" != ${SHARED} ]; then
   mkdir -p -m 0700 ${TEMPORARY}
   at=${TEMPORARY}/$0
-  install -d -m 0700 -o "$0" -g "$0" $at $at/tmp $at/var
+  # Root follows the paths in it, so the account can change only what the folders hold.
+  install -d -m 0700 -o root -g root $at
+  install -d -m 0700 -o "$0" -g "$0" $at/tmp $at/var
   mkdir -p $at/shm $at/attachments
   grep -q " $at/shm " /proc/mounts || tmpfs $at/shm
   chown "$0:$0" $at/shm

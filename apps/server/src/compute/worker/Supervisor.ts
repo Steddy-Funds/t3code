@@ -35,6 +35,7 @@ import * as Stream from "effect/Stream";
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
+import { inFolder } from "../workspace/Git.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
   asAccount,
@@ -376,7 +377,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         : operation.kind === "terminal"
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
-    let plain = account ? asAccount(account, ["env", `PATH=${account.path}`, ...wanted]) : wanted;
+    let plain = account
+      ? asAccount(account, inFolder(cwd, ["env", `PATH=${account.path}`, ...wanted]))
+      : wanted;
+    const startsIn = account ? "/" : cwd;
     // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
     if (account && operation.kind === "terminal")
       plain = ["sh", "-c", 'chown "$0" "$(tty)" && exec "$@"', String(account.uid), ...plain];
@@ -404,7 +408,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         .spawn({
           shell: file,
           args,
-          cwd,
+          cwd: startsIn,
           cols: operation.columns,
           rows: operation.rows,
           env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
@@ -423,7 +427,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const input = operation.kind === "exec" ? operation.stdin : undefined;
     yield* Effect.callback<void>((resume) => {
       const child = NodeChildProcess.spawn(file, args, {
-        cwd,
+        cwd: startsIn,
         env,
         detached: true,
         // Descendants inherit the last pipe, and `close` waits for it. So without a control group,

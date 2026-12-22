@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -37,7 +38,7 @@ import {
   written,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
-import { inventoryView } from "./Placement.ts";
+import { inventoryView, sandboxesView } from "./Placement.ts";
 import { idleSince, ownJobs } from "./Reclaim.ts";
 import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
@@ -59,10 +60,25 @@ export function administration(
     return fingerprint(["compute-admin", client.sessionId]);
   });
 
-  const inventory = Effect.fn("ComputeService.inventory")(function* (actor: ComputeActor) {
-    const namespace = yield* authenticate(actor);
-    yield* refresh(ports, { namespace, runtimeMode: "full-access", interactionMode: "default" });
-    yield* authenticate(actor);
+  const askProviders = refresh(ports, {
+    namespace: fingerprint(["compute-pages", ports.environmentId]),
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  });
+  // All open pages share it, so that ten of them don't ask every provider ten times.
+  const [askTogether, askAnew] = Effect.runSync(
+    Effect.cachedInvalidateWithTTL(askProviders, (exit) =>
+      Exit.isSuccess(exit) ? "30 seconds" : 0,
+    ),
+  );
+
+  const look = Effect.fn("ComputeController.look")(function* (
+    allowed: Effect.Effect<unknown, ComputeFailure>,
+    asked: typeof askProviders,
+  ) {
+    yield* allowed;
+    yield* asked;
+    yield* allowed;
     return yield* store.transaction(
       Effect.gen(function* () {
         yield* reconcileHolds(store);
@@ -78,77 +94,90 @@ export function administration(
     );
   }, publicResult);
 
+  const inventory = (actor: ComputeActor) => look(authenticate(actor), askProviders);
   const subscribeInventory = (actor: ComputeActor) =>
-    Stream.fromEffect(inventory(actor)).pipe(Stream.repeat(Schedule.spaced("30 seconds")));
-
-  const configureAdapter = Effect.fn("ComputeService.configureAdapter")(function* (
-    actor: ComputeActor,
-    input: ComputeConfigureAdapterInput,
-  ) {
-    const namespace = yield* authenticate(actor);
-    const receipt = yield* newReceipt(namespace, "configureAdapter", input);
-    const id = newAdapterId(input.instanceId, input.environmentId);
-    const old = yield* replay(store, receipt);
-    if (old) return (yield* required(yield* store.adapters.get(id), "provider")).value;
-    // A machine that is to be emptied may hardly answer any more.
-    const enrolled =
-      input.enabled && !input.draining
-        ? yield* transport(ports, input.environmentId).enrolled(input.environmentId, id)
-        : null;
-    yield* authenticate(actor);
-    return yield* store.transaction(
-      Effect.gen(function* () {
-        const previous = yield* store.adapters.get(id);
-        if (yield* replay(store, receipt)) return (yield* required(previous, "provider")).value;
-        if ((previous?.value.revision ?? 0) !== input.expectedRevision)
-          return yield* failure("request_conflict", "policy");
-        const source = enrolled ?? previous?.value;
-        if (
-          !source ||
-          source.adapterId !== id ||
-          source.provider !== input.provider ||
-          source.instanceId !== input.instanceId ||
-          source.environmentId !== input.environmentId ||
-          (source.linkId === null) !== (input.environmentId === ports.environmentId)
-        )
-          return yield* failure("denied", "link");
-        if (input.draining && !(input.enabled && previous?.value.enabled))
-          return yield* failure("invalid_request", "provider");
-        const { draining: _, ...known } = source;
-        const next: ComputeAdapter = {
-          ...known,
-          revision: input.expectedRevision + 1,
-          enabled: input.enabled,
-          ...(input.draining && { draining: true }),
-        };
-        yield* written(
-          previous
-            ? yield* store.adapters.replace(next, previous.version)
-            : yield* store.adapters.insert(next),
-        );
-        const relinked = previous?.value.linkId !== source.linkId;
-        // The work there goes on when only `draining` changes.
-        const same = previous?.value.enabled && input.enabled && !relinked;
-        for (const row of same ? [] : yield* store.targets.forAdapter(id)) {
-          yield* written(
-            yield* store.targets.replace(
-              {
-                ...row.value,
-                channelReady: false,
-                ...(row.value.connection !== "lost" && { connection: "unreachable" }),
-                generation: row.value.generation + (relinked ? 1 : 0),
-              },
-              row.version,
-            ),
-          );
-        }
-        yield* written(
-          yield* store.operations.insert({ ...receipt, state: "succeeded", adapterId: id }),
-        );
-        return next;
-      }),
+    Stream.fromEffect(look(authenticate(actor), askTogether)).pipe(
+      Stream.repeat(Schedule.spaced("30 seconds")),
     );
-  }, publicResult);
+  const subscribeSandboxes = (actor: ComputeActor) =>
+    Stream.fromEffect(
+      look(
+        actor.kind === "client"
+          ? ports.verifyClient(actor)
+          : Effect.fail(failure("denied", "permission")),
+        askTogether,
+      ),
+    ).pipe(Stream.map(sandboxesView), Stream.repeat(Schedule.spaced("30 seconds")));
+
+  const configureAdapter = Effect.fn("ComputeService.configureAdapter")(
+    function* (actor: ComputeActor, input: ComputeConfigureAdapterInput) {
+      const namespace = yield* authenticate(actor);
+      const receipt = yield* newReceipt(namespace, "configureAdapter", input);
+      const id = newAdapterId(input.instanceId, input.environmentId);
+      const old = yield* replay(store, receipt);
+      if (old) return (yield* required(yield* store.adapters.get(id), "provider")).value;
+      // A machine that is to be emptied may hardly answer any more.
+      const enrolled =
+        input.enabled && !input.draining
+          ? yield* transport(ports, input.environmentId).enrolled(input.environmentId, id)
+          : null;
+      yield* authenticate(actor);
+      return yield* store.transaction(
+        Effect.gen(function* () {
+          const previous = yield* store.adapters.get(id);
+          if (yield* replay(store, receipt)) return (yield* required(previous, "provider")).value;
+          if ((previous?.value.revision ?? 0) !== input.expectedRevision)
+            return yield* failure("request_conflict", "policy");
+          const source = enrolled ?? previous?.value;
+          if (
+            !source ||
+            source.adapterId !== id ||
+            source.provider !== input.provider ||
+            source.instanceId !== input.instanceId ||
+            source.environmentId !== input.environmentId ||
+            (source.linkId === null) !== (input.environmentId === ports.environmentId)
+          )
+            return yield* failure("denied", "link");
+          if (input.draining && !(input.enabled && previous?.value.enabled))
+            return yield* failure("invalid_request", "provider");
+          const { draining: _, ...known } = source;
+          const next: ComputeAdapter = {
+            ...known,
+            revision: input.expectedRevision + 1,
+            enabled: input.enabled,
+            ...(input.draining && { draining: true }),
+          };
+          yield* written(
+            previous
+              ? yield* store.adapters.replace(next, previous.version)
+              : yield* store.adapters.insert(next),
+          );
+          const relinked = previous?.value.linkId !== source.linkId;
+          // The work there goes on when only `draining` changes.
+          const same = previous?.value.enabled && input.enabled && !relinked;
+          for (const row of same ? [] : yield* store.targets.forAdapter(id)) {
+            yield* written(
+              yield* store.targets.replace(
+                {
+                  ...row.value,
+                  channelReady: false,
+                  ...(row.value.connection !== "lost" && { connection: "unreachable" }),
+                  generation: row.value.generation + (relinked ? 1 : 0),
+                },
+                row.version,
+              ),
+            );
+          }
+          yield* written(
+            yield* store.operations.insert({ ...receipt, state: "succeeded", adapterId: id }),
+          );
+          return next;
+        }),
+      );
+    },
+    publicResult,
+    Effect.ensuring(askAnew),
+  );
 
   const setBudget = Effect.fn("ComputeService.setBudget")(function* (
     actor: ComputeActor,
@@ -343,6 +372,7 @@ export function administration(
   return {
     inventory,
     subscribeInventory,
+    subscribeSandboxes,
     configureAdapter,
     setBudget,
     grants,

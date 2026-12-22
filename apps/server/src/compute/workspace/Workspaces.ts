@@ -204,9 +204,10 @@ const make = Effect.gen(function* () {
   });
 
   const savedValues = Effect.fn("ComputeWorkspaces.savedValues")(function* (threadId: ThreadId) {
-    const { projectId } = yield* storage(projections.getThread(threadId));
+    const thread = yield* storage(projections.findThread(threadId));
+    if (!thread) return [];
     const { projectSettingsOverrides } = yield* storage(settings.getSettings);
-    const saved = projectSettingsOverrides[projectId]?.savedValues ?? {};
+    const saved = projectSettingsOverrides[thread.projectId]?.savedValues ?? {};
     return Object.entries(saved).flatMap(([name, { value, enabled }]) =>
       savedValueNameProblem(name) || !isSavedValueLength(value) ? [] : [{ name, value, enabled }],
     );

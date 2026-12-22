@@ -56,6 +56,14 @@ export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (o
     Effect.forkScoped,
   );
 
+  const answered = <A, E, R>(answer: Effect.Effect<A, E, R>, { kill }: Helper) =>
+    answer.pipe(
+      Effect.timeoutOrElse({
+        duration: PATIENCE,
+        orElse: () => kill.pipe(Effect.andThen(Effect.fail(failure("unavailable", "channel")))),
+      }),
+    );
+
   const running = Effect.suspend(() => Deferred.await(current)).pipe(
     Effect.timeoutOrElse({
       duration: PATIENCE,
@@ -66,15 +74,11 @@ export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (o
   const request = Effect.fn("ComputeWorker.files")(function* (
     message: Parameters<ComputeWorkerChannel["request"]>[0],
   ) {
-    const { channel, kill } = yield* running;
+    const helper = yield* running;
     const { command } = message;
     const changes =
       command.kind === "dispatch" && ["write", "patch"].includes(command.operation.kind);
-    return yield* channel.request(message).pipe(
-      Effect.timeoutOrElse({
-        duration: PATIENCE,
-        orElse: () => kill.pipe(Effect.andThen(Effect.fail(failure("unavailable", "channel")))),
-      }),
+    return yield* answered(helper.channel.request(message), helper).pipe(
       Effect.mapError((error) =>
         changes && error.code === "unavailable" ? failure("outcome_unknown", "workspace") : error,
       ),
@@ -82,7 +86,18 @@ export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (o
   });
 
   const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
-    Stream.unwrap(running.pipe(Effect.map(({ channel }) => channel.tunnel(message, outgoing))));
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const helper = yield* running;
+        const connected = yield* Deferred.make<void>();
+        return helper.channel.tunnel(message, outgoing).pipe(
+          Stream.tap(() => Deferred.succeed(connected, undefined)),
+          Stream.interruptWhen(
+            answered(Deferred.await(connected), helper).pipe(Effect.andThen(Effect.never)),
+          ),
+        );
+      }),
+    );
 
   return { request, tunnel };
 });

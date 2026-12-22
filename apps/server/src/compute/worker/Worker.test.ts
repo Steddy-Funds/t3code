@@ -561,13 +561,19 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       const local = message({ kind: "connect", host: "127.0.0.1", port: 80 });
       const visit = tunnel(local, Stream.never).pipe(Stream.runDrain, Effect.flip);
       assert.deepInclude(yield* visit, { code: "denied", reason: "permission" });
-      const first = yield* pid();
-      process.kill(first, "SIGSTOP");
-      const stuck = yield* request(list).pipe(Effect.flip, Effect.forkScoped);
-      yield* TestClock.adjust("15 seconds");
-      assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
-      while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
-      assert.equal((yield* request(list)).kind, "entries");
+      const connecting = tunnel(
+        message({ kind: "connect", host: "127.0.0.1", port: 80 }),
+        Stream.never,
+      );
+      for (const call of [request(list), connecting.pipe(Stream.runDrain)]) {
+        const first = yield* pid();
+        process.kill(first, "SIGSTOP");
+        const stuck = yield* call.pipe(Effect.flip, Effect.forkScoped);
+        yield* TestClock.adjust("15 seconds");
+        assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
+        while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
+        assert.equal((yield* request(list)).kind, "entries");
+      }
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 

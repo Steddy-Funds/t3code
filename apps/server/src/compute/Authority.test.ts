@@ -17,6 +17,7 @@ import {
   ThreadId,
   type ComputeBudget,
   type ComputeGrant,
+  type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
   type OrchestrationV2AppThread,
@@ -488,6 +489,88 @@ it.effect("in Auto a thread has all of its own sandbox, and no machine or other 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("below Full access a child with a sandbox of its own can't use its parent's", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store, threads } = yield* family;
+    const here = ref(target);
+    const [own, second] = ["own", "second"].map((id) =>
+      ref(rawTarget(environmentId, id, "Peer")),
+    ) as [typeof here, typeof here];
+    const right = (threadId: ThreadId, name: string, of: typeof here): ComputeGrant => ({
+      ...grant,
+      grantId: ComputeGrantId.make(`${threadId}:${name}`),
+      threadId,
+      scope: { kind: "sandbox", target: of, roots, operations: ["bind", "exec", "read", "write"] },
+    });
+    const bind = (threadId: ThreadId, of: typeof here) =>
+      store.bindings.insert({
+        threadId,
+        revision: 1,
+        binding: {
+          threadId,
+          revision: 1,
+          state: "bound",
+          target: of,
+          provider: "sbx",
+          environmentId,
+          workspaceId: ComputeWorkspaceId.make(`workspace:${of.targetId}`),
+          roots,
+          policyRevision: 1,
+          snapshotDigest: null,
+          skillDigest: null,
+        },
+      });
+    const parent = ThreadId.make("parent");
+    yield* create(parent, null);
+    yield* store.grants.insert(right(parent, "sandbox", here));
+    yield* bind(parent, here);
+    const usable = Effect.fnUntraced(function* (id: ThreadId, of: typeof here) {
+      const authority = yield* resolve(id);
+      const operations = [
+        { kind: "exec", cwd: "/work", command: "true" },
+        { kind: "read", path: "/work/a", encoding: "utf8", offset: 0, limit: 1 },
+        { kind: "write", path: "/work/a", content: "", expectedDigest: null },
+      ] as unknown as ComputeOperation[];
+      const allowed = yield* Effect.forEach(operations, (operation) =>
+        authorizeOperation(authority, of, operation).pipe(
+          Effect.as([operation.kind]),
+          Effect.orElseSucceed(() => []),
+        ),
+      );
+      return allowed.flat();
+    });
+    const apart = { type: "worktree", baseRef: "main" } as const;
+    const everything = ["exec", "read", "write"];
+    for (const [runtimeMode, inOwn] of [
+      ["auto", everything],
+      ["auto-accept-edits", ["read", "write"]],
+    ] as const) {
+      const id = ThreadId.make(`apart:${runtimeMode}`);
+      yield* create(id, parent, true, { runtimeMode }, apart);
+      assert.deepEqual(yield* usable(id, here), []);
+      yield* store.grants.insert(right(id, "own", own));
+      yield* store.grants.insert(right(id, "second", second));
+      yield* bind(id, own);
+      assert.deepEqual(yield* usable(id, here), []);
+      assert.deepEqual(yield* usable(id, own), inOwn);
+      // It may move on to another one it made itself.
+      assert.deepEqual(yield* usable(id, second), inOwn);
+    }
+    const beside = ThreadId.make("beside");
+    yield* create(beside, parent, true, { runtimeMode: "auto" });
+    assert.deepEqual(yield* usable(beside, here), everything);
+    // One that was put apart in Full access stops at its own sandbox once it is in Auto.
+    const switched = ThreadId.make("switched");
+    yield* create(switched, parent, true, {}, apart);
+    assert.deepEqual(yield* usable(switched, here), everything);
+    yield* bind(switched, own);
+    const modeLimit = { runtimeMode: "auto", interactionMode: "default" } as const;
+    const actor = { kind: "thread", threadId: switched, modeLimit } as const;
+    const { grants } = yield* effectiveAuthority(store, threads, actor, switched);
+    assert.deepEqual(grants, []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "lets threads in Auto and above create without a grant only while the budget says so",
   () =>
@@ -712,7 +795,8 @@ it.effect(
       }
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
-      assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
+      for (const name of ["delegate_task", "orchestrator_capabilities"])
+        assert.isTrue(permitted("bound", "tools/call", name));
       assert.isFalse(names.has("compute_grant"));
     }),
 );

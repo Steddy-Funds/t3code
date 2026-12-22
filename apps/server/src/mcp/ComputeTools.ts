@@ -12,9 +12,9 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
-import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
+import { isFull } from "../compute/Authority.ts";
 import { failure, mayRunInSandbox, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
@@ -30,9 +30,6 @@ import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
 type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
-
-const isFull = ({ runtimeMode, interactionMode }: ComputeAuthority) =>
-  runtimeMode === "full-access" && interactionMode === "default";
 
 /** The raw machines an ancestor can use, now or after its user changes its mode back. */
 const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (

@@ -3,7 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { delegation, effectiveAuthority, localParent } from "./Authority.ts";
+import { delegation, effectiveAuthority, isFull, localParent } from "./Authority.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, ownGrants, publicResult, sandboxScope, written } from "./Core.ts";
 
@@ -37,7 +37,11 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
       grants: [],
     })),
   );
-  const grants = ownGrants(authority.grants, current?.target);
+  // It must not use the parent's sandbox while its own is still being made either.
+  const apart = separate && !(isFull(authority) && isFull(child));
+  const grants = ownGrants(authority.grants, current?.target).filter(
+    ({ scope }) => !apart || scope.kind !== "sandbox",
+  );
   const edge = delegation({ ...authority, grants }, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
   if (!current || separate) return;

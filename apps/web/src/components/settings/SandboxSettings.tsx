@@ -4,7 +4,7 @@ import {
   computeResourcesLabel,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
-import { computeSandboxesLeft } from "@t3tools/client-runtime/state/compute-start";
+import { computeSandboxesLeft, takesNew } from "@t3tools/client-runtime/state/compute-start";
 import {
   type ComputeAdapter,
   type ComputeBudget,
@@ -33,7 +33,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Amount } from "../compute/SandboxSpend";
 import { DurationField } from "../compute/SandboxView";
-import { budgetDraft, budgetPolicy, takesNew } from "../compute/sandbox.logic";
+import { budgetDraft, budgetPolicy } from "../compute/sandbox.logic";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";

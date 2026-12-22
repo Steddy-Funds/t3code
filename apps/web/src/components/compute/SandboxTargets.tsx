@@ -3,14 +3,13 @@ import {
   computeProviderName,
   computeResourcesLabel,
 } from "@t3tools/client-runtime/state/compute";
-import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
+import { computeNewSandboxLabel, type NewSandbox } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
 import { Radio, RadioGroup } from "../ui/radio-group";
-import type { NewSandbox } from "./sandbox.logic";
 import { SandboxName } from "./SandboxView";
 
 /** The sandboxes a thread may use now or have made, each with what decides between them. */

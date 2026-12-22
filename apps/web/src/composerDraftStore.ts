@@ -70,6 +70,7 @@ import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import { getLocalStorageItem } from "./hooks/useLocalStorage";
 import { readThreadPreviewState } from "./previewStateStore";
@@ -470,16 +471,6 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
   LegacyStickyModelFields &
   LegacyV2StoreFields;
 
-/** The sandbox run whose files and skills the thread starts with, and which files those are. */
-const DraftFromRun = Schema.Struct({
-  threadId: ThreadId,
-  runId: RunId,
-  files: Schema.Union([
-    Schema.Struct({ savedAtMs: Schema.Number }),
-    Schema.Struct({ commit: Schema.String }),
-  ]),
-});
-export type DraftFromRun = typeof DraftFromRun.Type;
 const isDraftFromRun = Schema.is(DraftFromRun);
 
 const PersistedDraftThreadState = Schema.Struct({

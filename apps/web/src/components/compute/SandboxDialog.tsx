@@ -14,7 +14,7 @@ import {
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMoveNote, newSandboxes, takesNew } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -54,7 +54,6 @@ import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
-import { newSandboxes, takesNew } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   SandboxMoveActions,

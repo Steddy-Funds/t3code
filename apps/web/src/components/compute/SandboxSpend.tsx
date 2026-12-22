@@ -7,6 +7,7 @@ import {
   computeShortName,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
+import { takesNew } from "@t3tools/client-runtime/state/compute-start";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type {
   ComputeAdapterId,
@@ -33,7 +34,6 @@ import {
   isActiveGrant,
   parseAmount,
   SANDBOX_DURATIONS,
-  takesNew,
   UNTIL_STOP,
 } from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";

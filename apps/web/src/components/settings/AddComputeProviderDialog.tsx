@@ -35,6 +35,7 @@ import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } fro
 import {
   ComputeAmountInput,
   ComputeError,
+  ComputeInstallLink,
   ComputeProviderIcon,
   ComputeSignInField,
   ComputeSizesField,
@@ -48,14 +49,16 @@ import { SettingsRow } from "./settingsLayout";
 export function AddComputeProviderDialog({
   environmentId,
   machine,
-  compute: { providers },
+  compute: { providers, observedAtMs },
   setup: { budget, kinds },
+  onCheckAgain,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly machine: string;
   readonly compute: ComputeProviders;
   readonly setup: NonNullable<ComputeProviders["setup"]>;
+  readonly onCheckAgain: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -71,6 +74,9 @@ export function AddComputeProviderDialog({
   const limits = budget?.policy;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const paid = kind?.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0) ?? false;
+  const missing = kinds.filter(({ problem }) => problem === "not_installed");
+  const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
+  const checking = askedAtMs === observedAtMs;
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [sizes, setSizes] = useState(() => computeFirstSizes(kind?.sizes ?? []));
@@ -155,43 +161,68 @@ export function AddComputeProviderDialog({
               <ComputeCheckResult check={check} />
             </div>
           ) : step === 0 ? (
-            <RadioGroup
-              value={provider ?? null}
-              onValueChange={(next) => setProvider(next as ComputeProvider)}
-              className="grid grid-cols-1 sm:grid-cols-2"
-              aria-label={gt({ context: "wizard step" })`Provider`}
-            >
-              {kinds.map((option) => (
-                <RadioPrimitive.Root
-                  key={option.provider}
-                  value={option.provider}
-                  disabled={option.problem !== undefined}
-                  className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-disabled:cursor-default data-disabled:opacity-64 data-disabled:hover:bg-card data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-                >
-                  <ComputeProviderIcon provider={option.provider} className="size-4" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {computeProviderName(option.provider, m)}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {option.problem === "not_installed"
-                        ? gt`Not installed on ${{ machine }}`
-                        : option.problem === "added"
-                          ? gt`Already added`
-                          : option.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0)
-                            ? gt`Paid by the hour`
-                            : gt`Free, runs on ${{ machine }}`}
-                    </span>
-                  </span>
-                  <RadioPrimitive.Indicator
-                    className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-                    aria-hidden
+            <>
+              <RadioGroup
+                value={provider ?? null}
+                onValueChange={(next) => setProvider(next as ComputeProvider)}
+                className="grid grid-cols-1 sm:grid-cols-2"
+                aria-label={gt({ context: "wizard step" })`Provider`}
+              >
+                {kinds.map((option) => (
+                  <RadioPrimitive.Root
+                    key={option.provider}
+                    value={option.provider}
+                    disabled={option.problem !== undefined}
+                    className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-disabled:cursor-default data-disabled:opacity-64 data-disabled:hover:bg-card data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
                   >
-                    <CheckIcon className="size-3.5 shrink-0" />
-                  </RadioPrimitive.Indicator>
-                </RadioPrimitive.Root>
-              ))}
-            </RadioGroup>
+                    <ComputeProviderIcon provider={option.provider} className="size-4" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {computeProviderName(option.provider, m)}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {option.problem === "not_installed"
+                          ? gt`Not installed on ${{ machine }}`
+                          : option.problem === "added"
+                            ? gt`Already added`
+                            : option.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0)
+                              ? gt`Paid by the hour`
+                              : gt`Free, runs on ${{ machine }}`}
+                      </span>
+                    </span>
+                    <RadioPrimitive.Indicator
+                      className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
+                      aria-hidden
+                    >
+                      <CheckIcon className="size-3.5 shrink-0" />
+                    </RadioPrimitive.Indicator>
+                  </RadioPrimitive.Root>
+                ))}
+              </RadioGroup>
+              {missing.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-4 text-sm">
+                  <ul className="grid min-w-0 flex-1 gap-1">
+                    {missing.map(({ provider: absent }) => (
+                      <li key={absent} className="flex flex-wrap items-center gap-x-2">
+                        {computeProviderName(absent, m)}
+                        <ComputeInstallLink provider={absent} />
+                      </li>
+                    ))}
+                  </ul>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={checking}
+                    onClick={() => {
+                      setAskedAtMs(observedAtMs);
+                      onCheckAgain();
+                    }}
+                  >
+                    {checking ? gt`Checking…` : gt`Check again`}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           ) : kind ? (
             <SettingsGroup variant="plain">
               <SettingsRow

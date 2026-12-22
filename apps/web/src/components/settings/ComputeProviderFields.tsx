@@ -10,7 +10,7 @@ import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
 import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { parseAmount } from "../compute/sandbox.logic";
 import { Button } from "../ui/button";
@@ -21,6 +21,32 @@ import { Radio, RadioGroup } from "../ui/radio-group";
 import { SecretInput } from "./SecretInput";
 
 const KEY_PAGES: Partial<Record<ComputeProvider, string>> = { boat: "https://boat.dev/dashboard" };
+const INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
+  sbx: "https://docs.docker.com/ai/sandboxes/get-started/",
+  boat: "https://docs.boat.dev/quickstart",
+};
+
+function PageLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
+  return (
+    <Button
+      size="xs"
+      variant="ghost-muted"
+      render={<a href={href} target="_blank" rel="noreferrer" />}
+    >
+      {children}
+      <ExternalLinkIcon />
+    </Button>
+  );
+}
+
+export function ComputeInstallLink({ provider }: { readonly provider: ComputeProvider }) {
+  const page = INSTALL_PAGES[provider];
+  return page ? (
+    <PageLink href={page}>
+      <T>How to install</T>
+    </PageLink>
+  ) : null;
+}
 
 export function ComputeProviderIcon({
   provider,
@@ -52,11 +78,13 @@ export function ComputeSignInField({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const keyId = useId();
   const keyPage = KEY_PAGES[provider];
   const field = (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
         <SecretInput
+          id={keyId}
           size="sm"
           className="min-w-0 flex-1"
           placeholder={gt`Paste the key`}
@@ -73,18 +101,21 @@ export function ComputeSignInField({
         />
       </div>
       {keyPage ? (
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          render={<a href={keyPage} target="_blank" rel="noreferrer" />}
-        >
+        <PageLink href={keyPage}>
           <T>Get a key</T>
-          <ExternalLinkIcon />
-        </Button>
+        </PageLink>
       ) : null}
     </div>
   );
-  if (machineAccount === undefined) return field;
+  if (machineAccount === undefined)
+    return (
+      <div className="grid gap-1.5">
+        <label htmlFor={keyId} className="text-xs font-medium text-foreground">
+          <T>API key</T>
+        </label>
+        {field}
+      </div>
+    );
   return (
     <RadioGroup
       value={value.by}

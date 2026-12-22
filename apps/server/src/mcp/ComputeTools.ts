@@ -192,7 +192,9 @@ export const registrations = Effect.gen(function* () {
                 const status = yield* service
                   .binding(actor, { threadId })
                   .pipe(Effect.orElseSucceed(() => null));
-                if (status?.connection === "stopped") return stoppedRefusal(status);
+                if (status?.connection === "stopped") {
+                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                }
               }
               return refusal(name, error);
             });

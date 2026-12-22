@@ -181,15 +181,18 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   gone: "has ended, and T3 can't tell why",
 };
 
-/** For a call to a sandbox that has ended, also one that was under way. Calling again is no use. */
-export const stoppedRefusal = (status: ComputeBindingStatus) => {
+/** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */
+export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
   const saved =
     savedAtMs === undefined
       ? "None of its files were saved."
       : changedSinceSave
-        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone.`
+        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that is gone.`
         : "All of its files are saved.";
+  const call = cutOff
+    ? "This call was cut off. Its command may have run until then and changed files."
+    : "This call did nothing.";
   const next = continues
     ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
     : cannotContinue
@@ -198,6 +201,6 @@ export const stoppedRefusal = (status: ComputeBindingStatus) => {
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too, also the command of this call. ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
+    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
   };
 };

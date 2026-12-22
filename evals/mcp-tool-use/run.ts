@@ -630,10 +630,10 @@ const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
 /**
- * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call, and so
- * does `{"$sandboxStopped": {"ended": …}}`, the status of a thread whose sandbox has ended. A task
- * summary `{"$parentUnsaved": ["path"]}` says that these files of its parent need approval, and
- * `{"$noRoom": <quota>}` that no other sandbox fits.
+ * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
+ * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
+ * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
+ * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -654,7 +654,7 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
     const stopped = decodeBindingStatus(status);
     return Option.isSome(stopped)
-      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value)) }
+      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
       : { mock };
   }
   if (!isRecord(mock.summary)) return { mock };

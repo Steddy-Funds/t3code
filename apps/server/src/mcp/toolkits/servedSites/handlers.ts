@@ -1,8 +1,11 @@
-import { OrchestratorMcpFailure, type ServedSiteError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type ServedSiteError, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { ComputeService } from "../../../compute/ComputeService.ts";
+import { refusal } from "../../../compute/Refusals.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { sandboxServer } from "../../../servedSites/SandboxServer.ts";
 import * as ServedSites from "../../../servedSites/ServedSites.ts";
 import { assertNotLinked } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -19,11 +22,45 @@ const siteFailure = (error: ServedSiteError) =>
     message: error.detail,
   });
 
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+
 export const layer = McpToolAccess.toLayer(
   ServedSitesToolkit,
   Effect.gen(function* () {
     const sites = yield* ServedSites.ServedSites;
     const projects = yield* ProjectService.ProjectService;
+    const compute = yield* ComputeService;
+
+    const serverInSandbox = Effect.fn("ServedSitesHandlers.serverInSandbox")(function* (
+      threadId: ThreadId,
+      input: {
+        readonly port: number;
+        readonly pids?: unknown;
+        readonly stopCommand?: unknown;
+      },
+    ) {
+      if (input.pids !== undefined || input.stopCommand !== undefined) {
+        return yield* invalid(
+          "`pids` and `stopCommand` belong to the user's machine, and you work in a sandbox. Give only the port.",
+        );
+      }
+      const actor = { kind: "thread", threadId } as const;
+      const service = yield* compute.service(actor, { threadId, port: input.port }).pipe(
+        Effect.catch((error) =>
+          error.reason === "job"
+            ? invalid(
+                `No server that you started with compute_service has port ${input.port}. Start it that way, then publish it.`,
+              )
+            : compute.authority(actor, { threadId }).pipe(
+                Effect.orElseSucceed(() => undefined),
+                Effect.flatMap((mode) => invalid(refusal("t3_site_publish", error, mode).message)),
+              ),
+        ),
+      );
+      if (service === null) return yield* unavailable();
+      return sandboxServer(compute, service);
+    });
 
     const projectCwd = Effect.fn("ServedSitesHandlers.projectCwd")(function* (shell: {
       readonly projectId: Parameters<typeof projects.getById>[0];
@@ -50,6 +87,9 @@ export const layer = McpToolAccess.toLayer(
                 "`stopCommand` needs a full-access thread. Omit it and Stop signals the site's pids.",
             });
           }
+          const server = McpInvocationContext.isComputeBound(caller.scope.compute)
+            ? yield* serverInSandbox(caller.caller.id, input)
+            : undefined;
           return yield* sites
             .publish({
               threadId: caller.caller.id,
@@ -59,6 +99,7 @@ export const layer = McpToolAccess.toLayer(
               name: input.name,
               visibility: input.visibility ?? "tailnet",
               stopCommand: input.stopCommand,
+              server,
             })
             .pipe(Effect.mapError(siteFailure));
         }),
@@ -84,6 +125,12 @@ export const layer = McpToolAccess.toLayer(
               code: "invalid_request",
               message: `No site ${input.siteId} in this thread.`,
             });
+          }
+          // It would signal processes of the user's machine, or run a command there.
+          if (McpInvocationContext.isComputeBound(caller.scope.compute) && site.pids.length > 0) {
+            return yield* invalid(
+              `${site.name} runs on the user's machine, and you work in a sandbox. The user can stop it in the thread's details.`,
+            );
           }
           return yield* sites.stop(input).pipe(Effect.mapError(siteFailure));
         }),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
+  ComputeJobId,
   EnvironmentId,
   type ResourceMonitorProcessTableEntry,
   type ServedSite,
@@ -8,6 +9,7 @@ import {
   ServedSiteId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -19,10 +21,14 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ComputeService } from "../compute/ComputeService.ts";
+import { layerStub } from "../compute/ComputeService.testkit.ts";
+import { failure } from "../compute/Core.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServedSitesRepository from "../persistence/ServedSites.ts";
 import * as Settings from "../serverSettings.ts";
+import { sandboxServer } from "./SandboxServer.ts";
 import * as ServedSites from "./ServedSites.ts";
 import * as Host from "./ServedSitesHost.ts";
 
@@ -245,6 +251,15 @@ const harness = Effect.fn("harness")(function* (options: Options = {}) {
     stopCommandStarted,
   };
 });
+
+/** What a connection to `port` gets back for "hi", or why it got nothing. */
+const ask = (port: number) =>
+  Effect.callback<string>((resume) => {
+    const client = NodeNet.connect(port, "127.0.0.1", () => client.write("hi"));
+    client.on("data", (bytes) => resume(Effect.succeed(bytes.toString())));
+    client.on("error", (error: NodeJS.ErrnoException) => resume(Effect.succeed(error.code ?? "")));
+    return Effect.sync(() => client.destroy());
+  });
 
 const tick = TestClock.adjust("2 seconds");
 
@@ -707,6 +722,64 @@ describe("ServedSites", () => {
         expect(state.unserves.toSorted()).toEqual([3001, 3002, 3007]);
         expect(state.hookArgv).toEqual([[...HOOK, "unexpose", "site-dead"]]);
         expect(state.serves.map((each) => each.servePort)).toEqual([3003, 3004, 3005]);
+      }),
+    ),
+  );
+
+  it.effect("publishes a sandbox's service until the thread may no longer use it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { state, publish, settled } = yield* harness();
+        let allowed = true;
+        const service = { threadId, serviceJobId: ComputeJobId.make("job"), port: 5173 };
+        const compute = yield* ComputeService.pipe(
+          Effect.provide(
+            layerStub({
+              job: () => (allowed ? Effect.succeed(null as never) : Effect.fail(failure("denied"))),
+              service: () => Effect.succeed(service),
+              tunnel: (_actor, _service, outgoing) =>
+                allowed ? outgoing : Stream.fail(failure("denied")),
+            }),
+          ),
+        );
+        const site = yield* publish({
+          port: 5173,
+          pids: undefined,
+          server: sandboxServer(compute, service),
+        });
+        expect(site).toMatchObject({ status: "live", servePort: 5173, pids: [] });
+        expect(state.routes.get(5173)).toBe(site.localPort);
+        expect(yield* ask(site.localPort)).toBe("hi");
+        allowed = false;
+        expect(yield* ask(site.localPort)).toBe("ECONNRESET");
+        yield* TestClock.adjust("5 seconds");
+        yield* settled(site.id, "removed");
+        expect(state.routes.has(5173)).toBe(false);
+        expect(yield* ask(site.localPort)).toBe("ECONNREFUSED");
+      }),
+    ),
+  );
+
+  it.effect("takes a sandbox's page down though the sandbox does not answer the stop", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { sites, state, publish, settled } = yield* harness();
+        const site = yield* publish({
+          server: {
+            listen: Effect.succeed(41_000),
+            ended: Effect.never,
+            stop: Effect.fail(new ServedSiteError({ reason: "failed", detail: "no answer" })),
+          },
+        });
+        yield* tick;
+        expect((yield* sites.list)[0]).toMatchObject({ status: "live", localPort: 41_000 });
+        yield* sites.stop({ siteId: site.id });
+        expect(yield* settled(site.id, "removed")).toMatchObject({
+          removedReason: "stopped",
+          lastError: "no answer",
+        });
+        expect(state.routes.has(3000)).toBe(false);
+        expect(state.signaled).toEqual([]);
       }),
     ),
   );

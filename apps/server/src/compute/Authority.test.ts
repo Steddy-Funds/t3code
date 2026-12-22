@@ -633,6 +633,7 @@ it.effect(
         "pull_request_update",
         "pull_request_respond",
         "ci_logs",
+        "t3_site_publish",
       ]) {
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted("restricted", "tools/call", name));

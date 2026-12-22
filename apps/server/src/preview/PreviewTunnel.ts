@@ -201,19 +201,7 @@ const make = Effect.gen(function* () {
         : (outgoing) => compute.connect(actor, { threadId, host, port }, outgoing);
       if (!open) return refuse(client, 2);
       client.write(socksReply(0));
-      const outgoing = EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
-        evaluate: () => client,
-        onError: () => failure("unavailable", "channel"),
-        closeOnDone: false,
-      });
-      yield* open(outgoing).pipe(
-        Stream.runForEach((bytes) =>
-          Effect.sync(() => client.write(bytes)).pipe(Effect.andThen(drained(client))),
-        ),
-        Effect.raceFirst(closed(client)),
-        Effect.raceFirst(turnedOff),
-        Effect.ignoreCause,
-      );
+      yield* carrySocket(client, open).pipe(Effect.raceFirst(turnedOff), Effect.ignoreCause);
       client.destroySoon();
     }, Effect.scoped);
     return yield* makePublicProxy({
@@ -274,6 +262,26 @@ const closed = (connection: NodeNet.Socket) =>
     connection.once("close", done);
     return Effect.sync(() => connection.off("close", done));
   });
+
+/** Sends what arrives on `client` into a sandbox and writes the answer back, until either ends. */
+export const carrySocket = (
+  client: NodeNet.Socket,
+  open: (
+    outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
+  ) => Stream.Stream<Uint8Array, ComputeFailure>,
+) =>
+  open(
+    EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
+      evaluate: () => client,
+      onError: () => failure("unavailable", "channel"),
+      closeOnDone: false,
+    }),
+  ).pipe(
+    Stream.runForEach((bytes) =>
+      Effect.sync(() => client.write(bytes)).pipe(Effect.andThen(drained(client))),
+    ),
+    Effect.raceFirst(closed(client)),
+  );
 
 const decodeService = Schema.decodeUnknownOption(PreviewService);
 

@@ -48,8 +48,11 @@ interface ThreadSitesPanelProps {
 
 const isEnded = (site: ServedSite) => site.status === "removed" || site.status === "failed";
 
+/** Null for a server in a sandbox. */
 const pidLabel = (site: ServedSite) =>
-  `${site.pids.length === 1 ? "PID" : "PIDs"} ${site.pids.map((each) => each.pid).join(", ")}`;
+  site.pids.length === 0
+    ? null
+    : `${site.pids.length === 1 ? "PID" : "PIDs"} ${site.pids.map((each) => each.pid).join(", ")}`;
 
 interface SiteStatus {
   readonly label: string;
@@ -64,6 +67,7 @@ function siteStatus(site: ServedSite, m: MessageResolver): SiteStatus | null {
       detail: m(msg("Retrying until its routes come down.")),
     };
   }
+  const pids = pidLabel(site);
   switch (site.status) {
     case "publishing":
       return { label: m(msg("Publishing")), detail: null };
@@ -81,7 +85,7 @@ function siteStatus(site: ServedSite, m: MessageResolver): SiteStatus | null {
     case "removed":
       switch (site.removedReason) {
         case "pids-exited":
-          return { label: m(msg("Exited")), detail: `${pidLabel(site)} exited.` };
+          return { label: m(msg("Exited")), detail: pids && `${pids} exited.` };
         case "stop-command":
           return {
             label: m(msg("Stopped")),
@@ -204,6 +208,7 @@ function SiteRow(props: SiteRowProps) {
   const error =
     site.status === "live" || site.status === "failed" || tearingDown ? site.lastError : null;
   const status = siteStatus(site, m);
+  const pids = pidLabel(site);
   const showForceStop =
     props.canStop &&
     site.status === "live" &&
@@ -238,7 +243,7 @@ function SiteRow(props: SiteRowProps) {
           <TooltipPopup side="top">
             <span className="block font-medium">{site.name}</span>
             {url === null ? null : <span className="block">{url}</span>}
-            <span className="block">{pidLabel(site)}</span>
+            {pids === null ? null : <span className="block">{pids}</span>}
           </TooltipPopup>
         </Tooltip>
         {site.visibility === "public" && !ended ? (

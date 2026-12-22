@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import { layerUnbound } from "../../../compute/ComputeService.testkit.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ServedSites from "../../../servedSites/ServedSites.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -49,6 +50,7 @@ const harness = (
     access: "approval-required";
   },
   runtimeMode: RuntimeMode = "full-access",
+  compute?: "bound_root",
 ) => {
   const calls: Array<string> = [];
   const mine = site("mine", threadId);
@@ -56,6 +58,7 @@ const harness = (
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment:sites"),
       requestNamespace: "provider:sites",
+      compute,
       thread: {
         threadId,
         providerSessionId: "provider:sites",
@@ -74,6 +77,7 @@ const harness = (
         }),
     }),
     Layer.mock(ProjectService.ProjectService)({}),
+    layerUnbound,
     Layer.mock(ServedSites.ServedSites)({
       publish: (input) =>
         Effect.sync(() => {
@@ -143,6 +147,25 @@ it.effect("stops only the caller's own sites", () =>
     expect(theirs.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     expect(mine.at(-1)?.result).toMatchObject({ id: "mine" });
     expect(calls).toEqual(["stop"]);
+  }),
+);
+
+it.effect("a thread in a sandbox reaches no process, port or command of the machine", () =>
+  Effect.gen(function* () {
+    const { calls, dependencies, toolkit } = harness(undefined, "full-access", "bound_root");
+    const kit = yield* toolkit;
+    const results = yield* Effect.all([
+      kit.handle("t3_site_publish", { port: 3000, pids: [4242] }),
+      kit.handle("t3_site_publish", { port: 3000, stopCommand: "make down" }),
+      // The sandbox lost its binding since the call was let through.
+      kit.handle("t3_site_publish", { port: 3000 }),
+      kit.handle("t3_site_stop", { siteId: ServedSiteId.make("mine") }),
+    ]).pipe(
+      Effect.flatMap(Effect.forEach((result) => Stream.runCollect(result))),
+      Effect.provide(dependencies),
+    );
+    expect(results.map((result) => result.at(-1)?.isFailure)).toEqual([true, true, true, true]);
+    expect(calls).toEqual([]);
   }),
 );
 

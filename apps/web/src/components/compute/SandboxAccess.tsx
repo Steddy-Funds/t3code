@@ -21,7 +21,7 @@ import { type ReactNode, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { ensureLocalApi } from "~/localApi";
-import { computeEnvironment, useSandboxHostName } from "~/state/compute";
+import { computeEnvironment, useSandboxHostName, useThreadSandboxed } from "~/state/compute";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
@@ -230,6 +230,7 @@ export function GrantForm({
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
   const linked = useLinkedEnvironments(environmentId);
+  const sandboxed = useThreadSandboxed(threadRef);
   const shell = useQuietThreadShell(threadRef);
   const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));
   const grant = useAtomCommand(computeEnvironment.grant, { reportFailure: false });
@@ -289,9 +290,9 @@ export function GrantForm({
       label: gt`New sandboxes: ${{ products: rate.product }}`,
     })),
     ...(mayReachMachines
-      ? [...linked].map(([id, label]) => ({
+      ? [...(sandboxed ? [environmentId] : []), ...linked.keys()].map((id) => ({
           value: `raw:${id}`,
-          label: gt`${{ machine: label }}, the machine itself`,
+          label: gt`${{ machine: hostName(id) }}, the machine itself`,
         }))
       : []),
   ];

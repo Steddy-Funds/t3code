@@ -12470,6 +12470,7 @@
   "2a318dcf1e4415f9": [["error"], " Clique para tentar novamente."],
   "2610f6db57c5e312": ["Arquivos de ", ["projectName"]],
   "bb60a3700a8053c6": "Há mais resultados. Refine sua pesquisa.",
+  "2f623f564fe8fe7d": "Uma pasta tem mais arquivos do que os listados.",
   "ffe1f2305d0a274d": "Carregando arquivos…",
   "723d88a5fa7e2fdd": "Nenhum arquivo correspondente.",
   "4f35510f82831e79": "Explorador de arquivos",
@@ -25282,6 +25283,7 @@
   "7d88f241238273b2": "Esse sandbox tem pouca CPU, memória ou disco livre.",
   "8eb23ae337df4f44": "Esse sandbox para antes disso. Escolha um tempo menor.",
   "e9126b5898ae73a6": "Nenhum sandbox em execução tem espaço.",
+  "94080c06096dcd23": "Algo deu errado no sandbox. Tente novamente.",
   "14ed568fe04bc717": "Não é possível acessar o sandbox.",
   "4ebc9c1e94089f19": "Este agente não pode rodar em um sandbox. Mude o thread para Codex ou Claude.",
   "98fb5afec156ce31": "Isso não funciona em um sandbox.",
@@ -25297,6 +25299,7 @@
   "31c298ab0227d43d": "Ainda há algo rodando no sandbox. Pare isso primeiro.",
   "42533f0c8982170a": "Ainda há threads usando esse sandbox.",
   "b0e6a3f41db36fc2": "Outra alteração de sandbox está em andamento. Tente novamente em instantes.",
+  "3dbcfd7ae32bab5a": "Não é possível listar as alterações: o commit em que esta thread começou não foi salvo com os arquivos dela.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
   "cf66581e95952b35": "Enquanto este thread estiver em um sandbox, o navegador dele só funciona nos apps para desktop e celular.",
@@ -25312,6 +25315,9 @@
   "1e49d200deca1618": "Esse arquivo não existe no sandbox.",
   "0cb5783755999c85": "Este arquivo está no sandbox. Você vê o primeiro megabyte e não pode editá-lo aqui.",
   "23651cfb1f57ec45": "Este arquivo está no sandbox. Você não pode editá-lo aqui.",
+  "0ad6e26fba455611": "Arquivos alterados",
+  "203cce80de2f9441": "Nada mudou desde que este sandbox foi iniciado.",
+  "475244c6df9d6132": "Arquivos salvos",
   "a37b291e95377c9a": ["Não foi possível ler os sandboxes: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastos ou reservados"],
   "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
@@ -25708,6 +25714,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
+  "bb23253eb8b9565a": "Um job desta thread deixou arquivos nesse sandbox e não foi possível salvá-los. Escolha outro sandbox.",
   "ae2f6df44eb584eb": "Novo sandbox",
   "04e197f161eedb0d": ["Novo sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -26103,6 +26110,11 @@
   "faf237b54074b663": ["Sandbox em ", ["host"]],
   "4d412d5b56660278": "Não foi possível ler o sandbox",
   "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
+  "55f1c79aeee5a68a": "O que a thread alterou. Todos os outros arquivos estão como no commit de que ela parte.",
+  "ccec8ea1345d32db": "Nada foi salvo ainda.",
+  "d96b5895f9db2e98": "Estes ficam no sandbox",
+  "217a52bd13c1d836": "Nada tinha mudado.",
+  "58a56cb3f0905132": "Mostrar mais",
   "000484be9e4ee623": "Uma thread que não está carregada aqui",
   "b640ef8bf9d50222": "Escolher um sandbox…",
   "2733a9f1c29c513b": "Novo sandbox…",
@@ -26220,6 +26232,33 @@
   "8b49f164b0d03301": ["Ler arquivos em ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Salvos: ", ["time"]],
+  "0581c1496edac18d": "Algumas alterações são grandes demais para mostrar.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " arquivo alterado com credenciais fica no sandbox."],
+        "other": [["withheld"], " arquivos alterados com credenciais ficam no sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " arquivo não está no último salvamento, então não é comparado."],
+        "other": [
+          ["leftOut"],
+          " arquivos não estão no último salvamento, então não são comparados."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Arquivos com credenciais não estão no último salvamento, então não são comparados.",
+  "4d0f5ba31dba7824": [["path"], " (excluído)"],
+  "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -26269,6 +26308,7 @@
   "f59da688682937ad": "O projeto tem um submódulo.",
   "6ccebdb1e3937eaf": "Mais de 2 GB foram alterados.",
   "3a553710af340ba5": "O salvamento continua falhando.",
+  "e9eae1e098996ec3": ["até ", ["time"]],
   "f154d53a81b76a58": "Na web ou no desktop, a thread pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível.",
   "c8d4315ff2c615c6": [
     [

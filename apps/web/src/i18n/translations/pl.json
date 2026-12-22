@@ -13521,6 +13521,7 @@
   "2a318dcf1e4415f9": [["error"], " Kliknij, aby ponowić próbę."],
   "2610f6db57c5e312": ["Pliki ", ["projectName"]],
   "bb60a3700a8053c6": "Dostępnych jest więcej wyników. Doprecyzuj wyszukiwanie.",
+  "2f623f564fe8fe7d": "Jeden z folderów zawiera więcej plików, niż pokazuje lista.",
   "ffe1f2305d0a274d": "Wczytywanie plików…",
   "723d88a5fa7e2fdd": "Brak pasujących plików.",
   "4f35510f82831e79": "Eksplorator plików",
@@ -26991,6 +26992,7 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "94080c06096dcd23": "Coś poszło nie tak w piaskownicy. Spróbuj ponownie.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
@@ -27006,6 +27008,7 @@
   "31c298ab0227d43d": "W piaskownicy nadal coś działa. Najpierw to zatrzymaj.",
   "42533f0c8982170a": "Wątki nadal używają tej piaskownicy.",
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
+  "3dbcfd7ae32bab5a": "Nie można wyświetlić zmian: commit, od którego zaczął się ten wątek, nie został zapisany z jego plikami.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
   "cf66581e95952b35": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka działa tylko w aplikacji desktopowej i mobilnej.",
@@ -27021,6 +27024,9 @@
   "1e49d200deca1618": "W piaskownicy nie ma takiego pliku.",
   "0cb5783755999c85": "Ten plik jest w piaskownicy. Widzisz jego pierwszy megabajt i nie możesz go tu edytować.",
   "23651cfb1f57ec45": "Ten plik jest w piaskownicy. Nie możesz go tu edytować.",
+  "0ad6e26fba455611": "Zmienione pliki",
+  "203cce80de2f9441": "Od uruchomienia tej piaskownicy nic się nie zmieniło.",
+  "475244c6df9d6132": "Zapisane pliki",
   "a37b291e95377c9a": ["Nie udało się odczytać piaskownic: ", ["reason"]],
   "171154da713a0ed3": ["Wydano lub zarezerwowano ", ["spent"], " z ", ["cap"]],
   "00aa2be94be95913": ["CPU ", ["used"], " z ", ["total"]],
@@ -27428,6 +27434,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
+  "bb23253eb8b9565a": "Zadanie tego wątku zostawiło w tej piaskownicy pliki, których nie udało się zapisać. Wybierz inną piaskownicę.",
   "ae2f6df44eb584eb": "Nowa piaskownica",
   "04e197f161eedb0d": ["Nowa piaskownica · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -27832,6 +27839,11 @@
   "faf237b54074b663": ["Piaskownica na ", ["host"]],
   "4d412d5b56660278": "Nie udało się odczytać piaskownicy",
   "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
+  "55f1c79aeee5a68a": "To zmienił wątek. Wszystkie inne pliki są takie jak w commicie, od którego zaczął.",
+  "ccec8ea1345d32db": "Nic jeszcze nie zapisano.",
+  "d96b5895f9db2e98": "Te zostają w piaskownicy",
+  "217a52bd13c1d836": "Nic się nie zmieniło.",
+  "58a56cb3f0905132": "Pokaż więcej",
   "000484be9e4ee623": "Wątek, który nie jest tu wczytany",
   "b640ef8bf9d50222": "Wybierz piaskownicę…",
   "2733a9f1c29c513b": "Nowa piaskownica…",
@@ -27957,6 +27969,34 @@
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "0581c1496edac18d": "Niektóre zmiany są zbyt duże, aby je pokazać.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "few": [["withheld"], " zmienione pliki z danymi logowania zostają w piaskownicy."],
+        "many": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."],
+        "one": [["withheld"], " zmieniony plik z danymi logowania zostaje w piaskownicy."],
+        "other": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "few": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "many": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "one": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."],
+        "other": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Plików z danymi logowania nie ma w ostatnim zapisie, więc nie są porównywane.",
+  "4d0f5ba31dba7824": [["path"], " (usunięty)"],
+  "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -28008,6 +28048,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "e9eae1e098996ec3": ["do ", ["time"]],
   "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [

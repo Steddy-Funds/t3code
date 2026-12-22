@@ -130,7 +130,7 @@ When a thread goes on to a linked machine, only its commits come along. If its s
 
 ## What is different in a sandbox
 
-- **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
+- **Your machine's copy stays as it was.** The **Files** and **Changes** panels show the thread's own files instead, read-only: those in the sandbox while it runs, and those of the last save once it has ended or doesn't answer, with the time. **Changes** compares them with the commit the thread began at. Files that are left out of the last save can't be compared then, and **Changes** says so. Files that hold credentials are never shown. Both panels also open your machine's copy. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo`, so install tools inside the project or your home folder there. Docker works only in a [sandbox that was made with it](#docker-and-larger-sandboxes).
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
@@ -153,7 +153,7 @@ T3 Code shows an agent `***` in place of the value, also after you replaced or r
 
 T3 Code saves the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. **Save now** in the sandbox's card saves them at once. The saved files are what lets a thread go on in another sandbox after its own has ended. If a save fails, the thread keeps the last good one.
 
-Files that hold credentials, such as `.env`, never leave the sandbox. Point at **Files saved** to see which stay behind. Files Git ignores aren't saved either.
+Files that hold credentials, such as `.env`, never leave the sandbox. Select **Files saved** in the card, or **Saved files** in the mobile apps, to see what the last save has and which files stay behind. Files Git ignores aren't saved either.
 
 Some files are left out, and everything else is saved without them. The card lists them under the time of the last save:
 

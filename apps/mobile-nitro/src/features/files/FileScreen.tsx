@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { ProjectReadFileError, type AssetResource, type ScopedThreadRef } from "@t3tools/contracts";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
 import { filePreviewKind, isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
@@ -33,6 +34,7 @@ import {
 import { copyText } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrl } from "../../state/assets.ts";
+import { computeEnvironment } from "../../state/compute.ts";
 import { useFilesystemReadAccess } from "../../state/filesystem.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -53,7 +55,13 @@ import {
   reviewCommentSelectionAtom,
 } from "../review/reviewCommentSelection.ts";
 import { MessageMarkdown } from "../thread/MessageMarkdown.tsx";
-import { BehindSandbox } from "../thread/SandboxCopy.tsx";
+import {
+  BehindSandbox,
+  SandboxBar,
+  type SandboxScreenProps,
+  SandboxUnreadable,
+  useSandboxFilesRevision,
+} from "../thread/SandboxCopy.tsx";
 import { AudioFilePreview } from "./AudioFilePreview.tsx";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
 import { EpubFilePreview } from "./EpubFilePreview.tsx";
@@ -120,11 +128,73 @@ function workspaceAssetResource(
  * pinch-zoomable images, PDF, Video, Audio, EPUB, HTML, and ZIP archives.
  */
 export function ThreadFileScreen() {
-  const { environmentId, threadId, path } = useRoute().params as DetailRoutes["ThreadFile"];
+  const { environmentId, threadId, path, line } = useRoute().params as DetailRoutes["ThreadFile"];
   return (
-    <BehindSandbox threadRef={{ environmentId, threadId }} title={fileBasename(path)}>
+    <BehindSandbox
+      threadRef={{ environmentId, threadId }}
+      title={fileBasename(path)}
+      renderSandbox={(screen) => <SandboxFile {...screen} path={path} line={line} />}
+    >
       <ThreadFile />
     </BehindSandbox>
+  );
+}
+
+/** One text file of a sandboxed thread. */
+function SandboxFile({
+  path,
+  line,
+  ...screen
+}: SandboxScreenProps & { readonly path: string; readonly line: number | undefined }) {
+  const {
+    threadRef: { environmentId, threadId },
+    binding: { revision: bindingRevision },
+  } = screen;
+  const theme = useTheme();
+  const m = useMessages();
+  const insets = useSafeArea("left", "right");
+  const wordWrap = useAtomValue(preferencesAtom, (preferences) => preferences.codeWordBreak);
+  const atom = revisionedQuery(
+    computeEnvironment.file({ environmentId, input: { threadId, bindingRevision, path } }),
+    useSandboxFilesRevision(screen),
+  );
+  const result = useAtomValue(atom);
+  const refresh = () => appAtomRegistry.refresh(atom);
+  const file = AsyncResult.getOrElse(result, () => null);
+  const problem =
+    result._tag === "Failure"
+      ? formatQueryError(result.cause, m)
+      : file?.content.includes("\0")
+        ? m(msg("Only text files can be shown from a sandbox."))
+        : null;
+  return (
+    <View layout={{ flex: 1 }} style={{ background: theme.codeBackground }}>
+      <SandboxBar
+        {...screen}
+        title={fileBasename(path)}
+        about={path.slice(0, Math.max(0, path.lastIndexOf("/")))}
+        source={file}
+      />
+      {problem !== null ? (
+        <SandboxUnreadable {...screen} detail={problem} onRetry={refresh} />
+      ) : file === null ? (
+        <ListMessage icon="ellipsis" title={m(msg("Loading file…"))} />
+      ) : (
+        <View layout={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>
+          <SourceView
+            path={path}
+            contents={file.content}
+            wordWrap={wordWrap}
+            {...(file.truncated
+              ? { notice: m(msg("You see the first megabyte of this file.")) }
+              : {})}
+            {...(line === undefined ? {} : { initialLine: line })}
+            refreshing={result.waiting}
+            onRefresh={refresh}
+          />
+        </View>
+      )}
+    </View>
   );
 }
 

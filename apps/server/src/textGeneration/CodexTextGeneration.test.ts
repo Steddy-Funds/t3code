@@ -321,12 +321,13 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
-  it.effect("keeps user hooks off over launch args that turn them on", () =>
+  it.effect("keeps hooks and the shell off for a title over launch args that turn them on", () =>
     withFakeCodexEnv(
       {
         output: JSON.stringify({ title: "Hookless title" }),
-        launchArgs: "--config features.hooks=true --enable hooks",
-        requireArg: "--config features.codex_hooks=false --config features.hooks=false",
+        launchArgs: "--config features.hooks=true --enable hooks --enable shell_tool",
+        requireArg:
+          "--config features.codex_hooks=false --config features.hooks=false --config features.shell_tool=false",
         forbidArg: "--enable",
       },
       (textGeneration) =>

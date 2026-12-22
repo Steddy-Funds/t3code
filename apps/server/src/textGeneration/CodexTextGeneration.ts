@@ -78,6 +78,11 @@ const CODEX_THREAD_SOURCE = {
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
+// These describe a checkout, so they may look at it. The others have all they need in the prompt.
+const CODEX_SHELL_OPERATIONS = new Set<TextGenerationOperations.Operation>([
+  "generatePrContent",
+  "generateReviewGuide",
+]);
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
@@ -383,6 +388,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.codex_hooks=false",
           "--config",
           "features.hooks=false",
+          ...(CODEX_SHELL_OPERATIONS.has(operation)
+            ? []
+            : ["--config", "features.shell_tool=false"]),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",

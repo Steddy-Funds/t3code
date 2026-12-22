@@ -58,7 +58,10 @@ id t3-job > /dev/null 2>&1 ||
   useradd --create-home --home-dir /home/t3-job --user-group --shell /bin/bash t3-job
 rm -rf ${ROOT}/worker ${ROOT}/node.part
 mkdir -p ${ROOT}/skills ${ROOT}/worker/node_modules ${ROOT}/node.part
-unpack_node() { tar "$@" --no-same-owner --strip-components=1 -C ${ROOT}/node.part; }
+# Its headers are a third of the files' size, and node-gyp downloads its own.
+unpack_node() {
+  tar "$@" --no-same-owner --strip-components=1 --exclude="node-v${NODE}-*/include" -C ${ROOT}/node.part
+}
 download_node() {
   case "$(uname -m)" in
 ${Object.entries(NODE_BUILDS)

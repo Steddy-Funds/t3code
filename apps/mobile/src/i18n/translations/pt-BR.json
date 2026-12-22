@@ -7654,6 +7654,10 @@
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
+  "40b2764462ccfde8": "O plano do provedor não tem mais inicializações por enquanto",
+  "6e943b057aa27f4a": ["O plano do ", ["provider"], " não tem mais inicializações por enquanto"],
+  "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
+  "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",

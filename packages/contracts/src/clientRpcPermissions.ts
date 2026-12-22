@@ -71,6 +71,10 @@ const computeRpcScopes = {
     AuthOrchestrationOperateScope,
   ],
   [WS_METHODS.computeOrderProviders]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeSubscribeSandboxes]: [
+    AuthOrchestrationOperateScope,
+    AuthOrchestrationReadScope,
+  ],
   [WS_METHODS.computeCreate]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeLease]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeRelease]: [AuthOrchestrationOperateScope],

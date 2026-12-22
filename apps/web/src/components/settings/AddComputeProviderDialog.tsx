@@ -87,7 +87,8 @@ export function AddComputeProviderDialog({
 
   const setUp = () => {
     if (!kind) return;
-    const left = budget
+    // A total of $0 leaves nothing to suggest, and the provider could never start anything.
+    const left = budget?.policy.capMicros
       ? Math.max(0, budget.policy.capMicros - budget.committedMicros - budget.reservedMicros)
       : computeFirstLimits(Date.now()).capMicros;
     setName(computeProviderNewName(kind.provider, providers, m));

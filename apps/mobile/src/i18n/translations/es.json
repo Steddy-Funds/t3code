@@ -7666,6 +7666,10 @@
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
+  "40b2764462ccfde8": "Al plan del proveedor no le quedan inicios por ahora",
+  "6e943b057aa27f4a": ["Al plan de ", ["provider"], " no le quedan inicios por ahora"],
+  "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
+  "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",

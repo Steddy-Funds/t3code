@@ -7713,6 +7713,15 @@
   "aa6264e104264833": "Sans coût supplémentaire",
   "6d4ba75fa556904d": [["price"], " par heure"],
   "563850c207aad291": "Coût inconnu",
+  "40b2764462ccfde8": "Le forfait du fournisseur n’a plus de démarrages pour l’instant",
+  "6e943b057aa27f4a": ["Le forfait de ", ["provider"], " n’a plus de démarrages pour l’instant"],
+  "6d4b9f13541464a6": ["Le forfait du fournisseur n’a plus de démarrages jusqu’à ", ["time"]],
+  "2bb698ac0cc15e41": [
+    "Le forfait de ",
+    ["provider"],
+    " n’a plus de démarrages jusqu’à ",
+    ["time"]
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",

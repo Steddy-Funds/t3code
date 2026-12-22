@@ -26886,6 +26886,10 @@
   "aa6264e104264833": "Bez dodatkowych kosztów",
   "6d4ba75fa556904d": [["price"], " za godzinę"],
   "563850c207aad291": "Koszt nieznany",
+  "40b2764462ccfde8": "W planie dostawcy nie ma na razie więcej uruchomień",
+  "6e943b057aa27f4a": ["W planie ", ["provider"], " nie ma na razie więcej uruchomień"],
+  "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
+  "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
   "0fe5d3853d3ecbba": "Przygotowywanie",
   "595d9869a41b4e95": "Gotowe",
@@ -27702,6 +27706,7 @@
   "48ef92be50724f15": "Ukryj",
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "9fa2c77d640bbcc3": "Uruchom ponownie w nowej piaskownicy…",
+  "cf90ee426e291357": "Otwórz Machines",
   "be85f674c63b8fd6": ["Utracono: ", ["files"]],
   "aeb62cf21902c7d7": ["Jej pliki są zapisane do: ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (twarde dowiązanie)"],
@@ -27789,6 +27794,18 @@
         "few": ["Można uruchomić jeszcze ", ["canStart"], " piaskownice"],
         "many": ["Można uruchomić jeszcze ", ["canStart"], " piaskownic"],
         "other": ["Można uruchomić jeszcze ", ["canStart"], " piaskownicy"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Dziś pozostało ", ["startsLeft"], " uruchomienie"],
+        "few": ["Dziś pozostały ", ["startsLeft"], " uruchomienia"],
+        "many": ["Dziś pozostało ", ["startsLeft"], " uruchomień"],
+        "other": ["Dziś pozostało ", ["startsLeft"], " uruchomienia"]
       }
     ]
   ],

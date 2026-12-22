@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { computeProviderName, computeShortName } from "@t3tools/client-runtime/state/compute";
+import {
+  computeProviderName,
+  type ComputeSandboxItem,
+  computeShortName,
+  computeThreadsLabel,
+} from "@t3tools/client-runtime/state/compute";
 import {
   computeActivityLabel,
   computeAdministratorLabel,
@@ -12,7 +17,6 @@ import {
   sandboxStartCopy,
 } from "@t3tools/client-runtime/state/compute-start";
 import type {
-  ComputeInventoryItem,
   ComputeSandboxStart,
   ComputeStartPlace,
   EnvironmentId,
@@ -25,8 +29,8 @@ import { LaptopIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import {
+  allSandboxesAtom,
   computeAdminAtom,
-  computeEnvironment,
   openSandboxDialog,
   useSandboxHostName,
   useThreadAgentName,
@@ -199,9 +203,8 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
             />
           </div>
         ) : null}
-        {noRoom && admin ? <SandboxesInUse environmentId={environmentId} /> : null}
-        {noRoom && !admin && problem.quota ? (
-          <p>{computeUsedUpLabel(problem.quota.sandboxes, m)}</p>
+        {noRoom ? (
+          <SandboxesInUse environmentId={environmentId} count={problem.quota?.sandboxes} />
         ) : null}
         {fix && !admin ? <p>{computeAdministratorLabel(machine, m)}</p> : null}
         {onStartAgain ? (
@@ -237,12 +240,20 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
   );
 }
 
-/** For administrators only: it names other people's threads. */
-function SandboxesInUse({ environmentId }: { readonly environmentId: EnvironmentId }) {
+/** `count`: how many there are, for a server that doesn't list them to everyone. */
+function SandboxesInUse({
+  environmentId,
+  count,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly count: number | undefined;
+}) {
   const gt = useGT();
-  const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));
-  if (inventory === null) return null;
-  const takers = computeRoomTakers(inventory);
+  const m = useMessages();
+  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const seen = useEnvironmentQueryData(allSandboxesAtom(environmentId));
+  if (seen === null) return count === undefined ? null : <p>{computeUsedUpLabel(count, m)}</p>;
+  const takers = computeRoomTakers(seen);
   const more = takers.length - SHOWN_SANDBOXES;
   return (
     <div className="flex flex-col items-start gap-1">
@@ -252,13 +263,13 @@ function SandboxesInUse({ environmentId }: { readonly environmentId: Environment
             key={item.target.targetId}
             item={item}
             environmentId={environmentId}
-            nowMs={inventory.observedAtMs}
+            nowMs={seen.observedAtMs}
           />
         ))}
         {more > 0 ? <li>{gt`${{ more }} more`}</li> : null}
       </ul>
       <Button size="xs" variant="ghost-muted" render={<Link to="/machines" />}>
-        <T>Manage sandboxes</T>
+        {admin ? <T>Manage sandboxes</T> : <T>Open Machines</T>}
       </Button>
     </div>
   );
@@ -269,19 +280,17 @@ function SandboxInUse({
   environmentId,
   nowMs,
 }: {
-  readonly item: ComputeInventoryItem;
+  readonly item: ComputeSandboxItem;
   readonly environmentId: EnvironmentId;
   readonly nowMs: number;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const { target, threadIds } = item;
   const [threadId] = threadIds;
   const thread = useThreadShell(threadId ? { environmentId, threadId } : null);
   const title = thread?.title ?? computeShortName(target.name);
-  const others = threadIds.length - 1;
   const size = computeSizeLabel(item, m);
-  const label = others > 0 ? gt`${{ title }} and ${{ others }} more` : title;
+  const label = computeThreadsLabel(title, threadIds.length, m);
   return (
     <li className="flex min-w-0 items-baseline gap-4">
       {threadId && thread ? (

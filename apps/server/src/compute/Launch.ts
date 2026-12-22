@@ -1,9 +1,11 @@
 import type { ComputeSessionContext, ThreadId } from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
+import { hasEnded } from "./Placement.ts";
 
 export const launchBinding = Effect.gen(function* () {
   const { bindings } = yield* ComputeStore;
@@ -32,6 +34,20 @@ export const verifyLaunch = Effect.fn("Compute.verifyLaunch")(function* (
     !sameTarget(current.target, context.binding.target)
   )
     return yield* failure("stale_binding", "workspace");
+});
+
+/** Whether the sandbox a session was opened in ended, or its thread left it. False if unreadable. */
+export const sandboxOver = Effect.gen(function* () {
+  const { bindings, targets } = yield* ComputeStore;
+  return Effect.fn("Compute.sandboxOver")(
+    function* (threadId: ThreadId, revision: number) {
+      const binding = (yield* bindings.get(threadId))?.value.binding;
+      if (binding?.revision !== revision) return true;
+      const target = (yield* targets.get(binding.target.targetId))?.value;
+      return !target || hasEnded(target, binding.target, yield* Clock.currentTimeMillis);
+    },
+    Effect.orElseSucceed(() => false),
+  );
 });
 
 /** Whether the thread works in a sandbox now. Its open session may still be from before the move. */

@@ -3,7 +3,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ComputeAdapterId,
   type ComputeBinding,
+  type ComputeSandboxTarget,
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
@@ -1171,6 +1173,109 @@ it.effect(
       }).pipe(
         Effect.provide(
           layerTest({ state, sandboxSignedInUntilMs: 10 * 60_000 }).pipe(
+            Layer.provideMerge(layerCompute),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect.each(["ended", "left"] as const)(
+  "ProviderSessionManagerV2 ends an idle sandbox session soon after its sandbox was %s",
+  (how) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const threadId = ThreadId.make(`thread-sandbox-${how}`);
+      yield* Effect.gen(function* () {
+        const { bindings, targets } = yield* ComputeStore.ComputeStore;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const first = sandboxBinding(threadId);
+        const running: ComputeSandboxTarget = {
+          ...first.target,
+          kind: "sandbox",
+          adapterId: ComputeAdapterId.make("adapter"),
+          environmentId: first.environmentId,
+          provider: "sbx",
+          resourceId: "resource",
+          product: "shell",
+          name: "name",
+          status: "running",
+          channelReady: true,
+          lastPingAtMs: null,
+          expiresAtMs: null,
+          sample: null,
+          cost: { kind: "unknown" },
+        };
+        yield* targets.insert(running);
+        yield* bindings.insert({ threadId, revision: 1, binding: first });
+        const setTarget = Effect.fnUntraced(function* (change: Partial<ComputeSandboxTarget>) {
+          const row = yield* targets.get(running.targetId);
+          yield* targets.replace({ ...row!.value, ...change }, row!.version);
+        });
+        const setBinding = Effect.fnUntraced(function* (
+          revision: number,
+          binding: ComputeBinding | null,
+        ) {
+          const row = yield* bindings.get(threadId);
+          yield* bindings.replace({ threadId, revision, binding }, row!.version);
+        });
+        const move = Effect.fnUntraced(function* (revision: number) {
+          const target = { ...first.target, generation: revision };
+          yield* setTarget({ generation: revision, status: "running" });
+          yield* setBinding(revision, { ...first, revision, target });
+        });
+        const end = (revision: number) =>
+          how === "ended" ? setTarget({ status: "stopped" }) : setBinding(revision + 1, null);
+        const open = Effect.fnUntraced(function* () {
+          const binding = (yield* bindings.get(threadId))!.value.binding!;
+          yield* manager.open({
+            threadId,
+            modelSelection,
+            providerSessionId,
+            runtimePolicy: {
+              ...runtimePolicy,
+              cwd: null,
+              compute: { binding, grants: [], instructions: "", skillIndex: "" },
+            },
+          });
+        });
+        const counts = Effect.map(Ref.get(state), (s) => [s.openCount, s.closeCount]);
+
+        yield* open();
+        yield* TestClock.adjust("10 minutes");
+        // A lost line can come back, and the session goes on with it.
+        yield* setTarget({ channelReady: false, connection: "unreachable" });
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* counts, [1, 0]);
+        yield* end(1);
+        yield* TestClock.adjust("2 minutes");
+        assert.deepEqual(yield* counts, [1, 1]);
+
+        yield* move(3);
+        yield* open();
+        yield* end(3);
+        yield* TestClock.adjust("119 seconds");
+        assert.deepEqual(yield* counts, [2, 1]);
+        yield* move(5);
+        // The next turn comes in the same moment as the old session's end.
+        yield* Effect.all([TestClock.adjust("1 second"), open()], { concurrency: 2 });
+        yield* TestClock.adjust("10 minutes");
+        assert.deepEqual(yield* counts, [3, 2]);
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, sandboxSignedInUntilMs: 60 * 60_000 }).pipe(
             Layer.provideMerge(layerCompute),
           ),
         ),

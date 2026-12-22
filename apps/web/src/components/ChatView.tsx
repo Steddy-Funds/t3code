@@ -313,7 +313,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute";
+import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
 import { useNewThreadPlace, useThreadSandboxed } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -2007,6 +2007,7 @@ export default function ChatView(props: ChatViewProps) {
     begin: beginWorktreeSetup,
     cancel: cancelWorktreeSetup,
     retryPreparation: onRetryWorkspacePreparationStable,
+    startAgain: onStartAgain,
     openSetupTerminal: onOpenWorktreeSetupTerminal,
   } = useWorktreeSetup({
     routeThreadRef,
@@ -2760,6 +2761,7 @@ export default function ChatView(props: ChatViewProps) {
           projectId: draftThread.projectId,
           providerInstanceId: activeProviderInstanceId,
           runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
         }
       : null,
   );
@@ -2782,6 +2784,7 @@ export default function ChatView(props: ChatViewProps) {
       ? {
           offer: placeOffer,
           place,
+          runtimeMode,
           blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath !== null),
           base: activeThreadBranch,
         }
@@ -4498,6 +4501,7 @@ export default function ChatView(props: ChatViewProps) {
                   onCancelWorktreeSetup={onCancelWorktreeSetupStable}
                   retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
                   onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                  onStartAgain={onStartAgain}
                   {...(draftId
                     ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
                     : {})}

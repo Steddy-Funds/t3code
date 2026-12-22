@@ -1,15 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  awaitBound,
-  type ComputePlaceOffer,
-  createComputeEnvironmentAtoms,
-} from "@t3tools/client-runtime/state/compute";
+import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
 import type {
+  ComputeThreadStart,
+  ComputeThreadStartInput,
   EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeMode,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -71,14 +66,19 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   return status === null ? null : AsyncResult.getOrElse(status, () => null);
 }
 
-/** Where a new thread like this one may run, or null where no sandbox is set up. */
+const threadStartAtom = ({
+  environmentId,
+  ...input
+}: ComputeThreadStartInput & { readonly environmentId: EnvironmentId }) =>
+  computeEnvironment.threadStart({ environmentId, input });
+
+/** Where a new thread like this one may run, or null where no sandbox can be made for it. */
 export function useNewThreadPlace(
-  _input: {
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-    readonly providerInstanceId: ProviderInstanceId;
-    readonly runtimeMode: RuntimeMode;
-  } | null,
-): ComputePlaceOffer | null {
-  return null;
+  thread: (ComputeThreadStartInput & { readonly environmentId: EnvironmentId }) | null,
+): ComputeThreadStart | null {
+  const supported = useOptionalAtomValue(
+    thread === null ? null : computeSupportedAtom(thread.environmentId),
+  );
+  const start = useOptionalAtomValue(thread !== null && supported ? threadStartAtom(thread) : null);
+  return start === null ? null : AsyncResult.getOrElse(start, () => null);
 }

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
-import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute";
+import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -8,7 +8,11 @@ import {
   type WorktreeRepositoryChoice,
   worktreeRepositoryChoices,
 } from "@t3tools/client-runtime/state/thread-repositories";
-import { AuthFilesystemReadScope, EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemReadScope,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMemo } from "react";
 
@@ -189,13 +193,15 @@ export function useNewChatContext(draft: NewChatDraft) {
     }),
   );
   const model = composerSettings.modelSelection ?? defaultNewThreadModel(config, project);
+  const runtimeMode = composerSettings.runtimeMode ?? defaultNewThreadRuntimeMode(config, project);
   const placeOffer = useNewThreadPlace(
     environmentId !== null && project !== null && model !== null && canWorktree
       ? {
           environmentId,
           projectId: project.id,
           providerInstanceId: model.instanceId,
-          runtimeMode: composerSettings.runtimeMode ?? defaultNewThreadRuntimeMode(config, project),
+          runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         }
       : null,
   );
@@ -243,6 +249,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     canWorktree,
     workspaceMode,
     placeOffer,
+    runtimeMode,
     place,
     placeBlocked,
     baseBranch,

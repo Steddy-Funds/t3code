@@ -1575,7 +1575,7 @@ export function useComposerSend(input: ComposerSendInput) {
             : submissionIntent,
       });
       beginWorktreeSetup(
-        multipleModelSelections === null && preparesWorktree
+        multipleModelSelections === null && (preparesWorktree || place === "sandbox")
           ? { environmentId: activeThread.environmentId, threadId: threadIdForSend }
           : null,
       );

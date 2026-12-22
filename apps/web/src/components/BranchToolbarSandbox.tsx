@@ -1,14 +1,20 @@
 import {
-  type ComputePlace,
-  type ComputePlaceOffer,
-  computeNewSandboxLabel,
-  computePlaceReason,
   computeUncommitted,
   computeUncommittedCount,
   computeUncommittedDetail,
   computeUncommittedLabel,
 } from "@t3tools/client-runtime/state/compute";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  computeNewSandboxLabel,
+  computePlaceReason,
+} from "@t3tools/client-runtime/state/compute-start";
+import type {
+  ComputeStartPlace,
+  ComputeStartProblem,
+  ComputeThreadStart,
+  EnvironmentId,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { BoxIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 
@@ -17,28 +23,27 @@ import { vcsEnvironment } from "~/state/vcs";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-type PlaceFailure = Extract<ComputePlaceOffer["sandbox"], { readonly code: unknown }>;
-
 /** Where the draft's thread will run, on a server that can start it in a sandbox. */
 export interface DraftPlace {
-  readonly offer: ComputePlaceOffer;
-  readonly place: ComputePlace;
+  readonly offer: ComputeThreadStart;
+  readonly place: ComputeStartPlace;
+  readonly runtimeMode: RuntimeMode;
   /** Why the draft fell back to the machine although a sandbox is the default. */
-  readonly blocked: PlaceFailure | undefined;
+  readonly blocked: ComputeStartProblem | undefined;
   /** The branch it starts from, or null for whatever the checkout is on. */
   readonly base: string | null;
 }
 
-export function SandboxItemContent({ offer }: Pick<DraftPlace, "offer">) {
+export function SandboxItemContent({ offer, runtimeMode }: DraftPlace) {
   const m = useMessages();
   return (
     <span className="flex min-w-0 items-start gap-1.5">
       <BoxIcon className="mt-1 size-3 shrink-0" />
       <span className="flex min-w-0 flex-col">
         <span>{computeNewSandboxLabel(m)}</span>
-        {"code" in offer.sandbox ? (
+        {offer.problem ? (
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computePlaceReason(offer.sandbox, m)}
+            {computePlaceReason(offer.problem, runtimeMode, m)}
           </span>
         ) : null}
       </span>
@@ -46,16 +51,16 @@ export function SandboxItemContent({ offer }: Pick<DraftPlace, "offer">) {
   );
 }
 
-export function SandboxBlockedIcon({ blocked }: { readonly blocked: PlaceFailure }) {
+export function SandboxBlockedIcon({ blocked, runtimeMode }: DraftPlace) {
   const m = useMessages();
-  return (
+  return blocked ? (
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
-      label={computePlaceReason(blocked, m)}
+      label={computePlaceReason(blocked, runtimeMode, m)}
     >
       <InfoIcon className="size-3" />
     </SharedTooltipTrigger>
-  );
+  ) : null;
 }
 
 /** Said before sending: a sandbox starts from a commit, so edits in the checkout stay behind. */

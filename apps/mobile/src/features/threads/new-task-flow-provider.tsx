@@ -11,6 +11,8 @@ import * as Dialog from "../../components/ui/Dialog";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type {
+  ComputeStartPlace,
+  ComputeThreadStart,
   EnvironmentId,
   ModelSelection,
   ProviderOptionSelection,
@@ -79,13 +81,8 @@ import {
   useRemoteConnectionStatus,
   useSavedRemoteConnections,
 } from "../../state/use-remote-environment-registry";
-import {
-  type ComputePlace,
-  type ComputePlaceOffer,
-  computePlace,
-  computePlaceBlocked,
-  computeUncommitted,
-} from "@t3tools/client-runtime/state/compute";
+import { computeUncommitted } from "@t3tools/client-runtime/state/compute";
+import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
   isAtomCommandInterrupted,
@@ -164,8 +161,8 @@ type NewTaskFlowContextValue = {
   readonly selectedModelKey: string | null;
   readonly workspaceMode: WorkspaceMode;
   /** Null where no sandbox is set up. */
-  readonly placeOffer: ComputePlaceOffer | null;
-  readonly place: ComputePlace | undefined;
+  readonly placeOffer: ComputeThreadStart | null;
+  readonly place: ComputeStartPlace | undefined;
   /** Why the draft fell back to the machine although a sandbox is the default. */
   readonly placeBlocked: ReturnType<typeof computePlaceBlocked>;
   /** What of the checkout a sandbox starts without. */
@@ -536,6 +533,7 @@ export function NewTaskFlowProvider(
           projectId: selectedProject.id,
           providerInstanceId: selectedModel.instanceId,
           runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         }
       : null,
   );

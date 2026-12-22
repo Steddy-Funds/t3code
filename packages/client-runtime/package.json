@@ -829,6 +829,10 @@
       "types": "./src/state/compute.ts",
       "default": "./src/state/compute.ts"
     },
+    "./state/compute-start": {
+      "types": "./src/state/computeStart.ts",
+      "default": "./src/state/computeStart.ts"
+    },
     "./state/machineResources": {
       "types": "./src/state/machineResources.ts",
       "default": "./src/state/machineResources.ts"

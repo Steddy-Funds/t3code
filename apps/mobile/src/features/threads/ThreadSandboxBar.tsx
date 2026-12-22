@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   type ComputeConnection,
-  computeConnection,
   computeConnectionNote,
   computeFailureCopy,
   computeNeedsAttention,
@@ -43,7 +42,7 @@ function BoundSandbox({
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const name = status.targetName;
-  const connection = computeConnection(status);
+  const connection = status.connection;
   const linked = useLinkedEnvironments(threadRef.environmentId);
   const connected = useAtomValue(environmentIdentitiesAtom);
   const host =

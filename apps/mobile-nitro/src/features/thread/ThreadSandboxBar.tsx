@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   type ComputeConnection,
-  computeConnection,
   computeConnectionNote,
   computeFailureCopy,
   computeNeedsAttention,
@@ -68,7 +67,7 @@ function BoundSandbox({
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const name = status.targetName;
-  const connection = computeConnection(status);
+  const connection = status.connection;
   const attention = computeNeedsAttention(binding, connection);
   return (
     <View layout={{ gap: 4, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>

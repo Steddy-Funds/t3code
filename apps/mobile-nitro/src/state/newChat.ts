@@ -1,9 +1,9 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
-import type { ComputePlace } from "@t3tools/client-runtime/state/compute";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   CommandId,
+  type ComputeStartPlace,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -51,7 +51,7 @@ export type NewChatDraft = {
   /** Tracked repositories the new worktree takes, by path; null leaves the choice to the server. */
   readonly repositories: ReadonlyArray<string> | null;
   /** null follows the server's default place for a new thread. */
-  readonly place: ComputePlace | null;
+  readonly place: ComputeStartPlace | null;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
 };

@@ -164,7 +164,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <SelectValue />
         </ComposerContextLabel>
       </SharedTooltipTrigger>
-      {draftPlace?.blocked ? <SandboxBlockedIcon blocked={draftPlace.blocked} /> : null}
+      {draftPlace ? <SandboxBlockedIcon {...draftPlace} /> : null}
       <SelectPopup
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}
@@ -175,8 +175,8 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             <T>Workspace</T>
           </SelectGroupLabel>
           {draftPlace ? (
-            <SelectItem value="sandbox" disabled={"code" in draftPlace.offer.sandbox}>
-              <SandboxItemContent offer={draftPlace.offer} />
+            <SelectItem value="sandbox" disabled={draftPlace.offer.problem !== undefined}>
+              <SandboxItemContent {...draftPlace} />
             </SelectItem>
           ) : null}
           <SelectItem value="local" disabled={forceNewWorktree}>

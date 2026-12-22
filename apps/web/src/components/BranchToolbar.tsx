@@ -326,7 +326,7 @@ const RunContextSelector = memo(function RunContextSelector({
       </ComposerContextLabel>
       {/* Trailing in the panel, so every row label starts on the same edge. */}
       {(isPanel || inSandbox) && showEnvironmentIndicator ? workspaceIcon : null}
-      {draftPlace?.blocked ? <SandboxBlockedIcon blocked={draftPlace.blocked} /> : null}
+      {draftPlace ? <SandboxBlockedIcon {...draftPlace} /> : null}
     </>
   );
 
@@ -520,11 +520,11 @@ const RunContextSelector = memo(function RunContextSelector({
             >
               {draftPlace ? (
                 <MenuRadioItem
-                  disabled={envModeLocked || "code" in draftPlace.offer.sandbox}
+                  disabled={envModeLocked || draftPlace.offer.problem !== undefined}
                   value="sandbox"
                   closeOnClick
                 >
-                  <SandboxItemContent offer={draftPlace.offer} />
+                  <SandboxItemContent {...draftPlace} />
                 </MenuRadioItem>
               ) : null}
               <MenuRadioItem

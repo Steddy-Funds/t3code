@@ -1,7 +1,54 @@
 import type { OrchestrationV2Run, WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type { ThreadStructureTurnItem } from "./state/models.ts";
 import * as DateTime from "effect/DateTime";
 
-type SetupRun = Pick<OrchestrationV2Run, "startedAt" | "status" | "userMessageId" | "requestedAt">;
+type SetupRun = Pick<
+  OrchestrationV2Run,
+  "startedAt" | "status" | "userMessageId" | "requestedAt" | "place"
+>;
+
+/** The run that waits for a sandbox, or whose sandbox was never made. */
+export function sandboxStartRun<Run extends Pick<SetupRun, "startedAt" | "status" | "place">>(
+  runs: ReadonlyArray<Run>,
+): Run | null {
+  const latest = runs.findLast((run) => run.status !== "queued");
+  return latest?.place === "sandbox" &&
+    latest.startedAt === null &&
+    (latest.status === "preparing" || latest.status === "failed" || latest.status === "interrupted")
+    ? latest
+    : null;
+}
+
+/** The card of a sandbox start that ended, for a client that didn't watch it. */
+export function recordedSandboxStart(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  items: ReadonlyArray<ThreadStructureTurnItem>,
+): WorktreeSetupSnapshot | null {
+  const run = sandboxStartRun(runs);
+  if (run === null || run.status === "preparing") return null;
+  const item = items.findLast(
+    (candidate) =>
+      candidate.runId === run.id &&
+      candidate.type === "error" &&
+      candidate.failure.sandbox !== undefined,
+  );
+  const failure = item?.type === "error" ? item.failure : null;
+  const { workspacePreparation: strategy } = run;
+  return {
+    threadId: run.threadId,
+    phase: run.status === "failed" ? "failed" : "cancelled",
+    startedAt: DateTime.formatIso(run.requestedAt),
+    endedAt: DateTime.formatIso(run.completedAt ?? run.requestedAt),
+    branch: null,
+    baseRef: (strategy?.type === "worktree" ? strategy.baseRef : strategy?.branch) ?? null,
+    worktreePath: null,
+    setupScript: null,
+    stages: [],
+    error: failure?.message ?? null,
+    sequence: 0,
+    sandbox: failure?.sandbox ?? {},
+  };
+}
 
 export function resolveVisibleWorktreeSetup(input: {
   live: WorktreeSetupSnapshot | null;
@@ -16,6 +63,14 @@ export function resolveVisibleWorktreeSetup(input: {
       : input.recorded;
   if (!snapshot) return null;
   if (snapshot.phase === "running") return snapshot;
+  // Its run is the thread's newest, and starting that on the machine takes the card away.
+  if (snapshot.sandbox !== undefined) {
+    const latest = input.runs.findLast((run) => run.status !== "queued");
+    if (latest === undefined) return snapshot;
+    return (snapshot.phase === "done" ? latest.place === "sandbox" : sandboxStartRun([latest]))
+      ? snapshot
+      : null;
+  }
   const sentAt = new Map(input.userMessages.map((message) => [message.id, message.createdAt]));
   for (const run of input.runs) {
     // Queued follow-ups live in the queue, not the transcript.
@@ -43,6 +98,15 @@ export function worktreeSetupSettledTurn(
     (sentAt, turn) => turn > 0 && worktreeSetupSettledAfter(snapshot, sentAt),
   );
 }
+
+/** The message (index into `userMessagesSentAt`, oldest first) whose turn waits for the sandbox. */
+export const sandboxStartMessage = (
+  snapshot: WorktreeSetupSnapshot,
+  userMessagesSentAt: ReadonlyArray<string>,
+): number =>
+  worktreeSetupAgentStarted(snapshot)
+    ? Math.max(0, worktreeSetupSettledTurn(snapshot, userMessagesSentAt))
+    : userMessagesSentAt.length - 1;
 
 function worktreeSetupSettledAfter(
   snapshot: WorktreeSetupSnapshot,

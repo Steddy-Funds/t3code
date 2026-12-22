@@ -99,6 +99,12 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 5_000,
     refreshIntervalMs: 20_000,
   });
+  const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:thread-start",
+    tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
   const targets = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:targets",
     tag: WS_METHODS.computeList,
@@ -177,6 +183,7 @@ export function createComputeEnvironmentAtoms<R, E>(
 
   return {
     binding,
+    threadStart,
     targets,
     grants,
     snapshot,
@@ -209,10 +216,20 @@ export const sameComputeTarget = (a: ComputeTargetRef, b: ComputeTargetRef) =>
 export const computeShortName = (name: string): string =>
   name.replace(/^(t3-[0-9a-f]{8})[0-9a-f]{24}$/, "$1");
 
-export function computeProviderName(provider: ComputeProvider, resolve: M): string {
-  return provider === "sbx"
-    ? resolve(msg({ context: "product name" })`Docker Sandboxes`)
-    : resolve(msg({ context: "product name" })`Boat`);
+/** A kind this client doesn't know goes by its adapter's name. */
+export function computeProviderName(
+  provider: ComputeProvider,
+  resolve: M,
+  adapterName: string = provider,
+): string {
+  switch (provider) {
+    case "sbx":
+      return resolve(msg({ context: "product name" })`Docker Sandboxes`);
+    case "boat":
+      return resolve(msg({ context: "product name" })`Boat`);
+    default:
+      return adapterName;
+  }
 }
 
 /** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
@@ -269,48 +286,6 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-export type ComputePlace = "sandbox" | "machine";
-
-/** What the server says about a new thread's place. Null where no sandbox is set up. */
-export interface ComputePlaceOffer {
-  readonly default: ComputePlace;
-  readonly sandbox:
-    | { readonly provider: ComputeProvider; readonly seconds: number }
-    | Pick<ComputeFailure, "code" | "reason">;
-}
-
-/**
- * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
- * picked for it is on the machine.
- */
-export const computePlace = (
-  offer: ComputePlaceOffer,
-  chosen: ComputePlace | undefined,
-  worktreePicked: boolean,
-): ComputePlace =>
-  "code" in offer.sandbox || worktreePicked ? "machine" : (chosen ?? offer.default);
-
-export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
-
-/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
-export const computePlaceBlocked = (
-  offer: ComputePlaceOffer,
-  chosen: ComputePlace | undefined,
-  worktreePicked: boolean,
-) =>
-  "code" in offer.sandbox && offer.default === "sandbox" && chosen !== "machine" && !worktreePicked
-    ? offer.sandbox
-    : undefined;
-
-/** The short reason beside a place that can't be picked. */
-export const computePlaceReason = (
-  failure: Pick<ComputeFailure, "code" | "reason">,
-  resolve: M,
-): string =>
-  failure.code === "unsupported_surface" && failure.reason === "unsupported_harness"
-    ? resolve(msg("Only Codex and Claude"))
-    : computeFailureCopy(failure, resolve);
-
 /** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
@@ -360,12 +335,8 @@ export const computeUncommittedDetail = (
   resolve(msg("Commit them to bring them along.")),
 ];
 
-export type ComputeConnection = "ready" | "connecting" | "stopped" | "unreachable";
-
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
-export const computeConnection = (
-  status: ComputeBindingStatus & { readonly connection?: ComputeConnection },
-) => status.connection;
+export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
 export const computeNeedsAttention = (
   binding: ComputeBinding,

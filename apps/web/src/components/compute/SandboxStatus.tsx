@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   computeActions,
   type ComputeConnection,
-  computeConnection,
   computeConnectionNote,
   computeFailureCopy,
   computeNeedsAttention,
@@ -120,7 +119,7 @@ export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRe
 
 function BoundBadge({ threadRef, status, binding }: BoundProps) {
   const name = status.targetName;
-  const connection = computeConnection(status);
+  const connection = status.connection;
   const gt = useGT();
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
@@ -174,7 +173,7 @@ export function useSandboxBannerItem(
       ? null
       : computeEnvironment.binding({ environmentId, input: { threadId } }),
   );
-  const connection = status ? computeConnection(status) : undefined;
+  const connection = status?.connection;
   const connecting = connection === "connecting";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until the sandbox answers, which nothing announces
   useEffect(() => {
@@ -290,7 +289,7 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
 
 function SandboxSection({ threadRef, status, binding }: BoundProps) {
   const name = status.targetName;
-  const connection = computeConnection(status);
+  const connection = status.connection;
   const gt = useGT();
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);

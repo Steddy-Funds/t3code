@@ -15,6 +15,7 @@ import {
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
   type ChatAttachment,
+  type ComputeStartPlace,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -324,6 +325,8 @@ export interface ReorderQueuedRunInput extends ThreadCommandInput {
 
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
+  /** Absent: where the run was to start before. */
+  readonly place?: ComputeStartPlace;
 }
 
 export interface EditQueuedRunInput extends ThreadCommandInput {
@@ -1416,6 +1419,7 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       runId: input.runId,
+      ...(input.place === undefined ? {} : { place: input.place }),
     });
   },
 );

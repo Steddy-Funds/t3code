@@ -121,5 +121,5 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   );
 }
 
-export const sandboxDialog = createThreadDialog("compute:dialog-thread");
+export const sandboxDialog = createThreadDialog<"move" | "return">("compute:dialog-thread");
 export const openSandboxDialog = sandboxDialog.open;

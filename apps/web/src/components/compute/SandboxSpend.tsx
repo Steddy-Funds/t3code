@@ -334,7 +334,7 @@ export function CreateSandboxForm({
   );
 }
 
-export function Amount({
+function Amount({
   label,
   value,
   allowZero = false,

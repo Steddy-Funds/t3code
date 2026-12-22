@@ -1431,19 +1431,20 @@ it.effect("starts a task in its parent's sandbox, also when another one is fulle
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("starts a task in a sandbox its parent made itself, where no other thread is sent", () =>
-  Effect.gen(function* () {
-    const { service, start, store } = yield* roomy;
-    const made = yield* service.create(owner, {
-      ...create,
-      maxCostMicros: 100,
-      ttlSeconds: 4 * 3600,
-    });
-    yield* service.bind(owner, { ...bind, target: ref(made) });
-    yield* store.delegations.insert(childOf(threadId, otherId));
-    assert.equal(yield* start(otherId), "box 1");
-    assert.equal(yield* start(thirdId), "box 2");
-  }).pipe(Effect.provide(layer)),
+it.effect.each(["free", "paid by the hour"] as const)(
+  "starts a task in a sandbox its parent made itself, where no other thread is sent: %s",
+  (cost) =>
+    Effect.gen(function* () {
+      const { service, start, state, store } = yield* roomy;
+      if (cost !== "free") state.hourlyMicros = 2;
+      const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
+      const made = yield* service.create(owner, input);
+      yield* service.bind(owner, { ...bind, target: ref(made) });
+      yield* store.delegations.insert(childOf(threadId, otherId));
+      assert.equal(yield* start(otherId), "box 1");
+      assert.equal(yield* start(thirdId), "box 2");
+      assert.equal(yield* start(fourthId), "box 2");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([

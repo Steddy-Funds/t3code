@@ -369,11 +369,10 @@ export function bindings(
     return { status, savedAtMs, withheld, withheldCount };
   }, publicResult);
 
-  const unbind = Effect.fn("ComputeService.unbind")(function* (
+  const leave = Effect.fn("ComputeController.leave")(function* (
     actor: ComputeActor,
     input: ComputeUnbindInput,
   ) {
-    if (actor.kind !== "client") return yield* failure("denied", "permission");
     const { threadId, bindingRevision } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
@@ -414,6 +413,9 @@ export function bindings(
       .pipe(announce(threadId));
   }, publicResult);
 
+  const unbind = (actor: ComputeActor, input: ComputeUnbindInput) =>
+    actor.kind === "client" ? leave(actor, input) : Effect.fail(failure("denied", "permission"));
+
   return {
     bound,
     working,
@@ -425,6 +427,7 @@ export function bindings(
     bind: bindOrReplace,
     replace: bindOrReplace,
     continueIn,
+    leave,
     unbind,
   };
 }

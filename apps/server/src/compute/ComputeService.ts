@@ -32,6 +32,7 @@ import type {
   ComputeRevokeInput,
   ComputeRunInput,
   ComputeRunRecord,
+  ComputeSandboxStart,
   ComputeSandboxTarget,
   ComputeSessionContext,
   ComputeSetBudgetInput,
@@ -40,6 +41,7 @@ import type {
   ComputeStopInput,
   ComputeTerminalInput,
   ComputeThreadInput,
+  ComputeThreadStart,
   ComputeUnbindInput,
   PreviewService,
   ThreadId,
@@ -50,6 +52,7 @@ import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -124,6 +127,18 @@ export class ComputeService extends Context.Service<
      * old one still runs. `not_found` without a snapshot: then `bind` from a commit.
      */
     readonly continueIn: Call<ComputeContinueInput, ComputeContinued>;
+    /** Where new threads start. Null where no sandbox can be made without asking. */
+    readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /**
+     * Makes a thread its own sandbox and binds it: from its last snapshot if an earlier one ended,
+     * else from the commit. Asked again, it uses the one that is there. Interrupting it, or a
+     * failure, stops the sandbox.
+     */
+    readonly startSandbox: (
+      input: ComputeStartInput,
+    ) => Effect.Effect<ComputeSandboxStart, ComputeStartFailure>;
+    /** Leaves and stops what `startSandbox` made, for a thread that starts on this machine. */
+    readonly dropSandbox: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     readonly runRecord: Call<ComputeRunInput, ComputeRunRecord>;
   }
 >()("t3/compute/ComputeService") {}

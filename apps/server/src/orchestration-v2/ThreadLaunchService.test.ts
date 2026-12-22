@@ -30,6 +30,7 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
+import { linkRefusal } from "../compute/Refusals.ts";
 import { cannotStart } from "../compute/Start.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -1652,6 +1653,7 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       assert.deepEqual(yield* placeOf({ ...thread, ...change }), {
         place: "machine",
         ...(rule && { rule }),
+        ...(rule === "link" && { linkRefusal: linkRefusal(linkOrigin, "Workshop", "new") }),
       });
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],

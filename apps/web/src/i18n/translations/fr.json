@@ -25273,6 +25273,15 @@
   "aa6264e104264833": "Sans coût supplémentaire",
   "6d4ba75fa556904d": [["price"], " par heure"],
   "563850c207aad291": "Coût inconnu",
+  "40b2764462ccfde8": "Le forfait du fournisseur n’a plus de démarrages pour l’instant",
+  "6e943b057aa27f4a": ["Le forfait de ", ["provider"], " n’a plus de démarrages pour l’instant"],
+  "6d4b9f13541464a6": ["Le forfait du fournisseur n’a plus de démarrages jusqu’à ", ["time"]],
+  "2bb698ac0cc15e41": [
+    "Le forfait de ",
+    ["provider"],
+    " n’a plus de démarrages jusqu’à ",
+    ["time"]
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25418,36 +25427,7 @@
   "8e052dbae6bb304d": "Combien de temps",
   "a58f34fd5523a6b8": "Retour",
   "98c4241702fd8c7f": "Pendant",
-  "7d460f67fb1fbbd8": ["Bacs à sable, ", ["machine"]],
-  "e6ff6b53d52bd4dd": "Accès administrateur requis",
   "b02f9542743cf457": [["provider"], " sur ", ["machine"]],
-  "a774aa2c6c2279af": "Prix par heure en dollars",
-  "750281e013db36cf": ["Retirer le prix de ", ["product"]],
-  "b9de7d14f4f74836": ["Prix de ", ["sandbox"]],
-  "5254691684294cc0": "Les limites de dépenses ont expiré. Enregistrez d’abord une date ultérieure.",
-  "71934d243cc4a326": "Enregistrez d’abord un prix.",
-  "b25fcb75ef8734b7": [
-    "Vous avez besoin d’un accès administrateur pour modifier ceci. Utilisez l’app de bureau sur ",
-    {
-      "i": 1,
-      "k": "machine",
-      "v": "v"
-    },
-    ", ou arrêtez-y T3 Code, exécutez ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3 serve"
-    },
-    " dans un terminal et ouvrez le lien d’appairage affiché."
-  ],
-  "5f02563057861e1e": "Dépense maximale, $",
-  "0106f75485fdfd2b": "Jusqu’au",
-  "f7ee9e475078ca3b": "Prix des nouveaux bacs à sable, $ par heure",
-  "44d7289e095e99dd": "Enregistrer les limites",
-  "5f97429c78186aba": "Créer sans demander",
-  "eac9f4d410183ab7": "Les fils avec accès complet, et les fils qu’ils lancent, peuvent créer des bacs à sable et y travailler d’eux-mêmes, dans les limites ci-dessus.",
-  "dd244731761249f2": "bac à sable sandbox calcul docker boat budget dépenses plafond prix tarifs limites",
   "e5af8050272decd4": "Bac à sable…",
   "9ea20e3d3433f19a": "Ce que ce fil peut utiliser",
   "1ccaa54d7ccba326": ["Nouveaux bacs à sable : ", ["products"]],
@@ -25526,7 +25506,6 @@
   "cd0b6f6d8b609d22": "Réserver…",
   "6449dae5aecc19fd": "Arrêter…",
   "27b769c70e767413": "Créer un bac à sable…",
-  "7b5c76d217b7e4da": "Pour en créer un, activez d’abord un fournisseur et enregistrez des limites de dépenses.",
   "0d77317043269532": "Ouvrir les paramètres",
   "fbef88b9aac20aa4": "Dossiers",
   "9e3146a978674bd9": "Libérer",
@@ -25726,6 +25705,8 @@
   "ccf58550e32a948e": ["Connectez-vous à ", ["provider"], " sur ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " n’est pas en cours d’exécution"],
   "7c9f325323cb5878": ["Démarrez-le sur ", ["machine"], "."],
+  "c279957cf44f0ac5": "Le nouveau bac à sable n’a pas répondu",
+  "7e20f0bd77fe754d": "Il a été arrêté. Réessayez pour en obtenir un autre.",
   "bddb7f75d22eff64": [["provider"], " n’a pas répondu"],
   "01ae4bc2f6ea0a9e": [["provider"], " a besoin d’un réglage"],
   "58d3be25954cfaee": ["Exécutez ceci sur ", ["machine"], " :"],
@@ -25912,29 +25893,6 @@
   "1a92f659204eb689": ["Fichiers enregistrés : ", ["time"]],
   "b640ef8bf9d50222": "Choisir un bac à sable…",
   "c64ef5b624fb8d22": "Jusqu’à son arrêt",
-  "78393691b472db8e": ["Utilisé actuellement : ", ["resources"], "."],
-  "e3444d767a4de36f": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "De la place pour ",
-          ["room"],
-          " de plus avec 2 CPU et 4 Go, la taille attribuée à un nouveau fil."
-        ],
-        "other": [
-          "De la place pour ",
-          ["room"],
-          " de plus avec 2 CPU et 4 Go, la taille attribuée à un nouveau fil."
-        ]
-      }
-    ]
-  ],
-  "7905ca568b9f699d": "Chaque fil que vous démarrez a le sien, et vous pouvez choisir un autre espace de travail.",
-  "2604cda6c76d03e0": "Activez d’abord un fournisseur ci-dessus.",
-  "89ea6e2e71785f09": "Tous les bacs à sable réunis",
-  "3745af77e98ed10f": "Démarrer les nouveaux fils dans un bac à sable",
   "19df0160cfbbce63": "Démarrage",
   "a21501dbf35f2d7b": "En cours",
   "4231d44ca8366ed8": "Arrêt en cours",
@@ -25959,16 +25917,6 @@
   "16d131ad0de999e7": "Arrêter le bac à sable",
   "ecbe1d22c00cc6cf": "Pas avec plusieurs dépôts",
   "655716f840c37b98": "Il n’y a pas de place pour l’instant. T3 Code essaie d’en libérer quand vous envoyez un message.",
-  "77a11d7649e0ac84": "Il n’accepte pas de nouveaux bacs à sable pendant que vous le videz.",
-  "ce2a43e717404483": "Il n’accepte ni nouveaux bacs à sable ni nouveaux fils. Les bacs à sable inactifs sont enregistrés et arrêtés dès que leurs fils peuvent continuer chez un autre fournisseur.",
-  "971bd450daa3c22e": [
-    "Vider ",
-    {
-      "i": 1,
-      "k": "provider",
-      "v": "v"
-    }
-  ],
   "facb8dffcc1c485d": "Passé à un autre bac à sable",
   "99b09728cd0f4bc6": "Ses fichiers ont suivi. Les commandes et terminaux de l’ancien se sont arrêtés.",
   "fec2c48214bc50ec": "Le fil n’a pas été déplacé",
@@ -25989,7 +25937,6 @@
   "1d943aa083cb9b14": "Le fournisseur est en cours de vidage",
   "4f8dcb3b829c667c": [["provider"], " : vidage en cours"],
   "40850512b9d574cf": "Il n’accepte pas de nouveaux bacs à sable.",
-  "bb4d0c3327ec1af6": "Les nouveaux fils démarrent sur la machine pendant que vous videz le fournisseur ci-dessus.",
   "b2ad7ce8c6cf5aab": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée.",
   "31510330c09c50fd": "L’arrêt met fin à ce que ces fils y exécutent. Leurs fichiers sont d’abord enregistrés, ce qui peut prendre 10 minutes pour un grand projet. Si quelque chose ne peut pas être enregistré, le bac à sable n’est pas arrêté et vous décidez.",
   "940d60ca8f6eb023": "tout ce qu’il y a fait",
@@ -26128,5 +26075,162 @@
   "a64356a7bd1f1a4d": "Non enregistrés, ceux-ci ne suivent donc pas non plus :",
   "9ebdff3b117e9934": "Absents de l’instantané, ceux-ci sont donc aussi perdus :",
   "48d0946c736b25b0": "Enregistrer aussi…",
-  "75d13466f5e7b20b": "Déplacer quand même"
+  "75d13466f5e7b20b": "Déplacer quand même",
+  "25ac437b1efccbf7": ["Reconnectez ", ["label"], " pour configurer sa puissance de calcul."],
+  "f8846cf90974c5de": "Connectez un environnement pour configurer sa puissance de calcul.",
+  "1385dbf1d12edecf": "Moyen",
+  "fd5b7317e3d19217": "Toute taille dans les limites",
+  "41b4630ecbf9b06d": "Configurer",
+  "151e72ceefa8aa93": [["provider"], " est ajouté."],
+  "f7efa7d50fb2de34": ["Pas installé sur ", ["machine"]],
+  "20fb9b2fa519d081": "Déjà ajouté",
+  "38ee56480b59a7aa": "Payé à l’heure",
+  "848b0328bfb7edd9": ["Gratuit, s’exécute sur ", ["machine"]],
+  "b164d69984171c0a": [
+    "Ajoutez un endroit où les fils de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " peuvent obtenir un bac à sable."
+  ],
+  "bb17337ea2e3faf6": "Collez la clé",
+  "57625397fb49833e": ["Clé d’API ", ["provider"]],
+  "7bf4c70d50dee034": "Ça marche",
+  "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " bac à sable de plus peut démarrer"],
+        "other": [["canStart"], " bacs à sable de plus peuvent démarrer"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " démarrage restant aujourd’hui"],
+        "other": [["startsLeft"], " démarrages restants aujourd’hui"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure restante"],
+        "other": [["hours"], " heures restantes"]
+      }
+    ]
+  ],
+  "b28af8797e3e77da": ["Prix de ", ["size"], " par heure en dollars"],
+  "d4e24aeac2602b89": "Comment l’installer",
+  "c29443cf02d905d6": "Obtenir une clé",
+  "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "a8bace16c3342056": "Les arrêter et retirer",
+  "a4581b9283039748": "Où démarrent les nouveaux fils sans bac à sable.",
+  "83d8b9f8fb73587d": "Tailles",
+  "d0494b4567492de6": "Créer sans demander",
+  "c19d1699db180a09": "Tout fil avec un accès complet peut créer ces tailles, dans les limites.",
+  "a7d19562b84fd978": "Dépenser au plus",
+  "d457710f6f112a21": "Pendant 30 jours",
+  "9f3e919446555b1d": "Dépenser au plus, en dollars",
+  "e3896bae7f8c267a": "Saisissez un montant",
+  "4a85326f9631445e": "Essai du compte…",
+  "9842e2fb725a4e46": "Calcul",
+  "383416192e8b9061": "Impossible de charger les paramètres de calcul",
+  "7227fa8bd55c5c1e": "Nouveaux fils",
+  "7702859da7df6d12": "Utiliser",
+  "6b58011d2ff3e275": "Aucune puissance de calcul pour l’instant",
+  "d82c3596fbd06735": "Go de mémoire",
+  "56ecc0b266ef892a": "Go de disque",
+  "39aa464fa7a9225f": "jusqu’au",
+  "258f6af841a8ba4b": "Connexion de cette machine",
+  "356b0e7ee6589a78": "Pas dans l’offre de ce compte",
+  "1715c10ed87db238": "par heure",
+  "aeb26bf6fcbadb8b": "Remplacer la clé",
+  "7a1900b7ac10f58e": ["Ouvrir ", ["label"]],
+  "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
+  "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bac à sable y est encore en cours d’exécution."],
+        "other": [["count"], " bacs à sable y sont encore en cours d’exécution."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Sa clé API est supprimée de ", ["machine"], "."],
+  "d89380afe4ef3998": "Vous pouvez l’ajouter à nouveau à tout moment.",
+  "5df1ea09c83e12e6": "sandbox bac à sable compute calcul docker boat clé api api key compte connexion budget dépenses plafond prix limites",
+  "820c3ac983ea2d1f": "Clé d’API enregistrée",
+  "43298722f2bdead2": "Connexion de cette machine",
+  "ecea0195303bda42": "Test en cours…",
+  "25399d867af4b902": "Tester",
+  "44b35526644a4fe0": "Remplacer",
+  "d253b9898166cedc": "Modifier",
+  "f7d14c96c5d91e13": "Enregistrer",
+  "b9c3a5637be6f951": "Retirer…",
+  "7a9fa34d83e55726": "Enregistrer",
+  "9afcb96d75abe0b7": [
+    "Mettez à jour T3 Code sur ",
+    ["machine"],
+    " pour utiliser les bacs à sable"
+  ],
+  "8c3ded6b0f8a0bd9": "Chargement des fournisseurs",
+  "9cf75e036e699e58": ["Seul un administrateur de ", ["machine"], " peut modifier ceci."],
+  "d578d82dac66005c": [
+    "Utilisez l’app de bureau sur ",
+    ["machine"],
+    ", ou arrêtez-y T3 Code, exécutez ",
+    ["command"],
+    " dans un terminal et ouvrez le lien d’appairage affiché."
+  ],
+  "43727ec155766b43": "Démarrer les nouveaux fils dans un bac à sable",
+  "cc8f36aa90eb7829": "Activez d’abord « Créer sans demander » pour un fournisseur.",
+  "ba98f6a574e9b161": "Quel fournisseur utiliser",
+  "9f474e86422d0d00": ["Les fils s’exécutent sur ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes est installé.",
+  "23b292c2d7668656": ["Limites pour tout sur ", ["machine"]],
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " Go utilisés"],
+  "29acba70a10f0d09": "Saisissez un nombre supérieur à 0",
+  "58f46a36b3d8d908": "Utilisé au total",
+  "794c049bf3ac60c1": "Mémoire, Go",
+  "13b22287749dc4a5": "Disque, Go",
+  "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
+  "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
+  "671f522bdabba151": "Dernier jour",
+  "5c8aaae994c7aaa6": "Choisissez aujourd’hui ou un jour ultérieur",
+  "f302dd6801b4f249": "Durée maximale",
+  "54ec02b457afd686": "Pour en créer un, ajoutez d’abord un fournisseur de calcul.",
+  "9543493432101abc": "Gratuit",
+  "94bc15c79340d20d": "Aucune taille activée",
+  "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "7e0ed517909cb10c": "Clé expirée ou révoquée",
+  "6ac112d1fd762a45": "Déconnecté",
+  "57a22d22bafcb893": "Pas de réponse",
+  "8721281582dcfc14": "Non lancé",
+  "dbc0086c962f29f7": "Non installé",
+  "bcf5d2b8ea0f4f9f": "Un réglage est nécessaire",
+  "c39cf12adbdb25a9": ["un en cours de création (", ["machine"], ")"],
+  "989bb7fc96132d63": ["Arrêtez d’abord ceux-ci sur la machine qui les a créés : ", ["sandboxes"]],
+  "5c28b49792e6fb96": [["provider"], " n’a pas accepté cette clé."],
+  "67dcd19023516c74": [["provider"], " n’a pas accepté cette connexion."],
+  "750a5e2194c6d8f4": [["provider"], " utilise déjà ce compte."],
+  "e2ef5a4ac97fbcd5": "Un autre fournisseur utilise déjà ce compte.",
+  "3d41d78981c9996d": "Des bacs à sable y sont encore en cours d’exécution.",
+  "2c251a5b230cc4b9": "Dans cet ordre",
+  "32e74876a2aadd64": "Le moins cher d’abord",
+  "873ccdd1042ae1dd": "Le plus de place d’abord",
+  "c41559fcf7726518": "Les Machines inactives d’abord",
+  "fbaa14665a8dfcca": ["Fixe la limite pour tout à ", ["cap"], ", jusqu’au ", ["day"]],
+  "9a82e35c026be23f": ["Jusqu’au ", ["day"], ", dans les ", ["cap"], " pour tout"]
 }

@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import { ComputeService } from "../compute/ComputeService.ts";
 import { isFailure } from "../compute/Core.ts";
+import { linkRefusal } from "../compute/Refusals.ts";
 import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -69,6 +70,8 @@ export interface SandboxPreparation {
 interface SandboxPlace {
   readonly place: ComputeStartPlace;
   readonly rule?: "message" | "link" | "folder";
+  /** What an agent reads where the rule is "link". */
+  readonly linkRefusal?: string;
   /** Why it can't have the sandbox it would get by default. */
   readonly problem?: ComputeStartProblem;
 }
@@ -196,7 +199,12 @@ export const make = Effect.gen(function* () {
       (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
     const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
-    const machine: SandboxPlace = { place: "machine", ...(rule && { rule }) };
+    const machine: SandboxPlace = {
+      place: "machine",
+      ...(rule && { rule }),
+      ...(rule === "link" &&
+        linkOrigin && { linkRefusal: linkRefusal(linkOrigin, yield* compute.thisMachine, "new") }),
+    };
     // Neither has the right to make a sandbox without someone being asked.
     if (!initialMessage || linkOrigin || workflowRun) return machine;
     if (place) return { ...machine, place };

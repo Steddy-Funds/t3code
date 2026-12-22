@@ -65,7 +65,14 @@ function SandboxInventoryRows({
         {items
           .filter(({ target }) => target.environmentId === host)
           .map((item) => (
-            <SandboxRow key={item.target.targetId} item={item} nowMs={inventory.observedAtMs} />
+            <SandboxRow
+              key={item.target.targetId}
+              item={item}
+              emptying={inventory.adapters.some(
+                ({ adapterId, draining }) => draining && adapterId === item.target.adapterId,
+              )}
+              nowMs={inventory.observedAtMs}
+            />
           ))}
       </ul>
     </MachineSection>
@@ -74,9 +81,11 @@ function SandboxInventoryRows({
 
 function SandboxRow({
   item: { target, stale, activeJobs, distinctThreads, holds },
+  emptying,
   nowMs,
 }: {
   readonly item: ComputeInventoryItem;
+  readonly emptying: boolean;
   readonly nowMs: number;
 }) {
   const gt = useGT();
@@ -111,6 +120,13 @@ function SandboxRow({
         {target.status === "running" && !stale && activeJobs === 0 && distinctThreads === 0 ? (
           <Badge variant="secondary" size="sm">
             <T context="a sandbox nothing runs in">Idle</T>
+          </Badge>
+        ) : null}
+        {emptying ? (
+          <Badge variant="info" size="sm">
+            <T context="a sandbox whose provider takes nothing new and stops the quiet ones">
+              Emptying
+            </T>
           </Badge>
         ) : null}
         <span className="ms-auto text-muted-foreground tabular-nums">

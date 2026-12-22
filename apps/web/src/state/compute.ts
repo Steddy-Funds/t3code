@@ -97,7 +97,7 @@ export const useSandboxSettingsId = (environmentId: EnvironmentId) =>
     : `sandboxes-${environmentId}`;
 
 /** Names the machine a sandbox runs on, which this client need not be connected to. */
-export function useSandboxHostName(environmentId: EnvironmentId) {
+export function useSandboxHostName(environmentId: EnvironmentId | null) {
   const gt = useGT();
   const linked = useLinkedEnvironments(environmentId);
   const connected = useEnvironmentIdentities();

@@ -77,8 +77,8 @@ const binding = Schema.decodeSync(ComputeBinding)({
 const snapshotDigest = "a".repeat(64);
 
 it.each([
-  ["bound without a snapshot", {}, ["unbind", "capture"]],
-  ["bound with a snapshot", { snapshotDigest }, ["unbind", "capture", "replace"]],
+  ["bound without a snapshot", {}, ["unbind", "capture", "move"]],
+  ["bound with a snapshot", { snapshotDigest }, ["unbind", "capture", "move", "replace"]],
   ["blocked with a snapshot", { state: "blocked", snapshotDigest }, ["unbind", "replace"]],
   ["still moving", { state: "replacing", snapshotDigest }, ["unbind"]],
 ] as const)("offers what the server accepts for a binding %s", (_name, patch, actions) => {
@@ -107,8 +107,8 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ changedSinceSave: true, continues: true })).toContain(
     "None of its files were saved.",
   );
-  expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toBe(
-    "No room for another sandbox",
+  expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toContain(
+    "tries to make some",
   );
 });
 

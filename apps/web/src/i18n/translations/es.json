@@ -3511,6 +3511,35 @@
   "6d5c7dd4a5067865": "Si envías un mensaje ahora, esperará un momento a que se conecte.",
   "123db36a7facd2a8": "El sandbox ha finalizado",
   "81988266c964a2e5": "Este sandbox no responde",
+  "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
+  "a96f70d6f48b4cd3": "Vaciando",
+  "77a11d7649e0ac84": "No acepta sandboxes nuevos mientras lo vacías.",
+  "ce2a43e717404483": "No acepta sandboxes ni hilos nuevos. Los sandboxes sin actividad se guardan y se detienen en cuanto sus hilos pueden seguir en otro proveedor.",
+  "971bd450daa3c22e": [
+    "Vaciar ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
+  "facb8dffcc1c485d": "Movido a otro sandbox",
+  "99b09728cd0f4bc6": "Sus archivos se trasladaron. Los comandos y terminales del anterior terminaron.",
+  "fec2c48214bc50ec": "El hilo no se movió",
+  "745909c736991d53": "Moviendo a otro sandbox",
+  "bc96be4ed92771e4": "Guarda los archivos en cuanto no haya ningún turno en curso.",
+  "56069298ddf2c497": "Creando el nuevo sandbox.",
+  "53ad9a085c8e76d1": "Copiando los archivos.",
+  "e90200d38df2e8ae": "Algunos archivos necesitan antes tu aprobación. Crea una instantánea para verlos.",
+  "2dd31b0924611fc5": "Sus otras ramas y stashes no caben todos en una instantánea.",
+  "d94913d1e4836ce3": "No se pudieron copiar sus archivos.",
+  "5786ad7efb5cfbb9": "Un sandbox no respondió.",
+  "36431974d70e16ab": "Sigue en este sandbox.",
+  "5395401266fef9a5": "Todavía ninguna",
+  "163a524159ca36fa": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
+  "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
+  "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "af52d5611c054c96": "Crear instantánea…",
   "b3d5959f38959d97": "Puede que siga en marcha. No hay ninguna instantánea de sus archivos.",
   "732f4361f43b4ee6": [
     "Puede que siga en marcha. Sus archivos están guardados hasta ",
@@ -13307,7 +13336,6 @@
   "ee4780e75f6d2869": ["Reservado hasta ", ["until"], " por un máximo de ", ["price"]],
   "b0852bf093b48b02": ["Reservado hasta ", ["until"]],
   "4c43b68c424d1ff1": ["Volver a ", ["machine"], "…"],
-  "33ce349b220ef384": "Todavía ninguna. Para mover el hilo hace falta una.",
   "ef8f29ce4aab3c52": [
     [
       "count",

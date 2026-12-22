@@ -508,25 +508,27 @@ it.live("asks only for a machine and folders it could be given", () =>
 
 it.live("goes to a machine by itself only within the user's limit for agents' tasks there", () =>
   Effect.gen(function* () {
-    const { enterSandbox, home, service } = yield* setup;
+    const { answer, ask, cards, enterSandbox, home, service } = yield* setup;
     const settings = yield* ServerSettings.ServerSettingsService;
     const bindingRevision = yield* enterSandbox;
     assert.isTrue(yield* service.maySwitch(threadId));
     yield* settings.updateSettings({ agentTaskMachineMode: "auto" });
     assert.isFalse(yield* service.maySwitch(threadId));
     const folder = NodePath.join(home, "apps", "held");
-    const refused = yield* service
-      .deploy(agent, {
-        threadId,
-        bindingRevision,
-        clientRequestId: "held",
-        machine: "workshop",
-        path: "app.js",
-        folder,
-      })
-      .pipe(Effect.flip);
-    assert.equal(refused.code, "approval_required");
+    const deploy = service.deploy(agent, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "held",
+      machine: "workshop",
+      path: "app.js",
+      folder,
+    });
+    const { code, reason } = yield* deploy.pipe(Effect.flip);
+    assert.equal(`${code} ${reason}`, "approval_required policy");
     assert.isFalse(NodeFS.existsSync(folder));
+    yield* ask("held", { folders: [folder], deploy: {} });
+    yield* answer(administrator, (yield* cards).at(-1)!.id, "allow");
+    assert.equal((yield* deploy).files, 1);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

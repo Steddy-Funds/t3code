@@ -235,6 +235,9 @@ function explainAsk(failure: Refused) {
   }
 }
 
+const ASK_FOR_FOLDER =
+  "Call request_machine_access with this machine, the folder in `folders`, access `run` and `deploy`. If a program has to be started or restarted after each copy, name that command in `deploy`. Call compute_deploy again once the user has said yes.";
+
 /** Two places take part in a delivery, so these say which one it was. */
 function explainDeploy({ code, reason, operationId }: Refused) {
   switch (`${code} ${reason}`) {
@@ -244,7 +247,11 @@ function explainDeploy({ code, reason, operationId }: Refused) {
       );
     case "approval_required grant":
       return forAgent(
-        "The user has to allow each folder for this thread first, and nothing was changed. Call request_machine_access with this machine, the folder in `folders`, access `run` and `deploy`. If a program has to be started or restarted after each copy, name that command in `deploy`. Call compute_deploy again once the user has said yes.",
+        `In this thread's mode the user has to allow each folder first, and nothing was changed. ${ASK_FOR_FOLDER}`,
+      );
+    case "approval_required policy":
+      return forAgent(
+        `The user limits agents' tasks on a machine to less than Full access, in Settings, Threads. An agent started this thread, so the user has to allow each folder first, and nothing was changed. ${ASK_FOR_FOLDER}`,
       );
     case "outcome_unknown undefined":
     case "outcome_unknown idempotency":

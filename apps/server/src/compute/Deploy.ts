@@ -106,10 +106,10 @@ export function deployments(
         (inHome(folder) || scope.roots.some((root) => inside(root, folder))),
     );
     // The user's limit for agents' tasks on a machine holds for files put there, too.
-    const free = runtimeMode === "full-access" && (given || maySwitch);
-    if (!approved && !free)
+    const full = runtimeMode === "full-access";
+    if (!approved && !(full && (given || maySwitch)))
       return yield* mayAskToDeploy
-        ? failure("approval_required", "grant")
+        ? failure("approval_required", full ? "policy" : "grant")
         : failure("denied", "policy");
     const atMs = yield* Clock.currentTimeMillis;
     const tell = yield* machineFolder(ports, authority, {

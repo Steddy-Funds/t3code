@@ -3,6 +3,7 @@ import {
   type ComputeAdapter,
   type ComputeAdapterResult,
   type ComputeFailure,
+  type ComputePeerMessage,
   type ComputePeerRequest,
   type ComputeRawPeerRequest,
   type ComputeWorkerRequest,
@@ -41,8 +42,6 @@ export interface Receiver {
     message: ComputeRawPeerRequest,
   ) => Effect.Effect<ComputeWorkerChannel, ComputeFailure>;
 }
-
-export type Message = ComputePeerRequest | ComputeRawPeerRequest;
 
 const capabilityFor = (
   kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment">,
@@ -104,7 +103,7 @@ const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequ
 export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
   receiver: Receiver,
   session: string,
-  message: Message,
+  message: ComputePeerMessage,
 ) {
   if ("scope" in message) {
     const { scope, request, expiresAtMs } = message;
@@ -129,7 +128,7 @@ export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
 const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
   receiver: Receiver,
   session: string,
-  message: Message,
+  message: ComputePeerMessage,
 ): Effect.fn.Return<ComputeAdapterResult, ComputeFailure> {
   if ("scope" in message || message.command.kind === "worker") {
     const { channel, request } = yield* receiveWorker(receiver, session, message);
@@ -156,7 +155,7 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
 export const receive = Effect.fn("ComputeReceiver.receive")(function* (
   receiver: Receiver,
   session: string,
-  message: Message,
+  message: ComputePeerMessage,
 ): Effect.fn.Return<ComputeAdapterResult, ComputeFailure | ComputeStoreError> {
   const { store } = receiver;
   const command =

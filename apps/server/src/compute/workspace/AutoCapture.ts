@@ -32,6 +32,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
   capture: Capture,
 ) {
   const saved = new Set<string>();
+  const running = new Set<string>();
   const pass = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     yield* Effect.forEach(
@@ -42,11 +43,16 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         if (target._tag === "None") return;
         const { expiresAtMs } = target.value.value;
         const ending = expiresAtMs !== null && expiresAtMs - now <= lastMinutes;
-        if (!ending && saved.has(threadId)) return;
+        if (running.has(threadId) || (!ending && saved.has(threadId))) return;
         saved.add(threadId);
-        yield* captureQuietly(capture, binding, `unattended:${now}`);
+        running.add(threadId);
+        // Not awaited: a sandbox that hangs must not use up another one's last minutes.
+        yield* captureQuietly(capture, binding, `unattended:${now}`).pipe(
+          Effect.ensuring(Effect.sync(() => running.delete(threadId))),
+          Effect.forkChild,
+        );
       }),
-      { concurrency: 4, discard: true },
+      { discard: true },
     );
   });
   yield* pass.pipe(

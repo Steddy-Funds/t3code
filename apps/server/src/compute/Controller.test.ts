@@ -1002,9 +1002,11 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
   Effect.gen(function* () {
     const expiresAtMs = now + 60 * 60_000;
     const { service, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    yield* service.bind(other, { ...bind, threadId: otherId });
     yield* service.bind(owner, bind);
     const captured: ThreadId[] = [];
     yield* captureUnattended(store, (_, input) => {
+      if (input.threadId === otherId) return Effect.never;
       captured.push(input.threadId);
       return Effect.fail(failure("busy", "workspace"));
     }).pipe(Effect.forkScoped);

@@ -402,7 +402,7 @@ export function SandboxCard({
               <span className="font-medium">{going.title}</span>
               <span className="text-muted-foreground wrap-anywhere">{going.detail}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            <div className="-ms-2 flex flex-wrap items-center gap-2 empty:hidden">
               {switches ? (
                 <SandboxSwitchActions threadRef={threadRef} status={status} />
               ) : (
@@ -456,7 +456,7 @@ function Happened({
   const limited = blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
   return (
     <div className="flex flex-col items-start gap-2">
-      <div className="flex w-full items-start justify-between gap-3">
+      <div className="flex w-full flex-col items-start gap-2">
         <div
           role="status"
           className="flex min-w-0 flex-col gap-0.5 text-muted-foreground wrap-anywhere"
@@ -610,17 +610,18 @@ function SwitchToMachine({
     return null;
   return (
     <div className="flex flex-col items-start gap-1">
-      <span className="text-muted-foreground wrap-anywhere">
-        {computeSwitchCost(status, machine, formatTime, m)}
-      </span>
       <Button
-        size="sm"
+        size="sm-multiline"
         variant="outline"
+        className="max-w-full wrap-anywhere"
         disabled={pending}
         onClick={() => switchTo("machine", onLeave ? { onDone: onLeave } : {})}
       >
         {gt`Switch to ${{ machine }}`}
       </Button>
+      <span className="text-muted-foreground wrap-anywhere">
+        {computeSwitchCost(status, machine, formatTime, m)}
+      </span>
       {error ? (
         <p role="alert" className="text-destructive">
           {error}
@@ -659,7 +660,12 @@ function WaysOn({
             <T>New sandbox…</T>
           </Button>
         ) : null}
-        <Button size="sm" variant="outline" onClick={() => onShow("return")}>
+        <Button
+          size="sm-multiline"
+          variant="outline"
+          className="max-w-full wrap-anywhere"
+          onClick={() => onShow("return")}
+        >
           {gt`Return to ${{ machine }}…`}
         </Button>
       </div>

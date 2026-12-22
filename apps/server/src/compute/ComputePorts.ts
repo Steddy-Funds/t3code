@@ -229,6 +229,12 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     input: ComputeCaptureRequest,
   ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  /** The thread's folder on this machine as it is now, to be put at `root` in a sandbox. */
+  readonly captureHere: (
+    threadId: ThreadId,
+    root: string,
+    policyRevision: number,
+  ) => Result<ComputeSnapshotManifest>;
   /** From a sandbox, or from what one that is gone had saved. */
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,

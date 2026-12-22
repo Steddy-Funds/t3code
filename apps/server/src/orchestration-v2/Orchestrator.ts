@@ -886,11 +886,18 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "feedback_request.record":
     case "handoff_request.record":
     case "machine_request.record":
+    case "elsewhere_command.record":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
       return command.targetThreadId;
   }
+}
+
+/** What the row is called where only its label shows. */
+function elsewhereCommandLabel(command: string, place: string): string {
+  const line = command.replaceAll(/\s+/g, " ").trim();
+  return `${line.length > 120 ? `${line.slice(0, 119).toWellFormed()}…` : line} · ${place}`;
 }
 
 // Validate before resolving the request: adapters may otherwise coerce unusable answers.
@@ -13659,6 +13666,60 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** The row of a command a person runs elsewhere. It has no run, so no turn ends it or waits for it. */
+  const dispatchElsewhereCommandRecord = Effect.fn(
+    "orchestrationV2.dispatch.elsewhereCommandRecord",
+  )(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "elsewhere_command.record" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { threadId, turnItemId, status, elsewhere, output, exitCode } = command;
+    const existing = yield* projectionStore
+      .getTurnItem({ threadId, itemId: turnItemId })
+      .pipe(mapDispatchError(command));
+    if (existing !== null && existing.status !== "running") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Command ${turnItemId} has already ended.`,
+      });
+    }
+    const projection = yield* projectionStore
+      .getThreadRecords(threadId, [], { messageRoles: [] })
+      .pipe(mapDispatchError(command));
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: turnItemId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+        status,
+        title: null,
+        startedAt: existing?.startedAt ?? now,
+        completedAt: status === "running" ? null : now,
+        updatedAt: now,
+        type: "command_execution",
+        input: command.command,
+        description: elsewhereCommandLabel(command.command, elsewhere.place),
+        elsewhere,
+        ...(output === undefined ? {} : { output }),
+        ...(exitCode === undefined ? {} : { exitCode }),
+      },
+    });
+  });
+
   /**
    * Closes the link and machine cards still waiting for the user. Their agent stopped
    * waiting long ago, so nobody is woken: stopping, settling or archiving the
@@ -19732,6 +19793,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "review_note.record":
       case "review_reply.record":
         yield* dispatchReviewItemRecord(command, events);
+        break;
+      case "elsewhere_command.record":
+        yield* dispatchElsewhereCommandRecord(command, events);
         break;
       default:
         return yield* dispatchUnsupported(command);

@@ -1,4 +1,5 @@
 import type {
+  ComputeBinding,
   ComputeCaptureInput,
   ComputeCaptureResult,
   ComputeFailure,
@@ -81,25 +82,37 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   authority: ComputeAuthority,
   input: ComputeOffloadInput,
   workspaceId: ComputeWorkspaceId,
+  /** The files of a thread on this machine, which has no binding to take them from. */
+  here?: ComputeSnapshotManifest,
 ) {
-  const { target, snapshotDigest } = input;
-  const binding = yield* checkBound(ports, authority, input.bindingRevision);
+  const { target, snapshotDigest, threadId } = input;
+  const binding = here ? null : yield* checkBound(ports, authority, input.bindingRevision);
   const scope = sandboxScope(authority, target, "offload");
   if (
     !scope ||
-    !sandboxScope(authority, binding.target, "offload") ||
-    sameTarget(target, binding.target)
+    (binding &&
+      (!sandboxScope(authority, binding.target, "offload") || sameTarget(target, binding.target)))
   )
     return yield* failure("denied", "grant");
   const { value: manifest } = yield* required(
     yield* ports.store.snapshots.get(snapshotDigest),
     "digest",
   );
-  if (binding.snapshotDigest !== snapshotDigest || manifest.bases.length !== scope.roots.length)
+  if (
+    (binding && binding.snapshotDigest !== snapshotDigest) ||
+    manifest.bases.length !== scope.roots.length
+  )
     return yield* failure("snapshot_mismatch", "workspace");
   const checked = yield* verifyAccess(ports, authority, target, input.holdId);
-  const copy = {
-    ...binding,
+  const copy: ComputeBinding = {
+    ...(binding ?? {
+      threadId,
+      revision: input.bindingRevision,
+      state: "bound" as const,
+      policyRevision: authority.policyRevision,
+      snapshotDigest,
+      skillDigest: null,
+    }),
     target,
     workspaceId,
     roots: scope.roots,

@@ -9,6 +9,7 @@ import {
   type ComputeJob,
   type ComputeOffloadInput,
   type ComputeOperation,
+  type ComputeSnapshotManifest,
   type ComputeWorkerCommand,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
@@ -53,6 +54,11 @@ const inlineReply = (
   (operation.kind === "list" && result.kind === "entries") ||
   (operation.kind === "search" && result.kind === "matches") ||
   ((operation.kind === "write" || operation.kind === "patch") && result.kind === "changed");
+/** A command a person runs from the app, not the thread's agent. */
+export interface ByUser {
+  /** The files of a thread on this machine. One in a sandbox sends its last snapshot. */
+  readonly here?: ComputeSnapshotManifest;
+}
 const waitedFor = (operation: ComputeProcessOperation) =>
   operation.kind === "exec"
     ? !operation.detached
@@ -67,6 +73,7 @@ export function dispatches(
   const authorize = Effect.fn("ComputeController.authorize")(function* (
     actor: ComputeActor,
     input: ComputeDispatchInput,
+    byUser?: ByUser,
   ) {
     const { threadId, bindingRevision, operation } = input;
     const authority = yield* policy.resolve(actor, threadId);
@@ -78,7 +85,7 @@ export function dispatches(
     if (!target) return yield* failure("denied", "grant");
     if (binding) yield* checkBound(ports, authority, bindingRevision);
     const { grant, raw, roots } = yield* authorizeOperation(authority, target, operation);
-    if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : !binding)
+    if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : Boolean(binding) === Boolean(byUser?.here))
       return yield* failure("denied", "grant");
     const selected =
       binding && sameTarget(binding.target, target)
@@ -130,8 +137,9 @@ export function dispatches(
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
     actor: ComputeActor,
     input: ComputeDispatchInput | ComputeOffloadInput,
+    byUser?: ByUser,
   ): Effect.fn.Return<ComputeDispatchResult, ComputeFailure | ComputeStoreError> {
-    const initial = yield* authorize(actor, input);
+    const initial = yield* authorize(actor, input, byUser);
     const { authority, raw, target, grant, roots } = initial;
     const { operation, threadId, bindingRevision } = input;
     const offload = "snapshotDigest" in input;
@@ -168,7 +176,7 @@ export function dispatches(
           snapshotDigest: input.snapshotDigest,
         }),
       );
-      yield* restoreOffload(ports, actor, authority, input, selected).pipe(
+      yield* restoreOffload(ports, actor, authority, input, selected, byUser?.here).pipe(
         Effect.tapError(abortPreparation),
       );
     }
@@ -178,7 +186,7 @@ export function dispatches(
           ComputeWorkerCommand,
           ComputeFailure | ComputeStoreError
         > {
-          const live = yield* authorize(actor, input);
+          const live = yield* authorize(actor, input, byUser);
           if (
             live.grant.grantId !== grant.grantId ||
             !sameTarget(live.target, target) ||
@@ -231,6 +239,7 @@ export function dispatches(
             ...(allocation?.holdId ? { holdId: allocation.holdId, quote: allocation.quote } : {}),
             ...(operation.kind === "service" ? { servicePort: operation.port } : {}),
             ...(waitedFor(operation) && { foreground: true }),
+            ...(byUser && { byUser: true }),
           };
           yield* written(
             offload

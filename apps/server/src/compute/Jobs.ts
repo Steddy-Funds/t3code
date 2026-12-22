@@ -43,7 +43,7 @@ import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
-const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
+export const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
 
 const terminated = Effect.map(Clock.currentTimeMillis, (confirmedAtMs): ComputeWorkerJobStatus => ({
   state: "exited",
@@ -223,7 +223,8 @@ export function jobs(ports: ControllerPorts) {
         !scope.operations.includes("preview"))
     )
       return yield* failure("denied", "job");
-    return { authority: { ...authority, namespace: receipt.namespace }, job, scope };
+    const byUser = receipt.byUser === true;
+    return { authority: { ...authority, namespace: receipt.namespace }, job, scope, byUser };
   }, publicResult);
 
   const connect = (
@@ -386,13 +387,16 @@ export function jobs(ports: ControllerPorts) {
     command: ComputeWorkerCommand,
     previewPort?: number,
   ) {
-    const { authority, job, scope } = yield* access(actor, input, previewPort);
-    if (complete(job)) return yield* failure("unavailable", "job");
+    const { authority, job, scope, byUser } = yield* access(actor, input, previewPort);
+    // The worker still has the output of a person's command that ended while nobody followed it.
+    const over = (current: ComputeJob) => complete(current) && !(byUser && command.kind === "events");
+    if (over(job)) return yield* failure("unavailable", "job");
     const { connection, request } = yield* connect(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {
       const live = yield* access(actor, input, previewPort);
-      if (complete(live.job) || fingerprint(live.scope) !== fingerprint(scope))
+      if (over(live.job) || fingerprint(live.scope) !== fingerprint(scope))
         return yield* failure("denied", "grant");
+      if (live.byUser) return;
       const { status } = yield* readBinding(store, job.threadId, job.bindingRevision);
       // A thread that is moving still has its jobs here until the move is published.
       if (

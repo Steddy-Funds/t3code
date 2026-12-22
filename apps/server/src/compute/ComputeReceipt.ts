@@ -76,6 +76,8 @@ export const ComputeReceipt = Schema.Struct({
   servicePort: Schema.optionalKey(PortSchema),
   /** A command its agent waits for, unlike one it left in the background. */
   foreground: Schema.optionalKey(Schema.Boolean),
+  /** A person's own command, for which their thread need not be in a sandbox. */
+  byUser: Schema.optionalKey(Schema.Boolean),
   /** Stopped with the turn that waited for it, so its agent still has to hear of that. */
   endedWithTurn: Schema.optionalKey(Schema.Boolean),
   changedPaths: Schema.optionalKey(Schema.Array(ComputePath).check(Schema.isMaxLength(4096))),

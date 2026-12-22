@@ -481,6 +481,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             verifiedAtMs: now,
           },
         ),
+      captureHere: () => Effect.die("unexpected capture here"),
       projectFolder: () => Effect.succeed("/src"),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>

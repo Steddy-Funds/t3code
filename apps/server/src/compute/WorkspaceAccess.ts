@@ -125,7 +125,9 @@ export function workspaceAccess(
     // Settling a thread ends its work, not the saving of it.
     if (permission !== "capture") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
-    if (!status.binding) return yield* failure("stale_binding", "workspace");
+    // A person's command also goes to a sandbox from a thread that works on this machine.
+    if (!status.binding && permission !== "offload")
+      return yield* failure("stale_binding", "workspace");
     if (
       command.kind === "installSkills" &&
       (!source ||

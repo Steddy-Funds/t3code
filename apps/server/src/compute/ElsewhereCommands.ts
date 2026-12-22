@@ -1,0 +1,277 @@
+import {
+  CommandId,
+  ComputeJobId,
+  TurnItemId,
+  type ComputeElsewhereCommand,
+  type ComputeFailure,
+  type ComputeJob,
+  type ComputeRunElsewhereInput,
+  type OrchestrationV2CommandElsewhere,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { TERMINAL_OUTPUT_TAIL_CHARS } from "@t3tools/shared/terminalOutput";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
+
+import { CommandOutputHub } from "../orchestration-v2/CommandOutputHub.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import type { ComputeActor } from "./ComputePorts.ts";
+import { ComputeService } from "./ComputeService.ts";
+import { failure } from "./Core.ts";
+import { complete } from "./Jobs.ts";
+
+interface Row {
+  readonly threadId: ThreadId;
+  readonly turnItemId: TurnItemId;
+  readonly command: string;
+  readonly elsewhere: OrchestrationV2CommandElsewhere;
+}
+
+interface Live {
+  jobId: ComputeJobId | null;
+  stopped: boolean;
+}
+
+/** Runs a person's command elsewhere to its end, whoever watches, and keeps its row in the thread. */
+export class ElsewhereCommands extends Context.Service<
+  ElsewhereCommands,
+  {
+    /** Answers once the row is there. A repeated call answers with the same row. */
+    readonly run: (
+      actor: ComputeActor,
+      input: ComputeRunElsewhereInput,
+    ) => Effect.Effect<ComputeElsewhereCommand, ComputeFailure>;
+    /** The row says when it really ended. */
+    readonly stop: (
+      actor: ComputeActor,
+      input: ComputeElsewhereCommand,
+    ) => Effect.Effect<void, ComputeFailure>;
+  }
+>()("t3/compute/ElsewhereCommands") {}
+
+const unreadable = () => failure("unavailable", "storage");
+/** The person's rights started it. Their window and the thread's mode may change before it ends. */
+const itself = (threadId: ThreadId) => ({ kind: "t3", threadId }) as const;
+
+const make = Effect.gen(function* () {
+  const compute = yield* ComputeService;
+  const threads = yield* ThreadManagementService;
+  const projections = yield* ProjectionStoreV2;
+  const outputs = yield* CommandOutputHub;
+  const scope = yield* Effect.scope;
+  const running = new Map<TurnItemId, Live>();
+
+  const record = (
+    row: Row,
+    step: "started" | "placed" | "sent" | "ended",
+    end: {
+      readonly status: "running" | "completed" | "failed" | "cancelled";
+      readonly output?: string;
+      readonly exitCode?: number;
+    } = { status: "running" },
+  ) =>
+    threads
+      .dispatch({
+        type: "elsewhere_command.record",
+        commandId: CommandId.make(`command:${row.turnItemId}:${step}`),
+        ...row,
+        ...end,
+      })
+      .pipe(Effect.mapError(unreadable), Effect.asVoid);
+
+  const fail = (row: Row, error: ComputeFailure, output = "") =>
+    record({ ...row, elsewhere: { ...row.elsewhere, failure: error } }, "ended", {
+      status: "failed",
+      ...(output && { output }),
+    });
+
+  const settle = (row: Row, { state, exit }: ComputeJob, output: string) =>
+    state === "not_started"
+      ? fail(row, failure("unavailable", "job"), output)
+      : record(row, "ended", {
+          status:
+            state === "cancelled" ? "cancelled" : state === "succeeded" ? "completed" : "failed",
+          ...(output && { output }),
+          ...(exit && exit.exitCode !== null && { exitCode: exit.exitCode }),
+        });
+
+  /** `unsure` is why nobody knows whether the job began. It counts when there is none. */
+  const follow = Effect.fn("ElsewhereCommands.follow")(function* (
+    row: Row,
+    jobId: ComputeJobId,
+    unsure?: ComputeFailure,
+  ) {
+    const { threadId, turnItemId: itemId } = row;
+    const actor = itself(threadId);
+    const job = { threadId, jobId };
+    let after = 0;
+    let output = "";
+    const read = Stream.suspend(() => compute.jobEvents(actor, { ...job, after })).pipe(
+      Stream.runForEach((event) => {
+        after = event.sequence;
+        if (event.kind === "exit") return Effect.void;
+        output = (output + event.data).slice(-TERMINAL_OUTPUT_TAIL_CHARS);
+        return outputs.append({ threadId, itemId, chunk: event.data });
+      }),
+      Effect.retry({
+        while: ({ code, reason }) => code === "unavailable" && reason === "channel",
+        schedule: Schedule.spaced("1 second"),
+        times: 10,
+      }),
+      Effect.ignore,
+    );
+    // Out of reach is not over. Its worker or its sandbox's end says that, or the right to it ends.
+    const ended = Effect.gen(function* () {
+      yield* read;
+      const current = yield* compute.job(actor, job);
+      return complete(current) ? current : yield* failure("busy", "job");
+    }).pipe(
+      Effect.retry({
+        while: ({ code }) => code !== "denied" && code !== "not_found",
+        schedule: Schedule.spaced("5 seconds"),
+      }),
+    );
+    yield* ended.pipe(
+      Effect.matchEffect({
+        onSuccess: (current) => settle(row, current, output),
+        onFailure: (error) => fail(row, unsure ?? error, output),
+      }),
+      Effect.ensuring(outputs.finish({ threadId, itemId })),
+    );
+  });
+
+  const carryOut = Effect.fn("ElsewhereCommands.carryOut")(function* (
+    actor: ComputeActor,
+    input: ComputeRunElsewhereInput,
+    started: Row,
+    live: Live,
+  ) {
+    let row = started;
+    const sent = (jobId: ComputeJobId) => {
+      live.jobId = jobId;
+      row = { ...row, elsewhere: { ...row.elsewhere, jobId } };
+      return record(row, "sent");
+    };
+    const onStep = Effect.fnUntraced(function* (place?: string) {
+      if (place !== undefined) {
+        row = { ...row, elsewhere: { ...row.elsewhere, place } };
+        yield* record(row, "placed");
+      }
+      if (live.stopped) return yield* failure("denied", "job");
+    });
+    const start = yield* compute.startElsewhere(actor, { input, onStep }).pipe(
+      Effect.map(({ jobId }) => ({ jobId, unsure: undefined })),
+      // The answer was lost, so it may run. A job has the id of what sent it.
+      Effect.catchIf(
+        ({ code, operationId }) => code === "outcome_unknown" && operationId !== undefined,
+        (unsure) => Effect.succeed({ jobId: ComputeJobId.make(unsure.operationId!), unsure }),
+      ),
+      Effect.catch((error) =>
+        (live.stopped ? record(row, "ended", { status: "cancelled" }) : fail(row, error)).pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
+    if (!start) return;
+    const { jobId, unsure } = start;
+    yield* sent(jobId);
+    if (live.stopped)
+      yield* compute.cancel(itself(row.threadId), { threadId: row.threadId, jobId }).pipe(
+        Effect.ignore,
+      );
+    yield* follow(row, jobId, unsure);
+  });
+
+  const goOn = (row: Row, live: Live, work: Effect.Effect<void, ComputeFailure>) => {
+    running.set(row.turnItemId, live);
+    return work.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("A command elsewhere has no record of its end", {
+          threadId: row.threadId,
+          code: error.code,
+          reason: error.reason,
+        }),
+      ),
+      Effect.ensuring(Effect.sync(() => running.delete(row.turnItemId))),
+      Effect.forkIn(scope),
+    );
+  };
+
+  const run = Effect.fn("ElsewhereCommands.run")(function* (
+    actor: ComputeActor,
+    input: ComputeRunElsewhereInput,
+  ) {
+    const { threadId, command, clientRequestId } = input;
+    const itemId = TurnItemId.make(
+      `turn-item:elsewhere:${encodeURIComponent(threadId)}:${encodeURIComponent(clientRequestId)}`,
+    );
+    const answer = { threadId, itemId };
+    yield* compute.authority(actor, { threadId });
+    const known = yield* projections.getTurnItem(answer).pipe(Effect.mapError(unreadable));
+    if (known) return answer;
+    const place = yield* compute.elsewherePlace(actor, input);
+    if (running.has(itemId)) return answer;
+    const live: Live = { jobId: null, stopped: false };
+    running.set(itemId, live);
+    const row: Row = { threadId, turnItemId: itemId, command, elsewhere: { place } };
+    // A caller that goes away in between must not leave a row that nothing ends.
+    return yield* record(row, "started").pipe(
+      Effect.tapError(() => Effect.sync(() => running.delete(itemId))),
+      Effect.andThen(goOn(row, live, carryOut(actor, input, row, live))),
+      Effect.as(answer),
+      Effect.uninterruptible,
+    );
+  });
+
+  const stop = Effect.fn("ElsewhereCommands.stop")(function* (
+    actor: ComputeActor,
+    { threadId, itemId }: ComputeElsewhereCommand,
+  ) {
+    yield* compute.authority(actor, { threadId });
+    const item = yield* projections
+      .getTurnItem({ threadId, itemId })
+      .pipe(Effect.mapError(unreadable));
+    const live = running.get(itemId);
+    if (!item || !live) return;
+    live.stopped = true;
+    if (live.jobId) yield* compute.cancel(itself(threadId), { threadId, jobId: live.jobId });
+  });
+
+  // What ran when the server stopped goes on where it runs. What was still being sent does not.
+  const recover = Effect.gen(function* () {
+    for (const threadId of yield* projections.getRecoveryThreadIds("elsewhere-commands")) {
+      const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["command_execution"],
+        turnItemRunIds: [null],
+        messageRoles: [],
+      });
+      for (const item of turnItems) {
+        if (item.type !== "command_execution" || !item.elsewhere || item.status !== "running")
+          continue;
+        if (running.has(item.id)) continue;
+        const { id: turnItemId, input: command, elsewhere } = item;
+        const row: Row = { threadId, turnItemId, command, elsewhere };
+        const jobId = elsewhere.jobId ?? null;
+        yield* goOn(
+          row,
+          { jobId, stopped: false },
+          jobId ? follow(row, jobId) : fail(row, failure("outcome_unknown")),
+        );
+      }
+    }
+  });
+  yield* recover.pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Commands elsewhere are not followed after the restart", { error }),
+    ),
+    Effect.forkScoped,
+  );
+
+  return ElsewhereCommands.of({ run, stop });
+});
+
+export const layer = Layer.effect(ElsewhereCommands, make);

@@ -236,6 +236,22 @@ export const makeWorkers = Effect.gen(function* () {
           withheldCount: 0,
           verifiedAtMs: startedAtMs,
         }),
+      captureHere: (_, folder, policyRevision) =>
+        Effect.gen(function* () {
+          const snapshot = {
+            digest: "f".repeat(64),
+            workspaceId: ComputeWorkspaceId.make("here"),
+            revision: 1,
+            policyRevision,
+            bases: [{ root: folder, commit: null, treeDigest: "e".repeat(64) }],
+            entries: [],
+            withheld: [],
+            withheldCount: 0,
+            verifiedAtMs: startedAtMs,
+          };
+          yield* store.snapshots.insert(snapshot);
+          return snapshot;
+        }).pipe(publicResult),
       restore: (access, { revision, digest }) => {
         const { workspaceId, target } = access;
         return state

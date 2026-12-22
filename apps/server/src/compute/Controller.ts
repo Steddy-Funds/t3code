@@ -11,6 +11,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import { elsewhere } from "./Elsewhere.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
@@ -45,6 +46,8 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running,
     saved.capture,
   );
+  const sending = dispatches(ports, access, deliverCancel);
+  const { list, create } = sandboxes;
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,
@@ -70,7 +73,8 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
       ),
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel),
+    ...sending,
+    ...elsewhere(ports, { list, create, capture: saved.capture, dispatch: sending.dispatch }),
   });
   return { controller, resumeMoves: resume, stopUnused };
 }

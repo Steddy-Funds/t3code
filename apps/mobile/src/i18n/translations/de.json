@@ -2310,6 +2310,9 @@
   "a68b246164e32833": "Name, z. B. Arbeit",
   "4453bd64f3953ed4": ["Konfigurationsordner, z. B. ", ["path"]],
   "200b118f02777c45": "Hinzufügen",
+  "ed1815159dba0807": "Speichern",
+  "e3896bae7f8c267a": "Gib einen Betrag ein",
+  "29acba70a10f0d09": "Gib eine Zahl über 0 ein",
   "a7ddc2e3231f2462": "Umgebungen aktualisieren",
   "b7a9f45c51f95881": ["Melde dich bei deinem T3-Konto an, um ", ["product"], " einzurichten."],
   "ec88a8212d95fe67": "Nicht mehr anzeigen",
@@ -2392,6 +2395,7 @@
   "513d89bb3dc1272b": ["Hilfe von ", ["organization"], " erhalten"],
   "785d723afe13e35d": "Nach Updates suchen",
   "98221e86b713e652": "Wird geprüft…",
+  "151e72ceefa8aa93": [["provider"], " ist hinzugefügt."],
   "a6fb12d3c1a0859c": "Update wiederholen",
   "72dea87608e4858d": ["Auf ", ["version"], " aktualisieren"],
   "b0178bf62f018fa3": "Erneut tippen, um zu aktualisieren und neu zu starten. Laufende Threads können unterbrochen werden.",
@@ -2401,6 +2405,12 @@
   "048f1619c9b7a71d": "Update fehlgeschlagen",
   "7c822139370cacc2": "Update ohne Änderung",
   "c77fb2068a5a56ec": "Anbieter",
+  "39b7334e609de1f5": "Noch keine Rechenleistung",
+  "9f474e86422d0d00": ["Threads laufen auf ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes ist installiert.",
+  "e0ba31a8b02bd1a8": "Aktivieren",
+  "df0b1926f0b24578": "Anbieter hinzufügen",
+  "ba98f6a574e9b161": "Welcher Anbieter genutzt wird",
   "034a77be6f19e5b8": "Anbieter aktualisieren",
   "56d3f4a265db57b9": "Wird aktualisiert…",
   "43958d41c4759e96": "Version unbekannt",
@@ -2537,6 +2547,8 @@
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Bereich „In Arbeit“",
   "bd96d1be6b0a3e4e": "Neue Threads",
+  "43727ec155766b43": "Neue Threads in einer Sandbox starten",
+  "cc8f36aa90eb7829": "Schalte zuerst bei einem Anbieter „Ohne Nachfrage erstellen“ ein.",
   "9b342b6e545956b2": "Letztes Projekt verwenden",
   "79f104850584367f": "Neue Threads im zuletzt auf diesem Gerät verwendeten Projekt starten.",
   "0dba4d3b48f689c8": "Einreihen",
@@ -2587,6 +2599,16 @@
   "a7e28cc09bb85621": "Checkout entfernen",
   "9d1ed461ed54d833": ["Repositorys · ", ["environment"]],
   "538d8a4caf440163": "Wähle eine verbundene Umgebung.",
+  "9afcb96d75abe0b7": ["Aktualisiere T3 Code auf ", ["machine"], ", um Sandboxes zu nutzen"],
+  "8c3ded6b0f8a0bd9": "Anbieter werden geladen",
+  "828a0de8a580b620": "Einstellungen für Rechenleistung konnten nicht geladen werden",
+  "d578d82dac66005c": [
+    "Verwende die Desktop-App auf ",
+    ["machine"],
+    " oder beende T3 Code dort, führe ",
+    ["command"],
+    " in einem Terminal aus und öffne den ausgegebenen Kopplungslink."
+  ],
   "70637b2572ccdabd": "Eingeschränkte Berechtigungen",
   "edfb4e1dda239c75": [
     "Diese Sitzung kann die Anbieter von ",
@@ -2620,6 +2642,8 @@
   "d2c60c72dce56502": "Anmelden",
   "e0aa6fd386bfdbbc": "Neuer Thread bei jeder Ausführung",
   "8ff45796457632f4": ["Thread ", ["id"]],
+  "efaff85d7c31ee42": "Ohne Sichern entfernen",
+  "a8bace16c3342056": "Stoppen und entfernen",
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
   "d29e9f753448b92b": "Fetcht den Basis-Branch und startet den Worktree von dessen Remote.",
   "1d682d16a7fd7437": "Dieses Projekt ist nicht mehr verfügbar.",
@@ -2945,6 +2969,12 @@
   "5d74dca3617f2818": "auf dem gerät",
   "c2e01983b55f8e79": "anbieterkonten",
   "7575ab5ac39016f6": "authentifizierung",
+  "9842e2fb725a4e46": "Rechenleistung",
+  "187c57469e0353e5": "sandboxes",
+  "50aa38e269f4cfd8": "API-Schlüssel",
+  "504eb23b1e426794": "budget",
+  "22021fba6e19d589": "ausgabenlimit",
+  "4dc26a53b5c2c929": "preis",
   "c51b91f33e09ec5c": "standard-arbeitsbereich",
   "732ee0e54c1a3a7a": "standardberechtigungen",
   "be92b27f88d00bca": "antwort-streaming",
@@ -3001,6 +3031,7 @@
   "92d06a062c5b5236": "Umgebung hinzufügen",
   "fe315230bfb476ef": "Transkriptionsmodelle",
   "5dcbe777fa8e5518": "Cloud-Anbieter",
+  "a84e3ac5cdddba43": "Anbieter",
   "0fbd3d602ac34d33": "Anbieter",
   "24c9086f53cbbcf3": "Issue-Tracker",
   "7fb67bd2033ffe8f": "Geplante Aufgabe",
@@ -3012,6 +3043,7 @@
   "fafcf022ae34940d": "Erneut scannen",
   "a7c420e54506ca34": "Issue-Tracker",
   "229280e12ae9023f": "Verbinde diese Umgebung, um ihre Einstellungen zu ändern.",
+  "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
   "bf8f51da569244c6": "Anmelden",
   "f3c2b23c360a24a1": "Ein deutlich höheres API-Ratenlimit als ein persönliches Token oder ein CLI-Login.",
   "9a280fc1cc1ce461": "Oder verwende deine eigenen Anmeldedaten",
@@ -3261,11 +3293,26 @@
   "5928d1f8829c3c4f": "Modelle konnten nicht geladen werden · Erneut versuchen",
   "34cee2928e7ad757": "Transkriptionsmodelle werden geladen…",
   "e1a304bf7c2b8eb1": "API-Schlüssel",
+  "43298722f2bdead2": "Anmeldung dieses Rechners",
+  "302e18f434e063ba": "Schlüssel holen",
+  "d0494b4567492de6": "Ohne Nachfrage erstellen",
+  "c19d1699db180a09": "Jeder Thread mit vollem Zugriff darf diese Größen innerhalb der Limits erstellen.",
+  "9f3e919446555b1d": "Höchstens ausgeben, in Dollar",
+  "d457710f6f112a21": "Für 30 Tage",
+  "4a85326f9631445e": "Konto wird ausprobiert…",
+  "a48b34d1adb829b6": "Wird hinzugefügt...",
   "4e4c434d64935a3a": "Wert",
   "428d92940f992eef": "API key entered · Tap to edit",
   "d4865d642a47cb99": "Replace saved API key",
   "3bb51add3e84fb82": "Enter API key",
   "57625397fb49833e": [["provider"], "-API-Schlüssel"],
+  "bb17337ea2e3faf6": "Schlüssel einfügen",
+  "f7d14c96c5d91e13": "Speichern",
+  "83d8b9f8fb73587d": "Größen",
+  "86ce033cc7a09777": "Nicht im Tarif dieses Kontos",
+  "b28af8797e3e77da": ["Preis von ", ["size"], " pro Stunde in Dollar"],
+  "9cf75e036e699e58": ["Das kann nur ein Administrator von ", ["machine"], " ändern."],
+  "dcca8e05bc50975d": "So wird es installiert",
   "5b10a3dbb23c1e15": "Use key",
   "fc5c2fb72e2a45ce": "Secret reference",
   "ce4909f67777a0e7": [
@@ -4044,6 +4091,14 @@
     " in einem Terminal auf diesem Rechner aus."
   ],
   "53aa3165c34a2082": "Befehl kopieren",
+  "d253b9898166cedc": "Ändern",
+  "25399d867af4b902": "Testen",
+  "ecea0195303bda42": "Wird getestet…",
+  "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
+  "a7d19562b84fd978": "Höchstens ausgeben",
+  "62c7b2b7b10819ab": "Kein eigenes Limit",
+  "402ae18a3ac33913": "Leer lassen, wenn es kein eigenes Limit geben soll.",
+  "65b2bd09ed92bcab": [["provider"], " entfernen?"],
   "6e01e12de3f3f856": "Dieser Rechner kann keine Threads ohne Projekt starten.",
   "94a98eaedcb11fe4": "Der Server konnte es nicht vorbereiten.",
   "00820760aab71c06": "Zurücksetzung angewendet. Deine Zeitfenster wurden geleert.",
@@ -13142,6 +13197,8 @@
   "172c38e93cdcebc6": "Wird geschlossen...",
   "f65f3bee24798a3c": "Reagiert nicht auf Stopp",
   "5274e0fdc6fa45c5": "Wird gestoppt…",
+  "f0d321812ac7d718": "Wird entfernt…",
+  "ac0d4652dffb894c": "Entfernen…",
   "382039fd6af12147": "Stopp wird erzwungen...",
   "a1af3dde46a1f1f9": "Agent erzwungen stoppen",
   "53fefcb6e5f1ac2f": "Er hat nicht auf Stopp reagiert. Erzwungenes Stoppen beendet die Runde und beendet die Prozesse des Agenten, sofern andere arbeitende Threads sie nicht mitnutzen.",
@@ -15585,6 +15642,26 @@
   "6556a9510af2abd8": ["Stoppt um ", ["time"]],
   "aa45e138e873a9ef": ["bis ", ["until"], ", höchstens ", ["price"]],
   "9ce5b65e946b7361": ["bis ", ["until"]],
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " Tag"],
+        "other": [["days"], " Tage"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " Stunde"],
+        "other": [["hours"], " Stunden"]
+      }
+    ]
+  ],
   "10c3638d0c60eb2d": "Keine Sandbox",
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
   "16d131ad0de999e7": "Sandbox stoppen",
@@ -15692,6 +15769,15 @@
   "9da47f31bd1f0434": ["Neustart ", ["time"], " mit anderer Einrichtung"],
   "3aea645444f83b88": "Ausgeführt in",
   "b02f9542743cf457": [["provider"], " auf ", ["machine"]],
+  "671f522bdabba151": "Letzter Tag",
+  "f302dd6801b4f249": "Längste Laufzeit",
+  "23b292c2d7668656": ["Limits für alles auf ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
+  "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
+  "58f46a36b3d8d908": "Zusammen in Verwendung",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in Verwendung"],
+  "794c049bf3ac60c1": "Arbeitsspeicher, GB",
+  "13b22287749dc4a5": "Speicherplatz, GB",
   "0e41d5b23fff4d46": "Anweisungen",
   "c875c98e242876f6": "Deine und die des Projekts",
   "ba30007427030d21": "Keine",
@@ -15751,9 +15837,59 @@
   "d442b19b5b1051d0": ["Zurück bliebe: ", ["files"], "."],
   "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen.",
   "9543493432101abc": "Kostenlos",
+  "f7efa7d50fb2de34": ["Nicht installiert auf ", ["machine"]],
+  "20fb9b2fa519d081": "Bereits hinzugefügt",
+  "38ee56480b59a7aa": "Abrechnung pro Stunde",
+  "848b0328bfb7edd9": ["Kostenlos, läuft auf ", ["machine"]],
+  "7bf4c70d50dee034": "Funktioniert",
+  "69a884e0636c4ba8": ["Angemeldet als ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " weitere Sandbox kann starten"],
+        "other": [["canStart"], " weitere Sandboxes können starten"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Heute noch ", ["startsLeft"], " Start"],
+        "other": ["Heute noch ", ["startsLeft"], " Starts"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Noch ", ["hours"], " Stunde"],
+        "other": ["Noch ", ["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dort läuft noch ", ["count"], " Sandbox."],
+        "other": ["Dort laufen noch ", ["count"], " Sandboxes."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Der API-Schlüssel wird von ", ["machine"], " gelöscht."],
+  "d89380afe4ef3998": "Du kannst ihn jederzeit wieder hinzufügen.",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
+  "f4fa03ae9deda09c": "Aus",
+  "94505880fdc31b8f": "Bereit",
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
   "57a22d22bafcb893": "Keine Antwort",

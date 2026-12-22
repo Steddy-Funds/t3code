@@ -13,7 +13,11 @@ import {
   computeRemoveNote,
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
-import { computeUnsavedOf, formatMicros, savedAtLabel } from "@t3tools/client-runtime/state/compute";
+import {
+  computeUnsavedOf,
+  formatMicros,
+  savedAtLabel,
+} from "@t3tools/client-runtime/state/compute";
 import { fleetUnsavedLoss, fleetUnsavedNote } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ComputeProviderCheck, ComputeProviderEntry, ThreadId } from "@t3tools/contracts";
@@ -341,11 +345,7 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
           icon="minus.circle"
           tint={theme.danger}
           title={
-            pending
-              ? running
-                ? m(msg("Stopping…"))
-                : m(msg("Removing…"))
-              : m(msg("Remove…"))
+            pending ? (running ? m(msg("Stopping…")) : m(msg("Removing…"))) : m(msg("Remove…"))
           }
           disabled={pending}
           onPress={() => void askRemove()}

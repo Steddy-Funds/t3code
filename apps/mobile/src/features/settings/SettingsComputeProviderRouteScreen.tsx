@@ -17,7 +17,11 @@ import {
   computeSignInReady,
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
-import { computeUnsavedOf, formatMicros, savedAtLabel } from "@t3tools/client-runtime/state/compute";
+import {
+  computeUnsavedOf,
+  formatMicros,
+  savedAtLabel,
+} from "@t3tools/client-runtime/state/compute";
 import { fleetUnsavedLoss, fleetUnsavedNote } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
@@ -128,11 +132,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
       ) : null}
       {trouble === null || hasAccount ? null : <CheckAgain {...props} />}
       {hasAccount ? (
-        <Account
-          {...props}
-          setup={setup}
-          machineAccount={kind?.machineAccount}
-        />
+        <Account {...props} setup={setup} machineAccount={kind?.machineAccount} />
       ) : null}
       <SettingsSection>
         <ListActionRow
@@ -158,7 +158,9 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
           disabled={pending}
           onValueChange={(createWithoutAsking) => save({ createWithoutAsking })}
         />
-        {computeIsPaid(offered) ? <Cap {...props} setup={setup} pending={pending} save={save} /> : null}
+        {computeIsPaid(offered) ? (
+          <Cap {...props} setup={setup} pending={pending} save={save} />
+        ) : null}
       </SettingsSection>
       {error === null ? null : <ErrorBanner message={error} />}
       <ComputeSizeRows
@@ -223,10 +225,7 @@ function Account({
   const trouble = computeProviderTrouble(entry, m);
   return (
     <View className="gap-3">
-      <SettingsSection
-        title={gt`Account`}
-        {...(check && { footer: computeCheckLabel(check, m) })}
-      >
+      <SettingsSection title={gt`Account`} {...(check && { footer: computeCheckLabel(check, m) })}>
         <ListRowLayout
           label={
             signedOut

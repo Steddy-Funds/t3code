@@ -78,12 +78,7 @@ export function computeProviderRequests(environmentId: EnvironmentId) {
       command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: I }, A, E>,
     ) =>
     (input: I) =>
-      runAtomCommand(
-        appAtomRegistry,
-        command,
-        { environmentId, input },
-        { reportFailure: false },
-      );
+      runAtomCommand(appAtomRegistry, command, { environmentId, input }, { reportFailure: false });
   return {
     testProvider: ask(computeEnvironment.testProvider),
     saveProvider: ask(computeEnvironment.saveProvider),

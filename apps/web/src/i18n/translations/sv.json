@@ -22581,6 +22581,7 @@
   "7ac83c5d3de4625e": [["names"], " och ", ["count"], " till"],
   "2b2b26d531b9208f": [["count"], " parallellt"],
   "fcec2af28d2309e2": [["count"], " körs"],
+  "94505880fdc31b8f": "Redo",
   "d705a8ecb8581a52": "Frågar dig",
   "59242bf7656eda70": "Pausad",
   "8abb35a2b7c99f0a": "Steg hittills",
@@ -25600,6 +25601,26 @@
   "6556a9510af2abd8": ["Stoppas ", ["time"]],
   "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
   "9ce5b65e946b7361": ["till ", ["until"]],
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dag"],
+        "other": [["days"], " dagar"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme"],
+        "other": [["hours"], " timmar"]
+      }
+    ]
+  ],
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "d45e37ea292f15a2": "Varje modell startar i sin egen sandlåda.",
   "ed2a49ba479f0c69": "Varje modell startar i sin egen sandlåda, eller i sin egen worktree om dess agent inte kan köras i en.",
@@ -25901,6 +25922,7 @@
   "94bc15c79340d20d": "Ingen storlek är på",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
+  "f4fa03ae9deda09c": "Av",
   "7e0ed517909cb10c": "Nyckeln har gått ut eller återkallats",
   "6ac112d1fd762a45": "Utloggad",
   "57a22d22bafcb893": "Inget svar",

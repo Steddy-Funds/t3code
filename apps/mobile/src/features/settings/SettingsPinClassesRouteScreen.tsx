@@ -126,10 +126,7 @@ function PinClassRow(props: {
       className="min-w-0 flex-1"
     >
       <View
-        className={cn(
-          "min-h-[64px] flex-row items-center gap-2 py-2.5 pr-4",
-          !editable && "pl-4",
-        )}
+        className={cn("min-h-[64px] flex-row items-center gap-2 py-2.5 pr-4", !editable && "pl-4")}
       >
         <View className="min-w-0 flex-1 gap-1.5">
           <View className="flex-row items-center gap-2">

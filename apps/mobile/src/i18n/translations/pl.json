@@ -2457,6 +2457,9 @@
   "a68b246164e32833": "Nazwa, np. Praca",
   "4453bd64f3953ed4": ["Folder konfiguracji, np. ", ["path"]],
   "200b118f02777c45": "Dodaj",
+  "ed1815159dba0807": "Zapisz",
+  "e3896bae7f8c267a": "Wpisz kwotę",
+  "29acba70a10f0d09": "Wpisz liczbę większą od 0",
   "a7ddc2e3231f2462": "Odśwież środowiska",
   "b7a9f45c51f95881": ["Zaloguj się do swojego konta T3, aby skonfigurować ", ["product"], "."],
   "ec88a8212d95fe67": "Nie pokazuj tego ponownie",
@@ -2537,6 +2540,7 @@
   "513d89bb3dc1272b": ["Uzyskaj pomoc od ", ["organization"]],
   "785d723afe13e35d": "Sprawdź aktualizacje",
   "98221e86b713e652": "Sprawdzanie…",
+  "151e72ceefa8aa93": ["Dodano: ", ["provider"], "."],
   "a6fb12d3c1a0859c": "Ponów aktualizację",
   "72dea87608e4858d": ["Zaktualizuj do ", ["version"]],
   "b0178bf62f018fa3": "Tap again to update and restart. Running threads may be interrupted.",
@@ -2546,6 +2550,12 @@
   "048f1619c9b7a71d": "Aktualizacja nie powiodła się",
   "7c822139370cacc2": "Aktualizacja bez zmian",
   "c77fb2068a5a56ec": "Dostawcy",
+  "39b7334e609de1f5": "Brak mocy obliczeniowej",
+  "9f474e86422d0d00": ["Wątki działają na ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes jest zainstalowane.",
+  "e0ba31a8b02bd1a8": "Włącz",
+  "df0b1926f0b24578": "Dodaj dostawcę",
+  "ba98f6a574e9b161": "Którego dostawcy używać",
   "034a77be6f19e5b8": "Odśwież dostawców",
   "56d3f4a265db57b9": "Odświeżanie…",
   "43958d41c4759e96": "Nieznana wersja",
@@ -2673,6 +2683,8 @@
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Sekcja robocza",
   "bd96d1be6b0a3e4e": "Nowe wątki",
+  "43727ec155766b43": "Uruchamiaj nowe wątki w piaskownicy",
+  "cc8f36aa90eb7829": "Najpierw włącz „Tworzenie bez pytania” u któregoś dostawcy.",
   "9b342b6e545956b2": "Używaj ostatniego projektu",
   "79f104850584367f": "Rozpoczynaj nowe wątki w ostatnim projekcie, którego użyłeś na tym urządzeniu.",
   "0dba4d3b48f689c8": "Kolejka",
@@ -2725,6 +2737,16 @@
   "a7e28cc09bb85621": "Usuń checkout",
   "9d1ed461ed54d833": ["Repozytoria · ", ["environment"]],
   "538d8a4caf440163": "Wybierz połączone środowisko.",
+  "9afcb96d75abe0b7": ["Zaktualizuj T3 Code na ", ["machine"], ", aby używać piaskownic"],
+  "8c3ded6b0f8a0bd9": "Wczytywanie dostawców",
+  "828a0de8a580b620": "Nie udało się wczytać ustawień mocy obliczeniowej",
+  "d578d82dac66005c": [
+    "Użyj aplikacji desktopowej na ",
+    ["machine"],
+    " albo zatrzymaj tam T3 Code, uruchom ",
+    ["command"],
+    " w terminalu i otwórz wyświetlony link parowania."
+  ],
   "70637b2572ccdabd": "Ograniczone uprawnienia",
   "edfb4e1dda239c75": [
     "Ta sesja może wyświetlać dostawców ",
@@ -2758,6 +2780,8 @@
   "d2c60c72dce56502": "Zaloguj się",
   "e0aa6fd386bfdbbc": "Nowy wątek przy każdym uruchomieniu",
   "8ff45796457632f4": ["Wątek ", ["id"]],
+  "efaff85d7c31ee42": "Usuń bez zapisywania",
+  "a8bace16c3342056": "Zatrzymaj je i usuń",
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
   "d29e9f753448b92b": "Fetches the base branch and starts the worktree from its remote.",
   "1d682d16a7fd7437": "Ten projekt nie jest już dostępny.",
@@ -3076,6 +3100,12 @@
   "5d74dca3617f2818": "na urządzeniu",
   "c2e01983b55f8e79": "konta dostawców",
   "7575ab5ac39016f6": "uwierzytelnianie",
+  "9842e2fb725a4e46": "Moc obliczeniowa",
+  "187c57469e0353e5": "piaskownice",
+  "50aa38e269f4cfd8": "klucz API",
+  "504eb23b1e426794": "budżet",
+  "22021fba6e19d589": "limit wydatków",
+  "4dc26a53b5c2c929": "cena",
   "c51b91f33e09ec5c": "domyślny obszar roboczy",
   "732ee0e54c1a3a7a": "domyślne uprawnienia",
   "be92b27f88d00bca": "strumieniowanie odpowiedzi",
@@ -3132,6 +3162,7 @@
   "92d06a062c5b5236": "Dodaj środowisko",
   "fe315230bfb476ef": "Modele transkrypcji",
   "5dcbe777fa8e5518": "Dostawcy chmury",
+  "a84e3ac5cdddba43": "Dostawca",
   "0fbd3d602ac34d33": "Dostawca",
   "24c9086f53cbbcf3": "Tracker zgłoszeń",
   "7fb67bd2033ffe8f": "Zaplanowane zadanie",
@@ -3143,6 +3174,7 @@
   "fafcf022ae34940d": "Skanuj ponownie",
   "a7c420e54506ca34": "Trackery zgłoszeń",
   "229280e12ae9023f": "Połącz to środowisko, aby zmienić jego ustawienia.",
+  "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
   "bf8f51da569244c6": "Zaloguj się",
   "f3c2b23c360a24a1": "Znacznie wyższy limit zapytań API niż token osobisty albo logowanie CLI.",
   "9a280fc1cc1ce461": "Albo użyj własnych danych uwierzytelniających",
@@ -3395,11 +3427,26 @@
   "5928d1f8829c3c4f": "Nie udało się wczytać modeli · Ponów",
   "34cee2928e7ad757": "Wczytywanie modeli transkrypcji…",
   "e1a304bf7c2b8eb1": "Klucz API",
+  "43298722f2bdead2": "Logowanie tego komputera",
+  "302e18f434e063ba": "Zdobądź klucz",
+  "d0494b4567492de6": "Tworzenie bez pytania",
+  "c19d1699db180a09": "Każdy wątek z pełnym dostępem może tworzyć te rozmiary w ramach limitów.",
+  "9f3e919446555b1d": "Wydaj najwyżej, w dolarach",
+  "d457710f6f112a21": "Przez 30 dni",
+  "4a85326f9631445e": "Sprawdzanie konta…",
+  "a48b34d1adb829b6": "Dodawanie...",
   "4e4c434d64935a3a": "Wartość",
   "428d92940f992eef": "API key entered · Tap to edit",
   "d4865d642a47cb99": "Replace saved API key",
   "3bb51add3e84fb82": "Enter API key",
   "57625397fb49833e": ["Klucz API ", ["provider"]],
+  "bb17337ea2e3faf6": "Wklej klucz",
+  "f7d14c96c5d91e13": "Zapisz",
+  "83d8b9f8fb73587d": "Rozmiary",
+  "86ce033cc7a09777": "Poza planem tego konta",
+  "b28af8797e3e77da": ["Cena ", ["size"], " za godzinę w dolarach"],
+  "9cf75e036e699e58": ["Może to zmienić tylko administrator ", ["machine"], "."],
+  "dcca8e05bc50975d": "Jak zainstalować",
   "5b10a3dbb23c1e15": "Use key",
   "fc5c2fb72e2a45ce": "Secret reference",
   "ce4909f67777a0e7": ["Poproś administratora o dodanie klucza ", ["provider"]],
@@ -4186,6 +4233,14 @@
   "5d3ec9d6b326fe06": "Nie udało się uruchomić triage",
   "38f9abb166d8185b": [["message"], " Uruchom ", ["command"], " w terminalu na tej maszynie."],
   "53aa3165c34a2082": "Kopiuj polecenie",
+  "d253b9898166cedc": "Zmień",
+  "25399d867af4b902": "Testuj",
+  "ecea0195303bda42": "Testowanie…",
+  "aeb26bf6fcbadb8b": "Zastąp klucz",
+  "a7d19562b84fd978": "Wydaj najwyżej",
+  "62c7b2b7b10819ab": "Brak własnego limitu",
+  "402ae18a3ac33913": "Zostaw puste, aby nie ustawiać własnego limitu.",
+  "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
   "6e01e12de3f3f856": "Ta maszyna nie może uruchamiać wątków bez projektu.",
   "94a98eaedcb11fe4": "Serwer nie mógł tego przygotować.",
   "00820760aab71c06": "Zastosowano reset. Twoje okna zostały wyczyszczone.",
@@ -14149,6 +14204,8 @@
   "172c38e93cdcebc6": "Odrzucanie...",
   "f65f3bee24798a3c": "Nie reaguje na Zatrzymaj",
   "5274e0fdc6fa45c5": "Zatrzymywanie…",
+  "f0d321812ac7d718": "Usuwanie…",
+  "ac0d4652dffb894c": "Usuń…",
   "382039fd6af12147": "Wymuszanie zatrzymania...",
   "a1af3dde46a1f1f9": "Wymuś zatrzymanie agenta",
   "53fefcb6e5f1ac2f": "Nie odpowiedział na Zatrzymaj. Wymuszone zatrzymanie kończy wymianę i ubija procesy agenta, chyba że współdzielą je inne działające wątki.",
@@ -16675,6 +16732,30 @@
   "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
   "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
   "9ce5b65e946b7361": ["do ", ["until"]],
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dzień"],
+        "few": [["days"], " dni"],
+        "many": [["days"], " dni"],
+        "other": [["days"], " dnia"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " godzina"],
+        "few": [["hours"], " godziny"],
+        "many": [["hours"], " godzin"],
+        "other": [["hours"], " godziny"]
+      }
+    ]
+  ],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
@@ -16792,6 +16873,15 @@
   "9da47f31bd1f0434": ["Ponowny start: ", ["time"], ", z inną konfiguracją"],
   "3aea645444f83b88": "Uruchomiono w",
   "b02f9542743cf457": [["provider"], " na ", ["machine"]],
+  "671f522bdabba151": "Ostatni dzień",
+  "f302dd6801b4f249": "Najdłuższe działanie",
+  "23b292c2d7668656": ["Limity dla wszystkiego na ", ["machine"]],
+  "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
+  "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
+  "58f46a36b3d8d908": "Łącznie w użyciu",
+  "fd88f7f281e6a255": ["W użyciu: ", ["cpu"], " CPU · ", ["memory"], " GB"],
+  "794c049bf3ac60c1": "Pamięć, GB",
+  "13b22287749dc4a5": "Dysk, GB",
   "0e41d5b23fff4d46": "Instrukcje",
   "c875c98e242876f6": "Twoje i projektu",
   "ba30007427030d21": "Brak",
@@ -16861,9 +16951,67 @@
   "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
   "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
   "9543493432101abc": "Za darmo",
+  "f7efa7d50fb2de34": ["Brak instalacji na ", ["machine"]],
+  "20fb9b2fa519d081": "Już dodano",
+  "38ee56480b59a7aa": "Płatne za godzinę",
+  "848b0328bfb7edd9": ["Za darmo, działa na ", ["machine"]],
+  "7bf4c70d50dee034": "Działa",
+  "69a884e0636c4ba8": ["Zalogowano jako ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Można uruchomić jeszcze ", ["canStart"], " piaskownicę"],
+        "few": ["Można uruchomić jeszcze ", ["canStart"], " piaskownice"],
+        "many": ["Można uruchomić jeszcze ", ["canStart"], " piaskownic"],
+        "other": ["Można uruchomić jeszcze ", ["canStart"], " piaskownicy"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Dziś pozostało ", ["startsLeft"], " uruchomienie"],
+        "few": ["Dziś pozostały ", ["startsLeft"], " uruchomienia"],
+        "many": ["Dziś pozostało ", ["startsLeft"], " uruchomień"],
+        "other": ["Dziś pozostało ", ["startsLeft"], " uruchomienia"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Pozostała ", ["hours"], " godzina"],
+        "few": ["Pozostały ", ["hours"], " godziny"],
+        "many": ["Pozostało ", ["hours"], " godzin"],
+        "other": ["Pozostało ", ["hours"], " godziny"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Działa tam jeszcze ", ["count"], " piaskownica."],
+        "few": ["Działają tam jeszcze ", ["count"], " piaskownice."],
+        "many": ["Działa tam jeszcze ", ["count"], " piaskownic."],
+        "other": ["Działa tam jeszcze ", ["count"], " piaskownicy."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Jego klucz API zostanie usunięty z ", ["machine"], "."],
+  "d89380afe4ef3998": "Możesz go w każdej chwili dodać ponownie.",
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "f4fa03ae9deda09c": "Wyłączony",
+  "94505880fdc31b8f": "Gotowy",
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",

@@ -226,7 +226,11 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
       {computeIsPaid(kind.sizes) ? (
         <>
           <GroupedSection title={m(msg("Spend at most, in dollars"))}>
-            <FieldRow placeholder="0" defaultValue={draft.cap} onChange={(cap) => change({ cap })} />
+            <FieldRow
+              placeholder="0"
+              defaultValue={draft.cap}
+              onChange={(cap) => change({ cap })}
+            />
           </GroupedSection>
           <Note {...(capInvalid && { tone: "danger" as const })}>
             {capInvalid

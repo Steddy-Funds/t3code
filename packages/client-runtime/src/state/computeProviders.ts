@@ -60,6 +60,7 @@ export function computeDurationLabel(seconds: number, resolve: M): string {
 
 /** When the day a person picked as the last one is over, in their time zone. */
 export const computeEndOfDay = (day: Date): number =>
+  // oxlint-disable-next-line effecttsgo/global-date -- the device's local calendar, outside any Effect.
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
 
 /** The day before an end, such as "Dec 27". */

@@ -2355,6 +2355,9 @@
   "a68b246164e32833": "Nom, ex. Travail",
   "4453bd64f3953ed4": ["Dossier de configuration, ex. ", ["path"]],
   "200b118f02777c45": "Ajouter",
+  "ed1815159dba0807": "Enregistrer",
+  "e3896bae7f8c267a": "Saisissez un montant",
+  "29acba70a10f0d09": "Saisissez un nombre supérieur à 0",
   "a7ddc2e3231f2462": "Actualiser les environnements",
   "b7a9f45c51f95881": ["Connectez-vous à votre compte T3 pour configurer ", ["product"], "."],
   "ec88a8212d95fe67": "Ne plus afficher",
@@ -2435,6 +2438,7 @@
   "513d89bb3dc1272b": ["Obtenir de l’aide de ", ["organization"]],
   "785d723afe13e35d": "Rechercher des mises à jour",
   "98221e86b713e652": "Vérification…",
+  "151e72ceefa8aa93": [["provider"], " est ajouté."],
   "a6fb12d3c1a0859c": "Réessayer la mise à jour",
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
   "b0178bf62f018fa3": "Touchez à nouveau pour mettre à jour et redémarrer. Les fils en cours peuvent être interrompus.",
@@ -2444,6 +2448,12 @@
   "048f1619c9b7a71d": "Échec de la mise à jour",
   "7c822139370cacc2": "Mise à jour sans changement",
   "c77fb2068a5a56ec": "Fournisseurs",
+  "39b7334e609de1f5": "Aucune puissance de calcul pour l’instant",
+  "9f474e86422d0d00": ["Les fils s’exécutent sur ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes est installé.",
+  "e0ba31a8b02bd1a8": "Activer",
+  "df0b1926f0b24578": "Ajouter un fournisseur",
+  "ba98f6a574e9b161": "Quel fournisseur utiliser",
   "034a77be6f19e5b8": "Actualiser les fournisseurs",
   "56d3f4a265db57b9": "Actualisation…",
   "43958d41c4759e96": "Version inconnue",
@@ -2580,6 +2590,8 @@
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Section En cours",
   "bd96d1be6b0a3e4e": "Nouveaux fils",
+  "43727ec155766b43": "Démarrer les nouveaux fils dans un bac à sable",
+  "cc8f36aa90eb7829": "Activez d’abord « Créer sans demander » pour un fournisseur.",
   "9b342b6e545956b2": "Utiliser le dernier projet",
   "79f104850584367f": "Démarre les nouveaux fils dans le dernier projet utilisé sur cet appareil.",
   "0dba4d3b48f689c8": "Mettre en file d’attente",
@@ -2630,6 +2642,20 @@
   "a7e28cc09bb85621": "Supprimer le checkout",
   "9d1ed461ed54d833": ["Dépôts · ", ["environment"]],
   "538d8a4caf440163": "Sélectionnez un environnement connecté.",
+  "9afcb96d75abe0b7": [
+    "Mettez à jour T3 Code sur ",
+    ["machine"],
+    " pour utiliser les bacs à sable"
+  ],
+  "8c3ded6b0f8a0bd9": "Chargement des fournisseurs",
+  "828a0de8a580b620": "Impossible de charger les paramètres de calcul",
+  "d578d82dac66005c": [
+    "Utilisez l’app de bureau sur ",
+    ["machine"],
+    ", ou arrêtez-y T3 Code, exécutez ",
+    ["command"],
+    " dans un terminal et ouvrez le lien d’appairage affiché."
+  ],
   "70637b2572ccdabd": "Autorisations limitées",
   "edfb4e1dda239c75": [
     "Cette session peut afficher les fournisseurs de ",
@@ -2663,6 +2689,8 @@
   "d2c60c72dce56502": "Se connecter",
   "e0aa6fd386bfdbbc": "Nouveau fil à chaque exécution",
   "8ff45796457632f4": ["Fil ", ["id"]],
+  "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "a8bace16c3342056": "Les arrêter et retirer",
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
   "d29e9f753448b92b": "Récupère la branche de base et démarre le worktree depuis son remote.",
   "1d682d16a7fd7437": "Ce projet n’est plus disponible.",
@@ -2992,6 +3020,12 @@
   "5d74dca3617f2818": "sur l’appareil",
   "c2e01983b55f8e79": "comptes des fournisseurs",
   "7575ab5ac39016f6": "authentification",
+  "9842e2fb725a4e46": "Calcul",
+  "187c57469e0353e5": "bacs à sable",
+  "50aa38e269f4cfd8": "clé API",
+  "504eb23b1e426794": "budget",
+  "22021fba6e19d589": "limite de dépenses",
+  "4dc26a53b5c2c929": "prix",
   "c51b91f33e09ec5c": "espace de travail par défaut",
   "732ee0e54c1a3a7a": "autorisations par défaut",
   "be92b27f88d00bca": "affichage progressif des réponses",
@@ -3048,6 +3082,7 @@
   "92d06a062c5b5236": "Ajouter un environnement",
   "fe315230bfb476ef": "Modèles de transcription",
   "5dcbe777fa8e5518": "Fournisseurs cloud",
+  "a84e3ac5cdddba43": "Fournisseur",
   "0fbd3d602ac34d33": "Fournisseur",
   "24c9086f53cbbcf3": "Gestionnaire de tickets",
   "7fb67bd2033ffe8f": "Tâche planifiée",
@@ -3059,6 +3094,7 @@
   "fafcf022ae34940d": "Relancer l’analyse",
   "a7c420e54506ca34": "Gestionnaires de tickets",
   "229280e12ae9023f": "Connectez cet environnement pour modifier ses paramètres.",
+  "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
   "bf8f51da569244c6": "Connexion",
   "f3c2b23c360a24a1": "Une limite de débit de l’API bien plus élevée qu’avec un jeton personnel ou une connexion CLI.",
   "9a280fc1cc1ce461": "Ou utilisez vos propres identifiants",
@@ -3307,11 +3343,26 @@
   "5928d1f8829c3c4f": "Impossible de charger les modèles · Réessayer",
   "34cee2928e7ad757": "Chargement des modèles de transcription…",
   "e1a304bf7c2b8eb1": "Clé API",
+  "43298722f2bdead2": "Connexion de cette machine",
+  "302e18f434e063ba": "Obtenir une clé",
+  "d0494b4567492de6": "Créer sans demander",
+  "c19d1699db180a09": "Tout fil avec un accès complet peut créer ces tailles, dans les limites.",
+  "9f3e919446555b1d": "Dépenser au plus, en dollars",
+  "d457710f6f112a21": "Pendant 30 jours",
+  "4a85326f9631445e": "Essai du compte…",
+  "a48b34d1adb829b6": "Ajout...",
   "4e4c434d64935a3a": "Valeur",
   "428d92940f992eef": "API key entered · Tap to edit",
   "d4865d642a47cb99": "Replace saved API key",
   "3bb51add3e84fb82": "Enter API key",
   "57625397fb49833e": ["Clé d’API ", ["provider"]],
+  "bb17337ea2e3faf6": "Collez la clé",
+  "f7d14c96c5d91e13": "Enregistrer",
+  "83d8b9f8fb73587d": "Tailles",
+  "86ce033cc7a09777": "Pas dans l’offre de ce compte",
+  "b28af8797e3e77da": ["Prix de ", ["size"], " par heure en dollars"],
+  "9cf75e036e699e58": ["Seul un administrateur de ", ["machine"], " peut modifier ceci."],
+  "dcca8e05bc50975d": "Comment l’installer",
   "5b10a3dbb23c1e15": "Use key",
   "fc5c2fb72e2a45ce": "Secret reference",
   "ce4909f67777a0e7": ["Demandez à un administrateur d’ajouter une clé ", ["provider"]],
@@ -4085,6 +4136,14 @@
     " dans un terminal sur cette machine."
   ],
   "53aa3165c34a2082": "Copier la commande",
+  "d253b9898166cedc": "Modifier",
+  "25399d867af4b902": "Tester",
+  "ecea0195303bda42": "Test en cours…",
+  "aeb26bf6fcbadb8b": "Remplacer la clé",
+  "a7d19562b84fd978": "Dépenser au plus",
+  "62c7b2b7b10819ab": "Pas de limite propre",
+  "402ae18a3ac33913": "Laissez vide pour ne pas fixer de limite propre.",
+  "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
   "6e01e12de3f3f856": "Cette machine ne peut pas démarrer de fils sans projet.",
   "94a98eaedcb11fe4": "Le serveur n’a pas pu le préparer.",
   "00820760aab71c06": "Réinitialisation appliquée. Vos fenêtres ont été remises à zéro.",
@@ -13148,6 +13207,8 @@
   "172c38e93cdcebc6": "Fermeture...",
   "f65f3bee24798a3c": "Ne répond pas à Arrêter",
   "5274e0fdc6fa45c5": "Arrêt…",
+  "f0d321812ac7d718": "Suppression…",
+  "ac0d4652dffb894c": "Retirer…",
   "382039fd6af12147": "Arrêt forcé...",
   "a1af3dde46a1f1f9": "Forcer l’arrêt de l’agent",
   "53fefcb6e5f1ac2f": "Il n’a pas répondu à Arrêter. Forcer l’arrêt termine le tour et tue les processus de l’agent, sauf si d’autres fils en cours les partagent.",
@@ -15597,6 +15658,26 @@
   "6556a9510af2abd8": ["S’arrête : ", ["time"]],
   "aa45e138e873a9ef": ["jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "9ce5b65e946b7361": ["jusqu’au ", ["until"]],
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " jour"],
+        "other": [["days"], " jours"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure"],
+        "other": [["hours"], " heures"]
+      }
+    ]
+  ],
   "10c3638d0c60eb2d": "Pas de bac à sable",
   "b2f0b69f3005fa52": "Il ne peut pas être relancé d’ici.",
   "16d131ad0de999e7": "Arrêter le bac à sable",
@@ -15704,6 +15785,15 @@
   "9da47f31bd1f0434": ["Redémarrage : ", ["time"], ", avec une autre configuration"],
   "3aea645444f83b88": "Exécuté dans",
   "b02f9542743cf457": [["provider"], " sur ", ["machine"]],
+  "671f522bdabba151": "Dernier jour",
+  "f302dd6801b4f249": "Durée maximale",
+  "23b292c2d7668656": ["Limites pour tout sur ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
+  "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
+  "58f46a36b3d8d908": "Utilisé au total",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " Go utilisés"],
+  "794c049bf3ac60c1": "Mémoire, Go",
+  "13b22287749dc4a5": "Disque, Go",
   "0e41d5b23fff4d46": "Instructions",
   "c875c98e242876f6": "Les vôtres et celles du projet",
   "ba30007427030d21": "Aucune",
@@ -15763,9 +15853,59 @@
   "d442b19b5b1051d0": ["Resterait sur place : ", ["files"], "."],
   "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
   "9543493432101abc": "Gratuit",
+  "f7efa7d50fb2de34": ["Pas installé sur ", ["machine"]],
+  "20fb9b2fa519d081": "Déjà ajouté",
+  "38ee56480b59a7aa": "Payé à l’heure",
+  "848b0328bfb7edd9": ["Gratuit, s’exécute sur ", ["machine"]],
+  "7bf4c70d50dee034": "Ça marche",
+  "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " bac à sable de plus peut démarrer"],
+        "other": [["canStart"], " bacs à sable de plus peuvent démarrer"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " démarrage restant aujourd’hui"],
+        "other": [["startsLeft"], " démarrages restants aujourd’hui"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure restante"],
+        "other": [["hours"], " heures restantes"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bac à sable y est encore en cours d’exécution."],
+        "other": [["count"], " bacs à sable y sont encore en cours d’exécution."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Sa clé API est supprimée de ", ["machine"], "."],
+  "d89380afe4ef3998": "Vous pouvez l’ajouter à nouveau à tout moment.",
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "f4fa03ae9deda09c": "Désactivé",
+  "94505880fdc31b8f": "Prêt",
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",

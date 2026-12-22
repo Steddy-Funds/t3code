@@ -78,13 +78,13 @@ export function AddComputeProviderDialog({
   const checking = askedAtMs === observedAtMs;
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
 
+  const now = useNowMinuteMs();
   const setUp = () => {
     if (!kind) return;
-    setDraft(computeProviderDraft(kind, compute, Date.now(), m));
+    setDraft(computeProviderDraft(kind, compute, now, m));
     clear();
   };
 
-  const now = useNowMinuteMs();
   const next = kind && draft ? computeDraftSave(kind, draft, limits, now) : null;
   const add = () => {
     if (!kind || !next?.save || pending) return;

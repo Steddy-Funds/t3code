@@ -134,14 +134,7 @@ function AddProvider({
 
   if (kind === undefined || draft === null)
     return (
-      <FitSheet
-        header={
-          <SheetHeader
-            title={gt`Add provider`}
-            onCancel={onClose}
-          />
-        }
-      >
+      <FitSheet header={<SheetHeader title={gt`Add provider`} onCancel={onClose} />}>
         <SettingsSection>
           {kinds.map((option) => (
             <ListRow

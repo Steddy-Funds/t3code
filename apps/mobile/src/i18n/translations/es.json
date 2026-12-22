@@ -2342,6 +2342,9 @@
   "a68b246164e32833": "Nombre, p. ej., Trabajo",
   "4453bd64f3953ed4": ["Carpeta de configuración, p. ej., ", ["path"]],
   "200b118f02777c45": "Añadir",
+  "ed1815159dba0807": "Guardar",
+  "e3896bae7f8c267a": "Escribe un importe",
+  "29acba70a10f0d09": "Escribe un número mayor que 0",
   "a7ddc2e3231f2462": "Actualizar entornos",
   "b7a9f45c51f95881": ["Inicia sesión en tu cuenta de T3 para configurar ", ["product"], "."],
   "ec88a8212d95fe67": "No volver a mostrar",
@@ -2422,6 +2425,7 @@
   "513d89bb3dc1272b": ["Obtener ayuda de ", ["organization"]],
   "785d723afe13e35d": "Buscar actualizaciones",
   "98221e86b713e652": "Comprobando…",
+  "151e72ceefa8aa93": [["provider"], " se añadió."],
   "a6fb12d3c1a0859c": "Reintentar actualización",
   "72dea87608e4858d": ["Actualizar a ", ["version"]],
   "b0178bf62f018fa3": "Toca de nuevo para actualizar y reiniciar. Los hilos en ejecución pueden interrumpirse.",
@@ -2431,6 +2435,12 @@
   "048f1619c9b7a71d": "Falló la actualización",
   "7c822139370cacc2": "Actualización sin cambios",
   "c77fb2068a5a56ec": "Proveedores",
+  "39b7334e609de1f5": "Aún no hay cómputo",
+  "9f474e86422d0d00": ["Los hilos se ejecutan en ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes está instalado.",
+  "e0ba31a8b02bd1a8": "Activar",
+  "df0b1926f0b24578": "Añadir proveedor",
+  "ba98f6a574e9b161": "Qué proveedor usar",
   "034a77be6f19e5b8": "Actualizar proveedores",
   "56d3f4a265db57b9": "Actualizando…",
   "43958d41c4759e96": "Versión desconocida",
@@ -2567,6 +2577,8 @@
   "b7b0662e634f2b0f": "Agrupa los hilos en ejecución y en supervisión en una sección «En curso». Vuelven a la parte superior de la lista cuando te necesitan. Mientras está activado, los hilos activos se ordenan por tiempo y no se pueden mover.",
   "557a6e22489fb58d": "Sección En curso",
   "bd96d1be6b0a3e4e": "Nuevos hilos",
+  "43727ec155766b43": "Iniciar los hilos nuevos en un sandbox",
+  "cc8f36aa90eb7829": "Activa primero «Crear sin preguntar» en un proveedor.",
   "9b342b6e545956b2": "Usar el último proyecto",
   "79f104850584367f": "Inicia los hilos nuevos en el último proyecto que usaste en este dispositivo.",
   "0dba4d3b48f689c8": "Poner en cola",
@@ -2617,6 +2629,16 @@
   "a7e28cc09bb85621": "Quitar checkout",
   "9d1ed461ed54d833": ["Repositorios · ", ["environment"]],
   "538d8a4caf440163": "Selecciona un entorno conectado.",
+  "9afcb96d75abe0b7": ["Actualiza T3 Code en ", ["machine"], " para usar sandboxes"],
+  "8c3ded6b0f8a0bd9": "Cargando proveedores",
+  "828a0de8a580b620": "No se pudo cargar la configuración de cómputo",
+  "d578d82dac66005c": [
+    "Usa la app de escritorio en ",
+    ["machine"],
+    ", o detén T3 Code allí, ejecuta ",
+    ["command"],
+    " en un terminal y abre el enlace de emparejamiento que muestra."
+  ],
   "70637b2572ccdabd": "Permisos limitados",
   "edfb4e1dda239c75": [
     "Esta sesión puede ver los proveedores de ",
@@ -2650,6 +2672,8 @@
   "d2c60c72dce56502": "Iniciar sesión",
   "e0aa6fd386bfdbbc": "Un hilo nuevo en cada ejecución",
   "8ff45796457632f4": ["Hilo ", ["id"]],
+  "efaff85d7c31ee42": "Quitar sin guardar",
+  "a8bace16c3342056": "Detenerlos y quitar",
   "5d6900d755d9f5f0": "Abre primero un formulario de tarea programada.",
   "d29e9f753448b92b": "Hace fetch de la rama base e inicia el worktree desde su remoto.",
   "1d682d16a7fd7437": "Este proyecto ya no está disponible.",
@@ -2975,6 +2999,12 @@
   "5d74dca3617f2818": "en el dispositivo",
   "c2e01983b55f8e79": "cuentas de proveedores",
   "7575ab5ac39016f6": "autenticación",
+  "9842e2fb725a4e46": "Cómputo",
+  "187c57469e0353e5": "sandboxes",
+  "50aa38e269f4cfd8": "clave de API",
+  "504eb23b1e426794": "presupuesto",
+  "22021fba6e19d589": "límite de gasto",
+  "4dc26a53b5c2c929": "precio",
   "c51b91f33e09ec5c": "espacio de trabajo predeterminado",
   "732ee0e54c1a3a7a": "permisos predeterminados",
   "be92b27f88d00bca": "streaming de respuestas",
@@ -3031,6 +3061,7 @@
   "92d06a062c5b5236": "Añadir entorno",
   "fe315230bfb476ef": "Modelos de transcripción",
   "5dcbe777fa8e5518": "Proveedores en la nube",
+  "a84e3ac5cdddba43": "Proveedor",
   "0fbd3d602ac34d33": "Proveedor",
   "24c9086f53cbbcf3": "Gestor de issues",
   "7fb67bd2033ffe8f": "Tarea programada",
@@ -3042,6 +3073,7 @@
   "fafcf022ae34940d": "Volver a escanear",
   "a7c420e54506ca34": "Gestores de issues",
   "229280e12ae9023f": "Conecta este entorno para cambiar sus ajustes.",
+  "993fea416f9d8fb2": ["Ejecuta esto en ", ["machine"]],
   "bf8f51da569244c6": "Iniciar sesión",
   "f3c2b23c360a24a1": "Un límite de solicitudes de la API mucho mayor que con un token personal o un inicio de sesión en la CLI.",
   "9a280fc1cc1ce461": "O usa tus propias credenciales",
@@ -3290,11 +3322,26 @@
   "5928d1f8829c3c4f": "No se pudieron cargar los modelos · Reintentar",
   "34cee2928e7ad757": "Cargando modelos de transcripción…",
   "e1a304bf7c2b8eb1": "Clave de API",
+  "43298722f2bdead2": "Inicio de sesión de esta máquina",
+  "302e18f434e063ba": "Obtener una clave",
+  "d0494b4567492de6": "Crear sin preguntar",
+  "c19d1699db180a09": "Cualquier hilo con acceso completo puede crear estos tamaños dentro de los límites.",
+  "9f3e919446555b1d": "Gastar como máximo, en dólares",
+  "d457710f6f112a21": "Durante 30 días",
+  "4a85326f9631445e": "Probando la cuenta…",
+  "a48b34d1adb829b6": "Añadiendo...",
   "4e4c434d64935a3a": "Valor",
   "428d92940f992eef": "Clave de API introducida · Toca para editar",
   "d4865d642a47cb99": "Reemplazar la clave de API guardada",
   "3bb51add3e84fb82": "Introducir clave de API",
   "57625397fb49833e": ["Clave de API de ", ["provider"]],
+  "bb17337ea2e3faf6": "Pega la clave",
+  "f7d14c96c5d91e13": "Guardar",
+  "83d8b9f8fb73587d": "Tamaños",
+  "86ce033cc7a09777": "No incluido en el plan de esta cuenta",
+  "b28af8797e3e77da": ["Precio de ", ["size"], " por hora en dólares"],
+  "9cf75e036e699e58": ["Solo un administrador de ", ["machine"], " puede cambiar esto."],
+  "dcca8e05bc50975d": "Cómo instalarlo",
   "5b10a3dbb23c1e15": "Usar clave",
   "fc5c2fb72e2a45ce": "Referencia secreta",
   "ce4909f67777a0e7": ["Pide a un administrador que añada una clave de ", ["provider"]],
@@ -4067,6 +4114,14 @@
   "5d3ec9d6b326fe06": "No se pudo iniciar el análisis",
   "38f9abb166d8185b": [["message"], " Ejecuta ", ["command"], " en una terminal de esa máquina."],
   "53aa3165c34a2082": "Copiar comando",
+  "d253b9898166cedc": "Cambiar",
+  "25399d867af4b902": "Probar",
+  "ecea0195303bda42": "Probando…",
+  "aeb26bf6fcbadb8b": "Reemplazar la clave",
+  "a7d19562b84fd978": "Gastar como máximo",
+  "62c7b2b7b10819ab": "Sin límite propio",
+  "402ae18a3ac33913": "Déjalo vacío para no poner un límite propio.",
+  "65b2bd09ed92bcab": ["¿Quitar ", ["provider"], "?"],
   "6e01e12de3f3f856": "Esta máquina no puede iniciar hilos sin un proyecto.",
   "94a98eaedcb11fe4": "El servidor no pudo prepararlo.",
   "00820760aab71c06": "Restablecimiento aplicado. Tus ventanas se han vaciado.",
@@ -13092,6 +13147,8 @@
   "172c38e93cdcebc6": "Descartando...",
   "f65f3bee24798a3c": "No responde a Detener",
   "5274e0fdc6fa45c5": "Deteniendo…",
+  "f0d321812ac7d718": "Quitando…",
+  "ac0d4652dffb894c": "Quitar…",
   "382039fd6af12147": "Forzando la detención...",
   "a1af3dde46a1f1f9": "Forzar la detención del agente",
   "53fefcb6e5f1ac2f": "No ha respondido a Detener. Forzar la detención termina el turno y mata los procesos del agente, salvo que otros hilos en curso los compartan.",
@@ -15535,6 +15592,26 @@
   "6556a9510af2abd8": ["Se detiene: ", ["time"]],
   "aa45e138e873a9ef": ["hasta ", ["until"], ", máximo ", ["price"]],
   "9ce5b65e946b7361": ["hasta ", ["until"]],
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " día"],
+        "other": [["days"], " días"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
   "10c3638d0c60eb2d": "Sin sandbox",
   "b2f0b69f3005fa52": "No se puede volver a iniciar desde aquí.",
   "16d131ad0de999e7": "Detener sandbox",
@@ -15642,6 +15719,15 @@
   "9da47f31bd1f0434": ["Reinicio: ", ["time"], ", con otra configuración"],
   "3aea645444f83b88": "Se ejecutó en",
   "b02f9542743cf457": [["provider"], " en ", ["machine"]],
+  "671f522bdabba151": "Último día",
+  "f302dd6801b4f249": "Ejecución más larga",
+  "23b292c2d7668656": ["Límites para todo en ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " gastados o reservados"],
+  "64346e96037cbfd4": ["Terminó el ", ["day"], ". No hay sandboxes nuevos."],
+  "58f46a36b3d8d908": "En uso en total",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB en uso"],
+  "794c049bf3ac60c1": "Memoria, GB",
+  "13b22287749dc4a5": "Disco, GB",
   "0e41d5b23fff4d46": "Instrucciones",
   "c875c98e242876f6": "Las tuyas y las del proyecto",
   "ba30007427030d21": "Ninguna",
@@ -15701,9 +15787,59 @@
   "d442b19b5b1051d0": ["Se quedaría atrás: ", ["files"], "."],
   "03026405cab70e81": "Ahora está todo guardado. Puedes volver a intentarlo.",
   "9543493432101abc": "Gratis",
+  "f7efa7d50fb2de34": ["No está instalado en ", ["machine"]],
+  "20fb9b2fa519d081": "Ya añadido",
+  "38ee56480b59a7aa": "Se paga por hora",
+  "848b0328bfb7edd9": ["Gratis, se ejecuta en ", ["machine"]],
+  "7bf4c70d50dee034": "Funciona",
+  "69a884e0636c4ba8": ["Sesión iniciada como ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Puede iniciarse ", ["canStart"], " sandbox más"],
+        "other": ["Pueden iniciarse ", ["canStart"], " sandboxes más"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Queda ", ["startsLeft"], " inicio hoy"],
+        "other": ["Quedan ", ["startsLeft"], " inicios hoy"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Queda ", ["hours"], " hora"],
+        "other": ["Quedan ", ["hours"], " horas"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Todavía se ejecuta allí ", ["count"], " sandbox."],
+        "other": ["Todavía se ejecutan allí ", ["count"], " sandboxes."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Su clave de API se elimina de ", ["machine"], "."],
+  "d89380afe4ef3998": "Puedes volver a añadirlo cuando quieras.",
   "94bc15c79340d20d": "Ningún tamaño activado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastados"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "f4fa03ae9deda09c": "Desactivado",
+  "94505880fdc31b8f": "Listo",
   "7e0ed517909cb10c": "Clave caducada o revocada",
   "6ac112d1fd762a45": "Sesión cerrada",
   "57a22d22bafcb893": "Sin respuesta",

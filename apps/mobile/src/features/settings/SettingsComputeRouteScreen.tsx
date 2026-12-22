@@ -110,10 +110,7 @@ function MachineCompute({
   const { data: compute, error, refresh } = useComputeProviders(environmentId);
   if (!supported)
     return (
-      <Notice
-        icon="info.circle"
-        message={gt`Update T3 Code on ${{ machine }} to use sandboxes`}
-      />
+      <Notice icon="info.circle" message={gt`Update T3 Code on ${{ machine }} to use sandboxes`} />
     );
   if (compute === null)
     return error === null ? (

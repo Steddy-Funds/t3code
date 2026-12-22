@@ -1,6 +1,8 @@
 import {
   type ComputeBinding,
   type ComputeBindingStatus,
+  type ComputeBudgetPolicy,
+  type ComputeEligibleTarget,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
@@ -48,7 +50,7 @@ const carriesComputeFailure = Schema.is(
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
-function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
+export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
   if (isLostTransportCause(cause)) return true;
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   return (
@@ -224,6 +226,29 @@ export function formatMicros(micros: number): string {
 /** What `ttlSeconds` costs at an hourly rate, rounded up as the server charges it. */
 export function computeCostMicros(hourlyMicros: number, ttlSeconds: number): number {
   return Math.ceil((hourlyMicros * ttlSeconds) / 3600);
+}
+
+// The server counts from the moment every provider has listed its sandboxes, up to 15 seconds later.
+const LEASE_DELAY_SECONDS = 20;
+
+/** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
+export function computeLeaseSeconds(
+  { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
+  policy: ComputeBudgetPolicy | undefined,
+  nowMs: number,
+): { readonly max: number; readonly untilStop: number | null } {
+  const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
+  const untilStop = expiresAtMs === null ? null : until(expiresAtMs);
+  const limits =
+    cost.kind === "included"
+      ? [cost.maxTtlSeconds]
+      : policy
+        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+        : [];
+  return {
+    max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),
+    untilStop,
+  };
 }
 
 export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {

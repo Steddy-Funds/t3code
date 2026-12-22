@@ -1,28 +1,36 @@
 import {
   computeCostMicros,
+  computeFailureCopy,
+  computeLeaseSeconds,
+  computeOutcomeUnknown,
   computeProviderName,
   computeResourcesLabel,
   computeShortName,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import type {
   ComputeAdapterId,
   ComputeEligibility,
   ComputeSandboxTarget,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
-import { computeEnvironment, useSandboxHostName } from "~/state/compute";
+import { useNowSecond } from "~/hooks/useNowSecond";
+import { useClientSettings } from "~/hooks/useSettings";
+import { computeAdminAtom, computeEnvironment, useSandboxHostName } from "~/state/compute";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { isActiveGrant, parseAmount } from "./sandbox.logic";
+import { isActiveGrant, parseAmount, SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -39,11 +47,25 @@ export function ReserveSandboxForm({
   readonly onBack: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const duration = useDurationLabel();
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const inventory = useEnvironmentQueryData(
+    admin ? computeEnvironment.inventory(environmentId) : null,
+  );
   const lease = useAtomCommand(computeEnvironment.lease, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [seconds, setSeconds] = useState(3600);
-  const { cost } = target;
+  const now = toServerClock(environmentId, useNowSecond());
+  const [picked, setPicked] = useState(3600);
+  // Only the same time asks about an attempt whose answer was lost, instead of reserving again.
+  const [sent, setSent] = useState<number | null>(null);
+  const { cost, expiresAtMs } = target;
+  const { max, untilStop } = computeLeaseSeconds(target, inventory?.budget?.policy, now);
+  const durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= max);
+  if (untilStop !== null && untilStop > 0 && untilStop <= max) durations.push(UNTIL_STOP);
+  const choice = durations.includes(picked) ? picked : durations.at(-1);
+  const seconds = sent ?? (choice === UNTIL_STOP ? untilStop : choice) ?? 0;
   const price = cost.kind === "metered" ? computeCostMicros(cost.hourlyMicros, seconds) : 0;
   const allowed = operations.includes("lease");
   return (
@@ -52,27 +74,35 @@ export function ReserveSandboxForm({
       description={<T>No other thread can use it until the time is up or you release it.</T>}
       error={
         error ??
-        (allowed ? null : gt`This thread may not reserve that sandbox. An admin can allow it.`)
+        (!allowed
+          ? gt`This thread may not reserve that sandbox. An admin can allow it.`
+          : seconds > 0
+            ? null
+            : untilStop !== null && untilStop <= 0
+              ? gt`That sandbox is about to stop.`
+              : computeFailureCopy({ code: "budget_exceeded", reason: "ttl" }, m))
       }
       onBack={onBack}
       footer={
         <Button
           size="sm"
-          disabled={pending || !allowed}
-          onClick={() =>
-            void send(
-              lease({
-                environmentId,
-                input: {
-                  threadId,
-                  target: { targetId: target.targetId, generation: target.generation },
-                  ttlSeconds: seconds,
-                  maxCostMicros: price,
-                },
-              }),
-              onBack,
-            )
-          }
+          disabled={pending || !allowed || seconds <= 0}
+          onClick={() => {
+            const request = lease({
+              environmentId,
+              input: {
+                threadId,
+                target: { targetId: target.targetId, generation: target.generation },
+                ttlSeconds: seconds,
+                maxCostMicros: price,
+              },
+            });
+            setSent(seconds);
+            void request.then((result) => {
+              if (result._tag === "Success" || !computeOutcomeUnknown(result.cause)) setSent(null);
+            });
+            void send(request, onBack);
+          }}
         >
           {price === 0
             ? gt`Reserve at no extra cost`
@@ -80,14 +110,24 @@ export function ReserveSandboxForm({
         </Button>
       }
     >
-      <DurationField
-        value={seconds}
-        onChange={setSeconds}
-        {...(cost.kind === "included" ? { maxSeconds: cost.maxTtlSeconds } : {})}
-      />
-      {cost.kind === "metered" ? (
+      {choice === undefined ? null : (
+        <DurationField
+          value={choice}
+          onChange={(next) => {
+            setPicked(next);
+            setSent(null);
+          }}
+          durations={durations}
+        />
+      )}
+      {cost.kind !== "metered" || choice === undefined ? null : choice === UNTIL_STOP &&
+        expiresAtMs !== null ? (
+        <p className="tabular-nums">
+          {gt`At most ${{ total: formatMicros(price) }}: ${{ hourly: formatMicros(cost.hourlyMicros) }} an hour until ${{ until: formatDateTimeTimestamp(new Date(expiresAtMs).toISOString(), format) }}`}
+        </p>
+      ) : (
         <Price hourlyMicros={cost.hourlyMicros} duration={duration(seconds)} total={price} />
-      ) : null}
+      )}
     </SandboxView>
   );
 }

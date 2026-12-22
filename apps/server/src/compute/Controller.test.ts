@@ -376,12 +376,28 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.gen(function* () {
           if (actor.kind !== "client" && actor.threadId !== id)
             return yield* failure("denied", "permission");
+          const bound = (yield* store.bindings.get(id).pipe(Effect.orDie))?.value.binding;
           const live = (yield* store.grants
             .forThread(threadId)
             .pipe(Effect.mapError(() => failure("unavailable", "storage"))))
             .map((row) => row.value)
             .filter((g) => g.revokedAtMs === null)
-            .filter((g) => state.allowCreate || g.scope.kind !== "create");
+            .filter((g) => state.allowCreate || g.scope.kind !== "create")
+            .map(({ scope, ...g }) => ({
+              ...g,
+              // The real worker keeps a second thread out of the first one's folder.
+              scope:
+                scope.kind === "sandbox"
+                  ? {
+                      ...scope,
+                      roots:
+                        bound?.roots ??
+                        (id === threadId
+                          ? scope.roots
+                          : scope.roots.map((root) => `${root}-${id}`)),
+                    }
+                  : scope,
+            }));
           return {
             threadId: id,
             namespace: fingerprint([actor, id]),
@@ -2213,7 +2229,7 @@ it.effect(
           workspaceId: access.workspaceId,
           revision,
           policyRevision: 1,
-          bases: [{ root: "/src", commit: null, treeDigest: "e".repeat(64) }],
+          bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
           entries: files,
           withheld: [],
           withheldCount: 0,

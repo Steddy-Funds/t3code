@@ -12,16 +12,7 @@ import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 const VERSION = /^[~^<>=v\d.x*| -]*\d[~^<>=v\d.x*| -]*$/i;
 const MANAGER = /^(npm|pnpm|yarn|bun)@(\d+\.\d+\.\d+(?:-[\w.]+)?)(?:\+|$)/;
 
-const decodePackage = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      packageManager: Schema.optionalKey(Schema.Unknown),
-      engines: Schema.optionalKey(Schema.Unknown),
-      dependencies: Schema.optionalKey(Schema.Unknown),
-      devDependencies: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
-);
+const decodePackage = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
@@ -57,17 +48,17 @@ export const readProjectTools = Effect.fn("ComputeWorkspaces.readProjectTools")(
           [read(root, ".node-version"), read(root, ".nvmrc"), read(root, "package.json")],
           { concurrency: "unbounded" },
         );
-        const { packageManager, engines, dependencies, devDependencies } = Option.getOrElse(
-          decodePackage(manifest),
-          () => ({}) as Option.Option.Value<ReturnType<typeof decodePackage>>,
-        );
+        const project = Option.getOrNull(decodePackage(manifest));
+        const packageManager = field(project, "packageManager");
         const node =
           versionIn(nodeVersion, ".node-version") ??
           versionIn(nvmrc, ".nvmrc") ??
-          versionIn(field(engines, "node"), "package.json");
+          versionIn(field(field(project, "engines"), "node"), "package.json");
         const [, name, version] =
           (typeof packageManager === "string" && MANAGER.exec(packageManager)) || [];
-        const vitePlus = [dependencies, devDependencies].some((all) => field(all, "vite-plus"));
+        const vitePlus = ["dependencies", "devDependencies"].some((kind) =>
+          field(field(project, kind), "vite-plus"),
+        );
         return {
           root,
           ...(node && { node }),

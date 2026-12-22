@@ -683,7 +683,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             Effect.ignore,
             Effect.forkScoped,
           );
-          return Stream.paginate(undefined, () =>
+          const incoming = Stream.paginate(undefined, () =>
             socket.reader.pull.pipe(
               Effect.map(
                 (chunks) =>
@@ -698,6 +698,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               Effect.orElseSucceed(() => [[], Option.none<undefined>()] as const),
             ),
           );
+          return message.command.kind === "connect"
+            ? Stream.concat(Stream.make(CONNECTED), incoming)
+            : incoming;
         }),
       );
 
@@ -721,13 +724,19 @@ const connect = Effect.fn("ComputeWorker.connect")(
   Effect.mapError(() => failure("unavailable", "job")),
 );
 
-const connectPublic = Effect.fn("ComputeWorker.connectPublic")(function* (
-  host: string,
-  port: number,
-) {
-  const route = yield* Effect.promise(() => publicRoute(host));
-  if (!route) return yield* failure("denied", "permission");
-  return yield* dial({ ...route, port }).pipe(
-    Effect.mapError(() => failure("unavailable", "channel")),
-  );
-});
+const CONNECTED = Uint8Array.of(0);
+
+const connectPublic = Effect.fn("ComputeWorker.connectPublic")(
+  function* (host: string, port: number) {
+    const route = yield* Effect.promise(() => publicRoute(host));
+    if (!route) return yield* failure("denied", "permission");
+    return yield* dial({ ...route, port }).pipe(
+      Effect.mapError(() => failure("unavailable", "channel")),
+    );
+  },
+  // Ends before the file helper is taken for frozen: a slow name server says nothing about it.
+  Effect.timeoutOrElse({
+    duration: "10 seconds",
+    orElse: () => Effect.fail(failure("unavailable", "channel")),
+  }),
+);

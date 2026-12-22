@@ -10,6 +10,7 @@ import {
   ComputeJobId,
   EnvironmentId,
   type AuthEnvironmentScope,
+  type ComputeFailureCode,
   type PreviewService,
   ThreadId,
 } from "@t3tools/contracts";
@@ -52,6 +53,11 @@ const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
 const MIB = 1024 * 1024;
 const PUBLIC_HOST = "public.invalid";
+/** Public hosts that a sandbox can't reach, and what a tab says about each. */
+const UNREACHED: Record<string, { code: ComputeFailureCode; description: string }> = {
+  "down.invalid": { code: "unavailable", description: "ERR_SANDBOX_CONNECTION_FAILED" },
+  "outdated.invalid": { code: "unsupported_surface", description: "ERR_LINKED_MACHINE_OUTDATED" },
+};
 
 /** Serves HTTP and answers a WebSocket like a dev server's HMR socket; logs what it sees. */
 const SERVICE = `
@@ -211,9 +217,11 @@ const setup = Effect.gen(function* () {
           connect: (actor, input, outgoing) =>
             input.host === PUBLIC_HOST
               ? Stream.make(
-                  new TextEncoder().encode("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"),
+                  new TextEncoder().encode("\0HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"),
                 )
-              : compute.connect(actor, input, outgoing),
+              : input.host in UNREACHED
+                ? Stream.fail(failure(UNREACHED[input.host]!.code))
+                : compute.connect(actor, input, outgoing),
           bound: (id) =>
             binding.unreadable
               ? Effect.fail(failure("unavailable", "workspace"))
@@ -544,6 +552,20 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         ].join(),
       );
       assert.equal(yield* probe(foreign.service, []), `worker ${foreign.service.port},no cookie`);
+      for (const [host, { description }] of Object.entries(UNREACHED)) {
+        const events = yield* manager.subscribeEvents;
+        yield* manager.open({
+          threadId: service.threadId,
+          url: `http://${host}/`,
+          runtime: "server",
+        });
+        const failed = yield* Stream.fromSubscription(events).pipe(
+          Stream.filter((event) => event.type === "failed"),
+          Stream.runHead,
+          Effect.timeout("20 seconds"),
+        );
+        assert.deepInclude(Option.getOrThrow(failed), { description });
+      }
       for (const decoy of [main, foreign.main, plain]) assert.equal(decoy.connections(), 0);
     }),
   );

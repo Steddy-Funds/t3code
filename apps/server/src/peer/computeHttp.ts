@@ -84,8 +84,9 @@ const layerRoutes = (receiver: Receiver) =>
           : message.command.kind === "worker"
             ? message.command.request
             : null;
-      if ((worker?.command.kind === "tunnel") !== (tunnel !== undefined)) return refuse(400);
-      if (worker?.command.kind === "tunnel" || worker?.command.kind === "events") {
+      const tunnels = worker?.command.kind === "tunnel" || worker?.command.kind === "connect";
+      if (tunnels !== (tunnel !== undefined)) return refuse(400);
+      if (worker && (tunnels || worker.command.kind === "events")) {
         const { channel } = yield* receiveWorker(receiver, caller.sessionId, message);
         const revoked = Effect.gen(function* () {
           const current = yield* verify;

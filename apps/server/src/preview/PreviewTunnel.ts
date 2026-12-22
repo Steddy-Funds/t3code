@@ -111,10 +111,16 @@ export class PreviewTunnel extends Context.Service<
     /**
      * A SOCKS5 listener for the server's own browser. Everything goes out through the sandbox of
      * `threadId`: localhost by the checks of `connectService`, and of the rest public addresses only.
+     * `outdated` tells whether the linked machine that runs the sandbox last refused a public address
+     * because its T3 Code is too old to connect to one.
      */
     readonly sandboxProxy: (
       threadId: ThreadId,
-    ) => Effect.Effect<{ readonly port: number }, Error, Scope.Scope>;
+    ) => Effect.Effect<
+      { readonly port: number; readonly outdated: () => boolean },
+      Error,
+      Scope.Scope
+    >;
     /**
      * Subscribes now, before `connect` reads the setting, so a switch-off during dialling isn't
      * missed. The returned effect completes once the tunnel is switched off.
@@ -189,6 +195,7 @@ const make = Effect.gen(function* () {
     const runFork = Effect.runForkWith(context);
     // On macOS each check runs a command, and a page can open dozens of connections at once.
     const checks = yield* Semaphore.make(4);
+    let outdated = false;
     const openLocal = Effect.fnUntraced(function* (port: number) {
       const service = yield* compute.service(actor, { threadId, port });
       return service && (yield* connectService(actor, service));
@@ -200,7 +207,8 @@ const make = Effect.gen(function* () {
         ? yield* openLocal(port)
         : (outgoing) => compute.connect(actor, { threadId, host, port }, outgoing);
       if (!open) return refuse(client, 2);
-      client.write(socksReply(0));
+      let connected = local;
+      if (connected) client.write(socksReply(0));
       const outgoing = EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
         evaluate: () => client,
         onError: () => failure("unavailable", "channel"),
@@ -208,15 +216,25 @@ const make = Effect.gen(function* () {
       });
       yield* open(outgoing).pipe(
         Stream.runForEach((bytes) =>
-          Effect.sync(() => client.write(bytes)).pipe(Effect.andThen(drained(client))),
+          Effect.sync(() => {
+            if (!connected) client.write(socksReply(0));
+            client.write(connected ? bytes : bytes.subarray(1));
+            connected = true;
+          }).pipe(Effect.andThen(drained(client))),
         ),
         Effect.raceFirst(closed(client)),
         Effect.raceFirst(turnedOff),
+        Effect.catch(({ code }) =>
+          Effect.sync(() => {
+            if (!connected) refuse(client, 2);
+            if (!local) outdated = code === "unsupported_surface";
+          }),
+        ),
         Effect.ignoreCause,
       );
       client.destroySoon();
     }, Effect.scoped);
-    return yield* makePublicProxy({
+    const { port } = yield* makePublicProxy({
       // Chromium can't sign in to a SOCKS5 proxy, and other users of this machine reach its loopback.
       admits: (client) => Effect.runPromiseWith(context)(checks.withPermit(ownsConnection(client))),
       carry: (client, { host, port, rest }) => {
@@ -229,6 +247,7 @@ const make = Effect.gen(function* () {
         );
       },
     });
+    return { port, outdated: () => outdated };
   });
 
   return PreviewTunnel.of({ connect, connectService, sandboxProxy, watchTurnedOff });

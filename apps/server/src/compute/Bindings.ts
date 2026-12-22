@@ -33,6 +33,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import type { jobs } from "./Jobs.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
@@ -84,7 +85,10 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   yield* updateReceipt(store, id, { state: "failed", failure: error });
 });
 
-export function bindings(ports: ControllerPorts) {
+export function bindings(
+  ports: ControllerPorts,
+  notRunning: ReturnType<typeof jobs>["notRunning"],
+) {
   const { store, policy } = ports;
   const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
   const onBindingChange = (listener: (threadId: ThreadId) => Effect.Effect<void>) =>
@@ -336,6 +340,8 @@ export function bindings(ports: ControllerPorts) {
     const { threadId, bindingRevision } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
+    // The person decides to leave. Only work that is known to run asks them to stop it first.
+    const over = yield* notRunning(yield* store.jobs.forThread(threadId));
     return yield* store
       .transaction(
         Effect.gen(function* () {
@@ -344,11 +350,13 @@ export function bindings(ports: ControllerPorts) {
           const { row, status } = yield* readBinding(store, threadId, bindingRevision);
           if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
           if (
-            (yield* store.jobs.forThread(threadId)).length ||
+            (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
             (yield* store.operations.pending()).some(
               (op) =>
                 !op.value.peerSession &&
                 op.value.threadId === threadId &&
+                !op.value.jobId &&
+                op.value.state !== "unknown" &&
                 (op.value.verb === "dispatch" || op.value.verb === "offload"),
             )
           )

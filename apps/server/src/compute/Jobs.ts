@@ -5,6 +5,7 @@ import {
   type ComputeJobEventsInput,
   type ComputeJobId,
   type ComputeJobInput,
+  type ComputeTargetRef,
   type ComputeTerminalInput,
   type ComputeWorkerCommand,
   type ComputeWorkerJobStatus,
@@ -12,11 +13,12 @@ import {
   type PreviewService,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { finishAllocation } from "./Accounting.ts";
+import { finishAllocation, releaseAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
@@ -26,6 +28,7 @@ import {
   operationId,
   publicResult,
   readBinding,
+  ref,
   required,
   sameTarget,
   updateReceipt,
@@ -37,6 +40,11 @@ import { channel, type ControllerPorts } from "./Routing.ts";
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
 const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
+
+const terminated = Effect.map(Clock.currentTimeMillis, (confirmedAtMs): ComputeWorkerJobStatus => ({
+  state: "exited",
+  exit: { kind: "terminated", confirmedAtMs, exitCode: null, signal: "SIGKILL" },
+}));
 
 export const recordStatus = Effect.fn("ComputeController.recordStatus")(function* (
   store: Store,
@@ -74,6 +82,61 @@ export const recordStatus = Effect.fn("ComputeController.recordStatus")(function
     }),
   );
 }, publicResult);
+
+/** After its sandbox ended nothing in it runs, no write is under way and no reservation holds. */
+export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  const { targetId } = target;
+  for (const { value: job } of yield* store.jobs.forTarget(targetId))
+    if (sameTarget(job.target, target)) yield* recordStatus(store, job.jobId, yield* terminated);
+  for (const { value: receipt } of yield* store.operations.pending())
+    if (
+      (receipt.state === "dispatched" || receipt.state === "unknown") &&
+      (receipt.verb === "dispatch" || receipt.verb === "offload") &&
+      !receipt.peerSession &&
+      !receipt.jobId &&
+      receipt.target &&
+      sameTarget(receipt.target, target)
+    )
+      yield* updateReceipt(store, receipt.operationId, {
+        state: "failed",
+        failure: failure("outcome_unknown", "workspace"),
+      });
+  for (const hold of yield* store.holds.forTarget(targetId))
+    if (sameTarget(hold.value.target, target)) yield* releaseAllocation(store, hold);
+});
+
+/** Closes what is left of sandboxes that stopped, were replaced or are past their deadline. */
+export const closeEnded = Effect.fn("ComputeController.closeEnded")(function* (store: Store) {
+  const now = yield* Clock.currentTimeMillis;
+  const used = new Map<string, ComputeTargetRef>();
+  const rows = [
+    ...(yield* store.jobs.active()),
+    ...(yield* store.holds.active()),
+    ...(yield* store.operations.pending()),
+  ];
+  for (const { value } of rows)
+    if (value.target) used.set(fingerprint(ref(value.target)), ref(value.target));
+  for (const target of used.values()) {
+    const current = (yield* store.targets.get(target.targetId))?.value;
+    if (
+      current &&
+      (current.generation > target.generation ||
+        current.status === "stopped" ||
+        current.status === "deleted" ||
+        (current.expiresAtMs !== null && current.expiresAtMs <= now))
+    )
+      yield* store
+        .transaction(closeTarget(store, target))
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not close an ended sandbox", { target, error }),
+          ),
+        );
+  }
+});
 
 export const recordRefusal = Effect.fn("ComputeController.recordRefusal")(function* (
   store: Store,
@@ -177,9 +240,9 @@ export function jobs(ports: ControllerPorts) {
 
   // Uses the grant that admitted the job, live or not. A job must stay stoppable, and its exit
   // provable, after that grant is revoked or expires.
-  const settle = Effect.fn("ComputeController.settleJob")(function* (jobId: ComputeJobId) {
+  const ask = Effect.fn("ComputeController.askJob")(function* (jobId: ComputeJobId) {
     const { value: job } = yield* required(yield* store.jobs.get(jobId), "job");
-    if (complete(job)) return job;
+    if (complete(job)) return { job, running: false };
     const { value: receipt } = yield* required(
       yield* store.operations.get(job.operationId),
       "idempotency",
@@ -207,8 +270,33 @@ export function jobs(ports: ControllerPorts) {
       .pipe(Effect.tapError(() => recordStatus(store, jobId, { state: "unknown" })));
     if (result.kind !== "job" || result.jobId !== jobId)
       return yield* failure("unavailable", "protocol");
-    return yield* recordStatus(store, jobId, result.status);
+    // The worker ends its jobs at their deadline, and one that restarted has none left.
+    const over =
+      result.status.state === "unknown" && job.expiresAtMs <= (yield* Clock.currentTimeMillis);
+    const status = over ? yield* terminated : result.status;
+    return {
+      job: yield* recordStatus(store, jobId, status),
+      running: status.state === "running",
+    };
   }, publicResult);
+  const settle = (jobId: ComputeJobId) => ask(jobId).pipe(Effect.map(({ job }) => job));
+
+  /** The jobs that no longer stand in the way, because their worker does not say that they run. */
+  const notRunning = Effect.fn("ComputeController.notRunning")(function* (
+    rows: readonly Stored<ComputeJob>[],
+  ) {
+    const asked = yield* Effect.forEach(
+      rows.filter(({ value }) => value.state !== "dispatching"),
+      ({ value: { jobId } }) =>
+        ask(jobId).pipe(
+          Effect.timeout("15 seconds"),
+          Effect.map(({ running }) => (running ? [] : [jobId])),
+          Effect.orElseSucceed(() => [jobId]),
+        ),
+      { concurrency: 4 },
+    );
+    return new Set(asked.flat());
+  });
 
   // The stored request is what counts. Reconciliation repeats the send until the exit is confirmed.
   const deliverCancel = Effect.fn("ComputeController.deliverCancel")(function* (
@@ -369,6 +457,7 @@ export function jobs(ports: ControllerPorts) {
     access,
     service,
     settle,
+    notRunning,
     deliverCancel,
     terminal,
     jobEvents,

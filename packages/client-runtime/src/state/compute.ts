@@ -292,17 +292,19 @@ export function computeActions(binding: ComputeBinding): ReadonlySet<ComputeActi
 export const awaitBound = <E>(
   registry: AtomRegistry.AtomRegistry,
   binding: Atom.Atom<AsyncResult.AsyncResult<ComputeBindingStatus, E>>,
-): Promise<boolean> =>
-  Option.match(AsyncResult.value(registry.get(binding)), {
-    onSome: (known) => Promise.resolve(known.binding !== null),
-    onNone: () =>
-      Effect.runPromise(
-        AtomRegistry.getResult(registry, binding, { suspendOnWaiting: true }).pipe(
-          Effect.map((status) => status.binding !== null),
-          Effect.timeout("10 seconds"),
-        ),
-      ),
-  });
+): Promise<boolean> => {
+  const result = registry.get(binding);
+  const known = AsyncResult.value(result);
+  if (Option.isSome(known)) return Promise.resolve(known.value.binding !== null);
+  // A failed read stays until the next poll, though the server may answer by now.
+  if (AsyncResult.isFailure(result) && !result.waiting) registry.refresh(binding);
+  return Effect.runPromise(
+    AtomRegistry.getResult(registry, binding, { suspendOnWaiting: true }).pipe(
+      Effect.map((status) => status.binding !== null),
+      Effect.timeout("10 seconds"),
+    ),
+  );
+};
 
 /** Sandboxes an administrator could still approve: running, managed and reporting. */
 export function grantableTargets(

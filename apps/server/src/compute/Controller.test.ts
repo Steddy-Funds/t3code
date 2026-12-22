@@ -629,6 +629,9 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     const { service, state, store } = yield* fixture([]);
     yield* service.setBudget(admin, budget);
     state.hourlyMicros = 1;
+    // A listing during the create shows the sandbox before the provider's answer names it as ours.
+    state.targets = [{ ...target("created"), managed: false, cost: { kind: "unknown" } }];
+    state.whileCreating = service.list(owner, { threadId }).pipe(Effect.ignore);
     const created = yield* service.create(owner, create);
     state.targets = [created];
     yield* service.setBudget(admin, nextBudget);
@@ -804,6 +807,43 @@ it.effect(
       yield* recordStatus(store, job.jobId, { state: "unknown" });
       assert.equal((yield* store.holds.get(active.holdId))?.value.state, "released");
       assert.lengthOf(yield* store.jobs.active(), 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["channel", "sandbox"] as const)(
+  "lets a thread return after its %s is gone, with work still open there",
+  (lost) =>
+    Effect.gen(function* () {
+      const { service, ports, store, state } = yield* fixture([docker]);
+      const { revision: bindingRevision } = yield* service.bind(owner, bind);
+      const send = (clientRequestId: string, operation: ComputeOperation) =>
+        service.dispatch(owner, { threadId, bindingRevision, clientRequestId, operation });
+      const serve = { kind: "exec" as const, cwd: "/src", command: "serve", detached: true };
+      yield* send("job", serve);
+      const write = { kind: "patch" as const, cwd: "/src", patch: "a change" };
+      state.unknown = true;
+      assert.equal((yield* send("lost", write).pipe(Effect.flip)).code, "outcome_unknown");
+      state.unknown = false;
+      const leave = (clientRequestId: string) =>
+        service.unbind(admin, { threadId, bindingRevision, clientRequestId });
+      const stop = { threadId, clientRequestId: "stop", target: ref(docker) };
+      assert.equal((yield* leave("running").pipe(Effect.flip)).reason, "job");
+      yield* service.place(owner, request);
+
+      if (lost === "sandbox") {
+        state.targets = [{ ...docker, status: "stopped", channelReady: false }];
+        for (let i = 0; i < 2; i++) yield* reconcile(ports);
+        assert.lengthOf(yield* store.jobs.active(), 0);
+        assert.lengthOf(yield* store.holds.active(), 0);
+        assert.lengthOf(yield* store.operations.pending(), 0);
+      }
+      state.fail = true;
+      assert.isNull((yield* leave("leave")).binding);
+      if (lost === "channel") {
+        assert.lengthOf(yield* store.jobs.active(), 1);
+        yield* service.stop(owner, stop);
+        assert.lengthOf(yield* store.jobs.active(), 0);
+      }
     }).pipe(Effect.provide(layer)),
 );
 

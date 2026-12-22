@@ -21,7 +21,7 @@ With administrator access:
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
-To skip that access step, save a price for a kind of sandbox, then turn on **Create without asking** for its provider in the same settings. Every thread with full access on this T3 Code server, and the threads it starts, can then create sandboxes at your saved prices and work in them. Your spending cap and other limits still apply. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
+To skip that access step, save a price for a kind of sandbox, then turn on **Create without asking** for its provider in the same settings. Every thread with full access on this T3 Code server, and the threads it starts, can then create sandboxes at your saved prices and work in them. Your spending cap and other limits still apply. Forks and child threads made before you turned it on aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 
@@ -53,6 +53,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
+- **Only images as attachments.** A message with any other file attached fails. Commit the file before the thread moves, or paste its text into the message.
 
 ## Snapshots
 
@@ -64,7 +65,7 @@ Snapshots don't support submodules with content, repositories inside the project
 
 ## Move or go back
 
-- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
+- **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. This also gives up its reservation, and what a sandbox billed by the hour cost isn't refunded.
 
 A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:

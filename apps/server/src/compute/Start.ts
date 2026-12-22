@@ -31,6 +31,7 @@ import {
   capProblem,
   choiceOf,
   longest,
+  mayStart,
   otherChoices,
   pickedProblem,
   productSize,
@@ -93,7 +94,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
     "No sandbox provider here can give a sandbox Docker, or T3 Code on the machine that runs the sandboxes is too old for it.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
-  no_starts: "The sandbox provider's plan has no starts left for now.",
+  no_starts: "The sandbox provider's plan allows no start right now.",
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   host_version: "The machine that would run the sandbox needs a newer T3 Code.",
@@ -105,10 +106,16 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   other: "The sandbox wasn't created.",
 };
 
-export const noStartsText = (againAtMs?: number) =>
-  againAtMs === undefined
-    ? TEXT.no_starts
-    : `The sandbox provider's plan has no starts left until ${DateTime.formatIso(DateTime.makeUnsafe(againAtMs))}.`;
+export const noStartsText = ({
+  startsAgainAtMs,
+  startsKept,
+}: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">) => {
+  const time =
+    startsAgainAtMs === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
+  if (startsKept)
+    return `The sandbox provider's plan keeps its last starts of the day for threads a person starts, and no other is left. ${time ? `By ${time} there are more.` : "The provider doesn't say when there are more."}`;
+  return time ? `The sandbox provider's plan has no starts left until ${time}.` : TEXT.no_starts;
+};
 
 export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>()(
   "ComputeStartFailure",
@@ -124,23 +131,23 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
         .map((key) => `${AMOUNT[key](inUse[key])} of ${AMOUNT[key](limit[key])} ${UNIT[key]}`);
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
-    const { reason = "other", startsAgainAtMs, adapterName } = this.start.problem ?? {};
+    const { reason = "other", adapterName, ...problem } = this.start.problem ?? {};
     if (reason === "no_answer" && this.start.targetName)
       return "The new sandbox didn't answer, so it was stopped. Trying again makes another one.";
     if (adapterName && reason === "provider_off")
       return `${adapterName}, the provider picked for this thread's sandboxes, is switched off or removed.`;
     if (adapterName && reason === "provider_asks")
       return `${adapterName}, the provider picked for this thread's sandboxes, no longer creates any without asking.`;
-    return reason === "no_starts" ? noStartsText(startsAgainAtMs) : TEXT[reason];
+    return reason === "no_starts" ? noStartsText(problem) : TEXT[reason];
   }
 }
 
 export const cannotStart = (problem: ComputeStartProblem, start: ComputeSandboxStart = {}) =>
   new ComputeStartFailure({ start: { ...start, problem } });
 
-/** For a task that found no room, what the thread that gave it can do instead. */
+/** For a task that found no room or no start, what the thread that gave it can do instead. */
 export const withShared = (error: ComputeStartFailure) =>
-  error.start.problem?.reason === "no_room"
+  error.start.problem?.reason === "no_room" || error.start.problem?.reason === "no_starts"
     ? new ComputeStartFailure({
         start: error.start,
         detail: `${error.message} Isolation "shared" runs this task in the sandbox of the thread that gave it.`,
@@ -239,7 +246,7 @@ const createProblem = (
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
-  const { code, reason, quota, startsAgainAtMs } = error;
+  const { code, reason, quota, startsAgainAtMs, startsKept } = error;
   if (quota) return { reason: "no_room", quota };
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
@@ -250,7 +257,11 @@ const createProblem = (
   if (code === "unsupported_surface" && reason === "docker") return { reason: "no_docker" };
   if (reason === "signed_out") return { reason: "signed_out" };
   if (code === "busy" && reason === "rate")
-    return { reason: "no_starts", ...(startsAgainAtMs !== undefined && { startsAgainAtMs }) };
+    return {
+      reason: "no_starts",
+      ...(startsAgainAtMs !== undefined && { startsAgainAtMs }),
+      ...(startsKept && { startsKept }),
+    };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
   return { reason: refused(error) && code !== "not_found" ? "other" : "no_answer" };
@@ -292,7 +303,7 @@ export function starts(
           ? null
           : { reason: "emptying" };
     const choices = found.choices.flatMap(({ adapter, rate }) => {
-      const plan = longest(found.budget.policy, rate, now);
+      const plan = longest(found.budget, rate, now);
       const resources = productSize(adapter.provider, rate.product) ?? SANDBOX_SIZES[size];
       return plan.ttlSeconds > 0 ? [choiceOf({ adapter, plan: { ...plan, resources } })] : [];
     });
@@ -405,6 +416,7 @@ export function starts(
     }
     let firstRefusal: ComputeStartFailure | null = null;
     let full: ComputeQuotaUse | undefined;
+    const fullFor: ComputeAdapter[] = [];
     const tryAll = Effect.gen(function* () {
       for (const choice of choices) {
         if (stopped()) return null;
@@ -422,6 +434,7 @@ export function starts(
         );
         if ("problem" in allowed) {
           full ??= allowed.problem.quota;
+          if (allowed.problem.quota) fullFor.push(adapter);
           firstRefusal ??= no(allowed.problem);
           continue;
         }
@@ -451,15 +464,21 @@ export function starts(
             Effect.result,
           );
         if (Result.isSuccess(made)) return { target: made.success, start: here };
+        // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
         // No room is made for a task's full size, which it can do without.
-        if (!isTask || !choice.smaller || rate === choice.smaller) full ??= made.failure.quota;
+        if (!isTask || !choice.smaller || rate === choice.smaller) {
+          full ??= made.failure.quota;
+          if (made.failure.quota) fullFor.push(adapter);
+        }
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
       return null;
     });
     const made = yield* tryAll;
     if (made) return made;
-    if (full && !stopped() && (yield* makeRoom(threadId, full))) {
+    // No thread loses its sandbox for a start that is known to be refused.
+    const possible = Effect.findFirst(fullFor, (adapter) => mayStart(ports, threadId, adapter));
+    if (full && !stopped() && Option.isSome(yield* possible) && (yield* makeRoom(threadId, full))) {
       firstRefusal = null;
       const again = yield* tryAll;
       if (again) return again;
@@ -753,7 +772,7 @@ export function starts(
     (effect, { threadId }) => Effect.ensuring(effect, arrived(threadId)),
   );
 
-  /** One for a thread that still works in `current`, connected. The caller ends it if it isn't used. */
+  /** One for a thread a person moves out of `current`, connected. The caller ends it if it isn't used. */
   const makeBeside = (threadId: ThreadId, adapterId: ComputeAdapterId, current: ComputeTargetRef) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {

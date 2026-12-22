@@ -45,7 +45,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
+import { childrenAtWork, delegation, effectiveAuthority, isPersons } from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
@@ -84,6 +84,122 @@ const grant: ComputeGrant = {
   revokedAtMs: null,
   scope: { kind: "raw", target, roots, operations: ["exec", "read", "write"] },
 };
+
+const by = {
+  person: { createdBy: "user" },
+  agent: { createdBy: "agent" },
+  schedule: { createdBy: "user", scheduledTaskId: "task" },
+} as const;
+type Sent = readonly [status: string, by: keyof typeof by, steeredBy?: keyof typeof by];
+
+it.effect.each<[boolean, string, "user" | "agent" | "system", boolean, ReadonlyArray<Sent>]>([
+  [true, "a person's thread", "user", true, [["preparing", "person"]]],
+  [
+    true,
+    "one that goes on by itself",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [false, "one that an agent started", "agent", true, [["preparing", "agent"]]],
+  [
+    true,
+    "a person who writes in that one",
+    "agent",
+    true,
+    [
+      ["failed", "agent"],
+      ["queued", "person"],
+    ],
+  ],
+  [
+    false,
+    "what its agent then does",
+    "agent",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [true, "a person who writes into its turn", "agent", true, [["running", "agent", "person"]]],
+  [false, "an agent that writes into its turn", "agent", true, [["running", "agent", "agent"]]],
+  [
+    true,
+    "an imported thread that goes on by itself",
+    "system",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [false, "one that T3 started", "system", true, [["running", "agent"]]],
+  [false, "a schedule's thread", "user", true, [["preparing", "schedule"]]],
+  [
+    false,
+    "one that goes on after it",
+    "user",
+    true,
+    [
+      ["completed", "schedule"],
+      ["running", "agent"],
+    ],
+  ],
+  [
+    false,
+    "a schedule in a person's thread",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "schedule"],
+    ],
+  ],
+  [
+    true,
+    "a schedule that waits there",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+      ["queued", "schedule"],
+    ],
+  ],
+  [false, "a task or a linked machine's thread", "user", false, [["preparing", "agent"]]],
+])("%s: a plan's kept starts are for %s", ([expected, , createdBy, own, sent]) =>
+  Effect.gen(function* () {
+    const messages = sent.flatMap(([, sender, steeredBy], at) => [
+      { id: `m${at}`, runId: `r${at}`, ...by[sender] },
+      ...(steeredBy ? [{ id: `s${at}`, runId: `r${at}`, ...by[steeredBy] }] : []),
+    ]);
+    const runs = sent.map(([status], at) => ({
+      id: `r${at}`,
+      status,
+      ordinal: at + 1,
+      userMessageId: `m${at}`,
+    }));
+    const getThreadRecords = (
+      _: ThreadId,
+      __: unknown,
+      filter?: Partial<Record<"messageIds" | "messageRunIds", ReadonlyArray<string>>>,
+    ) =>
+      Effect.succeed({
+        thread: { createdBy },
+        runs,
+        messages: messages.filter(
+          ({ id, runId }) =>
+            filter?.messageIds?.includes(id) || filter?.messageRunIds?.includes(runId),
+        ),
+      });
+    const threads = { getThreadRecords } as unknown as Parameters<typeof isPersons>[0];
+    assert.equal(yield* isPersons(threads, owner, own), expected);
+  }),
+);
 
 const family = Effect.gen(function* () {
   yield* TestClock.setTime(1_000);
@@ -983,6 +1099,104 @@ it.effect("rejects a new link incarnation, unrelated grants and grant expiry", (
     );
     yield* TestClock.setTime(500_000);
     assert.deepEqual((yield* resolve(child)).grants, []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a task in a narrower mode has no saved values, and no sandbox with Docker beside", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store, threads } = yield* family;
+    const wide = ThreadId.make("wide");
+    yield* create(wide, null);
+    yield* store.grants.insert({
+      ...grant,
+      grantId: ComputeGrantId.make("wide"),
+      threadId: wide,
+      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+    });
+    yield* store.bindings.insert({
+      threadId: wide,
+      revision: 1,
+      binding: {
+        threadId: wide,
+        revision: 1,
+        state: "bound",
+        target: ref(target),
+        provider: "sbx",
+        environmentId,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots,
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      },
+    });
+    const auto = { runtimeMode: "auto" } as const;
+    const lineage = {
+      rootThreadId: wide,
+      parentThreadId: wide,
+      relationshipToParent: "fork",
+    } as const;
+    const make = Effect.fnUntraced(function* (
+      name: string,
+      parent: ThreadId | null,
+      origin: Partial<OrchestrationV2AppThread> = {},
+    ) {
+      const id = ThreadId.make(name);
+      yield* create(id, parent, true, origin);
+      return id;
+    });
+    const before = yield* make("before Docker", wide, auto);
+    const seen = Effect.fnUntraced(function* (id: ThreadId) {
+      const { grants, narrowed } = yield* resolve(id);
+      const { state, failure: why } = (yield* store.bindings.get(id))?.value.binding ?? {};
+      return [narrowed, grants.length > 0, state, why?.reason];
+    });
+    assert.deepEqual(yield* seen(before), [true, true, "bound", undefined]);
+    yield* store.targets.insert({
+      ...ref(target),
+      kind: "sandbox",
+      adapterId: ComputeAdapterId.make("sbx:here"),
+      environmentId,
+      provider: "sbx",
+      resourceId: "box",
+      product: "small",
+      docker: true,
+      name: "box",
+      status: "running",
+      channelReady: true,
+      expiresAtMs: null,
+      cost: { kind: "unknown" },
+      sample: null,
+      lastPingAtMs: null,
+    });
+    // Live, so it also holds once a person narrows a task that works there. T3 still saves it.
+    assert.deepEqual(yield* seen(before), [true, false, "bound", undefined]);
+    const byT3 = yield* effectiveAuthority(
+      store,
+      threads,
+      { kind: "t3", threadId: before },
+      before,
+    );
+    assert.isDefined(sandboxScope(byT3, ref(target), "bind"));
+    const task = yield* make("task", wide, auto);
+    assert.deepEqual(yield* seen(task), [true, false, "blocked", "docker"]);
+    assert.deepEqual(yield* seen(yield* make("below", task, auto)), [
+      true,
+      false,
+      "blocked",
+      "workspace",
+    ]);
+    assert.deepEqual(yield* seen(yield* make("as wide", wide)), [false, true, "bound", undefined]);
+    // A person picked the mode of these, so only Docker is closed to them.
+    for (const [name, more] of [
+      ["fork", {}],
+      ["side", { sideChat: true }],
+    ] as const)
+      assert.deepEqual(
+        yield* seen(yield* make(name, wide, { ...auto, lineage: { ...lineage, ...more } })),
+        [false, false, "blocked", "docker"],
+      );
+    assert.isFalse((yield* resolve(yield* make("own", null, auto))).narrowed);
   }).pipe(Effect.provide(layer)),
 );
 

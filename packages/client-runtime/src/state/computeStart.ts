@@ -32,6 +32,7 @@ import {
   computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
+  computeTimeLabel,
   type ComputeSandboxItem,
   formatMicros,
 } from "./compute.ts";
@@ -434,8 +435,18 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
-    case "no_starts":
-      return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
+    case "no_starts": {
+      const { startsAgainAtMs, startsKept } = problem;
+      if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
+      return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
+        line:
+          startsAgainAtMs === undefined
+            ? resolve(msg`${{ provider }} doesn’t say when there are more.`)
+            : resolve(
+                msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}.`,
+              ),
+      });
+    }
     case "not_running":
       return copy(resolve(msg`${{ provider }} isn’t running`), {
         line: resolve(msg`Start it on ${{ machine }}.`),

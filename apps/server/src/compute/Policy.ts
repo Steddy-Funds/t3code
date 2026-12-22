@@ -33,7 +33,14 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { childrenAtWork, effectiveAuthority, inTurn, ownPrimary, readThread } from "./Authority.ts";
+import {
+  childrenAtWork,
+  effectiveAuthority,
+  inTurn,
+  isPersons,
+  ownPrimary,
+  readThread,
+} from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, isFailure, publicResult, sameTarget } from "./Core.ts";
@@ -323,6 +330,10 @@ const make = Effect.gen(function* () {
     runRequest,
     projectOf,
     isSideChat,
+    isPersons: Effect.fn("ComputePolicy.mayUseKeptStarts")(function* (threadId) {
+      const { own } = yield* resolve({ kind: "t3", threadId }, threadId);
+      return yield* isPersons(threads, threadId, own);
+    }),
     machines,
   });
 });

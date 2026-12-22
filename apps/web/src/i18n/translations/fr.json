@@ -25323,8 +25323,8 @@
   "aa6264e104264833": "Sans coût supplémentaire",
   "6d4ba75fa556904d": [["price"], " par heure"],
   "563850c207aad291": "Coût inconnu",
-  "40b2764462ccfde8": "Le forfait du fournisseur n’a plus de démarrages pour l’instant",
-  "6e943b057aa27f4a": ["Le forfait de ", ["provider"], " n’a plus de démarrages pour l’instant"],
+  "6b8b195eb78e5a12": "Le forfait du fournisseur ne permet aucun démarrage pour l’instant",
+  "6e08f19e9577bcc0": ["Le forfait de ", ["provider"], " ne permet aucun démarrage pour l’instant"],
   "6d4b9f13541464a6": ["Le forfait du fournisseur n’a plus de démarrages jusqu’à ", ["time"]],
   "2bb698ac0cc15e41": [
     "Le forfait de ",
@@ -25874,6 +25874,17 @@
   "fa579b66cc044a65": ["Elles ont expiré le ", ["day"], "."],
   "54cb42617a374258": [["provider"], " est déconnecté"],
   "ccf58550e32a948e": ["Connectez-vous à ", ["provider"], " sur ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Les derniers démarrages du jour de ",
+    ["provider"],
+    " sont gardés pour vos propres fils"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " n’indique pas quand il y en aura d’autres."],
+  "9871e7e2c4466030": [
+    "Les tâches, même planifiées, pourront redémarrer à ",
+    ["time"],
+    " au plus tard."
+  ],
   "025a19ff3bac49c1": [["provider"], " n’est pas en cours d’exécution"],
   "7c9f325323cb5878": ["Démarrez-le sur ", ["machine"], "."],
   "c279957cf44f0ac5": "Le nouveau bac à sable n’a pas répondu",
@@ -26097,6 +26108,7 @@
   "d8c3e5c650d93e02": "Les pousser d’abord",
   "f5be9300a44952d7": "Les récupérer d’abord",
   "29bdcddd899ad270": ["Réservé par un fil jusqu’au ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Aurait dû s’arrêter : ", ["time"]],
   "04278b7bc6735998": "Ce bac à sable est sur le point de s’arrêter.",
   "528118b3d676901f": ["Au plus ", ["total"], " : ", ["hourly"], " par heure jusqu’au ", ["until"]],
   "478c57c99bcac1a1": "Préparation du bac à sable",
@@ -26142,6 +26154,7 @@
   "6556a9510af2abd8": ["S’arrête : ", ["time"]],
   "aa45e138e873a9ef": ["jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "9ce5b65e946b7361": ["jusqu’au ", ["until"]],
+  "491c4a03e9244b54": ["Fixe la limite pour tout à ", ["cap"], " par mois"],
   "10c3638d0c60eb2d": "Pas de bac à sable",
   "5d79c9cf6baa63b4": "Chaque modèle démarre dans un bac à sable avec ses propres fichiers.",
   "6e00551b1d021658": "Chaque modèle démarre dans un bac à sable avec ses propres fichiers, ou dans son propre worktree si son agent ne peut pas y tourner.",
@@ -26380,10 +26393,16 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["épuisées vers le ", ["day"], " au rythme du dernier jour"],
+  "86d4ed6b56d243be": ["suffisant jusqu’aux nouvelles du ", ["day"]],
   "b28af8797e3e77da": ["Prix de ", ["size"], " par heure en dollars"],
+  "ed52ac5bed34be83": "chaque mois",
+  "75c7cc46f3532676": "Durée de la limite",
   "d4e24aeac2602b89": "Comment l’installer",
   "c29443cf02d905d6": "Obtenir une clé",
   "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "6834025c038f028b": "Retirer quand même",
+  "c9f484bacc8c5dfb": "Aucun ne tourne, retirer",
   "a8bace16c3342056": "Les arrêter et retirer",
   "a4581b9283039748": "Où démarrent les nouveaux fils sans bac à sable.",
   "83d8b9f8fb73587d": "Tailles",
@@ -26402,14 +26421,31 @@
   "2c0aa6f48ca6b6b4": "Activation…",
   "d82c3596fbd06735": "Go de mémoire",
   "56ecc0b266ef892a": "Go de disque",
-  "39aa464fa7a9225f": "jusqu’au",
   "258f6af841a8ba4b": "Connexion de cette machine",
   "356b0e7ee6589a78": "Pas dans l’offre de ce compte",
   "1715c10ed87db238": "par heure",
   "aeb26bf6fcbadb8b": "Remplacer la clé",
   "7a1900b7ac10f58e": ["Ouvrir ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code continue de demander l’arrêt à ",
+    ["provider"],
+    ". D’ici là, cela peut coûter plus que votre limite."
+  ],
   "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
   "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " indique encore ",
+    ["sandboxes"],
+    " comme en cours d’exécution, alors que son temps est écoulé. Arrêtez-le d’abord là-bas. Ensuite, T3 Code ne pourra plus l’arrêter."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code n’a pas pu voir que ces bacs à sable se sont arrêtés : ",
+    ["sandboxes"],
+    ". Vérifiez chez ",
+    ["provider"],
+    " qu’aucun ne tourne. Ensuite, T3 Code ne pourra plus les arrêter."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26430,6 +26466,8 @@
   "44b35526644a4fe0": "Remplacer",
   "d253b9898166cedc": "Modifier",
   "f7d14c96c5d91e13": "Enregistrer",
+  "40e725e1215be625": ["jusqu’au ", ["day"]],
+  "8ef3aa554a1e2330": "avec l’ensemble",
   "b9c3a5637be6f951": "Retirer…",
   "7a9fa34d83e55726": "Enregistrer",
   "9afcb96d75abe0b7": [
@@ -26460,7 +26498,9 @@
   "794c049bf3ac60c1": "Mémoire, Go",
   "13b22287749dc4a5": "Disque, Go",
   "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
+  "af7057fe104f6a11": [["spent"], " dépensés ou réservés · repart à zéro le ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
+  "3f34c8337997114b": "jusqu’au",
   "671f522bdabba151": "Dernier jour",
   "5c8aaae994c7aaa6": "Choisissez aujourd’hui ou un jour ultérieur",
   "f302dd6801b4f249": "Durée maximale",
@@ -26469,6 +26509,16 @@
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " bac à sable a dépassé son temps"],
+        "other": [["overdue"], " bacs à sable ont dépassé leur temps"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",
@@ -26488,6 +26538,15 @@
   "c41559fcf7726518": "Les Machines inactives d’abord",
   "fbaa14665a8dfcca": ["Fixe la limite pour tout à ", ["cap"], ", jusqu’au ", ["day"]],
   "9a82e35c026be23f": ["Jusqu’au ", ["day"], ", dans les ", ["cap"], " pour tout"],
+  "135316d6c3975321": ["Repart à zéro le ", ["day"], ", dans les ", ["cap"], " par mois pour tout"],
+  "b4543fa388f7ce11": [
+    "Repart à zéro le ",
+    ["day"],
+    ", dans les ",
+    ["cap"],
+    " pour tout jusqu’au ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Les bacs à sable sur ",
     ["machine"],

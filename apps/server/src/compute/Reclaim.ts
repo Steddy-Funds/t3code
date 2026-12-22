@@ -9,9 +9,11 @@ import type {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn } from "./Allowance.ts";
+import { goesOn, mayStart, readChoices, wantedFor } from "./Allowance.ts";
+import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -20,7 +22,9 @@ import {
   lineage,
   madeByThread,
   newReceipt,
+  pickedProvider,
   publicResult,
+  readBinding,
   ref,
   sameTarget,
   START,
@@ -277,18 +281,27 @@ export function reclaim(
 
   const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
     function* (target: ComputeSandboxTarget, creator: ThreadId, reason: Reason, now: number) {
-      const unsaved = yield* saveAll(store, capture, target, `${RECLAIM}${now}`);
-      // No later save takes a file with a saved value, so the sandbox would never stop.
       const complete = new Set<ComputeWorkspaceId>();
-      for (const { threadId, workspaceId } of unsaved) {
+      const open = new Set<ComputeWorkspaceId>();
+      for (const binding of yield* saveAll(store, capture, target, `${RECLAIM}${now}`)) {
+        const { threadId, workspaceId } = binding;
         const saved = yield* lastSaved(store, threadId);
         if (!isTold(saved?.untold, now)) return false;
-        if (!saved?.leftOut || saved.refsLeft || saved.atMs < now) continue;
-        const { count, files } = saved.leftOut;
-        if (files.filter(({ savedValue }) => savedValue).length === count)
+        if (complete.has(workspaceId)) continue;
+        // No later save takes a file with a saved value, so the sandbox would never stop.
+        const { count, files } = saved?.leftOut ?? { count: 0, files: [] };
+        const onlyValues = count > 0 && files.filter((file) => file.savedValue).length === count;
+        if (saved && onlyValues && !saved.refsLeft && saved.atMs >= now) {
           complete.add(workspaceId);
+          continue;
+        }
+        // One whose stop came to nothing can't be saved again, but nothing has changed since.
+        const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
+        const busy = (yield* ownJobs(store, binding)).length > 0;
+        if (last && !busy && !(yield* hasChanged(store, binding, last))) complete.add(workspaceId);
+        else open.add(workspaceId);
       }
-      if (!unsaved.every(({ workspaceId }) => complete.has(workspaceId))) return false;
+      if ([...open].some((id) => !complete.has(id))) return false;
       return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {
@@ -329,6 +342,24 @@ export function reclaim(
       const next = yield* goesOn(ports, user);
       // Its own room is free by then.
       if (!next || ("problem" in next && next.problem.reason !== "no_room")) return false;
+    }
+    return true;
+  });
+
+  /** Whether everyone there may get a start, which `goesOn` doesn't ask the providers. */
+  const allMayStart = Effect.fn("ComputeReclaim.allMayStart")(function* (
+    users: ReadonlyArray<ThreadId>,
+  ) {
+    for (const user of users) {
+      const picked = yield* pickedProvider(store, user);
+      const { size } = yield* wantedFor(ports, user);
+      const choices = (yield* readChoices(ports, size))?.choices ?? [];
+      const found = yield* Effect.findFirst(choices, ({ adapter }) =>
+        picked && adapter.adapterId !== picked
+          ? Effect.succeed(false)
+          : mayStart(ports, user, adapter),
+      );
+      if (Option.isNone(found)) return false;
     }
     return true;
   });
@@ -425,7 +456,7 @@ export function reclaim(
         )
           continue;
         const since = yield* quietSince(target, now, doneIdleAfter);
-        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, since });
+        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, users, since });
       }
       quiet.sort((a, b) => a.since - b.since);
       const used = { ...inUse };
@@ -433,6 +464,7 @@ export function reclaim(
       const chosen = [];
       for (const one of quiet) {
         if (fits()) break;
+        if (!(yield* allMayStart(one.users))) continue;
         chosen.push(one);
         for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
       }

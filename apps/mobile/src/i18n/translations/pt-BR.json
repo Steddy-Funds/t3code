@@ -7726,8 +7726,8 @@
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
-  "40b2764462ccfde8": "O plano do provedor não tem mais inicializações por enquanto",
-  "6e943b057aa27f4a": ["O plano do ", ["provider"], " não tem mais inicializações por enquanto"],
+  "6b8b195eb78e5a12": "O plano do provedor não permite nenhuma inicialização agora",
+  "6e08f19e9577bcc0": ["O plano do ", ["provider"], " não permite nenhuma inicialização agora"],
   "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
   "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
   "2d2c2ccfd714000a": [
@@ -15626,6 +15626,17 @@
   "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
   "54cb42617a374258": [["provider"], " está desconectado"],
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Os últimos inícios de hoje do ",
+    ["provider"],
+    " ficam guardados para as suas próprias threads"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
+  "9871e7e2c4466030": [
+    "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " não está em execução"],
   "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
   "c279957cf44f0ac5": "O novo sandbox não respondeu",
@@ -15819,9 +15830,11 @@
   "cde0a1933c345337": ["Uso compartilhado até ", ["until"], ", no máximo ", ["price"]],
   "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "6556a9510af2abd8": ["Para: ", ["time"]],
   "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
   "9ce5b65e946b7361": ["até ", ["until"]],
+  "491c4a03e9244b54": ["Define o limite para tudo como ", ["cap"], " por mês"],
   "10c3638d0c60eb2d": "Sem sandbox",
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
   "16d131ad0de999e7": "Parar sandbox",
@@ -16017,6 +16030,38 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " inicialização restante hoje"],
+        "other": [["startsLeft"], " inicializações restantes hoje"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora restante"],
+        "other": [["hours"], " horas restantes"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["acabam por volta de ", ["day"], " no ritmo do último dia"],
+  "86d4ed6b56d243be": ["suficientes até chegarem novas em ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",
@@ -16036,6 +16081,15 @@
   "c41559fcf7726518": "Machines ociosas primeiro",
   "fbaa14665a8dfcca": ["Define o limite para tudo como ", ["cap"], ", até ", ["day"]],
   "9a82e35c026be23f": ["Até ", ["day"], ", dentro dos ", ["cap"], " para tudo"],
+  "135316d6c3975321": ["Recomeça em ", ["day"], ", dentro dos ", ["cap"], " por mês para tudo"],
+  "b4543fa388f7ce11": [
+    "Recomeça em ",
+    ["day"],
+    ", dentro dos ",
+    ["cap"],
+    " para tudo até ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Os sandboxes em ",
     ["machine"],

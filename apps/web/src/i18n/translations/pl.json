@@ -26936,8 +26936,8 @@
   "aa6264e104264833": "Bez dodatkowych kosztów",
   "6d4ba75fa556904d": [["price"], " za godzinę"],
   "563850c207aad291": "Koszt nieznany",
-  "40b2764462ccfde8": "W planie dostawcy nie ma na razie więcej uruchomień",
-  "6e943b057aa27f4a": ["W planie ", ["provider"], " nie ma na razie więcej uruchomień"],
+  "6b8b195eb78e5a12": "Plan dostawcy nie pozwala teraz na uruchomienie",
+  "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
   "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
   "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
@@ -27476,6 +27476,17 @@
   "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
   "54cb42617a374258": [["provider"], ": wylogowano"],
   "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Ostatnie dzisiejsze uruchomienia ",
+    ["provider"],
+    " są zachowane dla Twoich własnych wątków"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " nie podaje, kiedy będzie ich więcej."],
+  "9871e7e2c4466030": [
+    "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " nie działa"],
   "7c9f325323cb5878": ["Uruchom to na ", ["machine"], "."],
   "c279957cf44f0ac5": "Nowa piaskownica nie odpowiedziała",
@@ -27711,6 +27722,7 @@
   "d8c3e5c650d93e02": "Najpierw wypchnij",
   "f5be9300a44952d7": "Najpierw pobierz",
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
@@ -27756,6 +27768,7 @@
   "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
   "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
   "9ce5b65e946b7361": ["do ", ["until"]],
+  "491c4a03e9244b54": ["Ustawia limit dla wszystkiego na ", ["cap"], " miesięcznie"],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "5d79c9cf6baa63b4": "Każdy model uruchamia się w piaskownicy z własnymi plikami.",
   "6e00551b1d021658": "Każdy model uruchamia się w piaskownicy z własnymi plikami albo we własnym worktree, jeśli jego agent nie może w niej działać.",
@@ -28020,10 +28033,16 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["w tempie z ostatniej doby skończą się około ", ["day"]],
+  "86d4ed6b56d243be": ["wystarczy do ", ["day"], ", gdy dojdą nowe"],
   "b28af8797e3e77da": ["Cena ", ["size"], " za godzinę w dolarach"],
+  "ed52ac5bed34be83": "co miesiąc",
+  "75c7cc46f3532676": "Jak długo obowiązuje limit",
   "d4e24aeac2602b89": "Jak zainstalować",
   "c29443cf02d905d6": "Zdobądź klucz",
   "efaff85d7c31ee42": "Usuń bez zapisywania",
+  "6834025c038f028b": "Usuń mimo to",
+  "c9f484bacc8c5dfb": "Żadna nie działa, usuń",
   "a8bace16c3342056": "Zatrzymaj je i usuń",
   "a4581b9283039748": "Gdzie zaczynają się nowe wątki bez piaskownicy.",
   "83d8b9f8fb73587d": "Rozmiary",
@@ -28042,14 +28061,31 @@
   "2c0aa6f48ca6b6b4": "Włączanie…",
   "d82c3596fbd06735": "GB pamięci",
   "56ecc0b266ef892a": "GB dysku",
-  "39aa464fa7a9225f": "do",
   "258f6af841a8ba4b": "Logowanie tego komputera",
   "356b0e7ee6589a78": "Poza planem tego konta",
   "1715c10ed87db238": "za godzinę",
   "aeb26bf6fcbadb8b": "Zastąp klucz",
   "7a1900b7ac10f58e": ["Otwórz ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code nadal prosi ",
+    ["provider"],
+    " o zatrzymanie. Do tego czasu koszt może przekroczyć Twój limit."
+  ],
   "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
   "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " nadal pokazuje, że ",
+    ["sandboxes"],
+    " działa, choć czas już minął. Najpierw zatrzymaj tę piaskownicę tam. Potem T3 Code nie będzie mógł jej zatrzymać."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code nie widzi, aby te piaskownice się zatrzymały: ",
+    ["sandboxes"],
+    ". Sprawdź w ",
+    ["provider"],
+    ", czy żadna z nich nie działa. Potem T3 Code nie będzie mógł ich zatrzymać."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -28072,6 +28108,8 @@
   "44b35526644a4fe0": "Zastąp",
   "d253b9898166cedc": "Zmień",
   "f7d14c96c5d91e13": "Zapisz",
+  "40e725e1215be625": ["do ", ["day"]],
+  "8ef3aa554a1e2330": "razem z całością",
   "b9c3a5637be6f951": "Usuń…",
   "7a9fa34d83e55726": "Zapisz",
   "9afcb96d75abe0b7": ["Zaktualizuj T3 Code na ", ["machine"], ", aby używać piaskownic"],
@@ -28098,7 +28136,9 @@
   "794c049bf3ac60c1": "Pamięć, GB",
   "13b22287749dc4a5": "Dysk, GB",
   "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
+  "af7057fe104f6a11": ["Wydano lub zarezerwowano ", ["spent"], " · zaczyna się od nowa ", ["day"]],
   "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
+  "3f34c8337997114b": "do",
   "671f522bdabba151": "Ostatni dzień",
   "5c8aaae994c7aaa6": "Wybierz dziś lub późniejszy dzień",
   "f302dd6801b4f249": "Najdłuższe działanie",
@@ -28107,6 +28147,18 @@
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " piaskownica przekroczyła swój czas"],
+        "few": [["overdue"], " piaskownice przekroczyły swój czas"],
+        "many": [["overdue"], " piaskownic przekroczyło swój czas"],
+        "other": [["overdue"], " piaskownicy przekroczyło swój czas"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
   "57a22d22bafcb893": "Brak odpowiedzi",
@@ -28126,6 +28178,21 @@
   "c41559fcf7726518": "Najpierw bezczynne Machines",
   "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
   "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
+  "135316d6c3975321": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " miesięcznie na wszystko"
+  ],
+  "b4543fa388f7ce11": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " na wszystko do ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Piaskownice na ",
     ["machine"],

@@ -236,7 +236,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in it; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in it; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no other way, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
@@ -248,13 +248,13 @@ export const computeTools = [
   ),
   tool(
     "release_compute",
-    "Release this thread's unused reservation. The one that came with a sandbox is not refunded and not given again.",
+    "Release this thread's unused reservation. The one that came with a sandbox returns no money and is not given again. A sandbox costs money until it is stopped.",
     ComputeReleaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.release(a, i),
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited.",
+    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
     ComputeStopInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.stop(a, i),
   ),

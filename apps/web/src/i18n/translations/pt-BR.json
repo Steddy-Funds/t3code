@@ -25223,8 +25223,8 @@
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
-  "40b2764462ccfde8": "O plano do provedor não tem mais inicializações por enquanto",
-  "6e943b057aa27f4a": ["O plano do ", ["provider"], " não tem mais inicializações por enquanto"],
+  "6b8b195eb78e5a12": "O plano do provedor não permite nenhuma inicialização agora",
+  "6e08f19e9577bcc0": ["O plano do ", ["provider"], " não permite nenhuma inicialização agora"],
   "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
   "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
   "2d2c2ccfd714000a": [
@@ -25759,6 +25759,17 @@
   "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
   "54cb42617a374258": [["provider"], " está desconectado"],
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Os últimos inícios de hoje do ",
+    ["provider"],
+    " ficam guardados para as suas próprias threads"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
+  "9871e7e2c4466030": [
+    "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " não está em execução"],
   "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
   "c279957cf44f0ac5": "O novo sandbox não respondeu",
@@ -25982,6 +25993,7 @@
   "d8c3e5c650d93e02": "Fazer push antes",
   "f5be9300a44952d7": "Trazê-los antes",
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
   "478c57c99bcac1a1": "Preparação do sandbox",
@@ -26027,6 +26039,7 @@
   "6556a9510af2abd8": ["Para: ", ["time"]],
   "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
   "9ce5b65e946b7361": ["até ", ["until"]],
+  "491c4a03e9244b54": ["Define o limite para tudo como ", ["cap"], " por mês"],
   "10c3638d0c60eb2d": "Sem sandbox",
   "5d79c9cf6baa63b4": "Cada modelo começa em um sandbox com os próprios arquivos.",
   "6e00551b1d021658": "Cada modelo começa em um sandbox com os próprios arquivos, ou no próprio worktree se o agente dele não puder rodar em um.",
@@ -26265,10 +26278,16 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["acabam por volta de ", ["day"], " no ritmo do último dia"],
+  "86d4ed6b56d243be": ["suficientes até chegarem novas em ", ["day"]],
   "b28af8797e3e77da": ["Preço de ", ["size"], " por hora em dólares"],
+  "ed52ac5bed34be83": "todo mês",
+  "75c7cc46f3532676": "Por quanto tempo o limite vale",
   "d4e24aeac2602b89": "Como instalar",
   "c29443cf02d905d6": "Obter uma chave",
   "efaff85d7c31ee42": "Remover sem salvar",
+  "6834025c038f028b": "Remover mesmo assim",
+  "c9f484bacc8c5dfb": "Nenhum está rodando, remover",
   "a8bace16c3342056": "Pará-los e remover",
   "a4581b9283039748": "Onde novas threads começam sem um sandbox.",
   "83d8b9f8fb73587d": "Tamanhos",
@@ -26287,14 +26306,31 @@
   "2c0aa6f48ca6b6b4": "Ativando…",
   "d82c3596fbd06735": "GB de memória",
   "56ecc0b266ef892a": "GB de disco",
-  "39aa464fa7a9225f": "até",
   "258f6af841a8ba4b": "Login desta máquina",
   "356b0e7ee6589a78": "Não incluído no plano desta conta",
   "1715c10ed87db238": "por hora",
   "aeb26bf6fcbadb8b": "Substituir chave",
   "7a1900b7ac10f58e": ["Abrir ", ["label"]],
+  "326f4fc4becb25ed": [
+    "O T3 Code continua pedindo a ",
+    ["provider"],
+    " que pare. Até lá, isso pode custar mais que o seu limite."
+  ],
   "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
   "65b2bd09ed92bcab": ["Remover ", ["provider"], "?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " ainda mostra ",
+    ["sandboxes"],
+    " em execução, embora o tempo tenha acabado. Pare-o lá primeiro. Depois disso, o T3 Code não poderá pará-lo."
+  ],
+  "fb6f816d50210e1a": [
+    "O T3 Code não conseguiu ver que estes sandboxes pararam: ",
+    ["sandboxes"],
+    ". Verifique em ",
+    ["provider"],
+    " se nenhum deles está rodando. Depois disso, o T3 Code não poderá pará-los."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26315,6 +26351,8 @@
   "44b35526644a4fe0": "Substituir",
   "d253b9898166cedc": "Alterar",
   "f7d14c96c5d91e13": "Salvar",
+  "40e725e1215be625": ["até ", ["day"]],
+  "8ef3aa554a1e2330": "junto com o total",
   "b9c3a5637be6f951": "Remover…",
   "7a9fa34d83e55726": "Salvar",
   "9afcb96d75abe0b7": ["Atualize o T3 Code em ", ["machine"], " para usar sandboxes"],
@@ -26341,7 +26379,9 @@
   "794c049bf3ac60c1": "Memória, GB",
   "13b22287749dc4a5": "Disco, GB",
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
+  "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
+  "3f34c8337997114b": "até",
   "671f522bdabba151": "Último dia",
   "5c8aaae994c7aaa6": "Escolha hoje ou um dia posterior",
   "f302dd6801b4f249": "Execução mais longa",
@@ -26350,6 +26390,16 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",
@@ -26369,6 +26419,15 @@
   "c41559fcf7726518": "Machines ociosas primeiro",
   "fbaa14665a8dfcca": ["Define o limite para tudo como ", ["cap"], ", até ", ["day"]],
   "9a82e35c026be23f": ["Até ", ["day"], ", dentro dos ", ["cap"], " para tudo"],
+  "135316d6c3975321": ["Recomeça em ", ["day"], ", dentro dos ", ["cap"], " por mês para tudo"],
+  "b4543fa388f7ce11": [
+    "Recomeça em ",
+    ["day"],
+    ", dentro dos ",
+    ["cap"],
+    " para tudo até ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Os sandboxes em ",
     ["machine"],

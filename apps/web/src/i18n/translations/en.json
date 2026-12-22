@@ -24904,8 +24904,8 @@
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
-  "40b2764462ccfde8": "The provider’s plan has no starts left for now",
-  "6e943b057aa27f4a": [["provider"], "’s plan has no starts left for now"],
+  "6b8b195eb78e5a12": "The provider’s plan allows no start right now",
+  "6e08f19e9577bcc0": [["provider"], "’s plan allows no start right now"],
   "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
@@ -25409,6 +25409,9 @@
   "fa579b66cc044a65": ["They ended on ", ["day"], "."],
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
+  "ace73a1bb8e254aa": [["provider"], " doesn’t say when there are more."],
+  "9871e7e2c4466030": ["Tasks and schedules can start again by ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
   "7c9f325323cb5878": ["Start it on ", ["machine"], "."],
   "c279957cf44f0ac5": "The new sandbox didn’t answer",
@@ -25620,6 +25623,7 @@
   "d8c3e5c650d93e02": "Push them first",
   "f5be9300a44952d7": "Get them first",
   "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Should have stopped at ", ["time"]],
   "04278b7bc6735998": "That sandbox is about to stop.",
   "528118b3d676901f": ["At most ", ["total"], ": ", ["hourly"], " an hour until ", ["until"]],
   "478c57c99bcac1a1": "Sandbox setup",
@@ -25665,6 +25669,7 @@
   "6556a9510af2abd8": ["Stops at ", ["time"]],
   "aa45e138e873a9ef": ["until ", ["until"], ", up to ", ["price"]],
   "9ce5b65e946b7361": ["until ", ["until"]],
+  "491c4a03e9244b54": ["Sets the limit for everything to ", ["cap"], " a month"],
   "10c3638d0c60eb2d": "No sandbox",
   "5d79c9cf6baa63b4": "Each model starts in a sandbox with its own files.",
   "6e00551b1d021658": "Each model starts in a sandbox with its own files, or in its own worktree where its agent can’t run in one.",
@@ -25903,10 +25908,16 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["used up around ", ["day"], " at the last day’s pace"],
+  "86d4ed6b56d243be": ["enough until new ones come on ", ["day"]],
   "b28af8797e3e77da": ["Price of ", ["size"], " an hour in dollars"],
+  "ed52ac5bed34be83": "every month",
+  "75c7cc46f3532676": "How long the limit lasts",
   "d4e24aeac2602b89": "How to install",
   "c29443cf02d905d6": "Get a key",
   "efaff85d7c31ee42": "Remove without saving",
+  "6834025c038f028b": "Remove anyway",
+  "c9f484bacc8c5dfb": "None runs, remove",
   "a8bace16c3342056": "Stop them and remove",
   "a4581b9283039748": "Where new threads start without a sandbox.",
   "83d8b9f8fb73587d": "Sizes",
@@ -25925,14 +25936,31 @@
   "2c0aa6f48ca6b6b4": "Turning on…",
   "d82c3596fbd06735": "GB memory",
   "56ecc0b266ef892a": "GB disk",
-  "39aa464fa7a9225f": "until",
   "258f6af841a8ba4b": "This machine's sign-in",
   "356b0e7ee6589a78": "Not in this account's plan",
   "1715c10ed87db238": "an hour",
   "aeb26bf6fcbadb8b": "Replace key",
   "7a1900b7ac10f58e": ["Open ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code keeps asking ",
+    ["provider"],
+    " to stop. Until it has, this can cost more than your limit."
+  ],
   "993fea416f9d8fb2": ["Run this on ", ["machine"]],
   "65b2bd09ed92bcab": ["Remove ", ["provider"], "?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " still lists ",
+    ["sandboxes"],
+    " as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code couldn’t see that these sandboxes have stopped: ",
+    ["sandboxes"],
+    ". Check at ",
+    ["provider"],
+    " that none of them runs. After this, T3 Code can’t stop them."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -25953,6 +25981,8 @@
   "44b35526644a4fe0": "Replace",
   "d253b9898166cedc": "Change",
   "f7d14c96c5d91e13": "Save",
+  "40e725e1215be625": ["until ", ["day"]],
+  "8ef3aa554a1e2330": "with everything",
   "b9c3a5637be6f951": "Remove…",
   "7a9fa34d83e55726": "Save",
   "9afcb96d75abe0b7": ["Update T3 Code on ", ["machine"], " to use sandboxes"],
@@ -25979,7 +26009,9 @@
   "794c049bf3ac60c1": "Memory, GB",
   "13b22287749dc4a5": "Disk, GB",
   "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
+  "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
+  "3f34c8337997114b": "until",
   "671f522bdabba151": "Last day",
   "5c8aaae994c7aaa6": "Pick today or a later day",
   "f302dd6801b4f249": "Longest run",
@@ -25988,6 +26020,16 @@
   "94bc15c79340d20d": "No size turned on",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox is past its time"],
+        "other": [["overdue"], " sandboxes are past their time"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Key expired or revoked",
   "6ac112d1fd762a45": "Signed out",
   "57a22d22bafcb893": "No answer",
@@ -26007,6 +26049,21 @@
   "c41559fcf7726518": "Idle machines first",
   "fbaa14665a8dfcca": ["Sets the limit for everything to ", ["cap"], ", until ", ["day"]],
   "9a82e35c026be23f": ["Until ", ["day"], ", inside the ", ["cap"], " for everything"],
+  "135316d6c3975321": [
+    "Starts again ",
+    ["day"],
+    ", inside the ",
+    ["cap"],
+    " a month for everything"
+  ],
+  "b4543fa388f7ce11": [
+    "Starts again ",
+    ["day"],
+    ", inside the ",
+    ["cap"],
+    " for everything until ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Sandboxes on ",
     ["machine"],

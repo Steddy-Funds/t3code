@@ -11,6 +11,7 @@ import * as Schedule from "effect/Schedule";
 
 import type { ComputeService } from "../ComputeService.ts";
 import { publicResult, sameTarget, type Store } from "../Core.ts";
+import { STOP_AHEAD_MS } from "../Drivers.ts";
 import { liveTarget } from "../Routing.ts";
 
 type Capture = ComputeService["Service"]["capture"];
@@ -123,7 +124,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         const target = yield* liveTarget(store, binding.target).pipe(Effect.option);
         if (target._tag === "None") return;
         const { expiresAtMs } = target.value.value;
-        const left = expiresAtMs === null ? Infinity : expiresAtMs - now;
+        const left = expiresAtMs === null ? Infinity : expiresAtMs - STOP_AHEAD_MS - now;
         // The longest save has to be done in time too. The ones after it only add what is new.
         const first = `${threadId} ${binding.target.targetId}`;
         const starts = left <= longestSave && !early.has(first);

@@ -41,6 +41,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
@@ -231,6 +232,11 @@ export function bindings(
   const bound = Effect.fn("ComputeService.bound")(function* (threadId: ThreadId) {
     return (yield* readBinding(store, threadId)).status.binding !== null;
   }, publicResult);
+  const hasDocker = Effect.fn("ComputeService.hasDocker")(function* (threadId: ThreadId) {
+    const { binding } = (yield* readBinding(store, threadId)).status;
+    const target = binding && (yield* store.targets.get(binding.target.targetId));
+    return target?.value.docker === true;
+  }, publicResult);
   const working = Effect.fn("ComputeService.working")(function* (threadId: ThreadId) {
     if (!(yield* bound(threadId))) return false;
     const jobs = yield* store.jobs.forThread(threadId);
@@ -299,7 +305,7 @@ export function bindings(
           hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
         }),
       ...(adapter && { adapterName: adapter.name }),
-      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
+      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(holds.length && { holds }),
     };
   }, publicResult);
@@ -315,8 +321,12 @@ export function bindings(
     return ownGrants(grants, binding?.target).map((g) => g.scope);
   }, publicResult);
 
-  const usableValues = Effect.fnUntraced(function* ({ threadId, foreign }: ComputeAuthority) {
-    if (foreign) return [];
+  const usableValues = Effect.fnUntraced(function* ({
+    threadId,
+    foreign,
+    narrowed,
+  }: ComputeAuthority) {
+    if (foreign || narrowed) return [];
     const values = yield* ports.workspaces.savedValues(threadId);
     return values.flatMap(({ name, enabled }) => (enabled ? [name] : []));
   });
@@ -734,6 +744,7 @@ export function bindings(
 
   return {
     bound,
+    hasDocker,
     working,
     onBindingChange,
     binding,

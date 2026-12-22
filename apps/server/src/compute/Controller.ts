@@ -150,7 +150,10 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   yield* store.transaction(reconcileHolds(store));
   const active = yield* store.jobs.active();
   const bound = yield* store.bindings.active();
-  const used = active.length + bound.length + (yield* store.holds.active()).length > 0;
+  const holds = yield* store.holds.active();
+  // What has stopped is only settled once a listing says so.
+  const unsettled = yield* store.operations.unsettled();
+  const used = active.length + bound.length + holds.length + unsettled.length > 0;
   if (used)
     yield* refresh(ports, {
       namespace: fingerprint(["compute-monitor", ports.environmentId]),

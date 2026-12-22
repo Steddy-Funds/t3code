@@ -98,6 +98,8 @@ export class ComputeService extends Context.Service<
     readonly binding: Call<ComputeThreadInput, ComputeBindingStatus>;
     /** Whether the thread has a binding in any state. For this server's own checks: no grants. */
     readonly bound: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /** Whether the thread works in a sandbox with Docker. For this server's own checks too. */
+    readonly hasDocker: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Whether a bound thread has a run or a job that is not over. A finished subagent stays bound. */
     readonly working: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Runs after a bind, replace or unbind is saved; that call waits for the listener. */

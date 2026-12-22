@@ -63,7 +63,7 @@ export function ReserveSandboxForm({
   // Only the same time asks about an attempt whose answer was lost, instead of reserving again.
   const [sent, setSent] = useState<number | null>(null);
   const { cost, expiresAtMs } = target;
-  const { max, untilStop } = computeLeaseSeconds(target, inventory?.budget?.policy, now);
+  const { max, untilStop } = computeLeaseSeconds(target, inventory?.budget ?? undefined, now);
   const durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= max);
   if (untilStop !== null && untilStop > 0 && untilStop <= max) durations.push(UNTIL_STOP);
   const choice = durations.includes(picked) ? picked : durations.at(-1);

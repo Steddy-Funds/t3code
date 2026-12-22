@@ -3,6 +3,7 @@ import {
   type ComputeBindingStatus,
   type ComputeInventory,
   type ComputeLeftOut,
+  type ComputeMove,
   type ComputeResources,
   type ComputeSandboxes,
   type ComputeSandboxStart,
@@ -27,6 +28,7 @@ import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
   computeGiB,
   computeLeftOutNames,
+  computePathNames,
   computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
@@ -508,8 +510,13 @@ export function computeMoveNote(
     move,
     continued,
     leftOut,
-  }: Pick<ComputeBindingStatus, "binding" | "connection" | "move" | "continued" | "leftOut">,
+    expiresAtMs,
+  }: Pick<
+    ComputeBindingStatus,
+    "binding" | "connection" | "move" | "continued" | "leftOut" | "expiresAtMs"
+  >,
   machine: string,
+  formatTime: (atMs: number) => string,
   resolve: M,
 ): ComputeMoveNote | null {
   if (binding === null || (binding.state !== "replacing" && connection !== "ready")) return null;
@@ -518,24 +525,51 @@ export function computeMoveNote(
       ? {
           kind: "moved",
           title: resolve(msg("Moved to another sandbox")),
-          detail: continued.leftOut
-            ? resolve(
-                msg`Its files came along, except ${{ files: computeLeftOutNames(continued.leftOut, resolve) }}. Commands and terminals in the old one ended.`,
-              )
-            : resolve(msg("Its files came along. Commands and terminals in the old one ended.")),
+          detail: [
+            continued.why === "ends" && resolve(msg("The last one was about to end.")),
+            continued.why === "emptying" &&
+              resolve(msg("The provider of the last one is being emptied.")),
+            continued.leftOut
+              ? resolve(
+                  msg`Its files came along, except ${{ files: computeLeftOutNames(continued.leftOut, resolve) }}. Commands and terminals in the old one ended.`,
+                )
+              : resolve(msg("Its files came along. Commands and terminals in the old one ended.")),
+            continued.why &&
+              continued.ignored &&
+              resolve(
+                msg`Files Git ignores were left behind: ${{ files: computePathNames(continued.ignored, resolve) }}.`,
+              ),
+          ]
+            .filter(Boolean)
+            .join(" "),
         }
       : null;
-  if (move.problem !== undefined)
+  const ends =
+    move.why === "ends" && expiresAtMs !== undefined
+      ? resolve(msg`This one ends at ${{ time: formatTime(expiresAtMs) }}.`)
+      : null;
+  if (move.problem !== undefined) {
+    const problem = moveProblem(move, move.problem, leftOut, machine, resolve);
+    if (!ends)
+      return { kind: "failed", title: resolve(msg("The thread wasn’t moved")), detail: problem };
+    const held = move.unsaved !== undefined || move.withheld !== undefined;
     return {
       kind: "failed",
-      title: resolve(msg("The thread wasn’t moved")),
-      detail: moveProblem(move.problem, move.unsaved, leftOut, machine, resolve),
+      title: held
+        ? resolve(msg("T3 Code can’t move this thread to another sandbox"))
+        : resolve(msg("T3 Code found no other sandbox")),
+      detail: held
+        ? `${ends} ${problem}`
+        : `${problem} ${ends} ${resolve(msg("The files are saved, and a message after that goes on from them."))}`,
     };
+  }
   const moving = (detail: string): ComputeMoveNote => ({
     kind: "moving",
     title: resolve(msg("Moving to another sandbox")),
     detail,
   });
+  if (ends) return moving(ends);
+  if (move.why) return moving(resolve(msg("The provider of this one is being emptied.")));
   switch (move.stage) {
     case "waiting":
       return moving(resolve(msg("It saves the files once no turn is running.")));
@@ -547,14 +581,18 @@ export function computeMoveNote(
 }
 
 function moveProblem(
+  { unsaved, withheld }: Pick<ComputeMove, "unsaved" | "withheld">,
   problem: ComputeStartProblem,
-  unsaved: "approval" | "refs" | undefined,
   leftOut: ComputeLeftOut | undefined,
   machine: string,
   resolve: M,
 ): string {
   switch (problem.reason) {
     case "copy":
+      if (withheld?.length)
+        return resolve(
+          msg`It would leave behind ${{ files: computePathNames({ count: withheld.length, names: withheld }, resolve) }}.`,
+        );
       return unsaved === "approval"
         ? leftOut
           ? resolve(msg`It would leave behind ${{ files: computeLeftOutNames(leftOut, resolve) }}.`)

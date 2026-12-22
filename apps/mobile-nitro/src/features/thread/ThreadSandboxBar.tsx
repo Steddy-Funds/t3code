@@ -213,7 +213,7 @@ function SandboxMove({
   const machine = useThreadMachineName(environmentId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const note = computeMoveNote(status, machine, m);
+  const note = computeMoveNote(status, machine, savedAtLabel, m);
   if (note === null) return null;
   const { move } = status;
   const moving = computeMoving(status);
@@ -265,7 +265,7 @@ function SandboxMove({
             />
           )}
           <Button
-            label={moving ? m(msg("Cancel")) : m(msg("Dismiss"))}
+            label={!moving ? m(msg("Dismiss")) : move.why ? m(msg("Stay here")) : m(msg("Cancel"))}
             tone="text"
             compact
             disabled={pending}
@@ -518,8 +518,57 @@ function SandboxActions({
           />
         ) : null}
         <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
+        <StaysButton threadRef={threadRef} status={status} binding={binding} />
       </View>
     </>
+  );
+}
+
+/** Keeps the thread in this sandbox until that ends, or lets T3 Code move it again. */
+function StaysButton({
+  threadRef: { environmentId, threadId },
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { stays } = status;
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!allowed || stays === undefined || binding.state !== "bound" || computeMoving(status))
+    return null;
+  const change = async () => {
+    setPending(true);
+    setError(null);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      computeEnvironment.move,
+      {
+        environmentId,
+        input: { threadId, bindingRevision: binding.revision, to: null, stays: !stays },
+      },
+      { reportFailure: false },
+    );
+    setPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+  };
+  return (
+    <View>
+      <Button
+        label={stays ? m(msg("Let T3 Code move this thread")) : m(msg("Keep in this sandbox"))}
+        tone="text"
+        compact
+        disabled={pending}
+        onPress={() => void change()}
+      />
+      {error ? <Detail color={theme.danger}>{error}</Detail> : null}
+    </View>
   );
 }
 

@@ -893,9 +893,20 @@ export function computeLeftOutNames(
     .slice(0, limit)
     .map((file) => computeLeftOutFile(file, resolve))
     .join(", ");
-  const rest = count - Math.min(files.length, limit);
-  return rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
+  return andMore(named, count - Math.min(files.length, limit), resolve);
 }
+
+const andMore = (named: string, rest: number, resolve: M) =>
+  rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
+
+/** The first of these paths, a folder without its slash. */
+export const computePathNames = (
+  { count, names }: { readonly count: number; readonly names: readonly string[] },
+  resolve: M,
+) => {
+  const named = names.slice(0, 3).map((path) => path.replace(/\/$/, ""));
+  return andMore(named.join(", "), count - named.length, resolve);
+};
 
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);

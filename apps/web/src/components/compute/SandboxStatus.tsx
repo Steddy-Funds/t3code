@@ -46,6 +46,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { Switch } from "../ui/switch";
 import { StopLookingFor } from "./StopLookingFor";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
@@ -181,7 +182,7 @@ export function useSandboxBannerItem(
       actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
     };
   }
-  const move = computeMoveNote(status, hostName(threadRef.environmentId), m);
+  const move = computeMoveNote(status, hostName(threadRef.environmentId), formatTime, m);
   if (changeItem !== null && move?.kind !== "moving") return changeItem;
   if (move === null) return null;
   return {
@@ -241,9 +242,49 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
         </Button>
       )}
       <Button size="xs" variant="ghost" disabled={pending} onClick={() => change(null)}>
-        {moving ? <T>Cancel</T> : <T>Dismiss</T>}
+        {!moving ? <T>Dismiss</T> : status.move.why ? <T>Stay here</T> : <T>Cancel</T>}
       </Button>
     </>
+  );
+}
+
+/** Whether T3 Code may take the thread out of this sandbox by itself. Only where it would. */
+export function MovesByItself({ threadRef, status, binding }: BoundProps) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  if (!allowed || status.stays === undefined || binding.state !== "bound") return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center justify-between gap-3">
+        <T>T3 Code may move this thread</T>
+        <Switch
+          aria-label={gt`T3 Code may move this thread`}
+          checked={!status.stays}
+          disabled={pending || computeMoving(status)}
+          onCheckedChange={(moves) =>
+            void send(
+              move({
+                environmentId,
+                input: {
+                  threadId,
+                  bindingRevision: binding.revision,
+                  to: null,
+                  stays: !moves,
+                },
+              }),
+            )
+          }
+        />
+      </label>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

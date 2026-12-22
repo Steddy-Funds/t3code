@@ -130,7 +130,7 @@ it("counts how long a sandbox is idle in whole minutes", () => {
 it("says before a switch what an ended sandbox takes with it", () => {
   const cost = (status: Parameters<typeof computeSwitchCost>[0]) =>
     computeSwitchCost(status, "Workshop", String, mSource);
-  expect(cost({ connection: "connected", changedSinceSave: true })).toBe(
+  expect(cost({ connection: "ready", changedSinceSave: true })).toBe(
     "The next message runs on Workshop. The sandbox is saved for when the thread goes back.",
   );
   expect(cost({ connection: "stopped", changedSinceSave: true })).toBe(

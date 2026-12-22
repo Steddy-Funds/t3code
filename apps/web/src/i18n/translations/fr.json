@@ -25505,6 +25505,13 @@
     ["machine"],
     ". Le bac à sable est enregistré pour le retour du fil."
   ],
+  "340ac18e6f9c4c5d": "Il pourra revenir dans un bac à sable une fois « Créer sans demander » activé.",
+  "649c16cb4d67199a": "Son bac à sable s’est terminé avant tout enregistrement : ses fichiers sont perdus.",
+  "73f73242e2f31efc": [
+    "Son bac à sable est terminé et enregistré jusqu’à ",
+    ["time"],
+    ". Les modifications ultérieures sont perdues."
+  ],
   "d2643e3da0f25665": ["Passer sur ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
@@ -25757,6 +25764,7 @@
   "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["Le prochain message s’exécute sur ", ["machine"], "."],
   "edda36a31fc90429": ["Le fil n’est pas passé sur ", ["machine"]],
   "80ced7e823ef8b38": "Le fil n’est pas revenu dans un bac à sable",
   "8df9fc7ec6f9500f": ["Travaille sur ", ["machine"], " à partir du prochain message"],
@@ -25787,6 +25795,7 @@
     ]
   ],
   "a52e46f0c5137e44": ["Travaille sur ", ["machine"]],
+  "87524c54c721f060": "Ses commandes et services y ont été arrêtés.",
   "e1112a9ef0314c66": "Tout le contenu de son bac à sable n’a pas pu être enregistré, il y reste donc.",
   "dccdd17eefdffb2e": "Son bac à sable n’a pas répondu, rien n’a donc pu être enregistré.",
   "51c6a0d86077c393": "Son agent ne peut le faire qu’avec un accès complet.",
@@ -25795,6 +25804,7 @@
     ["threads"],
     ". Ce qu’ils modifient après le changement ne suit pas."
   ],
+  "a1d53aa8aae62cfd": "Une partie de son travail n’est dans aucun commit, et il ne pourrait pas revenir la chercher tant que « Créer sans demander » est désactivé.",
   "479225b77a549a30": "Il continue dans son bac à sable.",
   "02f2e77507c17fc2": "Accès à la machine",
   "034c7e16b16c6e4f": "Cet agent",

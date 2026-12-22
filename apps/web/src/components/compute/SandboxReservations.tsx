@@ -147,12 +147,7 @@ function Reservation({
             <Button variant="destructive" size="xs" disabled={pending} onClick={giveUp}>
               <T context="verb, end a reservation">Release</T>
             </Button>
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={pending}
-              onClick={() => setAsking(false)}
-            >
+            <Button variant="outline" size="xs" disabled={pending} onClick={() => setAsking(false)}>
               <T>Cancel</T>
             </Button>
           </div>

@@ -529,9 +529,7 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
-      ...(state.canUseSandbox
-        ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")) }]
-        : []),
+      ...(state.canUseSandbox ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")) }] : []),
       ...submenuOrSingle(
         {
           id: "hand-off",

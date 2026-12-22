@@ -407,17 +407,17 @@ function Happened({
           {next ? <span>{next}</span> : null}
         </div>
         {status.connection === "unreachable" ? (
-        <AskAgain threadRef={threadRef} />
-      ) : admin && (limited || blocked === "emptying" || blocked === "provider_off") ? (
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={onLeave}
-          render={<Link to="/settings/compute" search={{ machine: environmentId }} />}
-        >
-          {limited ? gt`Change limits` : gt`Open settings`}
-        </Button>
-      ) : null}
+          <AskAgain threadRef={threadRef} />
+        ) : admin && (limited || blocked === "emptying" || blocked === "provider_off") ? (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={onLeave}
+            render={<Link to="/settings/compute" search={{ machine: environmentId }} />}
+          >
+            {limited ? gt`Change limits` : gt`Open settings`}
+          </Button>
+        ) : null}
       </div>
       {status.otherChoices ? (
         <OtherProviders

@@ -39,17 +39,16 @@ export const computePlace = (
 ): ComputeStartPlace =>
   providerPicked && !worktreePicked
     ? "sandbox"
-    : start.problem !== undefined || worktreePicked ? "machine" : (chosen ?? start.default);
+    : start.problem !== undefined || worktreePicked
+      ? "machine"
+      : (chosen ?? start.default);
 
 /** Why a thread that would start in a sandbox doesn't; undefined when it does. */
 export const computePlaceBlocked = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
-) =>
-  (chosen ?? start.default) === "sandbox" && !worktreePicked
-    ? start.problem
-    : undefined;
+) => ((chosen ?? start.default) === "sandbox" && !worktreePicked ? start.problem : undefined);
 
 /**
  * Where the threads of a scheduled task run, or undefined where there is no choice to show. A
@@ -338,9 +337,7 @@ export function sandboxStartCopy(
       });
     case "provider_off":
       return copy(
-        resolve(
-          msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`,
-        ),
+        resolve(msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`),
         {
           fix: "settings",
           line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),

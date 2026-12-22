@@ -123,7 +123,7 @@ export const makeWorkers = Effect.gen(function* () {
       target,
       operations: [
         ...(["bind", "read", "exec", "terminal"] as const),
-        ...(["service", "preview", "capture", "replace"] as const),
+        ...(["service", "preview", "capture", "replace", "offload"] as const),
       ],
       roots: [root],
     },

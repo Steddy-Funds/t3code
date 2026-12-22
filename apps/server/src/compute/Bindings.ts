@@ -5,6 +5,7 @@ import type {
   ComputeBindInput,
   ComputeDigest,
   ComputeFailure,
+  ComputeOnMachine,
   ComputeOperationId,
   ComputeReplaceInput,
   ComputeSnapshotManifest,
@@ -19,6 +20,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
 import { releaseThread } from "./Accounting.ts";
+import { goesOn } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -56,12 +58,16 @@ import {
 /** The first bind of a child, to its parent's files. Only the server starts one. */
 type StartFromParent = Omit<ComputeBindInput, "source"> & {
   readonly parentSnapshot: ComputeDigest;
+  /** They are the thread's own, from the sandbox it left for the machine. */
+  readonly own?: true;
 };
+/** With the uncommitted changes of the project's checkout. Only the server's start of a thread asks. */
+type BindWithChanges = ComputeBindInput & { readonly uncommitted?: true };
 /** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
 type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
   readonly quietSinceMs: number;
 };
-type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent | PlannedMove;
+type AnyBind = BindWithChanges | ComputeReplaceInput | StartFromParent | PlannedMove;
 
 type Preparing = {
   readonly next: ComputeBinding;
@@ -78,6 +84,12 @@ type Preparing = {
 /** The thread keeps its branch in another sandbox, without the work of this one. */
 const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
   work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
+
+/** Until a sandbox has what the last one left, only this record keeps that. */
+const kept = ({ onMachine, switching }: ComputeBindingStatus) => ({
+  ...(onMachine && { onMachine }),
+  ...(onMachine && switching && { switching }),
+});
 
 /** T3 connects again and tries a save once more by itself, so a short fault is no news. */
 const lastingProblem = 15 * 60_000;
@@ -117,6 +129,20 @@ const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   if (!continued) return {};
   const lastRun = (yield* store.runs.latest(threadId))?.value;
   return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
+});
+
+const switchNews = Effect.fn("ComputeController.switchNews")(function* (
+  store: Store,
+  { threadId, cameBack, switching, takenBack }: ComputeBindingStatus,
+) {
+  const problem = switching?.problem;
+  if (!cameBack && !problem && !takenBack) return {};
+  const lastMs = (yield* store.runs.latest(threadId))?.value.startedAtMs ?? 0;
+  return {
+    ...(cameBack && lastMs < cameBack.atMs && { cameBack }),
+    ...(problem && lastMs < problem.atMs && { switchProblem: problem }),
+    ...(takenBack && lastMs < takenBack.atMs && { takenBack }),
+  };
 });
 
 /** What the thread's agent has to do something about, or its next work may be lost. */
@@ -209,9 +235,14 @@ export function bindings(
     const holds = (yield* store.holds.forThread(threadId)).map((row) => row.value);
     // Clients and schedules ask this for every thread, also for one that isn't sent yet or whose
     // parent is gone. The answer must not depend on compute rights the thread never had.
+    // Only a thread that is in a sandbox or left one can want to know.
+    const oneWay =
+      (status.binding || status.onMachine) && !(yield* goesOn(ports, threadId))
+        ? { oneWay: true as const }
+        : {};
     if (!status.binding && !holds.length) {
       if (actor.kind === "client") yield* ports.verifyClient(actor);
-      return status;
+      return { ...status, ...oneWay };
     }
     yield* policy.resolve(actor, threadId);
     const place = status.binding?.target;
@@ -219,7 +250,9 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
+      place && connection === "stopped"
+        ? yield* readEnded(ports, threadId, place, target, status.switching?.to === "sandbox")
+        : null;
     const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
@@ -239,6 +272,7 @@ export function bindings(
         (connection !== "stopped" && now - saveProblem.sinceMs >= lastingProblem));
     return {
       ...current,
+      ...oneWay,
       ...(lasts && { saveProblem }),
       ...(yield* continuedNews(store, status)),
       ...(connection && { connection }),
@@ -304,10 +338,11 @@ export function bindings(
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))
             ? ("parent" as const)
-            : ("run" as const),
+            : (workspace.changesFrom ?? ("run" as const)),
         }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
+      ...(yield* switchNews(store, status)),
       ...(yield* saveNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
@@ -321,9 +356,22 @@ export function bindings(
   }, publicResult);
 
   const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
-    const { work } = (yield* readBinding(store, threadId)).status;
+    const { work, cameAlong, onMachine, switching, takenBack } = (yield* readBinding(
+      store,
+      threadId,
+    )).status;
+    const id = onMachine?.workspaceId;
+    const { startCommit: commit, startBranch: from } =
+      (id && (yield* store.workspaces.get(id))?.value) || {};
     return {
       machine: yield* policy.thisMachine,
+      ...(cameAlong && { cameAlong }),
+      ...(onMachine && { switched: onMachine }),
+      ...(onMachine && !(yield* goesOn(ports, threadId)) && { oneWay: true as const }),
+      // A sandbox that ended unsaved is followed by one that starts from the thread's own branch.
+      ...(commit && { start: { commit, ...(from && from !== work?.branch && { branch: from }) } }),
+      ...(takenBack && { takenBack }),
+      ...(switching?.to === "sandbox" && switching.problem && { problem: switching.problem }),
       ...(work && work.branchState !== "none" && { branch: work.branch }),
     };
   }, publicResult);
@@ -431,7 +479,7 @@ export function bindings(
     const pending: ComputeBindingStatus =
       prior && (replace || over)
         ? { ...status, binding: { ...prior, state: "replacing" } }
-        : { ...carried(status), threadId, revision, binding: next };
+        : { ...carried(status), ...kept(status), threadId, revision, binding: next };
     yield* written(
       row
         ? yield* store.bindings.replace(pending, row.version)
@@ -491,8 +539,22 @@ export function bindings(
       ...(refsLeft && { refsLeft }),
       ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
     };
+    const left = status.onMachine;
+    const restored = left !== undefined && left.snapshotDigest === snapshot?.digest;
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),
+      ...(left && {
+        cameBack: {
+          atMs: yield* Clock.currentTimeMillis,
+          machine: left.name,
+          branches: [],
+          // Until they are here. A restart can come before that.
+          commitsLeft: true as const,
+          ...(restored && { restored: true as const }),
+          ...(restored && refsLeft && { refsLeft }),
+        },
+      }),
+      ...(left?.snapshotDigest && !restored && { onMachine: left }),
       ...from,
       ...(continued && { continued }),
       threadId: next.threadId,
@@ -527,7 +589,7 @@ export function bindings(
         const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
         const workspace =
           "source" in input
-            ? yield* ports.workspaces.prepare(access, input.source)
+            ? yield* ports.workspaces.prepare(access, input.source, "uncommitted" in input)
             : snapshot
               ? yield* ports.workspaces.restore(access, snapshot)
               : yield* failure("snapshot_mismatch", "digest");
@@ -539,7 +601,7 @@ export function bindings(
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
-        const { parentSnapshot } = "parentSnapshot" in input ? input : workspace;
+        const { parentSnapshot } = "parentSnapshot" in input && !input.own ? input : workspace;
         const filled = { ...workspace, ...(parentSnapshot && { parentSnapshot }) };
         return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
       }, publicResult),
@@ -553,14 +615,49 @@ export function bindings(
     );
   }, publicResult);
 
+  /** Fails while work is known to run, which a person stops first. */
+  const checkIdle = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    over: Effect.Success<ReturnType<typeof notRunning>>,
+  ) {
+    if (
+      (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
+      (yield* store.operations.pending()).some(
+        (op) =>
+          !op.value.peerSession &&
+          op.value.threadId === threadId &&
+          !op.value.jobId &&
+          op.value.state !== "unknown" &&
+          (op.value.verb === "dispatch" || op.value.verb === "offload"),
+      )
+    )
+      return yield* failure("busy", "job");
+  });
+  const mayLeave = Effect.fn("ComputeController.mayLeave")(function* (threadId: ThreadId) {
+    // A child at work there too would go on in files the thread no longer has.
+    if ((yield* policy.inTurn(threadId)) || (yield* policy.childrenAtWork(threadId)).length)
+      return yield* failure("busy", "job");
+    yield* checkIdle(threadId, yield* notRunning(yield* store.jobs.forThread(threadId)));
+  });
+
   const leave = Effect.fn("ComputeController.leave")(function* (
     actor: ComputeActor,
     input: ComputeUnbindInput,
+    {
+      switched,
+      cameAlong,
+    }: {
+      /** For a switch, unless that was taken back meanwhile. */
+      readonly switched?: {
+        readonly id: string;
+        readonly record: Omit<ComputeOnMachine, "snapshotDigest" | "workspaceId" | "savedAtMs">;
+      };
+      readonly cameAlong?: ComputeBindingStatus["cameAlong"];
+    } = {},
   ) {
     const { threadId, bindingRevision } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
-    // The person decides to leave. Only work that is known to run asks them to stop it first.
     const over = yield* notRunning(yield* store.jobs.forThread(threadId));
     return yield* store
       .transaction(
@@ -569,21 +666,25 @@ export function bindings(
           if (old?.binding) return old.binding;
           const { row, status } = yield* readBinding(store, threadId, bindingRevision);
           if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
-          if (
-            (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
-            (yield* store.operations.pending()).some(
-              (op) =>
-                !op.value.peerSession &&
-                op.value.threadId === threadId &&
-                !op.value.jobId &&
-                op.value.state !== "unknown" &&
-                (op.value.verb === "dispatch" || op.value.verb === "offload"),
-            )
-          )
-            return yield* failure("busy", "job");
+          if (switched && status.switching?.clientRequestId !== switched.id)
+            return yield* failure("stale_binding", "workspace");
+          yield* checkIdle(threadId, over);
           yield* releaseThread(store, threadId);
+          const { snapshotDigest, workspaceId } = status.binding;
+          const savedAtMs = (yield* lastSave(store, status))?.atMs;
           const result: ComputeBindingStatus = {
             ...carried(status),
+            ...(cameAlong && { cameAlong }),
+            // A sandbox that never got those files leaves them for the next one.
+            ...(!switched && status.onMachine && { onMachine: status.onMachine }),
+            ...(switched && {
+              onMachine: {
+                ...switched.record,
+                workspaceId,
+                ...(snapshotDigest && { snapshotDigest }),
+                ...(savedAtMs !== undefined && { savedAtMs }),
+              },
+            }),
             threadId,
             revision: bindingRevision + 1,
             binding: null,
@@ -616,6 +717,7 @@ export function bindings(
     replace: bindOrReplace,
     moveTo: bindOrReplace,
     leave,
+    mayLeave,
     unbind,
   };
 }

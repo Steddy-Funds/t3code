@@ -77,6 +77,8 @@ export type NewChatDraft = {
   readonly repositories: ReadonlyArray<string> | null;
   /** null follows the server's default place for a new thread. */
   readonly place: ComputeStartPlace | null;
+  /** A sandbox takes the checkout's uncommitted changes along, until another branch is picked. */
+  readonly uncommitted?: boolean;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
   /** The sandbox run whose files the thread starts from, in a new sandbox in place of a branch. */
@@ -324,7 +326,7 @@ export async function reopenRunAgain(chat: QueuedNewChat): Promise<boolean> {
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, fromRun, ...rest } = current;
+  const { pullRequestReference, fromRun, uncommitted, ...rest } = current;
   // A pull request belongs to the project it was opened on.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
@@ -334,6 +336,7 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
     ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
     // Any other choice of what the thread starts from replaces the run and its sandbox.
     ...(fromRun === undefined ? {} : { workspaceMode: null, place: null }),
+    ...(sameProject && uncommitted && patch.baseBranch === undefined ? { uncommitted } : {}),
     ...patch,
   });
 }
@@ -487,6 +490,7 @@ export async function startNewChat(input: {
     startFromOrigin,
     ...(draft.place === null ? {} : { place: draft.place }),
     ...(draft.fromRun === undefined ? {} : { fromRun: draft.fromRun }),
+    ...(draft.place === "sandbox" && draft.uncommitted ? { uncommitted: true } : {}),
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),

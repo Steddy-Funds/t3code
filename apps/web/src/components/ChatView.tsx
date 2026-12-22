@@ -312,6 +312,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
+import { computeUncommitted } from "@t3tools/client-runtime/state/compute";
 import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
 import { sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
 import { useNewThreadPlace, useOpenThreadSandboxed } from "../state/compute";
@@ -2852,8 +2853,17 @@ export default function ChatView(props: ChatViewProps) {
           chosen: draftThread?.place !== undefined,
           base: activeThreadBranch,
           fromRun,
+          uncommitted: draftThread?.uncommitted === true,
         }
       : undefined;
+  // The checkout can be on another branch since. Nothing of that one was offered.
+  const takesUncommitted =
+    draftPlace?.uncommitted === true &&
+    place === "sandbox" &&
+    fromRun === undefined &&
+    placeOffer?.takesUncommitted === true &&
+    (gitStatusQuery.data === null ||
+      computeUncommitted(gitStatusQuery.data, activeThreadBranch) !== null);
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
@@ -3259,7 +3269,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const sandboxBannerItem = useSandboxBannerItem(
-    sandboxed && !sandboxStartShown ? activeThreadRef : null,
+    isServerThread && !sandboxStartShown ? activeThreadRef : null,
   );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
@@ -3751,6 +3761,7 @@ export default function ChatView(props: ChatViewProps) {
     // With several models the server decides for each: not every agent works in a sandbox.
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     fromRun,
+    takesUncommitted,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,

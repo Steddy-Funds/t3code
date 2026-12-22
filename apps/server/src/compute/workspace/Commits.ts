@@ -28,7 +28,7 @@ import { readAuthor } from "./Import.ts";
 import { packsOf, readBase, sortEntries } from "./Manifest.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 import { applyIndex } from "./Restore.ts";
-import { headEntries } from "./Tree.ts";
+import { headEntries, indexEntries } from "./Tree.ts";
 
 const commitLimit = 100;
 const problemLimit = 50;
@@ -91,20 +91,24 @@ async function introduced(commits: readonly string[], options: GitOptions) {
 const count = async (range: readonly string[], options: GitOptions) =>
   Number(await gitLine(["rev-list", "--count", ...range], options));
 
-const descends = async (commit: string, from: string, options: GitOptions) =>
+export const descends = async (commit: string, from: string, options: GitOptions) =>
   (await git(["merge-base", "--is-ancestor", from, commit], { ...options, allow: [1, 128] })) !==
   null;
 
 /**
- * Runs in the sandbox. Packs what the commits after `start` and `tip` add, without uncommitted
+ * Runs where the commits are. Packs what those after `start` and `tip` add, without uncommitted
  * changes and without the content of files T3 never copies.
  */
 export async function exportCommits(
   options: GitOptions,
-  { start, tip }: { readonly start: string; readonly tip: string | null },
+  {
+    start,
+    tip,
+    from = "HEAD",
+  }: { readonly start: string; readonly tip: string | null; readonly from?: string },
   blobs: Blobs,
 ): Promise<Extract<ComputeWorkerResult, { kind: "commits" }>> {
-  const head = await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
+  const head = await gitLine(["rev-parse", "-q", "--verify", `${from}^{commit}`], {
     ...options,
     allow: [1],
   });
@@ -153,6 +157,8 @@ export interface CommitImport {
   /** Where the branch is now. */
   readonly tip: string | null;
   readonly apply: boolean;
+  /** `tip` is what a checkout is at. The project gets the commits, and no branch moves. */
+  readonly forCheckout?: boolean | undefined;
   /** Returns the checked commits as a pack. */
   readonly packed?: boolean | undefined;
   readonly received: {
@@ -164,6 +170,7 @@ export interface CommitImport {
     readonly cut?: boolean;
     /** Uncommitted changes to bring as one more commit. */
     readonly changes: readonly ComputeSnapshotEntry[];
+    readonly message?: string | undefined;
   };
 }
 
@@ -178,7 +185,15 @@ export async function branchTip(options: GitOptions, branch: string) {
   return tip || null;
 }
 
-const isCheckedOut = async (options: GitOptions, branch: string) =>
+/** What a folder is at. */
+export async function checkedOut(cwd: string) {
+  const options: GitOptions = { cwd, allow: [1] };
+  const commit = await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], options);
+  const branch = await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], options);
+  return { commit: commit || null, branch: branch || null };
+}
+
+export const isCheckedOut = async (options: GitOptions, branch: string) =>
   Boolean(
     await gitLine(["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`], options),
   );
@@ -217,12 +232,23 @@ export async function savedCommits(
   return { kind: "commits" as const, ...found, changes };
 }
 
+const identity = ({
+  name = "T3 Code",
+  email = "t3-code@localhost",
+}: Awaited<ReturnType<typeof readAuthor>>) => [
+  "-c",
+  `user.name=${name}`,
+  "-c",
+  `user.email=${email}`,
+];
+
 /** Commits what a snapshot has beside `head`, staged or not. */
 async function commitChanges(
   repository: GitOptions,
   head: string,
   entries: readonly ComputeSnapshotEntry[],
   author: Awaited<ReturnType<typeof readAuthor>>,
+  message: string,
   blobs: Blobs,
 ) {
   // Of a file with both layers, the worktree's comes last and is what the file has now.
@@ -230,11 +256,48 @@ async function commitChanges(
   await applyIndex(repository, { commit: head }, [...latest.values()], blobs);
   const tree = await gitLine(["write-tree", "--missing-ok"], repository);
   if (!tree || tree === (await gitLine(["rev-parse", `${head}^{tree}`], repository))) return head;
-  const { name = "T3 Code", email = "t3-code@localhost" } = author;
-  const who = ["-c", `user.name=${name}`, "-c", `user.email=${email}`];
-  const message = "Uncommitted changes";
   const commit = ["commit-tree", tree, "-p", head, "-m", message];
-  return (await gitLine([...who, ...commit], repository)) ?? head;
+  return (await gitLine([...identity(author), ...commit], repository)) ?? head;
+}
+
+/** Runs in the sandbox. What T3 never takes out stays as it is, also if the agent has staged it. */
+export async function commitAll(
+  options: GitOptions,
+  { message, expectedHead }: Extract<ComputeWorkspaceCommand, { kind: "commit" }>,
+) {
+  const headOf = () => gitLine(["rev-parse", "HEAD^{commit}"], options);
+  if ((await headOf()) !== expectedHead) throw failure("busy", "workspace");
+  // Git makes no commit of chosen files in the middle of either.
+  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD"])
+    if (await gitLine(["rev-parse", "-q", "--verify", name], { ...options, allow: [1] }))
+      throw failure("unsupported_surface", "merge");
+  await indexEntries(options);
+  const changed = await gitRecords(
+    ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"],
+    options,
+  );
+  const files = changed.flatMap((record) => {
+    const path = record.slice(3);
+    // A folder in this list is a repository of its own.
+    return path.endsWith("/") || namePolicy(path) === "withheld"
+      ? []
+      : [{ path, added: record.startsWith("??") }];
+  });
+  if (!files.length) return expectedHead;
+  const only = (paths: readonly { readonly path: string }[]) => ({
+    ...options,
+    input: paths.map(({ path }) => `${path}\0`).join(""),
+  });
+  const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+  const added = files.filter((file) => file.added);
+  if (added.length) await git(["--literal-pathspecs", "add", ...listed], only(added));
+  const commit = ["commit", "-q", "--only", "--no-verify", "--no-gpg-sign", "-m", message];
+  const [name, email] = await Promise.all(
+    ["user.name", "user.email"].map((key) => gitLine(["config", key], { ...options, allow: [1] })),
+  );
+  const author = { ...(name && { name }), ...(email && { email }) };
+  await git(["--literal-pathspecs", ...identity(author), ...commit, ...listed], only(files));
+  return (await headOf()) ?? expectedHead;
 }
 
 /** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
@@ -276,8 +339,8 @@ export async function importCommits(
   input: CommitImport,
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
-  const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
-  const { uncommitted, ahead, packs, cut, changes } = received;
+  const { cwd, scratch, start, branch, tip, apply, forCheckout, packed, received } = input;
+  const { uncommitted, ahead, packs, cut, changes, message = "Uncommitted changes" } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -328,7 +391,7 @@ export async function importCommits(
   const sizes = await objectSizes(["--batch-all-objects"], sent);
   if (changes.length) {
     const before = head;
-    head = await commitChanges(view, before, changes, await readAuthor(cwd), blobs);
+    head = await commitChanges(view, before, changes, await readAuthor(cwd), message, blobs);
     const made = await gitText(["rev-list", "--objects", head, `^${before}`], view);
     const ids = (made ?? "").replace(/ .*$/gm, "");
     for (const [id, size] of await objectSizes([], { ...view, input: ids })) sizes.set(id, size);
@@ -421,9 +484,10 @@ export async function importCommits(
     const { digest } = await blobs.create((path) => NodeFSP.copyFile(clean, path));
     return { ...outcome, pack: digest };
   }
-  if (await isCheckedOut(project, branch)) return refuse("checked_out");
+  if (!forCheckout && (await isCheckedOut(project, branch))) return refuse("checked_out");
   if (!apply) return outcome;
   if (!(await index(project))) throw failure("unavailable", "storage");
+  if (forCheckout) return outcome;
   // Fails if the branch moved since it was read.
   const moved = await git(
     ["update-ref", `refs/heads/${branch}`, head, tip ?? "0".repeat(head.length)],

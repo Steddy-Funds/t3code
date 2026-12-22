@@ -493,6 +493,7 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   place: Schema.optionalKey(Schema.Literals(["sandbox", "machine"])),
   fromRun: Schema.optionalKey(DraftFromRun),
+  uncommitted: Schema.optionalKey(Schema.Boolean),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -612,6 +613,8 @@ export interface DraftSessionState {
   place?: "sandbox" | "machine";
   /** Set by "Run again", until another workspace, branch or project is picked. */
   fromRun?: DraftFromRun;
+  /** A sandbox takes the checkout's uncommitted changes along, until another branch or project is picked. */
+  uncommitted?: boolean;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -736,6 +739,7 @@ interface ComposerDraftStoreState {
       worktreeRepositories?: ReadonlyArray<string> | null;
       place?: "sandbox" | "machine";
       fromRun?: DraftFromRun;
+      uncommitted?: boolean;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1922,8 +1926,8 @@ function keptPlace(
   options:
     | Pick<Partial<DraftThreadState>, "branch" | "worktreePath" | "envMode" | "place">
     | undefined,
-): Pick<DraftThreadState, "place" | "fromRun"> {
-  const { place, fromRun } = existing ?? {};
+): Pick<DraftThreadState, "place" | "fromRun" | "uncommitted"> {
+  const { place, fromRun, uncommitted } = existing ?? {};
   const chosen =
     projectChanged ||
     options?.branch !== undefined ||
@@ -1931,7 +1935,11 @@ function keptPlace(
     options?.envMode !== undefined ||
     options?.place !== undefined;
   if (fromRun && chosen) return {};
-  return { ...(place ? { place } : {}), ...(fromRun ? { fromRun } : {}) };
+  return {
+    ...(place ? { place } : {}),
+    ...(fromRun ? { fromRun } : {}),
+    ...(uncommitted && !projectChanged && options?.branch === undefined ? { uncommitted } : {}),
+  };
 }
 
 function worktreeRepositoriesEqual(
@@ -1995,6 +2003,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.place === right.place &&
     left.fromRun?.runId === right.fromRun?.runId &&
+    left.uncommitted === right.uncommitted &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2196,6 +2205,7 @@ function normalizePersistedDraftThreads(
         ...(isDraftFromRun(candidateDraftThread.fromRun)
           ? { fromRun: candidateDraftThread.fromRun }
           : {}),
+        ...(candidateDraftThread.uncommitted === true ? { uncommitted: true } : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
       };
@@ -3056,6 +3066,7 @@ function toHydratedDraftThreadState(
       : {}),
     ...(persistedDraftThread.place ? { place: persistedDraftThread.place } : {}),
     ...(persistedDraftThread.fromRun ? { fromRun: persistedDraftThread.fromRun } : {}),
+    ...(persistedDraftThread.uncommitted ? { uncommitted: true } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3361,6 +3372,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...keptPlace(existing, projectChanged, options),
               ...(options.place ? { place: options.place } : {}),
               ...(options.fromRun ? { fromRun: options.fromRun } : {}),
+              ...(options.uncommitted === undefined ? {} : { uncommitted: options.uncommitted }),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3380,6 +3392,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.workspaceExplicit === existing.workspaceExplicit &&
               nextDraftThread.place === existing.place &&
               nextDraftThread.fromRun?.runId === existing.fromRun?.runId &&
+              nextDraftThread.uncommitted === existing.uncommitted &&
               checkoutPullRequestsEqual(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,

@@ -70,9 +70,6 @@
   "a2b6a9bf7a33afb7": "Zmień folder projektu",
   "e7bd97e7e42f893c": "Wybierz folder roboczy",
   "84b2622c626d0b01": "Praca subagenta",
-  "20bf98d0d72fad93": "Commity z piaskownicy",
-  "0bf04a4362e635ce": "Kontynuować w nowej piaskownicy?",
-  "a24ebe6d3068cc24": ["Wrócić na ", ["machine"], "?"],
   "8e13d7c081a05ceb": "Edytuj grupę",
   "b66171431b1948db": "Uporządkuj wątki",
   "39727ba5f67a4a40": ["Wątek na ", ["label"]],
@@ -1094,6 +1091,8 @@
   "d8a076d180a42eeb": "Każde otrzyma własny worktree na gałęzi wątku.",
   "9dd213c5175c8eca": "Wybierz wszystkie",
   "7a06c344a44a1337": "Nie wybieraj żadnej",
+  "4c8a48ec70e91ada": "Zostaw je tutaj",
+  "bea4163bde965216": "Zabierz je",
   "92be104537cb5f65": "Uruchamianie wątku…",
   "7787148f1b8bc2dd": "Poczekaj na zakończenie klonowania projektu.",
   "ff8f9123d05a95f9": "Still reading the project's branches.",
@@ -3895,6 +3894,8 @@
   "b3aad2dbbbd74823": "Nie udało się wysłać wiadomości gościa",
   "3bb3bdfb5d4897f5": "Nie udało się odrzucić wiadomości gościa",
   "a9c009ddc444e832": "Zamknij",
+  "aadab1f6c517e860": "Zacznij od nowa",
+  "d2643e3da0f25665": ["Przełącz na ", ["machine"]],
   "07e1ec06abd2c4fd": "Wyślij",
   "e99e4f88c2647948": "Wyślij lub odrzuć oczekujące wiadomości gości w wątku przed utworzeniem nowego linku.",
   "db30c2a1ad04dfa0": "Wiadomości gości czekają",
@@ -4033,66 +4034,6 @@
   ],
   "62f99ca5873199c0": [["open"], " otwartych · ", ["linked"], " powiązanych"],
   "5737875718619901": "Piaskownica",
-  "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
-  "cfa35781c247be99": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " commit zostaje w piaskownicy."],
-        "other": [["count"], " commita zostaje w piaskownicy."],
-        "few": [["count"], " commity zostają w piaskownicy."],
-        "many": [["count"], " commitów zostaje w piaskownicy."]
-      }
-    ]
-  ],
-  "5cfa3261268ae98a": "Najpierw wypchnij",
-  "e3b48a8f55e6018f": "Najpierw pobierz",
-  "375363f10c25d4ae": [
-    "Wątek będzie kontynuowany z plikami na komputerze ",
-    ["machine"],
-    ". Zmiany wprowadzone w piaskownicy nie zostaną przeniesione."
-  ],
-  "c957b01f1d42b921": [
-    "Wątek działa dalej na swoich plikach na ",
-    ["machine"],
-    ". Pliki zmienione w piaskownicy zostają w piaskownicy."
-  ],
-  "556e58b8567a34ff": ["Wróć na ", ["machine"]],
-  "14caa0c330bbffaf": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
-  "b24ac369bafb3a7e": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
-  "9791b1b2b9a47c2d": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
-  "64e0bdb81f3a158b": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
-  "cbf8b077b6e37534": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
-  "7fe1f1465058661e": "Uruchom nową piaskownicę",
-  "abb04a985c76807e": "Zamknij",
-  "222755476f7e0bc8": ["Wypchnięto ", ["branch"]],
-  "62e56510442c59bc": [["branch"], " jest na ", ["machine"]],
-  "8edf502f870f3691": "Poproś o pull request",
-  "6a9b0023221920d3": "Wczytywanie commitów",
-  "5d9574c16431d5ae": "Nie udało się odczytać commitów",
-  "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
-  "4aac3df10e042338": "Wszystko jest wypchnięte.",
-  "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
-  "dfa4280847af3996": "W piaskownicy nie ma nowych commitów.",
-  "7f2de02e7965c285": "Gałąź",
-  "7b41e8631090473c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " niezacommitowany plik zostaje w piaskownicy"],
-        "other": [["count"], " niezacommitowanego pliku zostaje w piaskownicy"],
-        "few": [["count"], " niezacommitowane pliki zostają w piaskownicy"],
-        "many": [["count"], " niezacommitowanych plików zostaje w piaskownicy"]
-      }
-    ]
-  ],
-  "f6bcf32068b8e7ed": "Poproś agenta o commit",
-  "fb7b2f994a80ade7": "Hooki Gita nie są uruchamiane.",
-  "8681280df55ea9d4": ["Wypchnij do ", ["git"]],
-  "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
-  "5b2584dcf83dcdf5": "Zaloguj się do Git w Ustawieniach w przeglądarce lub na komputerze.",
   "0cbf17448762f387": "Inny komputer",
   "e24e37b097fc521a": ["Otwórz w ", ["editor"]],
   "6e1ce29c65b7790b": [
@@ -4521,7 +4462,7 @@
   "06ac784d765d010d": "Gałąź lokalna",
   "8f4547d7366e4b98": "(detached HEAD)",
   "28b2ac113ed08075": "Jesteś na domyślnej gałęzi. Możesz utworzyć nową gałąź przy commitowaniu.",
-  "ee97d9388a5da031": "Treść commita",
+  "ee97d9388a5da031": "Opis commita",
   "dd905a924a0fe461": "Opisz swoje zmiany…",
   "5052096fe0241a14": "Zostaw puste, aby wygenerować treść automatycznie.",
   "4ccecb030c5ec9d5": [
@@ -8460,6 +8401,18 @@
   "6d4ba75fa556904d": [["price"], " za godzinę"],
   "563850c207aad291": "Koszt nieznany",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowana zmiana zostanie przeniesiona"],
+        "few": [["shown"], " niezacommitowane zmiany zostaną przeniesione"],
+        "many": [["shown"], " niezacommitowanych zmian zostanie przeniesionych"],
+        "other": [["shown"], " niezacommitowanej zmiany zostanie przeniesione"]
+      }
+    ]
+  ],
   "0fe5d3853d3ecbba": "Przygotowywanie",
   "595d9869a41b4e95": "Gotowe",
   "a1bd9d4d442fff07": "Zablokowane",
@@ -16473,21 +16426,10 @@
   "e0685fd9688a1419": ["Otwórz kopię na ", ["machine"]],
   "52a9e566676cab87": ["Uruchom na ", ["machine"]],
   "4613958e305723c0": ["jeszcze ", ["more"]],
+  "d5cd0a448858056a": "Przełącz mimo to",
+  "4e926eddedd6481b": "Wróć do piaskownicy",
   "71b92dfc83a9577d": [["title"], " i jeszcze ", ["others"]],
   "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
-  "f90ab3275e5ea0c5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " niezacommitowany plik"],
-        "other": [["count"], " niezacommitowanego pliku"],
-        "few": [["count"], " niezacommitowane pliki"],
-        "many": [["count"], " niezacommitowanych plików"]
-      }
-    ]
-  ],
-  "67ee306fdfd77cee": "Nowa piaskownica…",
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
   "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
   "d33e80c428053b38": [["agent"], " prosi o możliwość wykonywania poleceń na ", ["machine"]],
@@ -16549,6 +16491,30 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowaną zmianę"],
+        "few": ["Zabierz ", ["shown"], " niezacommitowane zmiany"],
+        "many": ["Zabierz ", ["shown"], " niezacommitowanych zmian"],
+        "other": ["Zabierz ", ["shown"], " niezacommitowanej zmiany"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zostanie przeniesiona"],
+        "few": [["shown"], " zostaną przeniesione"],
+        "many": [["shown"], " zostanie przeniesionych"],
+        "other": [["shown"], " zostanie przeniesione"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -16562,6 +16528,7 @@
     ]
   ],
   "6c9406b241807a97": ["i jeszcze ", ["rest"]],
+  "b14fb1a63ab7cb81": "Nowe pliki większe niż 32 MB i pliki, których nazwa wskazuje na dane logowania, zostają tutaj.",
   "7b3629da2f6dd16d": "Zacommituj je, aby je zabrać.",
   "12a2866108b77a09": "Zakończona",
   "929a1ae45397cfb5": "Łączenie",
@@ -16691,72 +16658,64 @@
   "933b66a83d91e2cc": "Bezczynna",
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
-  "0b9ef2fedfa06934": ["Wypchnij ", ["branch"], "…"],
-  "01d6f43b17c2aeac": [
+  "e62ff54c9be8630a": ["Następna wiadomość zostanie wykonana na ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "Następna wiadomość zostanie wykonana na ",
+    ["machine"],
+    ". Piaskownica zostanie zapisana na czas powrotu wątku."
+  ],
+  "340ac18e6f9c4c5d": "Będzie mógł wrócić do piaskownicy po włączeniu opcji „Tworzenie bez pytania”.",
+  "649c16cb4d67199a": "Piaskownica zakończyła działanie, zanim cokolwiek zapisano, więc jej pliki przepadły.",
+  "73f73242e2f31efc": [
+    "Piaskownica zakończyła działanie i jest zapisana do ",
+    ["time"],
+    ". Późniejsze zmiany przepadły."
+  ],
+  "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
+  "80ced7e823ef8b38": "Wątek nie wrócił do piaskownicy",
+  "8df9fc7ec6f9500f": ["Od następnej wiadomości pracuje na ", ["machine"]],
+  "c84df3f5749bd1a8": "Najpierw jego piaskownica zostanie zapisana na czas powrotu.",
+  "0ce719824c9d0744": "Od następnej wiadomości znów pracuje w piaskownicy",
+  "315ba13f9f49b54d": ["Commity utworzone na ", ["machine"], " przejdą razem z nim."],
+  "504e12b99abee704": "Nie pracuje w piaskownicy.",
+  "5b1377e589e0c33f": ["Nie pracuje w piaskownicy. Ostatnia jest zapisana (", ["time"], ")."],
+  "2baf655a673f4345": "Commity, których nie udało się dodać do projektu, wrócą razem z nim do piaskownicy.",
+  "95ebf89585271509": [
     [
       "count",
       "plural",
       {
-        "one": ["Pobierz ", ["count"], " commit…"],
-        "other": ["Pobierz ", ["count"], " commita…"],
-        "few": ["Pobierz ", ["count"], " commity…"],
-        "many": ["Pobierz ", ["count"], " commitów…"]
+        "one": [["count"], " niezacommitowany plik będzie znów dostępny po powrocie."],
+        "other": [["count"], " niezacommitowanego pliku będzie znów dostępne po powrocie."],
+        "few": [["count"], " niezacommitowane pliki będą znów dostępne po powrocie."],
+        "many": [["count"], " niezacommitowanych plików będzie znów dostępnych po powrocie."]
       }
     ]
   ],
-  "b3e5255081c0d998": [
+  "95cf6add4bfc2a45": [
     [
       "count",
       "plural",
       {
-        "one": ["Wypchnij ", ["count"], " commit…"],
-        "other": ["Wypchnij ", ["count"], " commita…"],
-        "few": ["Wypchnij ", ["count"], " commity…"],
-        "many": ["Wypchnij ", ["count"], " commitów…"]
+        "one": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "other": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "few": ["Nie zapisano ", ["count"], " plików z danymi logowania."],
+        "many": ["Nie zapisano ", ["count"], " plików z danymi logowania."]
       }
     ]
   ],
-  "d5628089e372e490": [["git"], " odrzucił push"],
-  "67033087f8728b3e": [["machine"], " nie może zalogować się do ", ["git"]],
-  "0341be39c8ae60a0": [["machine"], " nie może połączyć się z ", ["git"]],
-  "0bfb7a6de9751845": ["Gałąź jest na ", ["machine"], "."],
-  "b74b9d4e24645978": "Te commity zastępują już pobrane",
-  "deca23a29e5f35ef": "Gałąź wątku jest używana w checkoucie",
-  "fc54f84ccdcf7155": [
-    "Wcześniejsza gałąź zostaje bez zmian. Te commity trafią do ",
-    ["branch"],
-    "."
+  "a52e46f0c5137e44": ["Pracuje na ", ["machine"]],
+  "87524c54c721f060": "Uruchomione tam polecenia i usługi zostały zakończone.",
+  "e1112a9ef0314c66": "Nie udało się zapisać wszystkiego z jego piaskownicy, więc w niej zostaje.",
+  "dccdd17eefdffb2e": "Jego piaskownica nie odpowiedziała, więc nic nie udało się zapisać.",
+  "51c6a0d86077c393": "Jego agent może to zrobić tylko z pełnym dostępem.",
+  "e8ef3e3386fe8a4d": [
+    "Nadal pracują na tych samych plikach: ",
+    ["threads"],
+    ". To, co zmienią po przełączeniu, nie zostanie przeniesione."
   ],
-  "b43d810c3c1e3461": "Plik",
-  "0b16064d86bd94d8": [["branch"], " ma inne commity"],
-  "f81f53bc93592045": "Wybierz inną nazwę.",
-  "38bb5aaf837a0719": [["branch"], " jest używana w checkoucie"],
-  "3fcd0106ae7013c0": "Ponad 100 commitów",
-  "832bb49782821898": ["Commity: ", ["count"]],
-  "e78f15ca1f099ae8": "Naraz można przenieść najwyżej 100.",
-  "ae35d955f05b7424": "Poproś agenta o ich scalenie",
-  "421195a8ef8c5cf3": "Zmian w submodułach nie da się pobrać",
-  "009ec8347c5e1e51": "Poproś agenta o cofnięcie",
-  "e12208045c0e9010": "Nowych plików LFS nie da się pobrać",
-  "43930697f52876b0": "Tych commitów nie da się pobrać",
-  "4c93797b1f24ef99": "Nie opierają się już na commicie, od którego zaczęła piaskownica.",
-  "f6627b01b1ddb97f": "Odrzuca je kontrola samego Gita.",
-  "4528bd231a5c0cee": "Poproś agenta o ich odtworzenie",
-  "1d942e60f0d7ba72": [["file"], " nie może opuścić piaskownicy"],
-  "4f6a209486e62341": ["Jest w commicie ", ["commit"], "."],
-  "8c7776a79b30ed03": "Poproś agenta o usunięcie",
-  "e6fe3975ce75accd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["I jeszcze ", ["count"], " podobnych."],
-        "other": ["I jeszcze ", ["count"], " podobnych."],
-        "few": ["I jeszcze ", ["count"], " podobnych."],
-        "many": ["I jeszcze ", ["count"], " podobnych."]
-      }
-    ]
-  ],
+  "a1d53aa8aae62cfd": "Część pracy nie jest w żadnym commicie, a wątek nie mógłby po nią wrócić, dopóki opcja „Tworzenie bez pytania” jest wyłączona.",
+  "479225b77a549a30": "Pracuje dalej w swojej piaskownicy.",
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
   "19df0160cfbbce63": "Uruchamianie",
   "a21501dbf35f2d7b": "Działa",
@@ -16839,11 +16798,7 @@
   "c514b8f9d01cc139": "Szczegóły uruchomienia",
   "b3244829b8a473a6": "Nie udało się wczytać uruchomienia.",
   "673d55913b71fbaf": "Nie można uruchomić ponownie: pliki zostały usunięte.",
-  "9eed094df25366fa": "Uruchom ponownie w nowej piaskownicy…",
   "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
-  "276f30a02e23e13f": "Zapisz",
-  "625af5f859fca461": "Pokaż",
-  "9313fea9a6aa4268": "Ukryj",
   "bf8a7a623a901bfd": "Nie uruchomiono",
   "8e87a705b94895b2": "Działa",
   "abf353ad9fc0ef97": "Nieznane",
@@ -16939,14 +16894,6 @@
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
   "7a2f3c01c674b630": "Dziennik agenta",
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
-  "a85b47a3f605095c": "Commity",
-  "7b5c76d217b7e4da": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
-  "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
-  "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
-  "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
-  "c3a9dd0735a46898": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
-  "d909cc1335ca7bb0": "Gałąź",
-  "232f6f5fc157165f": "Hooki Gita nie są uruchamiane.",
   "48c8ad7a92b2ad76": "Przenieś mimo to",
   "185a4b1a24eabbac": "Dołączyć te pliki do migawki?",
   "cd2411a45dc80342": "Dołącz i utwórz migawkę",
@@ -16967,7 +16914,6 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
-  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -17003,5 +16949,160 @@
     ". Polecenia i terminale w poprzedniej zostały zakończone."
   ],
   "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
-  "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie."
+  "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
+  "20bf98d0d72fad93": "Commity z piaskownicy",
+  "0bf04a4362e635ce": "Kontynuować w nowej piaskownicy?",
+  "a24ebe6d3068cc24": ["Wrócić na ", ["machine"], "?"],
+  "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit zostaje w piaskownicy."],
+        "other": [["count"], " commita zostaje w piaskownicy."],
+        "few": [["count"], " commity zostają w piaskownicy."],
+        "many": [["count"], " commitów zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "5cfa3261268ae98a": "Najpierw wypchnij",
+  "e3b48a8f55e6018f": "Najpierw pobierz",
+  "375363f10c25d4ae": [
+    "Wątek będzie kontynuowany z plikami na komputerze ",
+    ["machine"],
+    ". Zmiany wprowadzone w piaskownicy nie zostaną przeniesione."
+  ],
+  "c957b01f1d42b921": [
+    "Wątek działa dalej na swoich plikach na ",
+    ["machine"],
+    ". Pliki zmienione w piaskownicy zostają w piaskownicy."
+  ],
+  "556e58b8567a34ff": ["Wróć na ", ["machine"]],
+  "14caa0c330bbffaf": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
+  "b24ac369bafb3a7e": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "9791b1b2b9a47c2d": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
+  "64e0bdb81f3a158b": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "cbf8b077b6e37534": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
+  "7fe1f1465058661e": "Uruchom nową piaskownicę",
+  "abb04a985c76807e": "Zamknij",
+  "222755476f7e0bc8": ["Wypchnięto ", ["branch"]],
+  "62e56510442c59bc": [["branch"], " jest na ", ["machine"]],
+  "8edf502f870f3691": "Poproś o pull request",
+  "6a9b0023221920d3": "Wczytywanie commitów",
+  "5d9574c16431d5ae": "Nie udało się odczytać commitów",
+  "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
+  "4aac3df10e042338": "Wszystko jest wypchnięte.",
+  "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
+  "dfa4280847af3996": "W piaskownicy nie ma nowych commitów.",
+  "7f2de02e7965c285": "Gałąź",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik zostaje w piaskownicy"],
+        "other": [["count"], " niezacommitowanego pliku zostaje w piaskownicy"],
+        "few": [["count"], " niezacommitowane pliki zostają w piaskownicy"],
+        "many": [["count"], " niezacommitowanych plików zostaje w piaskownicy"]
+      }
+    ]
+  ],
+  "f6bcf32068b8e7ed": "Poproś agenta o commit",
+  "fb7b2f994a80ade7": "Hooki Gita nie są uruchamiane.",
+  "8681280df55ea9d4": ["Wypchnij do ", ["git"]],
+  "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
+  "5b2584dcf83dcdf5": "Zaloguj się do Git w Ustawieniach w przeglądarce lub na komputerze.",
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik"],
+        "other": [["count"], " niezacommitowanego pliku"],
+        "few": [["count"], " niezacommitowane pliki"],
+        "many": [["count"], " niezacommitowanych plików"]
+      }
+    ]
+  ],
+  "67ee306fdfd77cee": "Nowa piaskownica…",
+  "0b9ef2fedfa06934": ["Wypchnij ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pobierz ", ["count"], " commit…"],
+        "other": ["Pobierz ", ["count"], " commita…"],
+        "few": ["Pobierz ", ["count"], " commity…"],
+        "many": ["Pobierz ", ["count"], " commitów…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wypchnij ", ["count"], " commit…"],
+        "other": ["Wypchnij ", ["count"], " commita…"],
+        "few": ["Wypchnij ", ["count"], " commity…"],
+        "many": ["Wypchnij ", ["count"], " commitów…"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " odrzucił push"],
+  "67033087f8728b3e": [["machine"], " nie może zalogować się do ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " nie może połączyć się z ", ["git"]],
+  "0bfb7a6de9751845": ["Gałąź jest na ", ["machine"], "."],
+  "b74b9d4e24645978": "Te commity zastępują już pobrane",
+  "deca23a29e5f35ef": "Gałąź wątku jest używana w checkoucie",
+  "fc54f84ccdcf7155": [
+    "Wcześniejsza gałąź zostaje bez zmian. Te commity trafią do ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Plik",
+  "0b16064d86bd94d8": [["branch"], " ma inne commity"],
+  "f81f53bc93592045": "Wybierz inną nazwę.",
+  "38bb5aaf837a0719": [["branch"], " jest używana w checkoucie"],
+  "3fcd0106ae7013c0": "Ponad 100 commitów",
+  "832bb49782821898": ["Commity: ", ["count"]],
+  "e78f15ca1f099ae8": "Naraz można przenieść najwyżej 100.",
+  "ae35d955f05b7424": "Poproś agenta o ich scalenie",
+  "421195a8ef8c5cf3": "Zmian w submodułach nie da się pobrać",
+  "009ec8347c5e1e51": "Poproś agenta o cofnięcie",
+  "e12208045c0e9010": "Nowych plików LFS nie da się pobrać",
+  "43930697f52876b0": "Tych commitów nie da się pobrać",
+  "4c93797b1f24ef99": "Nie opierają się już na commicie, od którego zaczęła piaskownica.",
+  "f6627b01b1ddb97f": "Odrzuca je kontrola samego Gita.",
+  "4528bd231a5c0cee": "Poproś agenta o ich odtworzenie",
+  "1d942e60f0d7ba72": [["file"], " nie może opuścić piaskownicy"],
+  "4f6a209486e62341": ["Jest w commicie ", ["commit"], "."],
+  "8c7776a79b30ed03": "Poproś agenta o usunięcie",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["I jeszcze ", ["count"], " podobnych."],
+        "other": ["I jeszcze ", ["count"], " podobnych."],
+        "few": ["I jeszcze ", ["count"], " podobnych."],
+        "many": ["I jeszcze ", ["count"], " podobnych."]
+      }
+    ]
+  ],
+  "9eed094df25366fa": "Uruchom ponownie w nowej piaskownicy…",
+  "276f30a02e23e13f": "Zapisz",
+  "625af5f859fca461": "Pokaż",
+  "9313fea9a6aa4268": "Ukryj",
+  "a85b47a3f605095c": "Commity",
+  "7b5c76d217b7e4da": "Aby ją utworzyć, najpierw włącz dostawcę i zapisz limity wydatków.",
+  "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
+  "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "c3a9dd0735a46898": "Ten wątek ma zarezerwowaną inną piaskownicę. Aby kontynuować tam, przenieś go w przeglądarce lub na komputerze.",
+  "d909cc1335ca7bb0": "Gałąź",
+  "232f6f5fc157165f": "Hooki Gita nie są uruchamiane.",
+  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe."
 }

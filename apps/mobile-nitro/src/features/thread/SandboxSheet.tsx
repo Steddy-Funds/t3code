@@ -435,7 +435,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
 
   const found = refused ?? AsyncResult.getOrElse(result, () => null);
   const remote = work?.remote ?? null;
-  const { branch, fixed, blocked, settled } = computeCommitsState(found, typed, work ?? {});
+  const { branch, fixed, blocked, settled } = computeCommitsState(found, typed, work ?? {}, "");
 
   const ask = (prompt: string) => {
     askAgent(threadRef, prompt);

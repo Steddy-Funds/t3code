@@ -18,6 +18,7 @@ import {
   ComputeBudgetPolicy,
   ComputeClientRequestId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeDigest,
   ComputeEligibility,
   ComputeFailure,
@@ -41,6 +42,7 @@ import {
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
+  ComputeSwitch,
   ComputeTargetRef,
 } from "./compute.ts";
 import {
@@ -98,6 +100,46 @@ export type ComputeBindInput = typeof ComputeBindInput.Type;
 
 export const ComputeUnbindInput = Schema.Struct(BoundRequest);
 export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
+
+/**
+ * Unbinds a thread and takes the sandbox's work along: into the thread's own worktree, or else into
+ * a new one on the branch its commits come to. If there is nothing to take, no worktree is made.
+ */
+export const ComputeReturnInput = Schema.Struct({
+  ...BoundRequest,
+  /** Whether uncommitted changes come along. They stay uncommitted. */
+  changes: Schema.Boolean,
+  /** Leaves the thread's own worktree as it is. */
+  newWorktree: Schema.optionalKey(Schema.Literal(true)),
+  /** Asks a sandbox that doesn't answer for nothing newer. One that has ended is never asked. */
+  fromLastSave: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeReturnInput = typeof ComputeReturnInput.Type;
+
+/** After any other than `returned` the thread is still in its sandbox, and nothing has changed. */
+export const ComputeReturnResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("returned"),
+    status: ComputeBindingStatus,
+    /** Where the thread goes on, if not in the project's folder as before. */
+    worktreePath: Schema.optionalKey(Schema.String),
+    branch: Schema.optionalKey(Schema.String),
+    /** What the last save left out. It stays in the sandbox. */
+    leftOut: Schema.optionalKey(ComputeLeftOut),
+    /** Files with credentials. They stay there too. */
+    withheldCount: Schema.optionalKey(NonNegativeInt),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("clash"),
+    /** The first files of the thread's own worktree that are in the way, and how many there are. */
+    files: Schema.Array(Schema.String),
+    count: NonNegativeInt,
+    /** The worktree has commits the sandbox doesn't have. */
+    diverged: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({ kind: Schema.Literal("problems"), commits: ComputeCommits }),
+]);
+export type ComputeReturnResult = typeof ComputeReturnResult.Type;
 
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
@@ -200,6 +242,8 @@ export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
 export const ComputeThreadStart = Schema.Struct({
   default: ComputeStartPlace,
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** The server can start one with the checkout's uncommitted changes. */
+  takesUncommitted: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 
@@ -254,6 +298,20 @@ export const ComputeMoveInput = Schema.Struct({
 });
 export type ComputeMoveInput = typeof ComputeMoveInput.Type;
 
+/**
+ * Moves the thread between its sandbox and the machine it belongs to, when its next turn starts. The
+ * sandbox is saved first, and the thread stays in it if that fails.
+ */
+export const ComputeSwitchInput = Schema.Struct({
+  ...BoundRequest,
+  /** Null takes the switch back, or removes one that failed. */
+  to: Schema.NullOr(ComputeSwitch.fields.to),
+  reason: ComputeSwitch.fields.reason,
+  /** Without it, the switch is kept back with the problem `children` while there are any. */
+  withChildren: ComputeSwitch.fields.withChildren,
+});
+export type ComputeSwitchInput = typeof ComputeSwitchInput.Type;
+
 export const ComputeCommitsInput = Schema.Struct({
   threadId: ThreadId,
   bindingRevision: PositiveInt,
@@ -270,6 +328,8 @@ export const ComputeBringCommitsInput = Schema.Struct({
   /** The `branch` that was shown, or one a person typed. */
   branch: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   push: Schema.Boolean,
+  /** What is uncommitted goes in first, as a commit with this message. */
+  message: Schema.optionalKey(ComputeCommitMessage),
 });
 export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
 
@@ -287,6 +347,7 @@ export const COMPUTE_WS_METHODS = {
   computeList: "compute.list",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
+  computeReturn: "compute.return",
   computeGrant: "compute.grant",
   computeGrants: "compute.grants",
   computeRevoke: "compute.revoke",
@@ -308,6 +369,7 @@ export const COMPUTE_WS_METHODS = {
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
+  computeSwitch: "compute.switch",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -328,6 +390,7 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeBind, { payload: ComputeBindInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeUnbind, { payload: ComputeUnbindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeReturn, { payload: ComputeReturnInput, success: ComputeReturnResult, error }),
   Rpc.make(M.computeGrant, { payload: ComputeGrantInput, success: ComputeGrant, error }),
   Rpc.make(M.computeGrants, {
     payload: ComputeThreadInput,
@@ -395,4 +458,5 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeSwitch, { payload: ComputeSwitchInput, success: ComputeBindingStatus, error }),
 ] as const;

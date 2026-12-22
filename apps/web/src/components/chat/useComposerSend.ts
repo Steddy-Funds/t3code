@@ -279,6 +279,8 @@ interface ComposerSendInput {
   readonly place: "sandbox" | "machine" | undefined;
   /** The run a new sandbox takes its files from. */
   readonly fromRun: DraftFromRun | undefined;
+  /** A new sandbox takes the checkout's uncommitted changes along. */
+  readonly takesUncommitted: boolean;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -389,6 +391,7 @@ export function useComposerSend(input: ComposerSendInput) {
     worktreeRepositories,
     place,
     fromRun,
+    takesUncommitted,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1799,6 +1802,7 @@ export function useComposerSend(input: ComposerSendInput) {
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
                         : { baseBranch: baseBranchForWorktree }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                      ...(takesUncommitted ? { uncommitted: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
                     runSetupScript: true,

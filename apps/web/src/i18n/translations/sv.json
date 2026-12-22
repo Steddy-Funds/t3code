@@ -24994,6 +24994,16 @@
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad ändring följer med"],
+        "other": [["shown"], " ocommittade ändringar följer med"]
+      }
+    ]
+  ],
   "0fe5d3853d3ecbba": "Förbereder",
   "595d9869a41b4e95": "Redo",
   "a1bd9d4d442fff07": "Blockerad",
@@ -25202,6 +25212,19 @@
   "349a0ac3761b5717": "Sandlådor som startar",
   "ee4780e75f6d2869": ["Reserverad till ", ["until"], " för högst ", ["price"]],
   "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "Nästa meddelande körs på ",
+    ["machine"],
+    ". Sandlådan sparas tills tråden återvänder."
+  ],
+  "340ac18e6f9c4c5d": "Den kan gå tillbaka till en sandlåda när ”Skapa utan att fråga” är på.",
+  "649c16cb4d67199a": "Sandlådan avslutades innan något hade sparats, så dess filer är förlorade.",
+  "73f73242e2f31efc": [
+    "Sandlådan har avslutats och är sparad till och med ",
+    ["time"],
+    ". Senare ändringar är förlorade."
+  ],
+  "d2643e3da0f25665": ["Byt till ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25216,11 +25239,71 @@
   "185a4b1a24eabbac": "Ta med filerna i ögonblicksbilden?",
   "eeab50854085cc43": "Flytta till en annan sandlåda",
   "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil med inloggningsuppgifter"],
+        "other": [["count"], " filer med inloggningsuppgifter"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil blev kvar i sandlådan"],
+        "other": [["count"], " filer blev kvar i sandlådan"]
+      }
+    ]
+  ],
   "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
-  "c957b01f1d42b921": [
-    "Tråden fortsätter med sina filer på ",
-    ["machine"],
-    ". Filer som ändrats i sandlådan stannar i sandlådan."
+  "794ff79e07ca8623": "Trådens worktree har commits som sandlådan saknar",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil i trådens worktree är i vägen"],
+        "other": [["count"], " filer i trådens worktree är i vägen"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit följer med till trådens worktree."],
+        "other": [["count"], " commits följer med till trådens worktree."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Tråden fortsätter i sin worktree på ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit följer med som ", ["branch"], ", i en ny worktree."],
+        "other": [["count"], " commits följer med som ", ["branch"], ", i en ny worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Tråden fortsätter på ", ["branch"], ", i en ny worktree."],
+  "96fba5956b3c8f0a": ["Tråden fortsätter på ", ["machine"], "."],
+  "ed358f58864443b7": ["Tråden fortsätter med sina filer på ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta med ", ["count"], " ocommittad fil"],
+        "other": ["Ta med ", ["count"], " ocommittade filer"]
+      }
+    ]
   ],
   "672685c2763f1515": "Agentens kommandon och filändringar och den här trådens terminaler flyttas till sandlådan. Konversationen stannar här.",
   "88839b88ef94c075": "Åtkomst",
@@ -25300,6 +25383,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta med ", ["count"], " ocommittad ändring"],
+        "other": ["Ta med ", ["shown"], " ocommittade ändringar"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " följer med"],
+        "other": [["shown"], " följer med"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -25311,6 +25414,7 @@
     ]
   ],
   "6c9406b241807a97": ["och ", ["rest"], " till"],
+  "b14fb1a63ab7cb81": "Nya filer över 32 MB och filer vars namn tyder på inloggningsuppgifter stannar här.",
   "7b3629da2f6dd16d": "Committa dem för att få med dem.",
   "12a2866108b77a09": "Avslutad",
   "929a1ae45397cfb5": "Ansluter",
@@ -25449,6 +25553,48 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["Nästa meddelande körs på ", ["machine"], "."],
+  "edda36a31fc90429": ["Tråden bytte inte till ", ["machine"]],
+  "80ced7e823ef8b38": "Tråden gick inte tillbaka till en sandlåda",
+  "8df9fc7ec6f9500f": ["Arbetar på ", ["machine"], " från och med nästa meddelande"],
+  "c84df3f5749bd1a8": "Först sparas dess sandlåda tills den återvänder.",
+  "0ce719824c9d0744": "Arbetar i en sandlåda igen från och med nästa meddelande",
+  "315ba13f9f49b54d": ["Commits som gjorts på ", ["machine"], " följer med."],
+  "504e12b99abee704": "Inte i en sandlåda.",
+  "5b1377e589e0c33f": ["Inte i en sandlåda. Den senaste är sparad som den var ", ["time"], "."],
+  "2baf655a673f4345": "Commits som inte fick plats i projektet finns där igen när den återvänder.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil finns där igen när den återvänder."],
+        "other": [["count"], " ocommittade filer finns där igen när den återvänder."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil med inloggningsuppgifter sparades inte."],
+        "other": [["count"], " filer med inloggningsuppgifter sparades inte."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Arbetar på ", ["machine"]],
+  "87524c54c721f060": "Dess kommandon och tjänster där har avslutats.",
+  "e1112a9ef0314c66": "Allt i dess sandlåda kunde inte sparas, så den stannar där.",
+  "dccdd17eefdffb2e": "Dess sandlåda svarade inte, så inget kunde sparas.",
+  "51c6a0d86077c393": "Dess agent kan bara göra det med full åtkomst.",
+  "e8ef3e3386fe8a4d": [
+    "Arbetar fortfarande i samma filer: ",
+    ["threads"],
+    ". Det de ändrar efter bytet följer inte med."
+  ],
+  "a1d53aa8aae62cfd": "En del av arbetet finns inte i någon commit, och tråden kan inte gå tillbaka efter det så länge ”Skapa utan att fråga” är av.",
+  "479225b77a549a30": "Den fortsätter i sin sandlåda.",
   "02f2e77507c17fc2": "Åtkomst till dator",
   "034c7e16b16c6e4f": "Den här agenten",
   "93bd3e7a9f0be2ca": "Skapar en sandlåda",
@@ -25496,13 +25642,25 @@
     ]
   ],
   "6a9b0023221920d3": "Läser in commits",
+  "abd97531f23366a6": ["Committa och hämta till ", ["machine"]],
   "a58daaf61fb23163": ["Hämta till ", ["machine"]],
+  "7764a5efa1b959c0": ["Committa och pusha till ", ["git"]],
   "8681280df55ea9d4": ["Pusha till ", ["git"]],
   "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
   "4aac3df10e042338": "Allt är pushat.",
   "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
   "dfa4280847af3996": "Sandlådan har inga nya commits.",
   "a85b47a3f605095c": "Commits",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil följer med som en commit"],
+        "other": [["count"], " ocommittade filer följer med som en enda commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -25513,6 +25671,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Commit-meddelande",
   "240350cb4788fb61": ["Det gick inte att pusha ", ["branch"]],
   "e33bd2957b95b10e": ["Det gick inte att hämta ", ["branch"]],
   "8edf502f870f3691": "Be om en pull request",
@@ -25558,6 +25717,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Committa…",
   "331f1df296094ced": "Be agenten committa",
   "ce1c953e4161d880": "Be om en pull request",
   "8e6085787a409721": "Det gick inte att läsa commitsen",
@@ -25575,25 +25735,8 @@
   "a6659f0381292ed3": "Den här trådens filer finns i dess sandlåda.",
   "0c4d5cb2ebc1f038": "Filen finns inte i sandlådan.",
   "b0852bf093b48b02": ["Reserverad till ", ["until"]],
-  "cfa35781c247be99": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " commit blir kvar i sandlådan."],
-        "other": [["count"], " commits blir kvar i sandlådan."]
-      }
-    ]
-  ],
-  "375363f10c25d4ae": [
-    "Tråden fortsätter med sina filer på ",
-    ["machine"],
-    ". Ändringar som gjorts i sandlådan följer inte med."
-  ],
   "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
   "4382ef22379bd6f1": "Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
-  "d8c3e5c650d93e02": "Pusha dem först",
-  "f5be9300a44952d7": "Hämta dem först",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
   "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],
@@ -25674,6 +25817,12 @@
   "163a524159ca36fa": "Tråden flyttas när ingen omgång körs, med sina filer, commits, grenar och stashar. Kommandon och terminaler som körs avslutas.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "4f74c6359e7a50b8": "Återvänd utan dem",
+  "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
+  "0020ecd80f39f857": "Visa varför",
+  "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
+  "d3cdfb87d690de50": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
+  "775f55eefafab661": "De här filerna följer inte heller med:",
   "09f8b9ac3c89668c": "Leverantören töms och tar inte emot nya sandlådor.",
   "41b8518bb202867b": "Töms",
   "1d943aa083cb9b14": "Leverantören töms",
@@ -25772,6 +25921,7 @@
   "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
   "9fa2c77d640bbcc3": "Kör igen i en ny sandlåda…",
   "cf90ee426e291357": "Öppna Machines",
+  "bd945c4cad615bee": ["Arbetar på ", ["machine"], ", inte i en sandlåda"],
   "be85f674c63b8fd6": ["Förlorat: ", ["files"]],
   "aeb62cf21902c7d7": ["Dess filer är sparade fram till ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hård länk)"],
@@ -25819,5 +25969,7 @@
   "a64356a7bd1f1a4d": "Inte sparade, så de här följer inte heller med:",
   "9ebdff3b117e9934": "Finns inte i ögonblicksbilden, så de här går också förlorade:",
   "48d0946c736b25b0": "Spara också…",
-  "75d13466f5e7b20b": "Flytta ändå"
+  "75d13466f5e7b20b": "Flytta ändå",
+  "04d8cf6f7edd329d": "Byt ändå",
+  "c94700b2a9565533": "Tillbaka till en sandlåda"
 }

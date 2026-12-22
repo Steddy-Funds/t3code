@@ -70,8 +70,9 @@ import {
   SandboxSheetButton,
   useThreadMachineName,
 } from "./SandboxSheet.tsx";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch.tsx";
 
-/** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in, and nothing on other threads. */
+/** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in or left, and nothing on other threads. */
 export function ThreadSandboxBar({
   threadRef,
   startShown,
@@ -81,13 +82,19 @@ export function ThreadSandboxBar({
   readonly startShown: boolean;
 }) {
   const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <BoundSandbox
-      threadRef={threadRef}
-      startShown={startShown}
-      status={status}
-      binding={status.binding}
-    />
+  if (status?.binding)
+    return (
+      <BoundSandbox
+        threadRef={threadRef}
+        startShown={startShown}
+        status={status}
+        binding={status.binding}
+      />
+    );
+  return !startShown && status?.onMachine ? (
+    <View layout={{ paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
+      <SandboxSwitch threadRef={threadRef} status={status} />
+    </View>
   ) : null;
 }
 
@@ -152,6 +159,7 @@ function BoundSandbox({
         <>
           <SandboxNote threadRef={threadRef} status={status} binding={binding} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
+          <SandboxSwitch threadRef={threadRef} status={status} />
         </>
       )}
       {expanded ? (
@@ -188,6 +196,7 @@ function SandboxNote({
         <Detail color={theme.foreground}>{note.title}</Detail>
         <Detail color={theme.muted}>{note.detail}</Detail>
         {wayOn ? <Detail color={theme.muted}>{wayOn}</Detail> : null}
+        <StartSandboxAgain threadRef={threadRef} status={status} />
       </View>
       {lost && !continues ? <ReturnFromSandbox threadRef={threadRef} tone="text" compact /> : null}
     </View>
@@ -442,6 +451,7 @@ function SandboxDetails({
         </Detail>
       ) : null}
       <SandboxActions threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
     </View>
   );
 }

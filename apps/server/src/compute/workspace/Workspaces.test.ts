@@ -200,7 +200,12 @@ const addProject = Effect.fn(function* (id: string, workspaceRoot: string) {
   });
 });
 
-const addThread = Effect.fn(function* (project: string, id = threadId, projectId = "project") {
+const addThread = Effect.fn(function* (
+  project: string,
+  id = threadId,
+  projectId = "project",
+  worktreePath: string | null = null,
+) {
   yield* addProject(projectId, project);
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -221,7 +226,7 @@ const addThread = Effect.fn(function* (project: string, id = threadId, projectId
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: null,
+      worktreePath,
       activeProviderThreadId: null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
       forkedFrom: null,
@@ -472,7 +477,8 @@ describe("ComputeWorkspaces", () => {
           .prepare(revision.access, { ...chosen, branch: "a..b" })
           .pipe(Effect.flip);
         assert.strictEqual(invalid.code, "denied");
-        yield* workspaces.prepare(revision.access, chosen);
+        const { startCommit, startBranch } = yield* workspaces.prepare(revision.access, chosen);
+        assert.deepEqual([startCommit, startBranch], [commit, chosen.branch]);
         assert.strictEqual(git(revision.root, "rev-parse", "HEAD").trim(), commit);
         assert.strictEqual(git(revision.root, "branch", "--show-current").trim(), chosen.branch);
         assert.strictEqual(text(revision.root, "run.sh"), "echo hi\n");
@@ -536,11 +542,7 @@ const stage = (root: string, mode: string, object: string, path: string) => {
   return commitTree(root, git(root, "write-tree", "--missing-ok").trim());
 };
 const everything = (project: string) =>
-  [
-    git(project, "for-each-ref"),
-    git(project, "count-objects", "-v"),
-    git(project, "status", "--porcelain=v2", "--branch"),
-  ].join("\n");
+  [git(project, "for-each-ref"), git(project, "count-objects", "-v"), status(project)].join("\n");
 
 it.effect("brings a sandbox's commits to the thread's own branch and touches nothing else", () =>
   Effect.gen(function* () {
@@ -630,6 +632,30 @@ it.effect("brings a sandbox's commits to the thread's own branch and touches not
       const digest = yield* Effect.promise(() => blobs.put(manifestBytes(content)));
       const restored = yield* workspaces.restore(later.access, { ...moved, digest });
       assert.strictEqual(restored.startCommit, start);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("takes a thread's commits from its own worktree, and counts what stays there", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const project = NodePath.join(dir, "project");
+      const worktree = NodePath.join(dir, "worktree");
+      repository(project);
+      const start = git(project, "rev-parse", "HEAD").trim();
+      git(project, "worktree", "add", "-qb", "topic", worktree);
+      yield* addThread(project, threadId, "project", worktree);
+      write(worktree, "done.md", "done\n");
+      const head = commitAll(worktree, "on the machine");
+      write(worktree, "loose.md", "in no commit\n");
+      write(project, "one.md", "the user's\n");
+      write(project, "two.md", "the user's\n");
+      const workspaces = yield* ComputeWorkspaces;
+      const found = yield* workspaces.machineCommits(threadId, { start, tip: null, from: "HEAD" });
+      assert.deepInclude(found, { head, ahead: 1, uncommitted: 1 });
+      assert.isNotNull(found.pack);
+      assert.isTrue(exists(worktree, "loose.md"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -1135,6 +1161,110 @@ it.effect("pushes one branch under a readable name, and says why when the remote
       assert.strictEqual(yield* workspaces.branchName(threadId), "t3/thread-2");
       const name = yield* workspaces.branchName(threadId, "t3/Refactor: Billing/Retries");
       assert.strictEqual(name, "t3/refactor-billing-retries");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("takes uncommitted changes to a sandbox and back, and writes over nothing", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const project = NodePath.join(dir, "project");
+      repository(project);
+      yield* addThread(project);
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const start = git(project, "rev-parse", "HEAD").trim();
+      write(project, "run.sh", "echo from here\n");
+      write(project, "staged.md", "staged\n");
+      git(project, "add", "staged.md");
+      write(project, "loose.md", "loose\n");
+      write(project, "ignored/cache", "stays\n");
+      write(project, ".env.local", "TOKEN=stays\n");
+      NodeFS.rmSync(NodePath.join(project, "gone.txt"));
+      const before = everything(project);
+
+      const { access, root } = sandbox(dir, "work-a");
+      const source = { kind: "revision", commit: start } as const;
+      const workspace = yield* workspaces.prepare(access, source, true);
+      yield* store.workspaces.insert(workspace);
+      assert.strictEqual(everything(project), before);
+      assert.strictEqual(
+        git(root, "status", "--porcelain"),
+        " D gone.txt\n M run.sh\nA  staged.md\n?? loose.md\n",
+      );
+      assert.strictEqual(text(root, "run.sh"), "echo from here\n");
+      const saved = Effect.map(workspaces.capture(access, {}), snapshotOf);
+      const asked = { threadId, bindingRevision: 1, own: "t3/thread", apply: false };
+      assert.strictEqual((yield* workspaces.commits(yield* saved, asked)).uncommitted, 0);
+
+      write(root, "same.txt", "committed there\r\n");
+      git(root, "commit", "-q", "-m", "one", "same.txt");
+      write(root, "run.sh", "echo from there\n");
+      write(root, "new.md", "new\n");
+      const head = git(root, "rev-parse", "HEAD").trim();
+      const snapshot = yield* saved;
+      const back = workspaces.arrive(project, snapshot, { changes: true });
+
+      // The person has gone on here, in a file of the commit and in one of the changes.
+      write(project, "same.txt", "mine\r\n");
+      write(project, "new.md", "mine\n");
+      const mine = status(project);
+      const clash = {
+        kind: "clash" as const,
+        files: ["new.md", "same.txt"],
+        diverged: false,
+      };
+      assert.deepEqual(yield* back, clash);
+      assert.strictEqual(status(project), mine);
+      assert.strictEqual(text(project, "same.txt"), "mine\r\n");
+      assert.strictEqual(text(project, "run.sh"), "echo from here\n");
+      git(project, "update-index", "--assume-unchanged", "same.txt");
+      assert.deepEqual(yield* back, clash);
+      git(project, "update-index", "--no-assume-unchanged", "same.txt");
+
+      git(project, "checkout", "-q", "--", "same.txt");
+      NodeFS.rmSync(NodePath.join(project, "new.md"));
+      assert.deepInclude(yield* back, { kind: "arrived", branch: "feature/work", commits: true });
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), head);
+      assert.strictEqual(
+        git(project, "status", "--porcelain"),
+        " D gone.txt\n M run.sh\nA  staged.md\n?? .env.local\n?? loose.md\n?? new.md\n",
+      );
+      assert.strictEqual(text(project, "run.sh"), "echo from there\n");
+      assert.strictEqual(text(project, ".env.local"), "TOKEN=stays\n");
+      // Asked again after an answer that got lost.
+      assert.strictEqual((yield* back).kind, "arrived");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("commits what is uncommitted in the sandbox before it brings the commits", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, start } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      write(root, "one.md", "one\n");
+      write(root, "run.sh", "echo changed\n");
+      write(root, ".env.local", "TOKEN=stays\n");
+      NodeFS.rmSync(NodePath.join(root, "same.txt"));
+      const asked = { threadId, bindingRevision: 1, own: "t3/thread", apply: true };
+      const message = "What I did\n\nAnd why.";
+      const commit = (expectedHead: string) =>
+        workspaces.commits(access, { ...asked, expectedHead, message });
+      assert.strictEqual((yield* commit("f".repeat(40)).pipe(Effect.flip)).code, "busy");
+      assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), start);
+
+      const brought = yield* commit(start);
+      assert.deepInclude(brought, { applied: true, uncommitted: 0, problems: [] });
+      assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), brought.head);
+      assert.strictEqual(git(project, "log", "-1", "--format=%B", "t3/thread").trim(), message);
+      assert.sameMembers(
+        git(project, "diff", "--name-status", start, "t3/thread").trim().split("\n"),
+        ["A\tone.md", "M\trun.sh", "D\tsame.txt"],
+      );
+      assert.isTrue(exists(root, ".env.local"));
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

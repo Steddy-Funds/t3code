@@ -54,6 +54,11 @@ const computeRpcScopes = {
   [WS_METHODS.computeList]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeBind]: computeOperationScopes.bind,
   [WS_METHODS.computeUnbind]: [AuthOrchestrationOperateScope],
+  [WS_METHODS.computeReturn]: [
+    AuthSourceControlWriteScope,
+    AuthOrchestrationOperateScope,
+    AuthFilesystemReadScope,
+  ],
   [WS_METHODS.computeGrant]: [AuthComputeAdminScope, AuthAccessWriteScope],
   [WS_METHODS.computeGrants]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeRevoke]: [AuthComputeAdminScope, AuthAccessWriteScope],
@@ -82,6 +87,7 @@ const computeRpcScopes = {
   [WS_METHODS.computeRun]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
   [WS_METHODS.computeMove]: computeOperationScopes.replace,
+  [WS_METHODS.computeSwitch]: computeOperationScopes.replace,
 } as const satisfies { readonly [M in `compute.${string}`]: ComputeScopes };
 
 /** Incremental client enforcement; the server still authorizes every request. */

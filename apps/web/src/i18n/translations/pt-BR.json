@@ -25181,6 +25181,16 @@
     ["disk"],
     " GB de disco"
   ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " alteração sem commit vai junto"],
+        "other": [["shown"], " alterações sem commit vão junto"]
+      }
+    ]
+  ],
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Pronto",
   "a1bd9d4d442fff07": "Bloqueado",
@@ -25395,6 +25405,19 @@
   "349a0ac3761b5717": "Sandboxes sendo iniciados",
   "ee4780e75f6d2869": ["Reservado até ", ["until"], " por no máximo ", ["price"]],
   "4c43b68c424d1ff1": ["Voltar para ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "A próxima mensagem é executada em ",
+    ["machine"],
+    ". O sandbox é salvo para quando a thread voltar."
+  ],
+  "340ac18e6f9c4c5d": "Ela poderá voltar a um sandbox quando “Criar sem perguntar” estiver ativado.",
+  "649c16cb4d67199a": "O sandbox terminou antes de algo ser salvo, então os arquivos dele foram perdidos.",
+  "73f73242e2f31efc": [
+    "O sandbox terminou e está salvo até ",
+    ["time"],
+    ". As alterações posteriores foram perdidas."
+  ],
+  "d2643e3da0f25665": ["Mudar para ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25409,11 +25432,71 @@
   "185a4b1a24eabbac": "Incluir estes arquivos no snapshot?",
   "eeab50854085cc43": "Mover para outro sandbox",
   "a24ebe6d3068cc24": ["Voltar para ", ["machine"], "?"],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo com credenciais"],
+        "other": [["count"], " arquivos com credenciais"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo ficou no sandbox"],
+        "other": [["count"], " arquivos ficaram no sandbox"]
+      }
+    ]
+  ],
   "556e58b8567a34ff": ["Voltar para ", ["machine"]],
-  "c957b01f1d42b921": [
-    "O thread continua com seus arquivos em ",
-    ["machine"],
-    ". Os arquivos alterados no sandbox ficam no sandbox."
+  "794ff79e07ca8623": "O worktree da thread tem commits que o sandbox não tem",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo no worktree da thread está no caminho"],
+        "other": [["count"], " arquivos no worktree da thread estão no caminho"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit vai para o worktree da thread."],
+        "other": [["count"], " commits vão para o worktree da thread."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["A thread continua no worktree dela em ", ["machine"], "."],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit vai para ", ["branch"], ", em um novo worktree."],
+        "other": [["count"], " commits vão para ", ["branch"], ", em um novo worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["A thread continua em ", ["branch"], ", em um novo worktree."],
+  "96fba5956b3c8f0a": ["A thread continua em ", ["machine"], "."],
+  "ed358f58864443b7": ["A thread continua com os arquivos dela em ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Levar ", ["count"], " arquivo sem commit"],
+        "other": ["Levar ", ["count"], " arquivos sem commit"]
+      }
+    ]
   ],
   "672685c2763f1515": "Os comandos e as alterações de arquivos do agente e os terminais deste thread passam para o sandbox. A conversa fica aqui.",
   "88839b88ef94c075": "Acesso",
@@ -25493,6 +25576,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Levar ", ["count"], " alteração sem commit"],
+        "other": ["Levar ", ["shown"], " alterações sem commit"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vai junto"],
+        "other": [["shown"], " vão junto"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -25504,6 +25607,7 @@
     ]
   ],
   "6c9406b241807a97": ["e mais ", ["rest"]],
+  "b14fb1a63ab7cb81": "Arquivos novos com mais de 32 MB e arquivos cujo nome sugere credenciais ficam aqui.",
   "7b3629da2f6dd16d": "Faça commit para levá-las junto.",
   "12a2866108b77a09": "Encerrado",
   "929a1ae45397cfb5": "Conectando",
@@ -25642,6 +25746,48 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["A próxima mensagem é executada em ", ["machine"], "."],
+  "edda36a31fc90429": ["A thread não mudou para ", ["machine"]],
+  "80ced7e823ef8b38": "A thread não voltou para um sandbox",
+  "8df9fc7ec6f9500f": ["Trabalha em ", ["machine"], " a partir da próxima mensagem"],
+  "c84df3f5749bd1a8": "Antes disso, o sandbox dela é salvo para quando ela voltar.",
+  "0ce719824c9d0744": "Volta a trabalhar em um sandbox a partir da próxima mensagem",
+  "315ba13f9f49b54d": ["Os commits feitos em ", ["machine"], " vão junto."],
+  "504e12b99abee704": "Fora de um sandbox.",
+  "5b1377e589e0c33f": ["Fora de um sandbox. O último está salvo (", ["time"], ")."],
+  "2baf655a673f4345": "Os commits que não couberam no projeto estarão de volta quando ela voltar.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit estará de volta quando ela voltar."],
+        "other": [["count"], " arquivos sem commit estarão de volta quando ela voltar."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo com credenciais não foi salvo."],
+        "other": [["count"], " arquivos com credenciais não foram salvos."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Trabalha em ", ["machine"]],
+  "87524c54c721f060": "Os comandos e serviços de lá foram encerrados.",
+  "e1112a9ef0314c66": "Não foi possível salvar tudo o que há no sandbox dela, então ela fica lá.",
+  "dccdd17eefdffb2e": "O sandbox dela não respondeu, então nada pôde ser salvo.",
+  "51c6a0d86077c393": "O agente dela só pode fazer isso com acesso total.",
+  "e8ef3e3386fe8a4d": [
+    "Ainda trabalhando nos mesmos arquivos: ",
+    ["threads"],
+    ". O que mudarem depois da troca não vem junto."
+  ],
+  "a1d53aa8aae62cfd": "Parte do trabalho não está em nenhum commit, e a thread não poderia voltar para buscá-lo enquanto “Criar sem perguntar” estiver desativado.",
+  "479225b77a549a30": "Ela continua no sandbox dela.",
   "02f2e77507c17fc2": "Acesso à máquina",
   "034c7e16b16c6e4f": "Este agente",
   "93bd3e7a9f0be2ca": "Criando um sandbox",
@@ -25689,13 +25835,25 @@
     ]
   ],
   "6a9b0023221920d3": "Carregando commits",
+  "abd97531f23366a6": ["Fazer commit e trazer para ", ["machine"]],
   "a58daaf61fb23163": ["Trazer para ", ["machine"]],
+  "7764a5efa1b959c0": ["Fazer commit e push para ", ["git"]],
   "8681280df55ea9d4": ["Fazer push para ", ["git"]],
   "183f730e10aa2148": ["Dos últimos arquivos salvos (", ["time"], ")"],
   "4aac3df10e042338": "Tudo já foi enviado.",
   "0767caf4e3351687": ["Tudo está em ", ["machine"], "."],
   "dfa4280847af3996": "O sandbox não tem commits novos.",
   "a85b47a3f605095c": "Commits",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit vai junto como um commit"],
+        "other": [["count"], " arquivos sem commit vão juntos em um só commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -25706,6 +25864,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Mensagem do commit",
   "240350cb4788fb61": ["Não foi possível fazer push de ", ["branch"]],
   "e33bd2957b95b10e": ["Não foi possível trazer ", ["branch"]],
   "8edf502f870f3691": "Pedir um pull request",
@@ -25751,6 +25910,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Fazer commit…",
   "331f1df296094ced": "Pedir ao agente para fazer commit",
   "ce1c953e4161d880": "Pedir um pull request",
   "8e6085787a409721": "Não foi possível ler os commits",
@@ -25768,25 +25928,8 @@
   "a6659f0381292ed3": "Os arquivos desta thread estão no sandbox dela.",
   "0c4d5cb2ebc1f038": "O sandbox não tem esse arquivo.",
   "b0852bf093b48b02": ["Reservado até ", ["until"]],
-  "cfa35781c247be99": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " commit fica no sandbox."],
-        "other": [["count"], " commits ficam no sandbox."]
-      }
-    ]
-  ],
-  "375363f10c25d4ae": [
-    "A thread continua com os arquivos dela em ",
-    ["machine"],
-    ". As alterações feitas no sandbox não vão junto."
-  ],
   "5af3cce488d3f75c": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
   "4382ef22379bd6f1": "A branch atual é levada, com seus últimos 100 commits. As outras branches locais e os stashes também.",
-  "d8c3e5c650d93e02": "Fazer push antes",
-  "f5be9300a44952d7": "Trazê-los antes",
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
@@ -25875,6 +26018,12 @@
   "163a524159ca36fa": "O thread é movido assim que nenhum turno estiver em execução, com seus arquivos, commits, branches e stashes. Comandos e terminais em execução são encerrados.",
   "3f569994b3adf505": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Este sandbox continua em execução enquanto outros threads o usarem.",
   "334c7e4f8021db21": "Arquivos ignorados pelo Git e arquivos com credenciais não são levados. Eles se perdem quando este sandbox para depois da mudança.",
+  "4f74c6359e7a50b8": "Voltar sem eles",
+  "aa6259452b23c975": "O trabalho do sandbox não pode vir junto",
+  "0020ecd80f39f857": "Ver o motivo",
+  "b51cd3bbc970bded": "Nada foi alterado. Um novo worktree mantém os dois.",
+  "d3cdfb87d690de50": "Arquivos ignorados pelo Git, outras branches e stashes não são levados. Eles se perdem quando o sandbox para.",
+  "775f55eefafab661": "Estes arquivos também não são levados:",
   "09f8b9ac3c89668c": "O provedor está sendo esvaziado e não aceita novos sandboxes.",
   "41b8518bb202867b": "Esvaziando",
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",
@@ -25973,6 +26122,7 @@
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
   "9fa2c77d640bbcc3": "Executar de novo em um novo sandbox…",
   "cf90ee426e291357": "Abrir Machines",
+  "bd945c4cad615bee": ["Trabalha em ", ["machine"], ", não em um sandbox"],
   "be85f674c63b8fd6": ["Perdido: ", ["files"]],
   "aeb62cf21902c7d7": ["Os arquivos dele estão salvos até ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (link físico)"],
@@ -26020,5 +26170,7 @@
   "a64356a7bd1f1a4d": "Não salvos, então estes também não vão junto:",
   "9ebdff3b117e9934": "Não estão no snapshot, então estes também se perdem:",
   "48d0946c736b25b0": "Salvar também…",
-  "75d13466f5e7b20b": "Mover mesmo assim"
+  "75d13466f5e7b20b": "Mover mesmo assim",
+  "04d8cf6f7edd329d": "Mudar mesmo assim",
+  "c94700b2a9565533": "Voltar para um sandbox"
 }

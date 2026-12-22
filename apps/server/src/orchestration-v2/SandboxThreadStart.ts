@@ -159,7 +159,11 @@ export const make = Effect.gen(function* () {
     if (!place) return null;
     const problem =
       (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
-    const start: ComputeThreadStart = { default: place.default, ...(problem && { problem }) };
+    const start: ComputeThreadStart = {
+      default: place.default,
+      takesUncommitted: true,
+      ...(problem && { problem }),
+    };
     return start;
   });
 
@@ -232,7 +236,14 @@ export const make = Effect.gen(function* () {
       const { commitSha } = yield* commitOf(branch ? `refs/heads/${branch}` : "HEAD");
       return source(commitSha, branch);
     }
-    const { baseRef, startFromOrigin } = strategy;
+    const { baseRef, startFromOrigin, uncommitted } = strategy;
+    if (uncommitted) {
+      // Changes of another branch than the one that was shown are not what was asked for.
+      const branch = yield* git.currentBranch(cwd);
+      if (baseRef !== "HEAD" && baseRef !== branch) return yield* cannotStart({ reason: "copy" });
+      const { commitSha } = yield* commitOf("HEAD");
+      return { ...source(commitSha, branch), uncommitted };
+    }
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));

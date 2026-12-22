@@ -245,8 +245,10 @@ export function createComputeEnvironmentAtoms<R, E>(
       ),
     bind: command(WS_METHODS.computeBind),
     unbind: command(WS_METHODS.computeUnbind),
+    returnToMachine: command(WS_METHODS.computeReturn),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
+    switch: command(WS_METHODS.computeSwitch),
     capture: command(WS_METHODS.computeCapture),
     bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),
@@ -347,7 +349,7 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+/** The changed files that a sandbox started from `base`, the checked-out branch, gets only if asked. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
   base: string | null,
@@ -361,39 +363,71 @@ export function computeUncommitted(
 
 export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
 
-export const computeUncommittedLabel = (count: number, resolve: M) =>
+export const computeUncommittedLabel = (count: number, resolve: M, taken = false) =>
+  resolve(
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+          },
+        )}`,
+  );
+
+export const computeTakeUncommittedLabel = (count: number, resolve: M) =>
   resolve(
     msg`${plural(
       { count },
       {
-        one: part`${{ count }} uncommitted change stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+        one: part`Take ${{ count }} uncommitted change along`,
+        other: part`Take ${{ shown: computeUncommittedCount(count) }} uncommitted changes along`,
       },
     )}`,
   );
 
 /** `computeUncommittedLabel` where a line is short. */
-export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+export const computeUncommittedShortLabel = (count: number, resolve: M, taken = false) =>
   resolve(
-    msg`${plural(
-      { count },
-      {
-        one: part`${{ count }} stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
-      },
-    )}`,
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
+          },
+        )}`,
   );
 
-/** The files that stay behind, one a line, and what brings them along. */
+/** The files, one a line, and what of them can come along. */
 export const computeUncommittedDetail = (
   { count, paths }: { readonly count: number; readonly paths: readonly string[] },
   resolve: M,
+  offered = false,
 ): readonly string[] => [
   ...paths,
   ...(paths.length > 0 && count > paths.length
     ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
     : []),
-  resolve(msg("Commit them to bring them along.")),
+  resolve(
+    offered
+      ? msg("New files over 32 MB and files named like ones with logins stay here.")
+      : msg("Commit them to bring them along."),
+  ),
 ];
 
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
@@ -764,7 +798,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows"
+        "computeV1" | "computeSandboxRows" | "computeSwitch"
       >;
     };
   } | null>;
@@ -789,6 +823,15 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  /** Whether this connection may switch threads there between their sandbox and the machine. */
+  const switchAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
+        get(compute.switch.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -829,9 +872,16 @@ export function createThreadSandboxAtoms(options: {
     if (ref === null) return Atom.make(false);
     const binding = bindingOf(ref);
     const runs = options.runs(ref);
+    // The next run of a thread that changes places carries that out.
+    const changes = Atom.make((get) =>
+      Option.exists(
+        AsyncResult.value(get(binding)),
+        ({ switching, onMachine }) => switching !== undefined || onMachine !== undefined,
+      ),
+    );
     const step = Atom.make((get) => {
       const run = get(runs).findLast(({ status }) => status !== "queued");
-      return run?.place === "sandbox" ? `${run.id}:${run.status}` : null;
+      return run?.place === "sandbox" || (run && get(changes)) ? `${run.id}:${run.status}` : null;
     });
     const reread = Atom.make((get) => get.subscribe(step, () => get.refresh(binding)));
     const bound = Atom.make((get) =>
@@ -876,6 +926,7 @@ export function createThreadSandboxAtoms(options: {
   return {
     supportedAtom,
     adminAtom,
+    switchAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,

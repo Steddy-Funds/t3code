@@ -54,16 +54,20 @@ export function computeWorkLabel(
       );
 }
 
-/** Where the list of commits stands, with the branch name as typed so far. */
+/** Where the list of commits stands, with the branch name and the commit message as typed so far. */
 export function computeCommitsState(
   found: ComputeCommits | null,
   typed: string | null,
   { named, remote = null }: Partial<Pick<ComputeWork, "named" | "remote">>,
+  typedMessage: string,
 ) {
   const branch = (typed ?? found?.branch ?? "").trim();
   const taken = found?.problems.some(({ rule }) => isTakenBranch(rule)) ?? false;
+  const message = found?.uncommitted ? typedMessage.trim() : "";
   return {
     branch,
+    /** What is uncommitted goes along as a commit with it, or stays behind without one. */
+    message,
     /** The thread keeps the branch its first commits came out on. */
     fixed: found?.applied === true || (named === true && !taken),
     blocked:
@@ -73,6 +77,7 @@ export function computeCommitsState(
     /** Nothing is left to bring or push. */
     settled:
       found !== null &&
+      message === "" &&
       found.commits.length === 0 &&
       found.problems.length === 0 &&
       (found.pushed === true || remote === null || !found.applied),

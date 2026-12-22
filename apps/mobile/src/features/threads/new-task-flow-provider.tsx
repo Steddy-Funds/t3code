@@ -168,8 +168,10 @@ type NewTaskFlowContextValue = {
   readonly placeBlocked: ReturnType<typeof computePlaceBlocked>;
   /** The sandbox run the thread starts from, in place of a branch. */
   readonly fromRun: DraftFromRun | undefined;
-  /** What of the checkout a sandbox starts without. */
+  /** What of the checkout a sandbox gets only if asked. */
   readonly uncommitted: ReturnType<typeof computeUncommitted>;
+  readonly takesUncommitted: boolean;
+  readonly setTakesUncommitted: (value: boolean) => void;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
   /** The project tracks a Git folder, so a worktree is possible without a Git project folder. */
@@ -628,6 +630,12 @@ export function NewTaskFlowProvider(
     place === "sandbox" && !fromRun
       ? computeUncommitted(projectGitStatus.data, selectedBranchName)
       : null;
+  // The checkout can be on another branch since. Nothing of that one was offered.
+  const takesUncommitted =
+    place === "sandbox" &&
+    placeOffer?.takesUncommitted === true &&
+    selectedProjectDraft.workspaceSelection?.uncommitted === true &&
+    (projectGitStatus.data === null || uncommitted !== null);
 
   const setPrompt = (value: string) => {
     if (!selectedProjectDraftKey) {
@@ -860,6 +868,19 @@ export function NewTaskFlowProvider(
     });
   };
 
+  const setTakesUncommitted = (value: boolean) => {
+    if (!selectedProjectDraftKey) {
+      return;
+    }
+    const stored = selectedProjectDraft.workspaceSelection;
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      workspaceSelection: {
+        ...(stored ?? { mode: "worktree", branch: null, worktreePath: null }),
+        uncommitted: value,
+      },
+    });
+  };
+
   const setWorktreeRepositories = (repositoryPaths: ReadonlyArray<string>) => {
     if (!selectedProjectDraftKey) {
       return;
@@ -955,6 +976,7 @@ export function NewTaskFlowProvider(
         workspaceMode: mode,
         ...(place ? { place } : {}),
         ...(workspaceSelection.fromRun ? { fromRun: workspaceSelection.fromRun } : {}),
+        ...(takesUncommitted ? { uncommitted: true } : {}),
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
           : {}),
@@ -1075,6 +1097,8 @@ export function NewTaskFlowProvider(
     placeBlocked,
     fromRun,
     uncommitted,
+    takesUncommitted,
+    setTakesUncommitted,
     isGitRepo,
     isGitRepoKnown: knownIsGitRepo !== null,
     tracksGitRepositories,

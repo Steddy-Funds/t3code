@@ -12,6 +12,7 @@ import {
   ComputeAdapter,
   ComputeAdapterId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeCreateRequest,
   ComputeDigest,
   ComputeExitProof,
@@ -82,6 +83,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
     start: ComputeCommit,
     /** Commits of this one are left out too, if it is known there. */
     tip: Schema.NullOr(ComputeCommit),
+  }),
+  // Commits what is uncommitted, except files T3 never takes out. Fails as `busy` past `expectedHead`.
+  Schema.Struct({
+    kind: Schema.Literal("commit"),
+    message: ComputeCommitMessage,
+    expectedHead: ComputeCommit,
   }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
@@ -194,6 +201,7 @@ export const ComputeWorkerResult = Schema.Union([
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
+  Schema.Struct({ kind: Schema.Literal("committed"), head: ComputeCommit }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

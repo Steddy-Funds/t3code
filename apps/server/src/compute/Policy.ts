@@ -31,7 +31,7 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { effectiveAuthority, ownPrimary, readThread } from "./Authority.ts";
+import { childrenAtWork, effectiveAuthority, inTurn, ownPrimary, readThread } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
@@ -186,16 +186,6 @@ const make = Effect.gen(function* () {
     return { ...authority, grants };
   });
 
-  const inTurn = (threadId: ThreadId) =>
-    threads
-      .getThreadRecords(threadId, ["runs"], {
-        runStatuses: ["preparing", "starting", "running", "waiting"],
-      })
-      .pipe(
-        Effect.map(({ runs }) => runs.length > 0),
-        Effect.mapError(() => failure("unavailable", "storage")),
-      );
-
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -277,7 +267,10 @@ const make = Effect.gen(function* () {
     thisMachine,
     resolve,
     grantScope,
-    inTurn,
+    inTurn: Effect.fn("ComputePolicy.inTurn")((threadId) => inTurn(threads, threadId)),
+    childrenAtWork: Effect.fn("ComputePolicy.childrenAtWork")((threadId) =>
+      childrenAtWork(store, threads, threadId),
+    ),
     machines,
   });
 });

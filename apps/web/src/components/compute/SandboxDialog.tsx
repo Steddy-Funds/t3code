@@ -16,6 +16,7 @@ import {
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import {
   computeMoveNote,
+  computeSwitchCost,
   newSandboxes,
   takesNew,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -27,6 +28,7 @@ import type {
   ComputeHold,
   ComputeInventory,
   ComputeMoveTo,
+  ComputeReturnResult,
   ComputeSandboxTarget,
   ComputeSnapshotPage,
   EnvironmentId,
@@ -46,15 +48,19 @@ import {
 } from "~/state/compute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatDateTimeTimestamp } from "~/timestampFormat";
+import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "~/timestampFormat";
 import { DialogWindow } from "../DialogWindow";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogPopup } from "../ui/dialog";
+import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
@@ -65,6 +71,8 @@ import {
   SandboxState,
   SaveToo,
   useSandboxSnapshot,
+  useSandboxSwitch,
+  useSandboxTime,
   useSaveProblem,
 } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
@@ -693,13 +701,15 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const actions = computeActions(binding, connection);
   const moving = computeMoving(status);
   const note = computeMoveNote(status, hostName(environmentId), m);
+  const change = useSandboxSwitch(threadRef, status);
+  const formatTime = useSandboxTime();
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry =
     binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
   return (
     <SandboxView
       title={status.targetName ? computeShortName(status.targetName) : gt`Sandbox`}
-      error={capture.error}
+      error={capture.error ?? change.error}
       footer={
         <>
           {admin ? (
@@ -795,6 +805,21 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           </Button>
           <Button variant="outline" size="sm" onClick={() => go({ kind: "return" })}>
             {gt`Return to ${{ machine: hostName(environmentId) }}…`}
+          </Button>
+        </div>
+      ) : null}
+      {change.allowed && binding.state === "bound" && !moving && !status.switching ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            {computeSwitchCost(status, hostName(environmentId), formatTime, m)}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={change.pending}
+            onClick={() => change.switchTo("machine", { onDone: onClose })}
+          >
+            {gt`Switch to ${{ machine: hostName(environmentId) }}`}
           </Button>
         </div>
       ) : null}
@@ -1210,45 +1235,194 @@ function Withheld({ page }: { readonly page: ComputeSnapshotPage }) {
 function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
+  const format = useClientSettings((settings) => settings.timestampFormat);
   const machine = useSandboxHostName(environmentId)(environmentId);
+  const ownWorktree = useQuietThreadShell(threadRef)?.worktreePath != null;
+  const allowed = useAtomValue(computeEnvironment.returnToMachine.permissionAtom(environmentId));
   const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
+  const returnToMachine = useAtomCommand(computeEnvironment.returnToMachine, {
+    reportFailure: false,
+  });
   const { pending, error, send } = useSandboxRequest();
-  const count = status.work?.newCommits ?? 0;
+  const input = { threadId, bindingRevision: binding.revision };
+  const query = useEnvironmentQuery(computeEnvironment.commits({ environmentId, input }));
+  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
+  const [changes, setChanges] = useState(true);
+  const [refused, setRefused] = useState<Exclude<
+    ComputeReturnResult,
+    { readonly kind: "returned" }
+  > | null>(null);
+
+  const found = refused?.kind === "problems" ? refused.commits : query.data;
+  const clash = refused?.kind === "clash" ? refused : null;
+  const stuck = found === null ? query.error !== null : found.problems.length > 0;
+  const count = found?.commits.length ?? 0;
+  const committed = found !== null && found.head !== found.base;
+  const inOwn = ownWorktree && clash === null;
+  const title = gt`Return to ${{ machine }}?`;
+
+  const onReturned = (result: ComputeReturnResult) => {
+    if (result.kind !== "returned") return setRefused(result);
+    const { leftOut, withheldCount = 0 } = result;
+    const count = (leftOut?.count ?? 0) + withheldCount;
+    if (count) {
+      const names = (leftOut?.files ?? []).map((file) => computeLeftOutFile(file, m));
+      if (withheldCount)
+        names.push(
+          gt`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials`, other: part`${{ count: withheldCount }} files with credentials` })}`,
+        );
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: gt`${plural({ count }, { one: part`${{ count }} file stayed in the sandbox`, other: part`${{ count }} files stayed in the sandbox` })}`,
+          description: names.join("\n"),
+        }),
+      );
+    }
+    onClose();
+  };
+
   return (
     <SandboxView
-      title={gt`Return to ${{ machine }}?`}
+      title={title}
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
-        <Button
-          size="sm"
-          disabled={pending}
-          onClick={() =>
-            void send(
-              unbind({ environmentId, input: { threadId, bindingRevision: binding.revision } }),
-              onClose,
-            )
-          }
-        >
-          {gt`Return to ${{ machine }}`}
-        </Button>
+        stuck ? (
+          <>
+            {found === null ? (
+              <Button variant="outline" size="sm" disabled={pending} onClick={query.refresh}>
+                <T>Try again</T>
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() => void send(unbind({ environmentId, input }), onClose)}
+            >
+              <T>Return without them</T>
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            disabled={!allowed || pending || found === null}
+            onClick={() =>
+              void send(
+                returnToMachine({
+                  environmentId,
+                  input: {
+                    ...input,
+                    changes,
+                    ...(clash && { newWorktree: true }),
+                    ...(found?.savedAtMs !== undefined && { fromLastSave: true }),
+                  },
+                }),
+                onReturned,
+              )
+            }
+          >
+            {pending ? <Spinner size="xs" /> : null}
+            {gt`Return to ${{ machine }}`}
+          </Button>
+        )
       }
     >
-      {count > 0 ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="min-w-0 flex-1">
-            {gt`${plural({ count }, { one: part`${{ count }} commit stays in the sandbox.`, other: part`${{ count }} commits stay in the sandbox.` })}`}
-          </span>
-          <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
-            {status.work?.remote ? <T>Push them first</T> : <T>Get them first</T>}
-          </Button>
+      {stuck ? (
+        <Alert variant="error">
+          <AlertTitle>
+            <T>The sandbox’s work can’t come along</T>
+          </AlertTitle>
+          <AlertDescription>
+            {found === null ? (
+              query.error
+            ) : (
+              <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
+                <T>See why</T>
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : found === null ? (
+        <div role="status" aria-label={gt`Loading commits`} className="flex flex-col gap-2">
+          <Skeleton className="h-5" />
+          <Skeleton className="h-5" />
         </div>
-      ) : null}
-      <p>
-        {status.connection === "stopped"
-          ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along.`
-          : gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
-      </p>
+      ) : (
+        <>
+          {clash ? (
+            <Alert variant="warning">
+              <AlertTitle>
+                {clash.diverged
+                  ? gt`The thread’s worktree has commits the sandbox doesn’t have`
+                  : gt`${plural({ count: clash.count }, { one: part`${{ count: clash.count }} file in the thread’s worktree is in the way`, other: part`${{ count: clash.count }} files in the thread’s worktree are in the way` })}`}
+              </AlertTitle>
+              <AlertDescription>
+                {clash.files.length ? (
+                  <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto font-mono text-xs leading-5">
+                    {clash.files.map((path) => (
+                      <li key={path} className="wrap-anywhere">
+                        <Var>{path}</Var>
+                      </li>
+                    ))}
+                    {clash.count > clash.files.length ? (
+                      <li>{gt`and ${{ rest: clash.count - clash.files.length }} more`}</li>
+                    ) : null}
+                  </ul>
+                ) : null}
+                <T>Nothing was changed. A new worktree keeps both.</T>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {found.savedAtMs === undefined ? null : (
+            <p className="text-muted-foreground">
+              {gt`From the last saved files (${{ time: formatDayAwareTimestamp(new Date(found.savedAtMs).toISOString(), format, undefined, undefined, m) }})`}
+            </p>
+          )}
+          <p>
+            {inOwn
+              ? count > 0
+                ? gt`${plural({ count }, { one: part`${{ count }} commit comes along to the thread’s worktree.`, other: part`${{ count }} commits come along to the thread’s worktree.` })}`
+                : gt`The thread continues in its worktree on ${{ machine }}.`
+              : count > 0
+                ? gt`${plural({ count }, { one: part`${{ count }} commit comes along as ${{ branch: found.branch }}, in a new worktree.`, other: part`${{ count }} commits come along as ${{ branch: found.branch }}, in a new worktree.` })}`
+                : committed
+                  ? gt`The thread continues on ${{ branch: found.branch }}, in a new worktree.`
+                  : changes && found.uncommitted > 0
+                    ? gt`The thread continues on ${{ machine }}.`
+                    : gt`The thread continues with its files on ${{ machine }}.`}
+          </p>
+          {found.uncommitted > 0 ? (
+            <label className="flex items-center gap-2">
+              <Checkbox
+                checked={changes}
+                disabled={pending}
+                onCheckedChange={(checked) => {
+                  setChanges(checked);
+                  setRefused(null);
+                }}
+              />
+              {gt`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`}
+            </label>
+          ) : null}
+          <p className="text-muted-foreground">
+            <T>
+              Files Git ignores, other branches and stashes don’t come along. They are lost when the
+              sandbox stops.
+            </T>
+            {page ? <Withheld page={page} /> : null}
+          </p>
+          {status.leftOut ? (
+            <div className="flex flex-col gap-1">
+              <p>
+                <T>These files don’t come along either:</T>
+              </p>
+              <LeftOutFiles leftOut={status.leftOut} roots={binding.roots} />
+            </div>
+          ) : null}
+        </>
+      )}
     </SandboxView>
   );
 }

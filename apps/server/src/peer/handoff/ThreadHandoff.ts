@@ -1,4 +1,5 @@
 import {
+  ComputeClientRequestId,
   type ComputeFailure,
   CommandId,
   type EnvironmentId,
@@ -41,6 +42,7 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { ComputeService } from "../../compute/ComputeService.ts";
+import { lostText } from "../../compute/Launch.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -88,6 +90,11 @@ export class ThreadHandoff extends Context.Service<
         readonly environmentId?: EnvironmentId | undefined;
         readonly projectId?: ProjectId | undefined;
         readonly continuationPrompt?: string | undefined;
+        /**
+         * Moves it once the turn ends, without waiting for an answer: only a sandboxed thread whose
+         * agent may switch to that machine.
+         */
+        readonly now?: { readonly reason: string } | undefined;
       },
     ) => Effect.Effect<
       { readonly environmentId?: EnvironmentId; readonly label?: string },
@@ -95,14 +102,16 @@ export class ThreadHandoff extends Context.Service<
     >;
     /**
      * Moves `threadId` to `environmentId`, for its user. With `turnItemId` it accepts that
-     * request, and while the asking turn still runs the thread moves once it ends. Returns the
-     * state the move is in.
+     * request, and while the asking turn still runs the thread moves once it ends. A full-access
+     * thread leaves its sandbox first. Returns the state the move is in.
      */
     readonly start: (input: {
       readonly threadId: ThreadId;
       readonly environmentId: EnvironmentId;
       readonly projectId?: ProjectId | undefined;
       readonly turnItemId?: TurnItemId | undefined;
+      /** What the agent needs that machine for, where it asked to go there now. */
+      readonly reason?: string | undefined;
     }) => Effect.Effect<OrchestrationV2ThreadHandoff, ThreadHandoffError>;
     /**
      * Declines the request `turnItemId`, cancels a move still waiting for its turn to end, or
@@ -290,7 +299,7 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(`command:handoff:${threadId}:${failed.handoffId}:tell-agent`),
         threadId,
         messageId: MessageId.make(`message:handoff-failed:${failed.handoffId}`),
-        text: `The user accepted moving this thread to ${failed.label}, but the move failed: ${failed.lastError} The thread stays here.`,
+        text: `This thread was to move to ${failed.label}, but the move failed: ${failed.lastError} The thread stays here.`,
         notification: {
           source: { kind: "background_task" },
           outcome: "failed",
@@ -638,8 +647,13 @@ const make = Effect.gen(function* () {
   /** A move packs this machine's checkout, and work in a sandbox is not in it. */
   const refuseSandboxed = Effect.fn("ThreadHandoff.refuseSandboxed")(function* (
     threadId: ThreadId,
+    /** Whether the move can take it out of the sandbox itself. */
+    leaves = false,
   ) {
-    if (yield* compute.bound(threadId).pipe(unknownSandbox)) {
+    if (
+      (yield* compute.bound(threadId).pipe(unknownSandbox)) &&
+      !(leaves && (yield* compute.maySwitch(threadId).pipe(unknownSandbox)))
+    ) {
       return yield* new ThreadHandoffError({
         reason: "refused",
         message:
@@ -659,6 +673,70 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const askToLeave = Effect.fn("ThreadHandoff.askToLeave")(function* (
+    threadId: ThreadId,
+    onwardTo: EnvironmentId,
+    reason: string | undefined,
+  ) {
+    if (!(yield* compute.bound(threadId))) return;
+    const actor = { kind: "t3", threadId } as const;
+    const { revision } = yield* compute.binding(actor, { threadId });
+    yield* compute.switchTo(
+      actor,
+      {
+        threadId,
+        bindingRevision: revision,
+        clientRequestId: ComputeClientRequestId.make(yield* random.uuidV4()),
+        to: "machine",
+        ...(reason && { reason }),
+      },
+      onwardTo,
+    );
+  }, unknownSandbox);
+
+  /** Out of the sandbox, with its commits on a branch here. Only those can move on. */
+  const leaveSandbox = Effect.fn("ThreadHandoff.leaveSandbox")(function* (threadId: ThreadId) {
+    const { switching } = yield* compute
+      .binding({ kind: "t3", threadId }, { threadId })
+      .pipe(unknownSandbox);
+    if (!switching?.onwardTo) return;
+    yield* compute.applySwitch(threadId, true).pipe(unknownSandbox);
+    if (yield* compute.bound(threadId).pipe(unknownSandbox)) {
+      const children = yield* compute.childrenAtWork(threadId).pipe(unknownSandbox);
+      const { switching } = yield* compute
+        .binding({ kind: "t3", threadId }, { threadId })
+        .pipe(unknownSandbox);
+      const message = children.length
+        ? `It did not leave its sandbox, because ${children.map((title) => `"${title}"`).join(", ")} still works in its files there.`
+        : switching?.problem?.reason === "one_way"
+          ? "It did not leave its sandbox, because some of its work is in no commit and T3 Code may not make a sandbox to come back for it. Commit it there, then move again."
+          : "Not everything in its sandbox could be saved, so it did not leave it.";
+      return yield* new ThreadHandoffError({
+        reason: "refused",
+        message: switching?.problem?.jobsEnded
+          ? `${message} Its commands and services there have ended.`
+          : message,
+      });
+    }
+    const { switched, oneWay } = yield* compute.returned(threadId).pipe(unknownSandbox);
+    if (!switched) return;
+    const { name, lost, uncommitted, commitsLeft } = switched;
+    const saved = uncommitted || commitsLeft;
+    if (!lost && !saved) return;
+    return yield* new ThreadHandoffError({
+      reason: "refused",
+      message: [
+        lostText(switched),
+        saved
+          ? `Its sandbox had work in no commit, and only commits can move on. That work is saved. Go back to a sandbox${oneWay ? ", for which Create without asking has to be on" : ""}, commit it there, and move again.`
+          : "Move it again to go on without that.",
+        `Until then the thread is on ${name}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+  });
+
   /** The move itself, from `departing`: package, send, import, then mark departed. */
   const recovering = new Map<ThreadId, string>();
   const departOnce = Effect.fn("ThreadHandoff.depart")(function* (
@@ -675,7 +753,13 @@ const make = Effect.gen(function* () {
     const result = yield* Effect.gen(function* () {
       // The turn that asked for the move may have entered a sandbox. After the import was sent it
       // no longer matters: this thread has taken no turn since.
-      if (handoff.confirmingImport !== true) yield* refuseSandboxed(threadId);
+      if (handoff.confirmingImport !== true) {
+        yield* leaveSandbox(threadId);
+        yield* refuseSandboxed(threadId);
+      }
+      const { switched, branch: sandboxBranch } = yield* compute
+        .returned(threadId)
+        .pipe(unknownSandbox);
       const projectId =
         handoff.sentScratch !== undefined
           ? undefined
@@ -743,6 +827,14 @@ const make = Effect.gen(function* () {
       const requested = [
         ...(thread.movedSubagentBranches ?? []).map((branch) => ({ branch })),
         ...[...checkouts].map(([cwd, branch]) => ({ cwd, branch })),
+        ...(switched && sandboxBranch
+          ? [
+              {
+                branch: movedBranch(handoff.handoffId, checkouts.size, sandboxBranch),
+                from: sandboxBranch,
+              },
+            ]
+          : []),
       ];
       // A retry still confirms the import it sent when the checkout is gone since.
       const orSentBundle = <E>(error: E) =>
@@ -805,6 +897,19 @@ const make = Effect.gen(function* () {
         (bundle === undefined && scratch === undefined
           ? "This thread was moved here with its conversation. Continue where it left off."
           : DEFAULT_CONTINUATION);
+      const fromSandbox = extras.find((extra) => extra.from !== undefined);
+      const sandboxNotice = fromSandbox?.commit
+        ? ` The commits from your sandbox are on the branch ${fromSandbox.branch} here. Merge what this work needs.`
+        : fromSandbox?.left
+          ? ` The commits from your sandbox stayed on ${fromSandbox.from} on the machine this thread came from: ${fromSandbox.left}`
+          : "";
+      // Leaving the sandbox refuses the move for this once. After that its user knows of it.
+      const unsentNotice = [
+        switched?.lost ? ` ${lostText(switched)}` : "",
+        switched?.uncommitted || switched?.commitsLeft
+          ? ` Some work from your sandbox did not come along. It is saved on ${switched.name}. Tell the user if this work needs it.`
+          : "",
+      ].join("");
       const lfsNotice = packed?.lfs
         ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
         : extras.some((extra) => extra.commit !== null && extra.lfs)
@@ -822,7 +927,14 @@ const make = Effect.gen(function* () {
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
-        continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
+        continuationPrompt:
+          continuation.slice(
+            0,
+            120_000 - sandboxNotice.length - unsentNotice.length - lfsNotice.length,
+          ) +
+          sandboxNotice +
+          unsentNotice +
+          lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
@@ -941,7 +1053,7 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
-      const sandboxed = yield* refuseSandboxed(threadId).pipe(
+      const sandboxed = yield* refuseSandboxed(threadId, true).pipe(
         Effect.as(null),
         Effect.catch((error) => Effect.succeed(error.message)),
       );
@@ -1120,21 +1232,27 @@ const make = Effect.gen(function* () {
               ...(suggested === undefined ? {} : { label: suggested.label }),
               ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
             };
-      yield* refuseSandboxed(threadId);
+      yield* refuseSandboxed(threadId, input.now !== undefined);
       yield* closeOpenRequests(threadId);
-      yield* recordRequest(
-        {
-          id: TurnItemId.make(
-            `turn-item:handoff-request:${(yield* random.uuidV4()).replaceAll("-", "")}`,
-          ),
+      const card = {
+        id: TurnItemId.make(
+          `turn-item:handoff-request:${(yield* random.uuidV4()).replaceAll("-", "")}`,
+        ),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        ...suggestion,
+        continuationPrompt: input.continuationPrompt,
+      };
+      yield* recordRequest(card, "pending");
+      if (input.now && input.environmentId)
+        yield* start({
           threadId,
-          runId: run.id,
-          nodeId: run.rootNodeId,
-          ...suggestion,
-          continuationPrompt: input.continuationPrompt,
-        },
-        "pending",
-      );
+          environmentId: input.environmentId,
+          projectId: input.projectId,
+          turnItemId: card.id,
+          reason: input.now.reason,
+        }).pipe(Effect.tapError(() => recordRequest(card, "cancelled").pipe(Effect.ignore)));
       return suggestion;
     },
   );
@@ -1172,7 +1290,7 @@ const make = Effect.gen(function* () {
           message: "This request to move the thread was already answered.",
         });
       }
-      yield* refuseSandboxed(input.threadId);
+      yield* refuseSandboxed(input.threadId, true);
       const link = (yield* links.list.pipe(Effect.orElseSucceed(() => []))).find(
         (candidate) => candidate.environmentId === input.environmentId,
       );
@@ -1221,6 +1339,7 @@ const make = Effect.gen(function* () {
             ...base,
             acceptedAt: DateTime.formatIso(yield* DateTime.now),
           };
+          yield* askToLeave(input.threadId, input.environmentId, input.reason);
           yield* setHandoff(input.threadId, current, pending, "pending", undefined, request.id);
           // The turn may have ended while the other machine was asked about its projects.
           yield* settle(input.threadId);
@@ -1241,6 +1360,7 @@ const make = Effect.gen(function* () {
             message: SUBAGENTS_STILL_WORK,
           });
         }
+        yield* askToLeave(input.threadId, input.environmentId, input.reason);
         const moving: OrchestrationV2ThreadHandoff = { state: "departing", ...base };
         yield* setHandoff(input.threadId, current, moving, "departing", undefined, request?.id);
         if (request === undefined) {

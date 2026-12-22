@@ -190,7 +190,10 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     const reads: unknown[] = [];
     const sent: unknown[] = [];
     const server = McpHttpServer.layerMcpTransport(
-      Layer.merge(McpHttpServer.layerToolSearch, McpHttpServer.layerComputeTools),
+      Layer.merge(
+        McpHttpServer.layerToolSearch,
+        McpHttpServer.layerComputeTools({ propose: () => Effect.die("no move here") }),
+      ),
     ).pipe(
       Layer.provide(Layer.succeed(ComputeStore, store)),
       Layer.provide(

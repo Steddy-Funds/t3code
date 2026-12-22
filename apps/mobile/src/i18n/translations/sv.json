@@ -15241,8 +15241,24 @@
   ],
   "aa0af369f138a1dc": ["Delas med ", ["title"]],
   "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
-  "3a01b401d9814d24": ["localhost:", ["localPort"], " leder till port ", ["port"], " på ", ["machine"]],
-  "fd88791bd9e31af7": ["localhost:", ["localPort"], " leder till ", ["host"], ":", ["port"], " via ", ["machine"]],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " leder till port ",
+    ["port"],
+    " på ",
+    ["machine"]
+  ],
+  "fd88791bd9e31af7": [
+    "localhost:",
+    ["localPort"],
+    " leder till ",
+    ["host"],
+    ":",
+    ["port"],
+    " via ",
+    ["machine"]
+  ],
   "787c23712d8c0f00": "Program som litar på den datorn utan inloggning litar också på den här tråden.",
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",

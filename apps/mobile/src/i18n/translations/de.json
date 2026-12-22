@@ -15439,8 +15439,24 @@
   ],
   "aa0af369f138a1dc": ["Geteilt mit ", ["title"]],
   "e542a04199695cda": ["Geteilt mit ", ["title"], " und ", ["more"], " weiteren"],
-  "3a01b401d9814d24": ["localhost:", ["localPort"], " führt zu Port ", ["port"], " auf ", ["machine"]],
-  "fd88791bd9e31af7": ["localhost:", ["localPort"], " führt über ", ["machine"], " zu ", ["host"], ":", ["port"]],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " führt zu Port ",
+    ["port"],
+    " auf ",
+    ["machine"]
+  ],
+  "fd88791bd9e31af7": [
+    "localhost:",
+    ["localPort"],
+    " führt über ",
+    ["machine"],
+    " zu ",
+    ["host"],
+    ":",
+    ["port"]
+  ],
   "787c23712d8c0f00": "Programme, die diesem Rechner ohne Anmeldung vertrauen, vertrauen auch diesem Thread.",
   "e953b05bfec4827f": "Keine Skills in dieser Sandbox",
   "94eb25cf803e7007": "Nicht aus einer Sandbox",

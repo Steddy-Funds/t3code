@@ -23886,7 +23886,16 @@
   "aa0af369f138a1dc": ["与 ", ["title"], " 共用"],
   "e542a04199695cda": ["与 ", ["title"], " 及另外 ", ["more"], " 个会话共用"],
   "3a01b401d9814d24": ["localhost:", ["localPort"], " 通往 ", ["machine"], " 的端口 ", ["port"]],
-  "fd88791bd9e31af7": ["localhost:", ["localPort"], " 经由 ", ["machine"], " 通往 ", ["host"], ":", ["port"]],
+  "fd88791bd9e31af7": [
+    "localhost:",
+    ["localPort"],
+    " 经由 ",
+    ["machine"],
+    " 通往 ",
+    ["host"],
+    ":",
+    ["port"]
+  ],
   "787c23712d8c0f00": "无需登录就信任那台机器的程序，也会信任此会话。",
   "e953b05bfec4827f": "此沙箱中没有技能",
   "94eb25cf803e7007": "沙箱中不可用",

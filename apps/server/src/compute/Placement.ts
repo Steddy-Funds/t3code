@@ -214,7 +214,7 @@ export function budgetQuote(
   metered?: Extract<ComputeSandboxTarget["cost"], { kind: "metered" }>,
 ): ComputeQuote | ComputeFailure {
   if (!budget) return failure("budget_exceeded", "rate");
-  const { policy, monthlyFromMs } = budget;
+  const { policy } = budget;
   const rates = policy.rates.filter(
     (r) => r.adapterId === request.adapterId && r.product === request.product,
   );
@@ -233,8 +233,7 @@ export function budgetQuote(
     !Number.isSafeInteger(request.ttlSeconds) ||
     request.ttlSeconds <= 0 ||
     request.ttlSeconds > policy.maxTtlSeconds ||
-    // What runs on after a month counts in the next one.
-    (monthlyFromMs === undefined && validUntilMs > policy.endsAtMs) ||
+    validUntilMs > policy.endsAtMs ||
     (metered && validUntilMs > metered.validUntilMs)
   )
     return failure("budget_exceeded", "ttl");

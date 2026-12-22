@@ -20,7 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { currentBudget, monthAt, observe, reconcileHolds } from "./Accounting.ts";
+import { observe, reconcileHolds } from "./Accounting.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -78,56 +78,28 @@ const checkPolicy = Effect.fn("ComputeController.checkPolicy")(function* (
     return yield* failure("invalid_request", "policy");
 });
 
-/** Whether spending can start again every month from then. An older day would skip months. */
-export const checkMonth = Effect.fn("ComputeController.checkMonth")(function* (
-  monthlyFromMs: number | undefined,
-  before: number | undefined,
-) {
-  const now = yield* Clock.currentTimeMillis;
-  if (
-    monthlyFromMs !== undefined &&
-    monthlyFromMs !== before &&
-    (monthlyFromMs > now || monthAt(monthlyFromMs, now).startsAtMs !== monthlyFromMs)
-  )
-    return yield* failure("invalid_request", "policy");
-});
-
-/**
- * The budget with another policy, and with or without a new start every month. A period that is over
- * starts again without its spending.
- */
+/** The budget with another policy. A period that is over starts again without its spending. */
 export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
   budget: ComputeBudget | undefined,
-  asked: ComputeBudget["policy"],
-  month?: ComputeSetBudgetInput["monthlyFromMs"],
+  policy: ComputeBudget["policy"],
 ) {
-  const now = yield* Clock.currentTimeMillis;
-  const monthlyFromMs = month === undefined ? budget?.monthlyFromMs : (month ?? undefined);
-  yield* checkMonth(monthlyFromMs, budget?.monthlyFromMs);
-  const { startsAtMs, endsAtMs } =
-    monthlyFromMs === undefined ? asked : monthAt(monthlyFromMs, now);
-  const policy = { ...asked, startsAtMs: Math.max(asked.startsAtMs, startsAtMs), endsAtMs };
   yield* checkPolicy(policy);
-  const before: Partial<ComputeBudget> = budget ?? {};
-  const { reservedMicros = 0, providers, monthlyFromMs: _, ...rest } = before;
+  const { reservedMicros = 0, strategy, providers } = budget ?? {};
   const rollover =
     budget &&
     policy.startsAtMs >= budget.policy.endsAtMs &&
-    now >= budget.policy.endsAtMs &&
+    (yield* Clock.currentTimeMillis) >= budget.policy.endsAtMs &&
     reservedMicros === 0;
-  const committedMicros = rollover ? 0 : (rest.committedMicros ?? 0);
+  const committedMicros = rollover ? 0 : (budget?.committedMicros ?? 0);
   if (policy.capMicros < reservedMicros + committedMicros)
     return yield* failure("budget_exceeded", "cap");
   const next: ComputeBudget = {
-    ...rest,
     policy,
     reservedMicros,
     committedMicros,
-    ...(monthlyFromMs !== undefined && { monthlyFromMs }),
+    ...(strategy && { strategy }),
     ...(providers && {
-      providers: providers.map((one) =>
-        rollover && one.monthlyFromMs === undefined ? { ...one, usedMicros: 0 } : one,
-      ),
+      providers: rollover ? providers.map((one) => ({ ...one, usedMicros: 0 })) : providers,
     }),
   };
   return next;
@@ -281,7 +253,7 @@ export function administration(
     const receipt = yield* newReceipt(namespace, "setBudget", input);
     return yield* store.transaction(
       Effect.gen(function* () {
-        const row = yield* currentBudget(store);
+        const row = yield* store.budget.get(1);
         if (yield* replay(store, receipt)) return (yield* required(row, "policy")).value;
         const { policy: next } = input;
         if (
@@ -289,7 +261,7 @@ export function administration(
           next.revision !== input.expectedRevision + 1
         )
           return yield* failure("request_conflict", "policy");
-        const budget = yield* withPolicy(row?.value, next, input.monthlyFromMs);
+        const budget = yield* withPolicy(row?.value, next);
         yield* written(
           row
             ? yield* store.budget.replace(budget, row.version)

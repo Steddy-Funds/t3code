@@ -23,6 +23,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import { isOwnBranchTool } from "../compute/Tools.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -496,6 +497,9 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        // Another machine would act as itself there, not for this sandbox's own branch.
+        if (scope.compute === "bound" && isOwnBranchTool(name))
+          return yield* PeerForwarding.boundToThisMachine;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         // RemoteDelegation stamps delegatedFrom on its own forward; an agent's never carries one.

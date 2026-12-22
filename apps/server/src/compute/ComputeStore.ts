@@ -102,6 +102,8 @@ export class ComputeStore extends Context.Service<
     readonly jobs: Mutable<ComputeJobId, ComputeJob> &
       Active<ComputeJob> & {
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
+        /** What was cut off since the thread's latest run began. */
+        readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
       };
     readonly settlements: Mutable<ThreadId, ComputeSettlement>;
@@ -311,6 +313,14 @@ export const make = Effect.gen(function* () {
       forThread: (id) => jobs.select(sql`thread_id = ${id} AND active = 1`),
       forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
       forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
+      cutOff: (id) =>
+        jobs.select(sql`thread_id = ${id} AND state = 'failed'
+          AND json_extract(record_json, '$.kind') <> 'terminal'
+          AND json_extract(record_json, '$.exit.kind') = 'terminated'
+          AND json_extract(record_json, '$.exit.confirmedAtMs') > (
+            SELECT max(json_extract(record_json, '$.startedAtMs')) FROM compute_runs
+            WHERE json_extract(record_json, '$.threadId') = ${id})
+          ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC LIMIT 20`),
       forGrant: (id) =>
         jobs.select(sql`active = 1 AND operation_id IN (
           SELECT operation_id FROM compute_operations

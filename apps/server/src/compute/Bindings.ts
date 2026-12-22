@@ -175,7 +175,15 @@ export function bindings(
       context.skillDigest !== current.skillDigest
     )
       return yield* failure("stale_binding", "policy");
+    // After a restart, nothing has asked yet whether the thread's jobs still run.
+    yield* notRunning(yield* store.jobs.forThread(threadId));
+    const endedJobs = (yield* store.jobs.cutOff(threadId)).flatMap(({ value }) =>
+      value.exit
+        ? [{ jobId: value.jobId, kind: value.kind, endedAtMs: value.exit.confirmedAtMs }]
+        : [],
+    );
     return {
+      ...(endedJobs.length && { endedJobs }),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: live.grants.map(({ grantId, revision, scope }) => ({ grantId, revision, scope })),
       instructions: context.instructions,

@@ -71,9 +71,8 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 - **Your machine's copy stays as it was.** The Files and Changes panels still show that copy, and Git actions and **Open in** are hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
-- **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
+- **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
-- **Only images as attachments.** A message with any other file attached fails. Commit the file before the thread moves, or paste its text into the message.
 
 ## Snapshots
 
@@ -88,7 +87,9 @@ Snapshots don't support submodules with content, repositories inside the project
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
-A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:
+A sandbox isn't signed in to your Git server. T3 Code brings the work out instead, so ask the agent to commit, push and open a pull request. T3 Code puts the thread's commits on one branch of your project, named after the thread, and pushes that branch with your machine's login. It never forces a push and doesn't run your Git hooks. The agent can open and update a pull request from that branch only, and can't merge it.
+
+To bring over files without a commit, while the sandbox still runs:
 
 - **From Docker Sandboxes**, copy the folder on the machine that runs the sandbox. **Manage** in the thread details shows the sandbox's full name and folders:
 

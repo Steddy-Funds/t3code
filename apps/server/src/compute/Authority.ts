@@ -166,6 +166,8 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  const inMode = (all: readonly ComputeGrant[]) =>
+    actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
   for (const { thread, edge } of chain.reverse()) {
@@ -196,13 +198,17 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
       grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     }
     grants.unshift(...direct);
-    grants = scopeGrants(grants, runtimeMode, interactionMode);
+    grants = inMode(grants);
   }
   if (actor.kind === "thread" && actor.modeLimit) {
     runtimeMode = narrower(runtimeMode, actor.modeLimit.runtimeMode);
     if (actor.modeLimit.interactionMode === "plan") interactionMode = "plan";
   }
-  grants = scopeGrants(grants, runtimeMode, interactionMode);
+  if (actor.kind === "t3") {
+    runtimeMode = "full-access";
+    interactionMode = "default";
+  }
+  grants = inMode(grants);
   const namespace = fingerprint(
     actor.kind === "client"
       ? ["client", actor.sessionId]

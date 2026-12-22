@@ -113,7 +113,7 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
 export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(function* (
   ports: ControllerPorts,
 ) {
-  const { recoverCreate, stop } = capacity(ports, jobs(ports).notRunning);
+  const { recoverCreate, discard } = capacity(ports, jobs(ports).notRunning);
   const creates = yield* ports.store.operations.provisions(yield* Clock.currentTimeMillis);
   yield* Effect.forEach(
     creates.filter(({ value }) => value.state === "unknown"),
@@ -122,10 +122,7 @@ export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(func
         const target = yield* recoverCreate(operationId);
         const { givenUp } = (yield* ports.store.operations.get(operationId))?.value ?? {};
         if (!target || !threadId || !givenUp) return;
-        yield* stop(
-          { kind: "thread", threadId },
-          { threadId, target: ref(target), clientRequestId: `given-up:${operationId}` },
-        );
+        yield* discard(threadId, ref(target));
       }).pipe(Effect.ignore),
     { discard: true, concurrency: 4 },
   );

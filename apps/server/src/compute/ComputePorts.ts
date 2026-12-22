@@ -65,7 +65,12 @@ export type ComputeActor =
       readonly kind: "scheduled";
       readonly threadId: ThreadId;
       readonly taskId: ScheduledTaskId;
-    };
+    }
+  /**
+   * T3 itself, which saves, moves and tidies up after a thread. It has the thread's sandboxes, but
+   * the thread's mode limits only what its agent may do.
+   */
+  | { readonly kind: "t3"; readonly threadId: ThreadId };
 
 export interface ComputeAuthority {
   readonly threadId: ThreadId;

@@ -37,7 +37,7 @@ export const childWork = (
     const authority = yield* policy.resolve(actor, threadId);
     if ((yield* taskParent(store, childThreadId)) !== threadId) return yield* failure("not_found");
 
-    const itself = { kind: "thread", threadId: childThreadId } as const;
+    const itself = { kind: "t3", threadId: childThreadId } as const;
     const bound: Pick<ComputeCaptureInput, "threadId" | "bindingRevision"> = {
       threadId: childThreadId,
       bindingRevision: child.revision,

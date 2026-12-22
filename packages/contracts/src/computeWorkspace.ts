@@ -262,12 +262,18 @@ export const ComputeRunRecord = Schema.Struct({
 });
 export type ComputeRunRecord = typeof ComputeRunRecord.Type;
 
-/** What was kept of an ended run, until its time or the disk limit is up. */
+/** What an ended run left. Files go after two weeks, and logs only when there is too much of both. */
 export const ComputeRunKept = Schema.Union([
   Schema.Struct({ sizeBytes: NonNegativeInt }),
   Schema.Literal("removed"),
 ]);
 export type ComputeRunKept = typeof ComputeRunKept.Type;
+
+/** Left out because of their names. The count is the total when the list is cut. */
+const RunWithheld = {
+  withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
+  withheldCount: NonNegativeInt,
+};
 
 /** One attempt of a run, with names for what its record holds by reference. */
 export const ComputeRunAttempt = Schema.Struct({
@@ -277,15 +283,13 @@ export const ComputeRunAttempt = Schema.Struct({
   /** What it started from. Null when it never got that far. */
   files: Schema.NullOr(
     Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("commit"), commit: ComputeCommit }),
+      Schema.Struct({ kind: Schema.Literal("commit"), commit: ComputeCommit, ...RunWithheld }),
       Schema.Struct({
         kind: Schema.Literal("saved"),
         savedAtMs: NonNegativeInt,
         /** Changed and in no commit when they were saved. */
         changed: NonNegativeInt,
-        /** Left out because of their names. The count is the total when the list is cut. */
-        withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
-        withheldCount: NonNegativeInt,
+        ...RunWithheld,
         contents: ComputeRunKept,
       }),
     ]),

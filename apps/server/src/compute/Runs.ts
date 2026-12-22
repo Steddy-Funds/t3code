@@ -5,6 +5,7 @@ import type {
   ComputeRunInput,
   ComputeRunKept,
   ComputeRunRecord,
+  ComputeSnapshotManifest,
   RunAttemptId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -34,6 +35,10 @@ export type ComputeRunSource =
   | { readonly commit: string }
   | { readonly snapshotDigest: ComputeDigest };
 
+/** A sandbox's first snapshot is made from the project's commit. Later ones count up from it. */
+const importedCommit = ({ revision, bases }: ComputeSnapshotManifest) =>
+  revision === 1 ? bases[0]?.commit : null;
+
 const reachedAgent = ({ outcome }: ComputeRunRecord) =>
   outcome !== "admitted" && outcome !== "denied";
 
@@ -54,20 +59,25 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
   const kept = (file: { readonly sizeBytes: number } | null): ComputeRunKept =>
     file ? { sizeBytes: file.sizeBytes } : "removed";
 
-  const filesOf = Effect.fnUntraced(function* ({ snapshotDigest, workspaceId }: ComputeRunRecord) {
-    const row = snapshotDigest ? yield* store.snapshots.get(snapshotDigest) : null;
-    if (!row) {
-      const commit = (yield* store.workspaces.get(workspaceId))?.value.startCommit;
-      return commit ? { kind: "commit" as const, commit } : null;
-    }
-    const { value: snapshot } = row;
+  const snapshotOf = Effect.fnUntraced(function* ({ snapshotDigest }: ComputeRunRecord) {
+    return snapshotDigest ? (yield* store.snapshots.get(snapshotDigest))?.value : undefined;
+  });
+
+  const filesOf = Effect.fnUntraced(function* (record: ComputeRunRecord) {
+    const snapshot = yield* snapshotOf(record);
+    if (!snapshot) return null;
+    const withheld = {
+      withheld: snapshot.withheld.slice(0, 100),
+      withheldCount: snapshot.withheldCount,
+    };
+    const commit = importedCommit(snapshot);
+    if (commit) return { kind: "commit" as const, commit, ...withheld };
     const sizeBytes = yield* workspaces.keptBytes(snapshot);
     return {
       kind: "saved" as const,
       savedAtMs: snapshot.verifiedAtMs,
       changed: snapshot.entries.length,
-      withheld: snapshot.withheld.slice(0, 100),
-      withheldCount: snapshot.withheldCount,
+      ...withheld,
       contents: kept(sizeBytes === null ? null : { sizeBytes }),
     };
   });
@@ -131,11 +141,11 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
     > {
       const [newest] = yield* store.runs.attempts(threadId, runId);
       const { value: record } = yield* required(newest ?? null);
-      const files = yield* filesOf(record);
-      if (files?.kind === "commit") return { commit: files.commit };
-      if (!record.snapshotDigest || !files || files.contents === "removed")
-        return yield* failure("not_found", "digest");
-      return { snapshotDigest: record.snapshotDigest };
+      const snapshot = yield* snapshotOf(record);
+      if (snapshot && (yield* workspaces.keptBytes(snapshot)) !== null)
+        return { snapshotDigest: snapshot.digest };
+      const commit = snapshot && importedCommit(snapshot);
+      return commit ? { commit } : yield* failure("not_found", "digest");
     }, publicResult),
     /** A file to download. Whoever gets its path may read it. */
     runFile: Effect.fn("ComputeService.runFile")(function* (

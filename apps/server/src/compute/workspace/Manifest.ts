@@ -106,10 +106,10 @@ export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: Compu
   const sorted = files.toSorted((a, b) => a.root - b.root || compareText(a.path, b.path));
   return { leftOut: { count: files.length, files: sorted.slice(0, 100) } };
 }
-/** The manifest without the files whose content `values` names, by digest, as holding a value. */
+/** The manifest without the files that `values` names as holding a saved value. */
 export function withoutFiles(
   manifest: ManifestContent,
-  values: ReadonlyMap<string, string>,
+  values: ReadonlyMap<ComputeSnapshotEntry, string>,
 ): ManifestContent {
   const { entries, leftOut } = manifest;
   // Every state of a path goes, since an older one alone would look like the file as it is now.
@@ -117,8 +117,8 @@ export function withoutFiles(
     `${root}\0${path}`;
   const dropped = new Map<string, ComputeLeftOut["files"][number]>();
   for (const entry of entries) {
-    const { root, path, value } = entry;
-    const savedValue = value.kind === "file" && values.get(value.digest);
+    const { root, path } = entry;
+    const savedValue = values.get(entry);
     if (savedValue) dropped.set(at(entry), { root, path, reason: "name", savedValue });
   }
   if (!dropped.size) return manifest;

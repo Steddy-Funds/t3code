@@ -43,8 +43,10 @@ import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 import {
   checkBound,
+  hidesFrom,
   isGone,
   isTaken,
   matchesWorkspace,
@@ -221,7 +223,7 @@ export function bindings(
     const ended =
       place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
     const saved = yield* lastSave(store, status);
-    // T3 stops a sandbox only once everything in it is saved.
+    // T3 stops a sandbox only once everything in it is saved, but for files it said it can't save.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
     const changedSinceSave =
       place !== undefined &&
@@ -233,6 +235,8 @@ export function bindings(
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
     const { continued: _, saveProblem, ...current } = status;
+    const hide = yield* hidesFrom(ports, actor, threadId);
+    const news = yield* continuedNews(store, status);
     const lasts =
       saveProblem &&
       (saveProblem.reason !== "other" ||
@@ -240,11 +244,11 @@ export function bindings(
     return {
       ...current,
       ...(lasts && { saveProblem }),
-      ...(yield* continuedNews(store, status)),
+      ...(news.continued && { continued: hide.leftOut(news.continued) }),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
-      ...(saved?.leftOut && { leftOut: saved.leftOut }),
+      ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
@@ -307,6 +311,8 @@ export function bindings(
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
     const names = yield* usableValues(live);
+    const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
+    const news = yield* continuedNews(store, status);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
@@ -321,8 +327,8 @@ export function bindings(
             : ("run" as const),
         }),
       ...(endedJobs.length && { endedJobs }),
-      ...(yield* continuedNews(store, status)),
-      ...(yield* saveNews(store, status)),
+      ...(news.continued && { continued: hide.leftOut(news.continued) }),
+      ...hide.leftOut(yield* saveNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,

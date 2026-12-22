@@ -1,9 +1,11 @@
 import type {
   ComputeBinding,
   ComputeJobId,
+  ComputeLeftOut,
   ComputeQuotaUse,
   ComputeSandboxTarget,
   ComputeTargetRef,
+  ComputeWorkspaceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -60,6 +62,26 @@ export const watchPreview = (previews: Previews, jobId: ComputeJobId) => {
 };
 
 type Reason = "idle" | "settled";
+
+/** Whether a person who has seen `shown` has seen everything in `left`. */
+export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
+  shown !== undefined &&
+  left.count <= shown.count &&
+  left.files.every(({ root, path }) =>
+    shown.files.some((file) => file.root === root && file.path === path),
+  );
+
+const lastSaved = Effect.fn("ComputeReclaim.lastSaved")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const status = (yield* store.bindings.get(threadId))?.value;
+  const digest = status?.binding?.snapshotDigest;
+  const snapshot = digest && (yield* store.snapshots.get(digest))?.value;
+  return snapshot && snapshot.workspaceId === status.binding?.workspaceId
+    ? { atMs: status.savedAtMs ?? 0, refsLeft: snapshot.refsLeft, leftOut: snapshot.leftOut }
+    : null;
+});
 
 const requestOf = (target: ComputeTargetRef, reason: Reason) => ({
   clientRequestId: `${reason}:${fingerprint(ref(target))}`,
@@ -234,10 +256,27 @@ export function reclaim(
     return dispatched !== null;
   });
 
+  const usersOf = Effect.fn("ComputeReclaim.usersOf")(function* ({ targetId }: ComputeTargetRef) {
+    return (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
+  });
+
   const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
     function* (target: ComputeSandboxTarget, creator: ThreadId, reason: Reason, now: number) {
+      const shown = new Map<ThreadId, ComputeLeftOut | undefined>();
+      for (const threadId of yield* usersOf(target))
+        shown.set(threadId, (yield* lastSaved(store, threadId))?.leftOut);
       const unsaved = yield* saveAll(store, capture, target, `reclaim:${now}`);
-      return unsaved.length === 0 && (yield* stop(target, creator, reason, now));
+      // No later save takes a file with a saved value, so the sandbox would never stop.
+      const complete = new Set<ComputeWorkspaceId>();
+      for (const { threadId, workspaceId } of unsaved) {
+        const saved = yield* lastSaved(store, threadId);
+        if (!saved?.leftOut || saved.refsLeft || saved.atMs < now) continue;
+        const { count, files } = saved.leftOut;
+        if (files.filter(({ savedValue }) => savedValue).length < count) continue;
+        if (wasShown(saved.leftOut, shown.get(threadId))) complete.add(workspaceId);
+      }
+      if (!unsaved.every(({ workspaceId }) => complete.has(workspaceId))) return false;
+      return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {
       const key = fingerprint(ref(target));
@@ -265,10 +304,6 @@ export function reclaim(
         found.push({ target, receipt: { ...receipt, threadId } });
     }
     return found;
-  });
-
-  const usersOf = Effect.fn("ComputeReclaim.usersOf")(function* ({ targetId }: ComputeTargetRef) {
-    return (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
   });
 
   /** Whether everyone there gets a new one by itself. */

@@ -40,6 +40,7 @@ import { longestSave } from "./workspace/AutoCapture.ts";
 import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
 import {
   checkBound,
+  hidesFrom,
   isGone,
   matchesWorkspace,
   verifyAccess,
@@ -176,7 +177,9 @@ export function snapshots(ports: ControllerPorts) {
     const result = yield* saveFiles(actor, input);
     if (result.kind === "approval" && actor.kind !== "client")
       return yield* failure("approval_required", "workspace");
-    return result;
+    if (result.kind === "approval") return result;
+    const hide = yield* hidesFrom(ports, actor, input.threadId);
+    return { ...result, snapshot: hide.leftOut(result.snapshot) };
   });
   const captureOnce = Effect.fn("ComputeService.capture")(function* (
     actor: ComputeActor,
@@ -290,10 +293,11 @@ export function snapshots(ports: ControllerPorts) {
     const { value } = yield* required(yield* store.snapshots.get(input.digest), "digest");
     if (value.workspaceId !== binding.workspaceId && input.digest !== binding.snapshotDigest)
       return yield* failure("denied", "workspace");
+    const hide = yield* hidesFrom(ports, actor, input.threadId);
     return {
-      snapshot: summary(value),
-      entries: value.entries.slice(input.offset, input.offset + input.limit),
-      withheld: value.withheld.slice(0, 100),
+      snapshot: hide.leftOut(summary(value)),
+      entries: value.entries.slice(input.offset, input.offset + input.limit).map(hide.inPath),
+      withheld: value.withheld.slice(0, 100).map(hide.inPath),
     };
   }, publicResult);
 

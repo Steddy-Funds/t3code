@@ -148,6 +148,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   const now = yield* Clock.currentTimeMillis;
   const chain: Array<{ thread: OrchestrationV2AppThread; edge: ComputeDelegation | null }> = [];
   const seen = new Set<ThreadId>();
+  let missing = false;
   let id: ThreadId | null = threadId;
   while (id !== null) {
     if (seen.has(id)) return yield* failure("denied", "policy");
@@ -159,7 +160,10 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
         () => Effect.succeed(null),
       ),
     );
-    if (thread === null) break;
+    if (thread === null) {
+      missing = true;
+      break;
+    }
     const edge: ComputeDelegation | null = (yield* store.delegations.get(id))?.value ?? null;
     if (edge && localParent(thread) !== edge.parentThreadId)
       return yield* failure("denied", "policy");
@@ -233,7 +237,8 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     interactionMode,
     grants,
     own,
-    foreign: chain.some(({ thread }) => isForeign(thread)),
+    // Nobody can say any more whom a missing one worked for.
+    foreign: missing || chain.some(({ thread }) => isForeign(thread)),
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

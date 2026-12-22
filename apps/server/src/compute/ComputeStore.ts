@@ -21,7 +21,7 @@ import {
   type ComputeWorkspaceId,
   RunAttemptId,
   type RunId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -69,6 +69,7 @@ interface Active<A> {
 
 const KeptRun = Schema.Struct({
   attemptId: RunAttemptId,
+  threadId: ThreadId,
   endedAtMs: Schema.NullOr(Schema.Number),
   /** What each of its starts got. */
   snapshots: Schema.fromJsonString(Schema.Array(ComputeDigest)),
@@ -419,7 +420,7 @@ export const make = Effect.gen(function* () {
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT ${limit}`),
       kept: Effect.fn("ComputeStore.keptRuns")(function* () {
         const rows = yield* sql`
-          SELECT attempt_id AS attemptId, json_extract(record_json, '$.endedAtMs') AS endedAtMs,
+          SELECT attempt_id AS attemptId, thread_id AS threadId, json_extract(record_json, '$.endedAtMs') AS endedAtMs,
             (SELECT json_group_array(named.value) FROM json_tree(record_json) AS named
               WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL) AS snapshots
           FROM compute_runs WHERE ${inThread} ORDER BY endedAtMs IS NOT NULL, endedAtMs DESC

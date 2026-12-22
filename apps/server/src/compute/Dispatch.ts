@@ -146,20 +146,25 @@ export function dispatches(
       (yield* ports.workspaces.skillDisabled(threadId, operation.name))
     )
       return yield* failure("denied", "skill_bundle");
-    const values = actor.kind === "thread" ? yield* ports.workspaces.savedValues(threadId) : [];
-    const environment: Record<string, string> = {};
-    for (const name of new Set(savedValuesOf(operation))) {
-      const saved = values.find((value) => value.name === name);
-      if (raw || authority.foreign || !saved?.enabled)
-        return yield* failure("denied", "saved_value");
-      environment[name] = saved.value;
-    }
-    const names = Object.keys(environment);
-    const shown = hideSavedValues(values);
+    const readValues =
+      actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
+    let values = yield* readValues;
+    const environmentOf = Effect.fnUntraced(function* (foreign: boolean) {
+      const environment: Record<string, string> = {};
+      for (const name of new Set(savedValuesOf(operation))) {
+        const saved = values.find((value) => value.name === name);
+        if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
+        environment[name] = saved.value;
+      }
+      return environment;
+    });
+    yield* environmentOf(authority.foreign);
+    const shown = (result: ComputeDispatchResult) =>
+      hideSavedValues(values).result(result, operation);
     const old = yield* replay(store, receipt);
     if (old?.jobId)
       return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
-    if (old?.changedPaths) return { kind: "changed", paths: old.changedPaths };
+    if (old?.changedPaths) return shown({ kind: "changed", paths: old.changedPaths });
     const mutation =
       processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
     const selected = offload ? workspaceId() : initial.selected;
@@ -207,6 +212,10 @@ export function dispatches(
             return { kind: "dispatch", operation };
           }
           const allocation = raw ? null : yield* allocate(input, live);
+          // One can be switched off, replaced or removed while the sandbox is made ready.
+          values = yield* readValues;
+          const environment = yield* environmentOf(live.authority.foreign);
+          const names = Object.keys(environment);
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;
           const timeout =

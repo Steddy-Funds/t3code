@@ -340,8 +340,8 @@ layer("ComputeStore", (it) => {
       );
       assert.deepStrictEqual(kept, yield* store.runs.kept());
       assert.deepStrictEqual(kept, [
-        { attemptId: second.attemptId, endedAtMs: null, snapshots: [digest] },
-        { attemptId: record.attemptId, endedAtMs: 10, snapshots: [] },
+        { attemptId: second.attemptId, threadId, endedAtMs: null, snapshots: [digest] },
+        { attemptId: record.attemptId, threadId, endedAtMs: 10, snapshots: [] },
       ]);
     }),
   );

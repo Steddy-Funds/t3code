@@ -50,6 +50,11 @@ export const ComputeWorkspace = Schema.Struct({
   startCommit: Schema.optionalKey(ComputeCommit),
   /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
   parentSnapshot: Schema.optionalKey(ComputeDigest),
+  /**
+   * When its files, or those of the workspace it goes on from, were first copied from the project.
+   * Absent where that is not known.
+   */
+  filledAtMs: Schema.optionalKey(NonNegativeInt),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
 });

@@ -13,7 +13,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
-import { findSavedValue, type ComputeSavedValue } from "../SavedValues.ts";
+import {
+  addedSavedValue,
+  countSavedValues,
+  type ComputeSavedValue,
+  type SavedValueCounts,
+} from "../SavedValues.ts";
 import type { Blobs } from "./Blobs.ts";
 import {
   git,
@@ -47,6 +52,8 @@ interface Introduced {
   /** Null when it is not valid UTF-8. */
   readonly path: string | null;
   readonly before: readonly string[];
+  /** What each parent has there. */
+  readonly from: readonly string[];
   readonly mode: string;
   readonly object: string;
 }
@@ -82,11 +89,27 @@ async function introduced(commits: readonly string[], options: GitOptions) {
       commit,
       path: decodePath(tokens[++at] ?? ""),
       before: fields.slice(0, parents),
+      from: fields.slice(parents + 1, parents * 2 + 1),
       mode: fields[parents] ?? "",
       object: fields[parents * 2 + 1] ?? "",
     });
   }
   return found;
+}
+
+/** How often each of these blobs has each value. A blob that is not there is left out. */
+export async function countInBlobs(
+  ids: Iterable<string>,
+  options: GitOptions,
+  values: readonly ComputeSavedValue[],
+) {
+  const counts = new Map<string, SavedValueCounts>();
+  const sizes = await objectSizes([], { ...options, input: [...ids].join("\n") });
+  const present = [...sizes].flatMap(([id, size]) => (size < 0 ? [] : [id]));
+  await gitBlobs(present, options, async (id, _size, content) => {
+    counts.set(id, await countSavedValues(content, values));
+  });
+  return counts;
 }
 
 const count = async (range: readonly string[], options: GitOptions) =>
@@ -156,7 +179,7 @@ export interface CommitImport {
   readonly apply: boolean;
   /** Returns the checked commits as a pack. */
   readonly packed?: boolean | undefined;
-  /** No commit may hold one of these. */
+  /** No commit may add one of these to a file. */
   readonly values?: readonly ComputeSavedValue[];
   readonly received: {
     readonly head: string;
@@ -389,6 +412,7 @@ export async function importCommits(
     }
   }
   let known: Set<string> | null = null;
+  const holding: Array<{ readonly file: Introduced; readonly counts: SavedValueCounts }> = [];
   await gitBlobs([...toRead.keys()], view, async (id, size, content) => {
     const chunks: Buffer[] = [];
     const kept = async function* () {
@@ -397,11 +421,12 @@ export async function importCommits(
         yield bytes;
       }
     };
-    const value = await findSavedValue(kept(), values);
+    const counts = await countSavedValues(kept(), values);
+    const holds = counts.some((times) => times > 0);
     const text = Buffer.concat(chunks).toString("utf8");
     for (const file of toRead.get(id) ?? []) {
-      if (value) report("withheld_file", file, value);
-      else if (file.mode === symlink) {
+      if (holds) holding.push({ file, counts });
+      if (file.mode === symlink) {
         if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
       } else if (text.startsWith(lfsPointer)) {
         // The file behind a new pointer is only in the sandbox. A moved pointer's is not.
@@ -410,6 +435,15 @@ export async function importCommits(
       }
     }
   });
+  // What the file already held is no secret of this sandbox.
+  const earlier = holding.length
+    ? await countInBlobs(new Set(holding.flatMap(({ file }) => file.from)), view, values)
+    : null;
+  for (const { file, counts } of holding) {
+    const from = file.from.map((id) => earlier?.get(id));
+    const value = addedSavedValue(values, counts, from);
+    if (value) report("withheld_file", file, value);
+  }
   if (problems.length) return { ...outcome, problems: problems.slice(0, problemLimit) };
 
   const between = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", start, head];

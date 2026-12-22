@@ -1557,7 +1557,6 @@ it.effect("a shutdown keeps what an agent goes on with while it waits for its sa
       Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never)),
     ).layer,
     git: sandboxGit,
-    serverSettings: { continueAfterRestart: true },
   });
   return Effect.gen(function* () {
     const input = launchInput({

@@ -490,7 +490,7 @@ export function bindings(
     )
       return yield* failure("stale_binding", "workspace");
     if (!sandboxScope(live, next.target, "bind")) return yield* failure("denied", "grant");
-    const { target } = yield* verifyAccess(ports, live, next.target);
+    yield* verifyAccess(ports, live, next.target);
     const before = planned ? status : after;
     const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};

@@ -419,10 +419,10 @@ function RemoveDialog({
             {overdue
               ? gt`T3 Code couldn’t see that the sandboxes past their time have stopped. Check at ${{ provider: title }} that none of them runs. After this, T3 Code can’t stop them.`
               : running
-              ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-              : setup.account?.by === "key"
-                ? gt`Its API key is deleted from ${{ machine }}.`
-                : gt`You can add it again at any time.`}
+                ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
+                : setup.account?.by === "key"
+                  ? gt`Its API key is deleted from ${{ machine }}.`
+                  : gt`You can add it again at any time.`}
           </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
@@ -434,11 +434,7 @@ function RemoveDialog({
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button
-            variant="destructive"
-            disabled={pending}
-            onClick={() => void remove()}
-          >
+          <Button variant="destructive" disabled={pending} onClick={() => void remove()}>
             {pending
               ? running
                 ? gt`Stopping…`
@@ -447,9 +443,9 @@ function RemoveDialog({
                 ? gt`Remove without saving`
                 : overdue
                   ? gt`None runs, remove`
-                : running
-                  ? gt`Stop them and remove`
-                  : gt`Remove`}
+                  : running
+                    ? gt`Stop them and remove`
+                    : gt`Remove`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

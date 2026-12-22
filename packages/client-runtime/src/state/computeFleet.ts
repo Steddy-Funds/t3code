@@ -346,11 +346,10 @@ export function fleetSandboxDetails(
           : resolve(msg`Reserved by one thread until ${{ until }}`),
     );
   }
-  // oxlint-disable-next-line effecttsgo/global-date -- Read as the page is drawn, outside any Effect.
-  const overdue = expiresAtMs !== null && expiresAtMs <= Date.now() && status !== "stopped";
   if (expiresAtMs)
     lines.push(
-      overdue
+      // oxlint-disable-next-line effecttsgo/global-date -- Read as the page is drawn, outside any Effect.
+      expiresAtMs <= Date.now() && status !== "stopped"
         ? resolve(msg`Should have stopped at ${{ time: time(expiresAtMs) }}`)
         : resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`),
     );

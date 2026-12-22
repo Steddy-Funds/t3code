@@ -489,7 +489,13 @@ export function providers(
     actor: ComputeActor,
     input: ComputeRemoveProviderInput,
   ) {
-    const { adapterId, clientRequestId, stopRunning, withoutSaving = [], overdueGone = false } = input;
+    const {
+      adapterId,
+      clientRequestId,
+      stopRunning,
+      withoutSaving = [],
+      overdueGone = false,
+    } = input;
     const namespace = yield* administrator(ports, actor);
     const receipt = yield* newReceipt(namespace, "removeProvider", input);
     if (yield* replay(store, receipt)) return yield* read(true);

@@ -93,9 +93,7 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
               tone="text"
               size="compact"
               disabled={pending}
-              onPress={() =>
-                void switchTo(switching.to, held ? { withChildren: true } : {})
-              }
+              onPress={() => void switchTo(switching.to, held ? { withChildren: true } : {})}
             />
           ) : null}
           <Button

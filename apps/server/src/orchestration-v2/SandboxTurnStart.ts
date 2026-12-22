@@ -169,8 +169,7 @@ export const make = Effect.gen(function* () {
           workspacePreparation: onMachine(projection.thread),
         });
       const worktree = yield* worktreeAfterSwitch(projection, run);
-      if (worktree)
-        return yield* wait(projection, run, driver, { workspacePreparation: worktree });
+      if (worktree) return yield* wait(projection, run, driver, { workspacePreparation: worktree });
       const earlier = latestExecutedRun(projection.runs.filter(({ id }) => id !== run.id));
       // Once its sandbox had ended and no binding is left, a person took the thread back here.
       if (!earlier?.workspacePreparation || earlier.continuesSandbox) return false;

@@ -321,47 +321,49 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a child in its parent's files works where the parent does, and is found at work there", () =>
-  Effect.gen(function* () {
-    const { begin, create, store, threads } = yield* family;
-    const start = Effect.fnUntraced(function* (
-      name: string,
-      parent: ThreadId,
-      origin: Partial<OrchestrationV2AppThread> = {},
-    ) {
-      const id = ThreadId.make(name);
-      yield* create(id, parent, true, { title: name, ...origin });
-      yield* begin(id);
-      return id;
-    });
-    const atWork = childrenAtWork(store, threads, owner);
-    const binding = {
-      threadId: owner,
-      revision: 3,
-      state: "bound" as const,
-      target: ref(target),
-      provider: "sbx" as const,
-      environmentId,
-      workspaceId: ComputeWorkspaceId.make("workspace"),
-      roots,
-      policyRevision: 1,
-      snapshotDigest: null,
-      skillDigest: null,
-    };
-    yield* store.bindings.insert({ threadId: owner, revision: 3, binding });
-    const inSandbox = yield* start("in the sandbox", owner);
-    assert.isNotNull(yield* store.bindings.get(inSandbox));
-    yield* start("below it", inSandbox);
-    assert.sameMembers([...(yield* atWork)], ["in the sandbox", "below it"]);
+it.effect(
+  "a child in its parent's files works where the parent does, and is found at work there",
+  () =>
+    Effect.gen(function* () {
+      const { begin, create, store, threads } = yield* family;
+      const start = Effect.fnUntraced(function* (
+        name: string,
+        parent: ThreadId,
+        origin: Partial<OrchestrationV2AppThread> = {},
+      ) {
+        const id = ThreadId.make(name);
+        yield* create(id, parent, true, { title: name, ...origin });
+        yield* begin(id);
+        return id;
+      });
+      const atWork = childrenAtWork(store, threads, owner);
+      const binding = {
+        threadId: owner,
+        revision: 3,
+        state: "bound" as const,
+        target: ref(target),
+        provider: "sbx" as const,
+        environmentId,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        roots,
+        policyRevision: 1,
+        snapshotDigest: null,
+        skillDigest: null,
+      };
+      yield* store.bindings.insert({ threadId: owner, revision: 3, binding });
+      const inSandbox = yield* start("in the sandbox", owner);
+      assert.isNotNull(yield* store.bindings.get(inSandbox));
+      yield* start("below it", inSandbox);
+      assert.sameMembers([...(yield* atWork)], ["in the sandbox", "below it"]);
 
-    const { version } = (yield* store.bindings.get(owner))!;
-    yield* store.bindings.replace({ threadId: owner, revision: 4, binding: null }, version);
-    assert.isEmpty(yield* atWork);
-    const onMachine = yield* start("on the machine", owner);
-    yield* start("in a worktree", owner, { worktreePath: "/worktree" });
-    assert.isNull(yield* store.bindings.get(onMachine));
-    assert.deepEqual(yield* atWork, ["on the machine"]);
-  }).pipe(Effect.provide(layer)),
+      const { version } = (yield* store.bindings.get(owner))!;
+      yield* store.bindings.replace({ threadId: owner, revision: 4, binding: null }, version);
+      assert.isEmpty(yield* atWork);
+      const onMachine = yield* start("on the machine", owner);
+      yield* start("in a worktree", owner, { worktreePath: "/worktree" });
+      assert.isNull(yield* store.bindings.get(onMachine));
+      assert.deepEqual(yield* atWork, ["on the machine"]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("gives a thread a folder of its own in another's sandbox, and a fork its source's", () =>

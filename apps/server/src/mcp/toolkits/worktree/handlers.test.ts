@@ -448,29 +448,39 @@ it.live(
     ),
 );
 
-it.live("a thread back from a sandbox goes on from its commits and leaves the project's folder", () =>
-  handoffFrom(fullAccess, ({ handoffFromBranch, project, git }) =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const tree = yield* git(project, "rev-parse", "HEAD^{tree}");
-      const commit = yield* git(project, "commit-tree", tree, "-p", "HEAD", "-m", "in the sandbox");
-      yield* git(project, "branch", "t3/thread", commit);
-      yield* fileSystem.writeFileString(`${project}/README.md`, "the user's change\n");
-      yield* fileSystem.writeFileString(`${project}/mine.md`, "the user's file\n");
-      const state = git(project, "status", "--porcelain=v2", "--branch");
-      const before = yield* state;
+it.live(
+  "a thread back from a sandbox goes on from its commits and leaves the project's folder",
+  () =>
+    handoffFrom(fullAccess, ({ handoffFromBranch, project, git }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const tree = yield* git(project, "rev-parse", "HEAD^{tree}");
+        const commit = yield* git(
+          project,
+          "commit-tree",
+          tree,
+          "-p",
+          "HEAD",
+          "-m",
+          "in the sandbox",
+        );
+        yield* git(project, "branch", "t3/thread", commit);
+        yield* fileSystem.writeFileString(`${project}/README.md`, "the user's change\n");
+        yield* fileSystem.writeFileString(`${project}/mine.md`, "the user's file\n");
+        const state = git(project, "status", "--porcelain=v2", "--branch");
+        const before = yield* state;
 
-      const { worktreePath } = yield* handoffFromBranch(afterSandbox("t3/thread"));
+        const { worktreePath } = yield* handoffFromBranch(afterSandbox("t3/thread"));
 
-      assert.equal(yield* git(worktreePath, "rev-parse", "HEAD"), commit);
-      assert.equal(yield* git(worktreePath, "status", "--porcelain"), "");
-      // As a base, the sandbox's branch would be the target of the worktree's pull request.
-      assert.notInclude(yield* git(project, "config", "--list"), "=t3/thread");
-      assert.equal(yield* state, before);
-      assert.equal(
-        yield* fileSystem.readFileString(`${project}/README.md`),
-        "the user's change\n",
-      );
-    }).pipe(Effect.orDie),
-  ),
+        assert.equal(yield* git(worktreePath, "rev-parse", "HEAD"), commit);
+        assert.equal(yield* git(worktreePath, "status", "--porcelain"), "");
+        // As a base, the sandbox's branch would be the target of the worktree's pull request.
+        assert.notInclude(yield* git(project, "config", "--list"), "=t3/thread");
+        assert.equal(yield* state, before);
+        assert.equal(
+          yield* fileSystem.readFileString(`${project}/README.md`),
+          "the user's change\n",
+        );
+      }).pipe(Effect.orDie),
+    ),
 );

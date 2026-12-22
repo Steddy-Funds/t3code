@@ -343,7 +343,10 @@ export function useSandboxSwitch(
   const { pending, error, send } = useSandboxRequest();
   const switchTo = (
     to: ComputeSwitchInput["to"],
-    { onDone, withChildren }: Pick<ComputeSwitchInput, "withChildren"> & { onDone?: () => void } = {},
+    {
+      onDone,
+      withChildren,
+    }: Pick<ComputeSwitchInput, "withChildren"> & { onDone?: () => void } = {},
   ) =>
     void send(
       change({
@@ -356,10 +359,7 @@ export function useSandboxSwitch(
 }
 
 /** Takes a switch back, tries one that failed again, or ends the work on the machine. */
-function SandboxSwitchActions({
-  threadRef,
-  status,
-}: Pick<BoundProps, "threadRef" | "status">) {
+function SandboxSwitchActions({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
   const { switching, onMachine } = status;
   if (!allowed || (!switching && !onMachine)) return null;

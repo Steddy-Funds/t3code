@@ -384,6 +384,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     picked,
     against,
     alone,
+    needed,
   }: {
     readonly rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>;
     /** Only there. */
@@ -392,12 +393,20 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     readonly against?: (adapter: ComputeAdapter) => Effect.Effect<ComputeStartProblem | null>;
     /** T3 sends no other thread there, so it needs no room for one. */
     readonly alone?: true;
+    /** It has at least this, or none is made. */
+    readonly needed?: ComputeResources | undefined;
   } = {},
 ) {
   const { store } = ports;
   const { docker, chosen, ...wanted } = yield* wantedFor(ports, threadId);
-  const sizes = alone && !chosen ? [OWN_SIZE] : wanted.sizes;
-  const found = yield* readChoices(ports, { ...wanted, sizes }, rights);
+  const own = { ...wanted, sizes: alone && !chosen ? [OWN_SIZE] : wanted.sizes };
+  const atLeast = (size?: ComputeResources | null) =>
+    needed ? mapResources((key) => Math.max(size?.[key] ?? 0, needed[key])) : null;
+  const asked = {
+    sizes: own.sizes.map((size) => atLeast(size) ?? size),
+    least: atLeast(own.least) ?? own.least,
+  };
+  const found = yield* readChoices(ports, asked, rights);
   const budget = found?.budget ?? (picked ? (yield* currentBudget(store))?.value : undefined);
   if (!budget || (yield* Clock.currentTimeMillis) < budget.policy.startsAtMs) return null;
   const choices = (found?.choices ?? []).filter(
@@ -412,7 +421,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   let first: ComputeStartProblem | null = null;
   for (const choice of choices) {
     const { adapter } = choice;
-    const allowed = yield* allowance(store, wanted, budget, choice);
+    const allowed = yield* allowance(store, asked, budget, choice);
     const problem = "plan" in allowed ? against && (yield* against(adapter)) : allowed.problem;
     if ("plan" in allowed && !problem) return { adapter, docker, ...allowed };
     first ??= problem ?? null;

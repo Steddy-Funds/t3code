@@ -92,6 +92,8 @@ Both apply to sandboxes started from then on. With no project chosen, they apply
 
 Containers keep running when the agent's command is stopped or T3 Code restarts, until something stops them or the sandbox ends. Images, containers and volumes don't come along to another sandbox, and no save has them. Keep a database in a named volume rather than a project folder, and write a dump into the project if you need its content later.
 
+A container can mount files from the project's folder. It doesn't see what the agent keeps in `/tmp`: a folder mounted from there lacks the agent's files, and a single file turns into an empty folder.
+
 ## Threads that share a sandbox
 
 T3 Code starts one large sandbox rather than several small ones, so that a project's threads and their subagents pay for few starts. It has 8 CPU and 16 GB of memory. With Docker Sandboxes that is room for eight threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for seven. A thread that waits for you counts as a quarter, and a finished task doesn't count.
@@ -110,7 +112,7 @@ Each thread has its own account in the sandbox, with its own home folder, projec
 
 Some things are shared:
 
-- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and up to 6.2 of 8 GB in its `default`. When they reach that limit, the largest one is ended, which can be another thread's.
+- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved. When several threads are busy at once, each gets an equal part of the CPU, however many processes it runs, so two test suites don't hold up a third thread's short command. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and up to 6.2 of 8 GB in its `default`. When they reach that limit, the largest one is ended, which can be another thread's.
 - **Ports.** When two dev servers want the same port, the second one can't start there. The agent picks another. Commands of one thread can reach a server that another one runs.
 - **What runs.** Commands can list the other threads' processes with their command lines, and see the sandbox's load.
 

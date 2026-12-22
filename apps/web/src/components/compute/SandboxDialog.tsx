@@ -15,8 +15,10 @@ import type {
   ComputeCaptureExceptions,
   ComputeEligibility,
   ComputeWorkspaceSource,
+  EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { type ReactNode, useState } from "react";
 
@@ -25,8 +27,10 @@ import {
   computeEnvironment,
   sandboxDialog,
   useSandboxHostName,
+  useSandboxSettingsId,
 } from "~/state/compute";
 import { useClientSettings } from "~/hooks/useSettings";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
@@ -336,7 +340,7 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
         <p>
           {admin
             ? gt`No sandbox is running.`
-            : gt`No running sandbox is available to this thread. An admin can give it access to one.`}
+            : gt`No running sandbox is available to this thread. An administrator has to set one up or give it access.`}
         </p>
       ) : null}
       {hold ? <Reservation threadRef={threadRef} hold={hold} /> : null}
@@ -364,14 +368,46 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
           ))}
         </ul>
       ) : null}
-      {admin && inventory?.budget ? (
+      {inventory === null ? null : inventory.budget !== null &&
+        inventory.adapters.some(
+          ({ enabled, capabilities }) => enabled && capabilities.includes("create"),
+        ) ? (
         <div>
           <Button variant="outline" size="xs" onClick={() => go({ kind: "create" })}>
             <T>Create a sandbox…</T>
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <SetUpFirst environmentId={environmentId} onClose={onClose} />
+      )}
     </SandboxView>
+  );
+}
+
+function SetUpFirst({
+  environmentId,
+  onClose,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly onClose: () => void;
+}) {
+  const view = useOwnerWindow();
+  const hash = useSandboxSettingsId(environmentId);
+  return (
+    <p>
+      <T>To create one, first turn on a provider and save spending limits.</T>{" "}
+      <Link
+        to="/settings/connections"
+        hash={hash}
+        className="underline"
+        onClick={() => {
+          if (view !== window) void window.desktopBridge?.revealWindow();
+          onClose();
+        }}
+      >
+        <T>Open Settings</T>
+      </Link>
+    </p>
   );
 }
 
@@ -753,8 +789,8 @@ function MoveSandbox({ threadRef, binding, go, onClose }: BoundProps) {
       ) : options.length === 0 ? (
         <p>
           <T>
-            No other running sandbox is available to this thread. An admin can give it access to
-            one.
+            No other running sandbox is available to this thread. An administrator has to set one up
+            or give it access.
           </T>
         </p>
       ) : (

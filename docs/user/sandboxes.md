@@ -6,7 +6,16 @@ Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandb
 
 ## Set up a sandbox
 
-You need administrator access to the environment for this part.
+You need administrator access to the environment for this part. The desktop app has it for the server it runs itself. In any other browser or app, get it once with the pairing link that T3 Code prints when it starts:
+
+1. On the machine that runs T3 Code, stop it. If it runs as a [background service](./background-service.md), run `t3 service uninstall`, which keeps your threads and settings.
+2. Run `t3 serve` in a terminal, with the same `--lan`, `--host`, or `--port` you normally use. Values in `service.env` don't apply here.
+3. Open the pairing link it prints within 5 minutes, in the browser or app you want to use. If that one is already paired, the link replaces its access.
+4. If you use the background service, press Ctrl+C and run `t3 service install`. Your administrator access stays.
+
+Links from `t3 pair` or **Settings → Sharing & access** don't give administrator access, and neither does T3 Connect.
+
+With administrator access:
 
 1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the largest sandbox you allow, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.

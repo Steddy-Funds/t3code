@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
+import {
+  AuthComputeAdminScope,
+  type EnvironmentId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
@@ -15,6 +20,7 @@ import { useLinkedEnvironments } from "./peerLinks";
 import { environmentSummaries } from "./presentation";
 import { useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
+import { environmentSession } from "./session";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
   newId: randomUUID,
@@ -48,15 +54,25 @@ export const computeAdminAtom = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
 );
 
-/** The servers whose sandbox hosts and spending limits this connection may change. */
+/** The servers with sandbox settings: to change, or to read there that an administrator can. */
 export const sandboxSettingsEnvironmentIdsAtom = Atom.make((get) =>
   get(environmentSummaries.identitiesAtom).flatMap(({ environmentId }) =>
-    get(computeAdminAtom(environmentId)) &&
-    get(computeEnvironment.setBudget.permissionAtom(environmentId))
+    get(computeSupportedAtom(environmentId)) &&
+    (get(computeEnvironment.setBudget.permissionAtom(environmentId)) ||
+      sessionDeniesScope(
+        get(environmentSession.sessionStateAtom(environmentId)),
+        AuthComputeAdminScope,
+      ))
       ? [environmentId]
       : [],
   ),
 ).pipe(Atom.withLabel("compute:settings-environments"));
+
+/** The first server's section is the one the settings search opens. */
+export const useSandboxSettingsId = (environmentId: EnvironmentId) =>
+  useAtomValue(sandboxSettingsEnvironmentIdsAtom)[0] === environmentId
+    ? "sandboxes"
+    : `sandboxes-${environmentId}`;
 
 /** Names the machine a sandbox runs on, which this client need not be connected to. */
 export function useSandboxHostName(environmentId: EnvironmentId) {

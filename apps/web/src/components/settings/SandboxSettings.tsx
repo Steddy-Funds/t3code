@@ -8,15 +8,17 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { PlusIcon, XIcon } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { randomUUID } from "~/lib/utils";
 import {
+  computeAdminAtom,
   computeEnvironment,
   sandboxSettingsEnvironmentIdsAtom,
   useSandboxHostName,
+  useSandboxSettingsId,
 } from "~/state/compute";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
@@ -36,15 +38,14 @@ const PROVIDERS: readonly ComputeProvider[] = ["sbx", "boat"];
 /** The kind a new price starts with: each provider's smallest. */
 const FIRST_PRODUCT: Record<ComputeProvider, string> = { sbx: "shell", boat: "small" };
 
-/** Where sandboxes may run and what they may cost, for each server this client administers. */
+/** Where sandboxes may run and what they may cost, for each server that has them. */
 export function SandboxSettings() {
   const servers = useAtomValue(sandboxSettingsEnvironmentIdsAtom);
-  return servers.map((environmentId, index) => (
+  return servers.map((environmentId) => (
     <ServerSandboxSettings
       key={environmentId}
       environmentId={environmentId}
       named={servers.length > 1}
-      isSearchTarget={index === 0}
     />
   ));
 }
@@ -52,23 +53,50 @@ export function SandboxSettings() {
 function ServerSandboxSettings({
   environmentId,
   named,
-  isSearchTarget,
 }: {
   readonly environmentId: EnvironmentId;
   readonly named: boolean;
-  readonly isSearchTarget: boolean;
 }) {
   const gt = useGT();
   const setting = useSearchableSetting()("sandboxes");
+  const id = useSandboxSettingsId(environmentId);
   const hostName = useSandboxHostName(environmentId);
+  const machine = hostName(environmentId);
+  const title = named ? gt`Sandboxes, ${{ machine }}` : setting.title;
+  if (!useAtomValue(computeAdminAtom(environmentId)))
+    return (
+      <FoldedSettingsSection id={id} title={title} summary={gt`Needs administrator access`}>
+        <p className="px-3 py-2.5 text-sm sm:px-4">
+          <T>
+            You need administrator access to change this. Use the desktop app on{" "}
+            <Var name="machine">{machine}</Var>, or stop T3 Code there, run{" "}
+            <code className="font-mono">t3 serve</code> in a terminal, and open the pairing link it
+            prints.
+          </T>
+        </p>
+      </FoldedSettingsSection>
+    );
+  return <AdministeredSandboxes environmentId={environmentId} id={id} title={title} />;
+}
+
+function AdministeredSandboxes({
+  environmentId,
+  id,
+  title,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly id: string;
+  readonly title: string;
+}) {
+  const gt = useGT();
   const { data: inventory, error } = useEnvironmentQuery(
     computeEnvironment.inventory(environmentId),
   );
   const budget = inventory?.budget;
   return (
     <FoldedSettingsSection
-      id={isSearchTarget ? setting.id : `${setting.id}-${environmentId}`}
-      title={named ? gt`Sandboxes, ${{ machine: hostName(environmentId) }}` : setting.title}
+      id={id}
+      title={title}
       summary={
         budget
           ? gt`${{ spent: formatMicros(budget.committedMicros + budget.reservedMicros) }} of ${{ cap: formatMicros(budget.policy.capMicros) }} spent or reserved`

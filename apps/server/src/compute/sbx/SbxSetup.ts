@@ -66,7 +66,9 @@ const failed = (
   const said = (output?.stderr.trim() || output?.stdout.trim() || "").replace(ANSI, "");
   const lines = said.split("\n");
   // apt says why in such a line, and may go on after it.
-  const detail = (lines.find((line) => line.startsWith("E: ")) ?? lines.at(-1))?.trim().slice(0, 300);
+  const detail = (lines.find((line) => line.startsWith("E: ")) ?? lines.at(-1))
+    ?.trim()
+    .slice(0, 300);
   return Effect.fail<Stop>({ kind: "failed", step, ...(detail && { detail }) });
 };
 
@@ -186,7 +188,9 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
     // Docker's script reads the first three, and a server that is root itself may have them.
     const unset = ["CHANNEL", "DOWNLOAD_URL", "DRY_RUN"].flatMap((name) => ["-u", name]);
     const line = [...unset, "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_SUSPEND=1", ...args];
-    return isRoot ? install("env", line, options) : install("sudo", ["-n", "env", ...line], options);
+    return isRoot
+      ? install("env", line, options)
+      : install("sudo", ["-n", "env", ...line], options);
   };
   /** Nobody but root can stop these, and cutting them short is what breaks a package. */
   const toItsEnd = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -227,9 +231,7 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
     fs.readDirectory(path.join(apt, name)).pipe(
       Effect.orElseSucceed(() => []),
       Effect.map((files) =>
-        files
-          .filter((file) => file.startsWith("docker"))
-          .map((file) => path.join(apt, name, file)),
+        files.filter((file) => file.startsWith("docker")).map((file) => path.join(apt, name, file)),
       ),
     ),
   ).pipe(Effect.map((found) => found.flat()));
@@ -348,8 +350,7 @@ export const makeSbxSetup = Effect.fn("SbxSetup.make")(function* ({
       virtualization: statusOf("virtualization") !== "fail",
       // A warning is no reason to replace a sign-in that works.
       signedIn:
-        signedIn === "pass" ||
-        (signedIn !== "fail" && (yield* sbx(["ls", "--json"]))?.code === 0),
+        signedIn === "pass" || (signedIn !== "fail" && (yield* sbx(["ls", "--json"]))?.code === 0),
     };
   });
 

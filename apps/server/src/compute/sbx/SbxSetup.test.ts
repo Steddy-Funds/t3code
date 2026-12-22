@@ -18,6 +18,8 @@ import * as ProcessRunner from "../../processRunner.ts";
 import { makeSbxSetup, signInPage, supportedInstaller } from "./SbxSetup.ts";
 
 const live = ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
+/** Root's own copy of the package is what gets installed. */
+const INSTALLED = /^apt-get .*install -y \/var\/tmp\/\S+\.deb$/gm;
 const PAGE = "https://login.docker.com/activate?user_code=ABCD-EFGH";
 
 /** An Ubuntu machine whose files say what is there: `sbx`, `signed-in`, `no-sudo` and so on. */
@@ -142,7 +144,19 @@ const machine = Effect.fn(function* () {
   const dockerFiles = Effect.promise(async () =>
     (await NodeFSP.readdir(file("apt"), { recursive: true })).filter((name) => /docker/.test(name)),
   );
-  return { setup, dockerFiles, kvmRight, file, put, drop, calls, until, start, byHand, turnedOn: () => on };
+  return {
+    setup,
+    dockerFiles,
+    kvmRight,
+    file,
+    put,
+    drop,
+    calls,
+    until,
+    start,
+    byHand,
+    turnedOn: () => on,
+  };
 });
 const ended = (state: ComputeSetupState | null) => state?.kind !== "running";
 const signingIn = (state: ComputeSetupState | null) => state?.kind === "running" && !!state.signIn;
@@ -164,7 +178,7 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
       assert.isNull((yield* until(ended)).at(-1));
       assert.equal(turnedOn(), 1);
       const made = yield* calls;
-      assert.equal(made.match(/^apt-get .*install/gm)?.length, 1);
+      assert.equal(made.match(INSTALLED)?.length, 1);
       assert.match(made, /^docker-script 1$/m);
       assert.include(made, "sbx --no-input policy init balanced");
     }),
@@ -218,7 +232,7 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
       yield* start;
       assert.isNull((yield* until(ended)).at(-1));
       assert.equal(turnedOn(), 1);
-      assert.match(yield* calls, /^apt-get .*install/m);
+      assert.match(yield* calls, INSTALLED);
     }),
   );
 
@@ -249,7 +263,7 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
       yield* start;
       const swapped = (yield* until(ended)).at(-1);
       assert.equal(swapped?.kind === "failed" && swapped.step, "installing");
-      assert.notMatch(yield* calls, /^apt-get .*install -y/m);
+      assert.notMatch(yield* calls, INSTALLED);
       yield* drop("swapped");
 
       yield* start;

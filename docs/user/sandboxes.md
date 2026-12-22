@@ -46,7 +46,7 @@ If you turn that off again, no new sandboxes start. Those that run are saved and
 
 **From a limit on each machine to one limit.** What a machine spent under its own limit moves along and counts under the other's. To never allow more than you do now, go one machine at a time:
 
-1. Switch one machine, by choosing which of its own providers the other machine replaces. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
+1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
 2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
 3. Then switch the next machine.
 

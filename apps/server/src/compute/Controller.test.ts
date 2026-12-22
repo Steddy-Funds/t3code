@@ -4291,6 +4291,7 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         const spoke = makeController(portsWith(service));
         const [added] = (yield* spoke.saveProvider(admin, save)).providers;
         assert.deepInclude(added, { provider: COMPUTE_MACHINE, state: "not_allowed" });
+        assert.deepEqual(added?.lent?.providers, []);
         assert.equal(
           (yield* startWith(spoke).pipe(Effect.flip)).start.problem?.reason,
           "not_allowed",
@@ -4376,7 +4377,7 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect.each(["saved", "not saved"] as const)(
+it.effect.each(["saved", "not saved", "never answered"] as const)(
   "stops the sandbox of a linked machine silent for an hour only if its work is saved: %s",
   (work) =>
     Effect.gen(function* () {
@@ -4388,6 +4389,31 @@ it.effect.each(["saved", "not saved"] as const)(
           const spoke = makeController(spokePorts);
           yield* spoke.saveProvider(admin, save);
           yield* service.allowLink(admin, { clientRequestId: "allow", link, allowed: true });
+          if (work === "never answered") {
+            const lent = (yield* spokePorts.store.adapters.all())[0]!.value;
+            yield* service.lender.transport(link).create(
+              {
+                adapter: lent,
+                operationId: operationId(),
+                namespace: "a",
+                runtimeMode: "full-access",
+                interactionMode: "default",
+              },
+              {
+                operationId: operationId(),
+                adapterId: lent.adapterId,
+                product: COMPUTE_MACHINE,
+                resources: { cpuMillicores: 1000, memoryBytes: GIB, diskBytes: GIB },
+                ttlSeconds: 4 * 3600,
+                maxCostMicros: 0,
+                validUntilMs: now + 4 * 3_600_000,
+                policyRevision: 1,
+              },
+            );
+            yield* pass(62);
+            assert.include(hub.calls, "stop");
+            return;
+          }
           yield* startWith(spoke);
           const { binding, revision: bindingRevision } = yield* spoke.binding(owner, { threadId });
           const bound = { threadId, bindingRevision };

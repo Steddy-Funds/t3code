@@ -894,6 +894,7 @@ export const ComputeLentProviders = Schema.Struct({
   /** Names this link to the machine's administrator, who allows it. */
   link: Id,
   allowed: Schema.Boolean,
+  /** None until it is allowed. */
   providers: Schema.Array(
     Schema.Struct({
       provider: ComputeProvider,

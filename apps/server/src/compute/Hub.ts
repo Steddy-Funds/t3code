@@ -184,7 +184,11 @@ export function hub(
           publicResult,
           Effect.catchIf(refused, (error) => Effect.succeed({ error })),
         );
-      if ("target" in tried) return tried.target;
+      if ("target" in tried) {
+        // Empty until it is first used, so it isn't kept if the answer never arrives.
+        saved.set(tried.target.targetId, ref(tried.target));
+        return tried.target;
+      }
       first ??= tried.error;
     }
     return yield* first ?? failure("no_capacity", "provider");
@@ -308,6 +312,8 @@ export function hub(
   ) {
     if (!(yield* isAllowed(link))) return yield* failure("denied", "grant");
     const { value, version } = yield* required(yield* currentBudget(store), "policy");
+    if (value.policy.endsAtMs <= (yield* Clock.currentTimeMillis))
+      return yield* failure("budget_exceeded", "expired");
     const known = new Map((value.moved ?? []).map(({ id, micros }) => [id, micros]));
     let committedMicros = value.committedMicros;
     for (const { id, micros } of moved) {
@@ -338,7 +344,7 @@ export function hub(
       link,
       allowed,
       providers: yield* Effect.forEach(
-        own,
+        allowed ? own : [],
         Effect.fnUntraced(function* (adapter) {
           const { adapterId: id, provider, name } = adapter;
           const prices = (budget?.policy.rates ?? [])
@@ -350,7 +356,9 @@ export function hub(
             name,
             enabled: takesNew(adapter) && lends && prices.length > 0,
             state: yield* providers.check(id, recent).pipe(
-              Effect.as("ready" as const),
+              Effect.map(({ startsAgainAtMs }) =>
+                startsAgainAtMs === undefined ? ("ready" as const) : ("no_starts" as const),
+              ),
               Effect.catch((error) => Effect.succeed(stateOf(error, adapter))),
             ),
             hourlyMicros: prices.length ? Math.min(...prices) : 0,

@@ -43,7 +43,7 @@ import {
 import type { hub } from "./Hub.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView, sandboxesView } from "./Placement.ts";
-import { idleSince, ownJobs } from "./Reclaim.ts";
+import { idleSince } from "./Reclaim.ts";
 import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
 

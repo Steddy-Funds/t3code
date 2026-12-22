@@ -20,9 +20,12 @@ import {
   ComputeInlineOperation,
   type ComputeOperation,
   NonNegativeInt,
+  PositiveInt,
   TrimmedNonEmptyString,
   type ComputeCommits,
   type ComputeFailure,
+  type ComputeJob,
+  type ComputeJobResult,
   type ComputeRunRecord,
   ThreadId,
 } from "@t3tools/contracts";
@@ -53,7 +56,14 @@ type Run<A> = (
   thread: Thread,
 ) => Effect.Effect<unknown, ComputeFailure>;
 
-function tool<A>(name: string, description: string, parameters: Schema.Decoder<A>, run: Run<A>) {
+function tool<A>(
+  name: string,
+  description: string,
+  parameters: Schema.Decoder<A>,
+  run: Run<A>,
+  /** A harness that runs calls in turn may run one that changes nothing beside others like it. */
+  readOnlyHint = false,
+) {
   const decode = Schema.decodeUnknownEffect(parameters, { onExcessProperty: "error" });
   const document = Schema.toJsonSchemaDocument(parameters, { onExcessProperty: "error" });
   const inputSchema = { ...document.schema, $defs: document.definitions, type: "object" as const };
@@ -68,7 +78,7 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
     );
     return yield* run(service, actor, { ...args, threadId: actor.threadId }, thread);
   });
-  return { name, description, inputSchema, invoke };
+  return { name, description, inputSchema, hints: { readOnlyHint }, invoke };
 }
 
 const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string> = {
@@ -78,9 +88,9 @@ const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string
   write:
     "Write a workspace file. Use expectedDigest to reject a concurrent edit or null for a new file.",
   patch: "Apply a unified diff under cwd. Use a/ and b/ paths.",
-  exec: "Run a shell command. Set detached for a background job.",
+  exec: "Run a shell command and wait for it. Your later calls wait too, so set `detached` for anything longer than a few seconds: the command then runs beside your reads, Git and other commands, and compute_job shows its output and how it ended. After 2 minutes one that isn't detached goes on in the same way.",
   git: "Run Git with the given argument vector.",
-  test: "Run a test command in the workspace.",
+  test: "Run a test command in the workspace and wait for it, as compute_exec does. For a long one, use compute_exec with `detached`.",
   service:
     "Start a service and reserve its loopback port for previews. A restart of T3 or the sandbox ends it.",
   skill: "Read a file from an installed skill by name and relative path.",
@@ -103,6 +113,52 @@ function broughtOut(found: ComputeCommits) {
   };
 }
 
+/** Of each stream, unless the agent asks for more. */
+const OUTPUT_CHARS = 8_000;
+const MAX_OUTPUT_CHARS = 200_000;
+
+function outcome({ state, exit }: ComputeJob) {
+  switch (state) {
+    case "succeeded":
+      return "It succeeded.";
+    case "failed":
+      return exit?.exitCode == null
+        ? `It failed: it was ended by ${exit?.signal ?? "a signal"}.`
+        : `It failed with exit code ${exit.exitCode}.`;
+    case "cancelled":
+      return "It was cancelled.";
+    case "cancel_requested":
+      return "It is being cancelled.";
+    case "not_started":
+      return "It never started.";
+    case "unknown":
+      return "T3 can't tell right now whether it still runs.";
+    default:
+      return "It is still running.";
+  }
+}
+
+/** A job as its agent needs it: how it ended comes before what can be a lot of output. */
+function shownJob({ job, output }: ComputeJobResult, chars = OUTPUT_CHARS) {
+  const result = outcome(job);
+  if (!output)
+    return {
+      result,
+      job,
+      note: "T3 has no output of it. A restart of T3 or of the sandbox loses it.",
+    };
+  const { stdout, stderr } = output;
+  return {
+    result,
+    job,
+    output: {
+      stdout: stdout.slice(-chars),
+      stderr: stderr.slice(-chars),
+      truncated: output.truncated || stdout.length > chars || stderr.length > chars,
+    },
+  };
+}
+
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
   ...(run.failureCode && { failureCode: run.failureCode }),
@@ -115,6 +171,7 @@ const dispatchFields = Struct.omit(ComputeDispatchInput.fields, ["operation", "t
 const [git, exec, test, service] = ComputeProcessOperation.members;
 const [, skill] = ComputeInlineOperation.members;
 const ops = [...ComputeFileOperation.members, git, exec, test, service, skill];
+const readOnlyKinds = new Set<string>(["read", "list", "search", "skill"]);
 const dispatchTools = ops.map((schema) => {
   const { kind, ...fields } = schema.fields;
   return tool(
@@ -134,6 +191,7 @@ const dispatchTools = ops.map((schema) => {
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
       ),
+    readOnlyKinds.has(kind.literal),
   );
 });
 
@@ -148,12 +206,14 @@ export const computeTools = [
         authorized: service.authorized(actor, input),
         machines: service.machines(actor, input),
       }),
+    true,
   ),
   tool(
     "list_compute",
     "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder of its own there, with its own project's files. It needs no reservation, so what is free can change. Threads in one sandbox can read and change each other's files. From a sandbox of its own, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
+    true,
   ),
   tool(
     "place_compute",
@@ -200,9 +260,18 @@ export const computeTools = [
   ),
   tool(
     "compute_job",
-    "Check a job on its original worker.",
-    ComputeJobInput.mapFields(Struct.omit(["threadId"])),
-    (s, a, i) => s.job(a, i),
+    "See how a job is doing or how it ended, which `result` says first, and the last part of what it printed. `truncated` means that there was more: ask again with a larger `outputChars`, or have the command write to a file and read that with compute_read.",
+    Schema.Struct({
+      jobId: ComputeJobInput.fields.jobId,
+      outputChars: Schema.optionalKey(
+        PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_OUTPUT_CHARS)).annotate({
+          description: `How many characters to return from the end of stdout and of stderr. ${OUTPUT_CHARS} if left out.`,
+        }),
+      ),
+    }),
+    (s, a, { outputChars, ...i }) =>
+      s.jobOutput(a, i).pipe(Effect.map((found) => shownJob(found, outputChars))),
+    true,
   ),
   tool(
     "compute_cancel",
@@ -245,6 +314,7 @@ export const computeTools = [
     "Read paths and digests of a verified workspace snapshot.",
     ComputeSnapshotInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.snapshot(a, i),
+    true,
   ),
   tool(
     "offload_compute",
@@ -257,6 +327,7 @@ export const computeTools = [
     `List what ran in sandboxes in this thread and in the threads that do a task for it, newest first, ${RUNS_AT_A_TIME} at a time: when, how it ended, with which harness, and what it cost. Runs on the user's machine are not in it. For older ones, pass the last \`startedAtMs\` as \`beforeMs\`. Use read_compute_run for one of them.`,
     Schema.Struct({ beforeMs: Schema.optionalKey(NonNegativeInt) }),
     (s, a, i) => s.runs(a, i).pipe(Effect.map((runs) => ({ runs: runs.map(listedRun) }))),
+    true,
   ),
   tool(
     "read_compute_run",
@@ -267,6 +338,7 @@ export const computeTools = [
     }),
     (s, a, { runId, threadId, childThreadId }) =>
       s.run(a, { runId, threadId: childThreadId ?? threadId }),
+    true,
   ),
   tool(
     "request_machine_access",

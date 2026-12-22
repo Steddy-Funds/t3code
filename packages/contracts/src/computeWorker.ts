@@ -123,7 +123,12 @@ export const ComputeWorkerCommand = Schema.Union([
     expiresAtMs: PositiveInt,
     resources: Schema.NullOr(ComputeResourceRequest),
   }),
-  Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
+  Schema.Struct({
+    kind: Schema.Literals(["inspect", "cancel"]),
+    jobId: ComputeJobId,
+    /** Also returns what a job that still runs has printed. */
+    output: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.Struct({
     kind: Schema.Literal("terminal"),
     jobId: ComputeJobId,
@@ -161,6 +166,7 @@ export const ComputeWorkerJobStatus = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("running"),
     handle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    output: Schema.optionalKey(ComputeCommandOutput),
   }),
   Schema.Struct({
     state: Schema.Literal("exited"),

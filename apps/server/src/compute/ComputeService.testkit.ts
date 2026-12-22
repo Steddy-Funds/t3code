@@ -67,6 +67,7 @@ const untouched: ComputeService["Service"] = {
   stopSandbox: unexpected,
   dispatch: unexpected,
   job: unexpected,
+  jobOutput: unexpected,
   cancel: unexpected,
   terminal: unexpected,
   jobEvents: unexpectedStream,

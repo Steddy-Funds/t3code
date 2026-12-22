@@ -166,14 +166,12 @@ function commandOutput(job: Job) {
   };
 }
 
-const status = (job: Job): ComputeWorkerJobStatus =>
-  job.exit
-    ? {
-        state: "exited",
-        exit: job.exit,
-        ...(job.kind === "terminal" ? {} : { output: commandOutput(job) }),
-      }
-    : { state: "running", handle: `pid:${job.pid}` };
+const status = (job: Job, withOutput = job.exit !== null): ComputeWorkerJobStatus => {
+  const output = withOutput && job.kind !== "terminal" ? { output: commandOutput(job) } : {};
+  return job.exit
+    ? { state: "exited", exit: job.exit, ...output }
+    : { state: "running", handle: `pid:${job.pid}`, ...output };
+};
 
 export interface SupervisorOptions {
   readonly target: ComputeTargetRef | null;
@@ -611,7 +609,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             yield* stop(job);
             yield* Deferred.await(job.finished).pipe(Effect.timeoutOption("10 seconds"));
           }
-          return { kind: "job", jobId, status: status(job) };
+          return { kind: "job", jobId, status: status(job, command.output) };
         }
         case "terminal": {
           const job = yield* own(message, command.jobId);

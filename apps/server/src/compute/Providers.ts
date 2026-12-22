@@ -39,7 +39,7 @@ import {
   written,
 } from "./Core.ts";
 import { providerBudgets } from "./Placement.ts";
-import { transport, type ControllerPorts } from "./Routing.ts";
+import { refresh, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 
 /** So that several open pages ask the providers no more often than one. */
@@ -78,6 +78,10 @@ export function providers(
     ).length;
     return { targets, unanswered, count: targets.length + unanswered };
   });
+  const isUnsettled = (adapterId: ComputeAdapterId) =>
+    Effect.map(store.operations.unsettled(), (rows) =>
+      rows.some(({ value }) => value.adapterId === adapterId),
+    );
 
   const checkOf = (adapter: ComputeAdapter, maxAgeMs?: number) =>
     isOwn(adapter)
@@ -289,7 +293,11 @@ export function providers(
           adapterId: user,
         });
       // Another account doesn't list what runs under this one, which would then count as gone.
-      if (existing && (yield* runningAt(existing.value.adapterId)).count > 0) {
+      if (
+        existing &&
+        ((yield* runningAt(existing.value.adapterId)).count > 0 ||
+          (yield* isUnsettled(existing.value.adapterId)))
+      ) {
         const before = yield* accountName(existing.value);
         if (!before || before !== check?.account) return yield* failure("busy", "running");
       }
@@ -406,6 +414,13 @@ export function providers(
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
       if (failures[0]) return yield* failures[0];
     }
+    // The last listing it is asked for. What that doesn't show as stopped counts in full.
+    if (yield* isUnsettled(adapterId))
+      yield* refresh(ports, {
+        namespace,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
     yield* store.transaction(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;

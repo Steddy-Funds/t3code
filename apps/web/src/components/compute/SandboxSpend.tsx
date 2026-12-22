@@ -269,7 +269,7 @@ export function CreateSandboxForm({
     >
       {chosen === undefined || policy === undefined ? (
         <p>
-          <T>Set a price for a kind of sandbox in Settings, Connections first.</T>
+          <T>Turn on a size for a provider in Settings → Compute first.</T>
         </p>
       ) : (
         <>

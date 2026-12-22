@@ -267,7 +267,9 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
     return (
       <>
         <Text className="text-sm text-foreground">
-          <T>To create one, first turn on a provider and save spending limits.</T>
+          <T>
+            To create one, first add a provider with Create without asking in Settings → Compute.
+          </T>
         </Text>
         <Footer request={request}>
           <Button label={gt`Cancel`} fullWidth onPress={onClose} />

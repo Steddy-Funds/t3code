@@ -48,9 +48,7 @@ function overQuota({ quota }: Pick<ComputeFailure, "quota">) {
     ? forAgent(
         `${what} One of at most ${size(free)} still fits. If the work needs more, tell the user.`,
       )
-    : forUser(
-        `${what} The user can stop a sandbox or raise the quota in Settings, Connections, Sandboxes.`,
-      );
+    : forUser(`${what} The user can stop a sandbox or raise the quota in Settings, Compute.`);
 }
 
 function explain(failure: Refused) {
@@ -103,7 +101,7 @@ function explain(failure: Refused) {
           return overQuota(failure);
         case "rate":
           return forUser(
-            "The user has set no price for this kind of sandbox, so T3 can't check it against their budget. They set it in Settings, Connections, Sandboxes.",
+            "This size is not turned on for that provider, so T3 has no price to check against the user's budget. They turn it on in Settings, Compute.",
           );
         case "ttl":
         case "expired":

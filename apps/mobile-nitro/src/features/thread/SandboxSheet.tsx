@@ -319,7 +319,13 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
   if (inventory !== null && cheapest === undefined)
     return (
       <>
-        <Line>{m(msg("To create one, first turn on a provider and save spending limits."))}</Line>
+        <Line>
+          {m(
+            msg(
+              "To create one, first add a provider with Create without asking in Settings → Compute.",
+            ),
+          )}
+        </Line>
         <Footer request={request}>{cancel}</Footer>
       </>
     );

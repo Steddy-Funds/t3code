@@ -1090,7 +1090,7 @@ export function computeFailureCopy(
           return resolve(msg("This thread has no access to that sandbox. An admin can grant it."));
         case "link":
           return resolve(
-            msg("The link to that machine changed. Link it again in Settings, Connections."),
+            msg("The link to that machine changed. Link it again in Settings → Environments."),
           );
         case "expired":
           return resolve(msg("The access expired. An admin can grant it again."));

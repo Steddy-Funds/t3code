@@ -1622,6 +1622,53 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["comes back", "stays away", "had no room"] as const)(
+  "has a thread that starts right after a restart wait for a shared sandbox: one that %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { start, state, store, ports, calls } = yield* roomy;
+      yield* start(threadId);
+      if (how === "had no room") {
+        state.inTurn = true;
+        yield* start(thirdId);
+      }
+      const running = state.targets;
+      const creates = () => calls.filter((call) => call === "create").length;
+      yield* TestClock.adjust("1 second");
+      const connecting = { channelReady: false, connection: "connecting", sample: null } as const;
+      state.targets = running.map((row) => ({ ...row, ...connecting, lastPingAtMs: null }));
+      yield* store.transaction(recoverPreparations(store));
+      const service = makeController(ports);
+      const next = yield* Effect.forkChild(
+        service.startSandbox({
+          threadId: fourthId,
+          source: { commit: "a".repeat(40) },
+          onProgress: () => Effect.void,
+        }),
+      );
+      if (how === "comes back") {
+        yield* TestClock.adjust("5 seconds");
+        assert.isUndefined(next.pollUnsafe());
+        const at = yield* Clock.currentTimeMillis;
+        state.targets = running.map(
+          answeringAt(at, { ...state.createdSample, sampledAtMs: at, receivedAtMs: at }),
+        );
+        yield* TestClock.adjust("1 second");
+      }
+      if (how === "stays away") {
+        yield* TestClock.adjust("29 seconds");
+        assert.equal(creates(), 1);
+        // A new one is measured when it is made.
+        const at = (yield* Clock.currentTimeMillis) + 1000;
+        state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
+        yield* TestClock.adjust("1 second");
+      }
+      const { targetName } = yield* Fiber.join(next);
+      assert.equal(targetName, how === "comes back" ? "box 1" : "box 2");
+      assert.equal(creates(), how === "comes back" ? 1 : 2);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["fails", "hangs"] as const)(
   "makes a sandbox for a thread whose start in a shared one %s, which stays",
   (how) =>

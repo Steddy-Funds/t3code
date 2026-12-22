@@ -23,8 +23,8 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
-import { fits, LEAST, placements } from "./Placement.ts";
-import type { ControllerPorts } from "./Routing.ts";
+import { connectionOf, fits, LEAST, placements, type Observation } from "./Placement.ts";
+import { awaitConnection, CONNECTION_WAIT_MS, type ControllerPorts } from "./Routing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 /** One that ends sooner takes no new thread, which would soon have to go on in another. */
@@ -51,6 +51,24 @@ const roomFor = ({ cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskByt
     cpuMillicores / LEAST.cpuMillicores,
     (Math.ceil(memoryBytes / GIB) * GIB) / LEAST.memoryBytes,
   );
+
+/** As if those T3 is still connecting to were back, with the room they had when last measured. */
+const onceConnected = (observation: Observation): Observation => {
+  const { now, targets } = observation;
+  return {
+    ...observation,
+    targets: targets.map((target) =>
+      target.sample && connectionOf(target, target, now) === "connecting"
+        ? {
+            ...target,
+            channelReady: true,
+            lastPingAtMs: now,
+            sample: { ...target.sample, receivedAtMs: now },
+          }
+        : target,
+    ),
+  };
+};
 
 /** Finds the sandbox a new thread shares with others of its project, each in an account of its own. */
 export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
@@ -110,6 +128,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     { size, docker, isTask }: Effect.Success<ReturnType<typeof wantedFor>>,
     copyBytes: number,
     failed: ReadonlyArray<ComputeTargetRef>,
+    connecting = false,
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
     const shared = authority.grants.flatMap((grant) =>
@@ -117,7 +136,8 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     );
     if (!shared.length || project === null) return null;
     const now = yield* Clock.currentTimeMillis;
-    const observation = yield* observe(store);
+    const observed = yield* observe(store);
+    const observation = connecting ? onceConnected(observed) : observed;
     const { candidates } = placements(observation, {
       authority,
       holders: yield* lineage(store, threadId),
@@ -164,6 +184,32 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
   });
 
   /**
+   * While no sandbox has room, waits for those that `find` would name once they are connected, as
+   * after a restart of T3. Together they get the time that a thread in one of them gives it.
+   */
+  const awaitRoom = Effect.fn("ComputeSharing.awaitRoom")(
+    function* <E>(
+      threadId: ThreadId,
+      find: (
+        besides: ReadonlyArray<ComputeTargetRef>,
+        connecting: boolean,
+      ) => Effect.Effect<ComputeTargetRef | null, E>,
+    ) {
+      const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
+      while (!(yield* find([], false))) {
+        const coming: ComputeTargetRef[] = [];
+        for (let next = yield* find(coming, true); next; next = yield* find(coming, true))
+          coming.push(next);
+        if (!coming.length) return;
+        yield* Effect.raceAllFirst(
+          coming.map((target) => awaitConnection(ports, authority, target).pipe(Effect.ignore)),
+        );
+      }
+    },
+    Effect.timeoutOption(CONNECTION_WAIT_MS),
+  );
+
+  /**
    * Where the thread goes, or null when it has to make a sandbox. Threads that start together wait
    * for the one that makes theirs. Call `arrived` in the end, whatever became of it. `failed` are
    * those it could not start in, and `only` the provider a person picked.
@@ -179,12 +225,14 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const copyBytes = looks
       ? yield* workspaces.copyBytes(threadId).pipe(Effect.orElseSucceed(() => 0))
       : 0;
+    const find = (besides: ReadonlyArray<ComputeTargetRef>, connecting: boolean) =>
+      findRoom(threadId, project, only, wanted, copyBytes, besides, connecting);
+    // Once for each start, so that one that stays away holds it up no second time.
+    if (!failed.length) yield* awaitRoom(threadId, find);
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = looks
-            ? yield* findRoom(threadId, project, only, wanted, copyBytes, failed)
-            : null;
+          const target = looks ? yield* find(failed, false) : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };

@@ -26,10 +26,7 @@ export async function pack(
     if (isMissing(error)) throw failure("not_found", "workspace");
     throw error;
   });
-  if (
-    (!stats.isDirectory() && !stats.isFile()) ||
-    (await NodeFSP.realpath(absolute)) !== absolute
-  )
+  if ((!stats.isDirectory() && !stats.isFile()) || (await NodeFSP.realpath(absolute)) !== absolute)
     throw failure("denied", "roots");
   const [cwd, name] = stats.isDirectory()
     ? [absolute, "."]

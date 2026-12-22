@@ -24,6 +24,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -1509,9 +1510,11 @@ const machine = Effect.fn(function* (dir: string, folder: string) {
   const open = ownMachine(
     rawHost(
       true,
-      () => {
-        throw new Error("a delivery started a process");
-      },
+      () => ({
+        request: () => Effect.die("a delivery started a process"),
+        events: () => Stream.die("a delivery started a process"),
+        tunnel: () => Stream.die("a delivery started a process"),
+      }),
       deployHost(NodePath.join(dir, "deploys")),
     ),
   );

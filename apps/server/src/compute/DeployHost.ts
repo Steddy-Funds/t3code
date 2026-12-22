@@ -148,8 +148,7 @@ async function contentOf(folder: string) {
   return { digest: fingerprint(found), files: count };
 }
 
-const inodeOf = async (path: string) =>
-  String((await NodeFSP.lstat(path, { bigint: true })).ino);
+const inodeOf = async (path: string) => String((await NodeFSP.lstat(path, { bigint: true })).ino);
 
 /** The delivery a new one would replace, or null for a free path. Anyone's files are refused. */
 async function replaceable(folder: string, deliveries: readonly Delivery[]) {
@@ -195,10 +194,7 @@ function inTurn<A>(folder: string, run: () => Promise<A>): Promise<A> {
   return next;
 }
 
-type DeployCommand = Extract<
-  ComputeWorkerCommand,
-  { kind: "fetchBlob" | "stageBlob" | "deliver" }
->;
+type DeployCommand = Extract<ComputeWorkerCommand, { kind: "fetchBlob" | "stageBlob" | "deliver" }>;
 
 /**
  * Takes files for this machine. It replaces only a folder that is empty or that it put there

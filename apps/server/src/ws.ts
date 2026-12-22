@@ -3218,7 +3218,10 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
+                    ? threadLaunch.retryPreparation({
+                        ...command,
+                        startedBy: computeActorOf(currentSession),
+                      })
                     : ThreadMessageIntake.dispatchCommand(
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
@@ -3835,7 +3838,7 @@ const layerWsRpc = (
                         place,
                         ...(machine && {
                           machineAccess: {
-                            request: machine,
+                            access: machine,
                             chosenBy: computeActorOf(currentSession),
                           },
                         }),

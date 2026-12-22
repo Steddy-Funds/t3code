@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  AuthSessionId,
   EnvironmentId,
   NonBlankString,
   NonNegativeInt,
@@ -520,6 +521,14 @@ export const ComputeStartAccess = Schema.Struct({
   durationMs: PositiveInt,
 });
 export type ComputeStartAccess = typeof ComputeStartAccess.Type;
+
+/** That choice as its run keeps it. It gives nothing: the thread's `machine_request` does. */
+export const ComputeChosenAccess = Schema.Struct({
+  ...ComputeStartAccess.fields,
+  /** Only this session gives it with a start, the first one or one tried again. */
+  chosenBy: AuthSessionId,
+});
+export type ComputeChosenAccess = typeof ComputeChosenAccess.Type;
 
 export const ComputeMachineRequestStatus = Schema.Literals([
   "pending",

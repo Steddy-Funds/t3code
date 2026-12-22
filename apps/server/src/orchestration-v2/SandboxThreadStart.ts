@@ -1,7 +1,5 @@
 import {
   CommandId,
-  type ComputeFailure,
-  type ComputeMachineRequest,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartAccess,
@@ -63,45 +61,32 @@ const isSandboxRunError = Schema.is(SandboxRunError);
 const ACCESS_TEXT = {
   message: "Access to a machine starts with a thread's first message.",
   mode: "Only a thread in Full access and out of Plan mode can use a machine. Change the mode, or start without the machine.",
-  machine: "That machine is no longer linked with full access. Choose another one, or none.",
   folders:
     "Access can't be given to one of these folders. Use full paths, outside folders with logins such as .ssh.",
-  unread: "The machine you chose could not be checked. Try again, or start without it.",
 };
 
 /** Why a new thread can't get the machine chosen for it. Said before the thread is made. */
 export class StartAccessError extends Schema.TaggedError<StartAccessError>()("StartAccessError", {
-  reason: Schema.Literals(["message", "mode", "machine", "folders", "unread"]),
-  cause: Schema.optional(Schema.Defect()),
+  reason: Schema.Literals(["message", "mode", "folders"]),
 }) {
   override get message(): string {
     return ACCESS_TEXT[this.reason];
   }
 }
-const accessError = (cause: ComputeFailure) =>
-  new StartAccessError({
-    reason:
-      cause.reason === "policy"
-        ? "mode"
-        : cause.reason === "link"
-          ? "machine"
-          : cause.reason === "roots"
-            ? "folders"
-            : "unread",
-    cause,
-  });
+
+type Person = Extract<ComputeActor, { readonly kind: "client" }>;
 
 /** A machine for a new thread, and the person who chose it. Only their own request makes one. */
 export interface ChosenMachine {
-  readonly request: ComputeMachineRequest;
-  readonly chosenBy: Extract<ComputeActor, { readonly kind: "client" }>;
+  readonly access: ComputeStartAccess;
+  readonly chosenBy: Person;
 }
 
 export interface SandboxPreparation {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
-  readonly machineAccess?: ChosenMachine | undefined;
+  readonly startedBy?: Person | undefined;
 }
 
 interface SandboxPlace {
@@ -230,21 +215,21 @@ export const make = Effect.gen(function* () {
   }) {
     if (!initialMessage) return yield* new StartAccessError({ reason: "message" });
     if (place !== "sandbox" && compute.isThisMachine(chosen.environmentId)) return null;
-    return yield* compute
-      .startRequest({ runtimeMode, interactionMode, chosen })
-      .pipe(Effect.mapError(accessError));
+    const reason = compute.startAccessProblem({ runtimeMode, interactionMode, chosen });
+    if (reason) return yield* new StartAccessError({ reason });
+    return chosen;
   });
 
   /** Hands a prepared run to its agent, with the machine chosen for it. */
   const release = (
-    { commandId, machineAccess }: Pick<SandboxPreparation, "commandId" | "machineAccess">,
+    { commandId, startedBy }: Pick<SandboxPreparation, "commandId" | "startedBy">,
     threadId: ThreadId,
     runId: RunId,
   ) =>
     startWithMachine(
       threads,
       compute,
-      { threadId, runId, attempt: commandId, chosenBy: machineAccess?.chosenBy },
+      { threadId, runId, attempt: commandId, startedBy },
       threads
         .dispatch({
           type: "prepared-run.release",

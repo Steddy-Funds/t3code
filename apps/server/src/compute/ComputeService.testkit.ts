@@ -45,6 +45,7 @@ const untouched: ComputeService["Service"] = {
   machines: unexpected,
   machineRequest: unexpected,
   startMachines: unexpected,
+  startAccessProblem: () => null,
   startRequest: unexpected,
   isThisMachine: () => false,
   session: unexpected,

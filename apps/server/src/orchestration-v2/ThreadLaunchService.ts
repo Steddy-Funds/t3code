@@ -171,8 +171,8 @@ type PreparationInput = Pick<
   | "linkOrigin"
   | "projectCheckStartedAt"
   | "place"
-  | "machineAccess"
 > & {
+  readonly startedBy?: SandboxThreadStart.SandboxPreparation["startedBy"];
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
   readonly askedByAgent?: { readonly threadId: ThreadId | undefined };
@@ -182,6 +182,8 @@ export interface ThreadLaunchPreparationInput {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly runId: RunId;
+  /** The person who asked for this start. The server's own have none. */
+  readonly startedBy?: SandboxThreadStart.SandboxPreparation["startedBy"];
 }
 
 export interface ThreadLaunchResult {
@@ -1685,7 +1687,12 @@ const make = Effect.gen(function* () {
       const { place: decided } = yield* sandboxStart.placeOf(input);
       const start = {
         ...(decided === "sandbox" && { place: decided }),
-        ...(input.machineAccess && { machineAccess: input.machineAccess.request }),
+        ...(input.machineAccess && {
+          machineAccess: {
+            ...input.machineAccess.access,
+            chosenBy: input.machineAccess.chosenBy.sessionId,
+          },
+        }),
       };
       // A sandbox has a branch of its own, and none is made here.
       const initialBranch =
@@ -1913,6 +1920,7 @@ const make = Effect.gen(function* () {
             {
               ...preparation,
               commandId,
+              startedBy: input.machineAccess?.chosenBy,
               ...askedBy,
               workspaceStrategy: preparationStrategy,
               place: acceptedRun?.place,
@@ -2063,6 +2071,7 @@ const make = Effect.gen(function* () {
     return yield* schedulePreparation(
       {
         commandId: input.commandId,
+        startedBy: input.startedBy,
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         place: run.place,

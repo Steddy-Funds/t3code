@@ -18,6 +18,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAskMachineInput,
+  type ComputeStartAccess,
   type TurnItemId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -49,7 +50,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { makeController } from "./Controller.ts";
+import { makeController, recoverPreparations } from "./Controller.ts";
 import {
   answerMachine,
   askForMachine,
@@ -81,6 +82,10 @@ const administrator = {
   ...member,
   sessionId: AuthSessionId.make("administrator"),
   scopes: AuthAdministrativeClientScopes,
+} satisfies ComputeActor;
+const colleague = {
+  ...administrator,
+  sessionId: AuthSessionId.make("colleague"),
 } satisfies ComputeActor;
 
 const adapter = {
@@ -156,7 +161,7 @@ const setup = Effect.gen(function* () {
   });
   const sessions = yield* AuthSessions.AuthSessionRepository;
   const issuedAt = yield* DateTime.now;
-  for (const { sessionId, scopes } of [member, administrator])
+  for (const { sessionId, scopes } of [member, administrator, colleague])
     yield* sessions.create({
       sessionId,
       subject: "test",
@@ -448,59 +453,54 @@ it.live("asks only for a machine and folders it could be given", () =>
     });
     assert.equal((yield* projections.findThread(threadId))?.runtimeMode, "auto-accept-edits");
     assert.equal(yield* refusal({}), "denied policy");
-    const choose = (more: object) =>
-      service
-        .startRequest({
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          chosen: { environmentId, level: "read", folders: [home], durationMs: HOUR, ...more },
-        })
-        .pipe(
-          Effect.flip,
-          Effect.map(({ reason }) => reason),
-        );
-    assert.equal(yield* choose({ environmentId: EnvironmentId.make("elsewhere") }), "link");
-    assert.equal(yield* choose({ folders: [`${home}/.ssh`] }), "roots");
     assert.deepEqual(yield* cards, []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 /** That thread again, as it is when its first turn is about to start with a machine. */
-const setupStart = Effect.gen(function* () {
+const setupStart = Effect.fn(function* (more: Partial<ComputeStartAccess> = {}) {
   const context = yield* setup;
   const { home, projections, service, sink, threads } = context;
-  const request = yield* service.startRequest({
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    chosen: { environmentId, level: "write", folders: [home], durationMs: HOUR },
-  });
   const [run] = (yield* projections.getThreadProjection(threadId)).runs;
   assert.isDefined(run);
-  yield* sink.write({
-    commandId: CommandId.make("prepare"),
-    events: [
-      {
-        id: EventId.make("prepare"),
-        type: "run.updated",
-        threadId,
-        runId,
-        providerInstanceId: instanceId,
-        occurredAt: yield* DateTime.now,
-        payload: { ...run, status: "preparing", place: "sandbox", machineAccess: request },
-      },
-    ],
+  const write = Effect.fn(function* (id: string, change: Partial<typeof run>) {
+    yield* sink.write({
+      commandId: CommandId.make(id),
+      events: [
+        {
+          id: EventId.make(id),
+          type: "run.updated",
+          threadId,
+          runId,
+          providerInstanceId: instanceId,
+          occurredAt: yield* DateTime.now,
+          payload: { ...run, ...change },
+        },
+      ],
+    });
   });
+  const chosen = {
+    environmentId,
+    level: "write" as const,
+    folders: [home],
+    durationMs: HOUR,
+    ...more,
+    chosenBy: administrator.sessionId,
+    // Not of this type: a card must not take it from here.
+    machineName: "Elsewhere",
+  };
+  yield* write("prepare", { status: "preparing", place: "sandbox", machineAccess: chosen });
   const start = <E>(
-    chosenBy: ComputeActor | undefined,
+    startedBy: typeof administrator | undefined,
     release: Effect.Effect<void, E>,
     attempt = CommandId.make("launch"),
-  ) => startWithMachine(threads, service, { threadId, runId, attempt, chosenBy }, release);
-  return { ...context, start };
+  ) => startWithMachine(threads, service, { threadId, runId, attempt, startedBy }, release);
+  return { ...context, start, write };
 });
 
 it.live("gives the machine chosen for a start with its first turn, and tells the agent", () =>
   Effect.gen(function* () {
-    const { cards, home, live, projections, service, start, told } = yield* setupStart;
+    const { cards, home, live, projections, service, start, told } = yield* setupStart();
     assert.deepEqual(yield* live, []);
     const before = yield* Clock.currentTimeMillis;
     let atRelease: Effect.Success<typeof live> = [];
@@ -518,37 +518,72 @@ it.live("gives the machine chosen for a start with its first turn, and tells the
     assert.isDefined(grant);
     assert.isTrue(grant.expiresAtMs >= before + HOUR && grant.expiresAtMs <= after + HOUR);
     assert.deepInclude(grant.scope, { kind: "raw", roots: [home], operations: ["read", "write"] });
-    assert.deepInclude((yield* cards)[0], {
+    const [card] = yield* cards;
+    assert.deepInclude(card, {
       machineStatus: "allowed",
       grantId: grant.grantId,
       expiresAtMs: grant.expiresAtMs,
     });
+    const given = grant.scope.kind === "raw" ? grant.scope.target : null;
+    assert.equal(card?.request.machineName, given?.name);
+    assert.equal(card?.request.environmentId, given?.environmentId);
     assert.deepEqual(yield* told, []);
     const text = yield* startMachineText(projections, service, threadId, runId);
     assert.include(text, `read and change files in ${home} on Workshop`);
-    assert.include(text, grant.scope.kind === "raw" ? grant.scope.target.targetId : "never");
+    assert.include(text, given?.targetId ?? "never");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.live("leaves nothing of a start that fails, or that the person who chose it can't answer", () =>
+it.live("leaves nothing of a start that fails, or that someone else tries again", () =>
   Effect.gen(function* () {
-    const { answer, cards, live, projections, service, start } = yield* setupStart;
+    const { answer, cards, live, projections, service, start } = yield* setupStart();
     assert.equal(yield* start(administrator, Effect.fail("stopped")).pipe(Effect.flip), "stopped");
     assert.deepEqual(yield* live, []);
 
-    // Started again by the server, or by someone without the right to give it.
     let started = 0;
     const release = Effect.sync(() => {
       started += 1;
     });
-    yield* start(undefined, release, CommandId.make("again"));
-    yield* start(member, release, CommandId.make("other"));
+    yield* start(undefined, release, CommandId.make("server"));
+    yield* start(colleague, release, CommandId.make("colleague"));
     assert.equal(started, 2);
     assert.deepEqual(yield* live, []);
     assert.equal(yield* startMachineText(projections, service, threadId, runId), "");
     const waiting = (yield* cards).filter(({ machineStatus }) => machineStatus === "pending");
     assert.lengthOf(waiting, 2);
-    yield* answer(administrator, waiting[0]!.id, "allow");
+    yield* answer(colleague, waiting[0]!.id, "allow");
+    assert.lengthOf(yield* live, 1);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("starts without a machine that is no longer linked, and leaves its card", () =>
+  Effect.gen(function* () {
+    const { cards, live, start } = yield* setupStart({
+      environmentId: EnvironmentId.make("unlinked"),
+    });
+    let started = false;
+    yield* start(
+      administrator,
+      Effect.sync(() => {
+        started = true;
+      }),
+    );
+    assert.isTrue(started);
+    assert.deepEqual(yield* live, []);
+    const [card] = yield* cards;
+    assert.equal(card?.machineStatus, "pending");
+    assert.equal(card?.request.machineName, "unlinked");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("takes back what a crash left on a thread before it started, and nothing after", () =>
+  Effect.gen(function* () {
+    const { live, start, store, write } = yield* setupStart();
+    const restart = recoverPreparations(store);
+    yield* start(administrator, restart);
+    assert.deepEqual(yield* live, []);
+    yield* start(administrator, write("release", { status: "starting" }), CommandId.make("again"));
+    yield* restart;
     assert.lengthOf(yield* live, 1);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

@@ -229,6 +229,17 @@ const make = Effect.gen(function* () {
     return targets;
   });
 
+  const machineName = Effect.fn("ComputePolicy.machineName")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    const target = yield* currentRaw(own, links, environmentId);
+    if (target) return target.name;
+    const link = yield* links
+      .get(environmentId)
+      .pipe(Effect.mapError(() => failure("unavailable", "link")));
+    return Option.isSome(link) ? link.value.label : environmentId;
+  });
+
   const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
     const thread = yield* readThread(threads, authority.threadId);
     const found = (yield* rawTargets).map((target): ComputeMachine => {
@@ -291,6 +302,7 @@ const make = Effect.gen(function* () {
     inTurn,
     machines,
     rawTargets,
+    machineName,
     rawProblem,
   });
 });

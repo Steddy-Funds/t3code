@@ -54,6 +54,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
+  ComputeChosenAccess,
   ComputeGrantId,
   ComputeMachineRequest,
   ComputeMachineRequestStatus,
@@ -1070,8 +1071,7 @@ export const OrchestrationV2Run = Schema.Struct({
    * Once it is ready, `workspacePreparation` is gone and this stays.
    */
   place: Schema.optional(Schema.Literal("sandbox")),
-  /** What a person chose for this start. It gives nothing: the thread's `machine_request` does. */
-  machineAccess: Schema.optional(ComputeMachineRequest),
+  machineAccess: Schema.optional(ComputeChosenAccess),
   /** It ran in a sandbox, or was refused one. `compute.run` tells how. */
   inSandbox: Schema.optional(Schema.Literal(true)),
   /** That sandbox takes the place of the thread's last one, which ended. */
@@ -3779,7 +3779,7 @@ export const OrchestrationV2Command = Schema.Union([
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
         place: Schema.optional(Schema.Literal("sandbox")),
-        machineAccess: Schema.optional(ComputeMachineRequest),
+        machineAccess: Schema.optional(ComputeChosenAccess),
       }),
     ),
   }),
@@ -4110,7 +4110,7 @@ export const OrchestrationV2Command = Schema.Union([
         type: Schema.Literal("defer_start"),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
         place: Schema.optional(Schema.Literal("sandbox")),
-        machineAccess: Schema.optional(ComputeMachineRequest),
+        machineAccess: Schema.optional(ComputeChosenAccess),
       }),
       Schema.Struct({ type: Schema.Literal("steer_active"), targetRunId: RunId }),
       Schema.Struct({ type: Schema.Literal("restart_active"), targetRunId: RunId }),

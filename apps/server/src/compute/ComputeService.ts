@@ -104,9 +104,13 @@ export class ComputeService extends Context.Service<
     readonly startMachines: (
       input: StartMachinesInput,
     ) => Effect.Effect<ComputeStartMachines, ComputeFailure>;
-    /** That choice as a card would ask for it. Records nothing and gives nothing. */
-    readonly startRequest: (
+    /** Why no thread in these modes could get that choice, however long one waits. */
+    readonly startAccessProblem: (
       input: Omit<StartMachinesInput, "projectFolder"> & { readonly chosen: ComputeStartAccess },
+    ) => "mode" | "folders" | null;
+    /** That choice as a card asks for it. Records nothing and gives nothing. */
+    readonly startRequest: (
+      chosen: ComputeStartAccess,
     ) => Effect.Effect<ComputeMachineRequest, ComputeFailure>;
     readonly isThisMachine: (environmentId: EnvironmentId) => boolean;
     readonly session: Call<

@@ -80,19 +80,15 @@ export function machineAccess({ environmentId, policy, store, workspaces }: Cont
     } satisfies ComputeStartMachines;
   }, publicResult);
 
-  const startRequest = Effect.fn("ComputeService.startRequest")(function* ({
-    chosen,
-    ...modes
-  }: Omit<StartMachinesInput, "projectFolder"> & { readonly chosen: ComputeStartAccess }) {
-    if (policy.rawProblem(modes)) return yield* failure("denied", "policy");
-    const machine = (yield* policy.rawTargets).find(
-      (target) => target.environmentId === chosen.environmentId,
-    );
-    if (!machine) return yield* failure("not_found", "link");
-    if (!chosen.folders.every(validGrantRoot)) return yield* failure("invalid_request", "roots");
+  const startAccessProblem: Service["startAccessProblem"] = ({ chosen, ...modes }) =>
+    policy.rawProblem(modes) ? "mode" : chosen.folders.every(validGrantRoot) ? null : "folders";
+
+  const startRequest = Effect.fn("ComputeService.startRequest")(function* (
+    chosen: ComputeStartAccess,
+  ) {
     return {
-      environmentId: machine.environmentId,
-      machineName: machine.name,
+      environmentId: chosen.environmentId,
+      machineName: yield* policy.machineName(chosen.environmentId),
       reason: "Chosen when this thread was started.",
       access: chosen.level === "read" ? "read" : "run",
       folders: [...new Set(chosen.folders)],
@@ -135,6 +131,7 @@ export function machineAccess({ environmentId, policy, store, workspaces }: Cont
     machines,
     machineRequest,
     startMachines,
+    startAccessProblem,
     startRequest,
     isThisMachine: (id: EnvironmentId) => id === environmentId,
   };
@@ -329,8 +326,8 @@ export const answerMachine = Effect.fn("MachineAccess.answer")(function* (
 /**
  * Starts a prepared run with the machine a person chose for it. The choice becomes a card that
  * they already allowed, right before `release`, so its time counts from the start and a start
- * that never comes this far leaves nothing. Without them (another person's retry, a restart), or
- * when it can't be given now, the card waits for an answer and the run starts without it.
+ * that never comes this far leaves nothing. Started by anyone else (another person's retry, the
+ * server), or when it can't be given now, the card waits for an answer and the run starts without it.
  */
 export const startWithMachine = Effect.fn("MachineAccess.start")(function* <E, R>(
   threads: Threads,
@@ -339,22 +336,22 @@ export const startWithMachine = Effect.fn("MachineAccess.start")(function* <E, R
     threadId,
     runId,
     attempt,
-    chosenBy,
+    startedBy,
   }: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
     readonly attempt: CommandId;
-    readonly chosenBy: ComputeActor | undefined;
+    readonly startedBy: Extract<ComputeActor, { readonly kind: "client" }> | undefined;
   },
   release: Effect.Effect<void, E, R>,
 ) {
   const given = yield* Effect.gen(function* () {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
     const run = runs.find((candidate) => candidate.id === runId);
-    const request = run?.machineAccess;
-    if (!request || !run.rootNodeId) return null;
+    const chosen = run?.machineAccess;
+    if (!chosen || !run.rootNodeId) return null;
     // Started on this machine after all, it has more than the choice gives.
-    if (run.place !== "sandbox" && service.isThisMachine(request.environmentId)) return null;
+    if (run.place !== "sandbox" && service.isThisMachine(chosen.environmentId)) return null;
     const turnItemId = TurnItemId.make(`turn-item:machine-request:start:${attempt}`);
     yield* threads.dispatch({
       type: "machine_request.record",
@@ -363,14 +360,14 @@ export const startWithMachine = Effect.fn("MachineAccess.start")(function* <E, R
       runId,
       nodeId: run.rootNodeId,
       turnItemId,
-      request,
+      request: yield* service.startRequest(chosen),
       machineStatus: "pending",
     });
-    if (!chosenBy) return null;
+    if (startedBy?.sessionId !== chosen.chosenBy) return null;
     const card = yield* pendingCard(threads, { threadId, turnItemId });
     const clientRequestId = ComputeClientRequestId.make(`start:${attempt}`);
-    const grant = yield* allow(threads, service, chosenBy, card, clientRequestId, () => null);
-    return { actor: chosenBy, grant };
+    const grant = yield* allow(threads, service, startedBy, card, clientRequestId, () => null);
+    return { actor: startedBy, grant };
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.as(

@@ -52,8 +52,10 @@ export const ComputeWorkspace = Schema.Struct({
   parentSnapshot: Schema.optionalKey(ComputeDigest),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
-  /** The branch that has an offloaded job's files. Then no save of them is kept. */
+  /** The branch that an offloaded job's files last came as. */
   brought: Schema.optionalKey(Schema.String),
+  /** An offloaded job had changed nothing when it was asked for its files. */
+  unchanged: Schema.optionalKey(Schema.Literal(true)),
   /** Its last save is of an unfinished merge, with the conflict marks. */
   unmerged: Schema.optionalKey(Schema.Literal(true)),
 });

@@ -255,6 +255,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     merging: false,
+    unchanged: false,
     whileRestoring: Effect.void,
     whileComparing: Effect.void as Effect.Effect<void, ComputeFailure>,
     patch: "",
@@ -528,7 +529,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           if (apply) state.brought.push(branch);
           return {
             ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
-            ...(packed && { pack: "c".repeat(64) }),
+            ...(packed && !state.unchanged && { pack: "c".repeat(64) }),
             branch,
             base: "a".repeat(40),
             head: "b".repeat(40),
@@ -3340,6 +3341,13 @@ it.effect("offloads a verified copy once and preserves the original workspace an
       clientRequestId: "offload",
       operation: { kind: "test" as const, cwd: "/src", command: "test worker-only" },
     };
+    // Stopped while its files are copied, it can be asked for again.
+    const copying = yield* Deferred.make<void>();
+    state.whileRestoring = Effect.andThen(Deferred.succeed(copying, undefined), Effect.never);
+    const stopped = yield* Effect.forkChild(service.offload(owner, input));
+    yield* Deferred.await(copying);
+    yield* Fiber.interrupt(stopped);
+    state.whileRestoring = Effect.void;
     const first = yield* service.offload(owner, input);
     if (first.kind !== "job") return assert.fail("offload needs a tracked job");
     assert.equal(first.job.sourceSnapshotDigest, result.snapshot.digest);
@@ -3389,20 +3397,19 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     yield* store.snapshots.removeUnused(Infinity);
     assert.isNotNull(yield* store.snapshots.get(left));
     assert.deepEqual(yield* work, { branch: "t3-offload/thread" });
-    // It is in the thread's repository now, so nothing is saved, kept or sent again.
-    state.whileSaving = Effect.fail(failure("unavailable", "workspace"));
+    // The thread can lose that branch with its sandbox, so the files are still kept and sent again.
     yield* store.snapshots.removeUnused(Infinity);
-    assert.isNull(yield* store.snapshots.get(left));
+    assert.isNotNull(yield* store.snapshots.get(left));
     const twice = yield* work;
     assert.equal(twice.branch, "t3-offload/thread");
     assert.include(twice.note, "already");
-    assert.deepEqual(state.received, [`${threadId}: t3-offload/thread`]);
+    assert.lengthOf(state.received, 2);
     const theirs = service.bringOffloadWork(other, { threadId: otherId, jobId });
     assert.equal((yield* theirs.pipe(Effect.flip)).code, "denied");
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("saves an offloaded job's files again until they are brought without a problem", () =>
+it.effect("saves an offloaded job's files again as long as they are there, and keeps those of the last jobs", () =>
   Effect.gen(function* () {
     const { service, store, state } = yield* fixture([docker, boat]);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
@@ -3412,7 +3419,7 @@ it.effect("saves an offloaded job's files again until they are brought without a
       clientRequestId: "capture",
     });
     if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
-    const offload = Effect.fnUntraced(function* (clientRequestId: string) {
+    const offload = Effect.fnUntraced(function* (clientRequestId: string, started = true) {
       const result = yield* service.offload(owner, {
         threadId,
         bindingRevision,
@@ -3423,7 +3430,11 @@ it.effect("saves an offloaded job's files again until they are brought without a
       });
       if (result.kind !== "job") return yield* Effect.die("offload needs a tracked job");
       const { jobId } = result.job;
-      yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+      if (started) yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+      else {
+        const { value, version } = (yield* store.jobs.get(jobId))!;
+        yield* store.jobs.replace({ ...value, state: "not_started" }, version);
+      }
       return jobId;
     });
     const bring = (jobId: ComputeJobId) => service.bringOffloadWork(owner, { threadId, jobId });
@@ -3433,9 +3444,19 @@ it.effect("saves an offloaded job's files again until they are brought without a
     const partly = yield* bring(large);
     assert.include(partly.problem, "big.bin");
     state.leftOut = [];
-    assert.deepEqual(yield* bring(large), { branch: "t3-offload/thread" });
-
+    state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
+    assert.include((yield* bring(large)).problem, "2 GB");
+    // What was put right since the last save would be lost without a new one.
+    state.whileSaving = Effect.fail(failure("unavailable", "channel"));
+    assert.equal((yield* offload("merging").pipe(Effect.flip)).reason, "channel");
+    state.whileSaving = Effect.void;
     const merging = yield* offload("merging");
+    state.whileSaving = Effect.fail(failure("not_found", "roots"));
+    const whole = yield* bring(large);
+    assert.equal(whole.branch, "t3-offload/thread");
+    assert.notProperty(whole, "problem");
+    state.whileSaving = Effect.void;
+
     state.merging = true;
     const { problem, branch } = yield* bring(merging);
     assert.include(problem, "git merge --abort");
@@ -3450,8 +3471,13 @@ it.effect("saves an offloaded job's files again until they are brought without a
     assert.notProperty(stopped, "problem");
     state.whileSaving = Effect.void;
 
-    // Only so many are kept for a thread that brings none of them.
+    // Only so many are kept, and jobs that left nothing don't count.
     for (let at = 1; at < ComputeStore.OFFLOADS_KEPT; at++) yield* offload(`more-${at}`);
+    yield* offload("never started", false);
+    const empty = yield* offload("empty");
+    state.unchanged = true;
+    assert.deepEqual(yield* bring(empty), {});
+    state.unchanged = false;
     yield* store.snapshots.removeUnused(Infinity);
     state.whileSaving = Effect.fail(failure("not_found", "roots"));
     assert.deepEqual(yield* bring(last), { branch: "t3-offload/thread" });

@@ -451,8 +451,10 @@ export async function importCommits(
     view,
     clean,
   );
+  // A withheld file that the thread itself committed is in neither store, and `--strict` asks for it.
+  const check = packed ? "--fsck-objects" : "--strict";
   const index = (options: GitOptions) =>
-    git(["index-pack", "--strict", "--stdin"], {
+    git(["index-pack", check, "--stdin"], {
       ...options,
       input: NodeFS.createReadStream(clean),
       allow: [1, 128],

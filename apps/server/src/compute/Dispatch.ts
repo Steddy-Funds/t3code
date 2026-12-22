@@ -142,7 +142,7 @@ export function dispatches(
     // It was refused over something that ends, and nothing was sent.
     const retried =
       before?.value.state === "failed" &&
-      before.value.failure?.code === "busy" &&
+      ["busy", "unavailable", "no_capacity"].includes(before.value.failure?.code ?? "") &&
       before.value.jobId === undefined &&
       before.value.requestDigest === made.requestDigest
         ? before
@@ -170,6 +170,11 @@ export function dispatches(
       offload
         ? updateReceipt(store, operationId, { state: "failed", failure: error })
         : Effect.void;
+    const abortInterrupted = Effect.gen(function* () {
+      const reached = yield* store.operations.get(operationId);
+      if (reached?.value.state === "reserved")
+        yield* abortPreparation(failure("unavailable", "workspace"));
+    }).pipe(Effect.ignore);
     if (offload) {
       if (raw) return yield* failure("denied", "grant");
       const prepared: ComputeReceipt = {
@@ -266,7 +271,10 @@ export function dispatches(
             files.alone({ threadId, target }),
           )
         : admit
-    ).pipe(Effect.tapError(abortPreparation));
+    ).pipe(
+      Effect.tapError(abortPreparation),
+      Effect.onInterrupt(() => abortInterrupted),
+    );
     const request: ComputeWorkerRequest = {
       version: 1,
       operationId,

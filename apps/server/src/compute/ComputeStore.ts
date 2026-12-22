@@ -156,7 +156,7 @@ export class ComputeStore extends Context.Service<
   }
 >()("t3/compute/ComputeStore") {}
 
-/** Of how many offloaded jobs whose files a thread has not brought these files are kept. */
+/** Of how many offloaded jobs that may have changed files a thread's last saves are kept. */
 export const OFFLOADS_KEPT = 10;
 
 export const make = Effect.gen(function* () {
@@ -265,13 +265,15 @@ export const make = Effect.gen(function* () {
     FROM (
       SELECT job.active, json_array(json_extract(job.record_json, '$.sourceSnapshotDigest'),
           json_extract(workspace.record_json, '$.snapshotDigest')) AS digests,
-        row_number() OVER (PARTITION BY job.thread_id
-          ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC) AS place
+        -- A job that never started or changed nothing takes no place.
+        count(*) FILTER (WHERE json_extract(job.record_json, '$.exit') IS NOT NULL
+            AND json_extract(workspace.record_json, '$.unchanged') IS NULL)
+          OVER (PARTITION BY job.thread_id
+            ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC) AS place
       FROM compute_jobs AS job JOIN compute_targets AS target ON target.target_id = job.target_id
         LEFT JOIN compute_workspaces AS workspace
           ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
       WHERE json_extract(job.record_json, '$.sourceSnapshotDigest') IS NOT NULL
-        AND json_extract(workspace.record_json, '$.brought') IS NULL
         AND target.status NOT IN ('stopped', 'deleted')
         AND json_extract(target.record_json, '$.generation')
           = json_extract(job.record_json, '$.target.generation')

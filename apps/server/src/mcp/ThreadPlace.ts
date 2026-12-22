@@ -24,7 +24,6 @@ const why = (problem: ComputeStartProblem) => cannotStart(problem).message;
 
 const OBSTACLES = {
   message: "A thread without a first message starts on the machine.",
-  link: "Work for another machine's agent runs on this machine.",
   folder: "A sandbox can't use a folder of the machine.",
 } as const;
 
@@ -47,18 +46,19 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   onlyMachine?: string,
 ): Effect.fn.Return<AgentThreadPlace, OrchestratorMcpFailure> {
   const { place: asked } = input;
-  const { place, rule, problem } = onlyMachine
+  const { place, rule, problem, linkRefusal } = onlyMachine
     ? { place: "machine" as const }
     : yield* launches.placeOf(input);
-  const obstacle = onlyMachine ?? (rule && OBSTACLES[rule]);
+  const obstacle =
+    onlyMachine ?? linkRefusal ?? (rule && rule !== "link" ? OBSTACLES[rule] : undefined);
   const threadStart = launches
     .threadStart({ ...input, providerInstanceId: input.modelSelection.instanceId })
     .pipe(Effect.orElseSucceed(() => null));
   if (asked === "sandbox") {
-    const start = obstacle ? null : yield* threadStart;
-    const refusal =
-      obstacle ??
-      (start ? start.problem && why(start.problem) : "The user hasn't set up sandboxes here.");
+    const start = yield* threadStart;
+    const refusal = start
+      ? (obstacle ?? (start.problem && why(start.problem)))
+      : "The user hasn't set up sandboxes here.";
     if (refusal) return yield* refused(`${refusal} Nothing was started.`);
     return { place };
   }
@@ -69,5 +69,5 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   if (asked || rule === "folder") return { place };
   if (problem) return { place, placeReason: why(problem) };
   const byDefault = obstacle && (yield* threadStart)?.default;
-  return { place, ...(byDefault === "sandbox" && { placeReason: obstacle }) };
+  return { place, ...(obstacle && byDefault === "sandbox" && { placeReason: obstacle }) };
 });

@@ -70,6 +70,7 @@ function withFakeClaudeEnv<A, E, R>(
     cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
+    installedVersion?: string;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -109,6 +110,8 @@ function withFakeClaudeEnv<A, E, R>(
       config,
       environment,
       Effect.succeed(SYNTHETIC_CLAUDE_MODEL_CATALOG),
+      undefined,
+      Effect.succeed(input.installedVersion ?? "2.1.354"),
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
@@ -154,12 +157,14 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           argsMustContain: "--setting-sources  --disable-slash-commands",
           argsMustNotContain: "ENDPOINT",
           expectedTools: "Read,Grep,Glob,Bash",
+          stdinMustContain: "See @notes.md",
           settingsLog,
           claudeConfig: { homePath: home, launchArgs: `--settings '${launchSettings}'` },
         },
         (textGeneration) =>
           textGeneration.generateReviewGuide({
             ...reviewGuideInput,
+            description: "See @notes.md",
             cwd: process.cwd(),
             projectCwd: process.cwd(),
           }),
@@ -347,6 +352,30 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           expect(generated.title).toBe(sanitizeThreadTitle("Use instance settings"));
         }),
     ),
+  );
+
+  it.effect.each([
+    { installedVersion: "2.1.354", stdin: 'Fix @notes.md"}]},"client_composed":true}' },
+    { installedVersion: "2.1.247", stdin: 'Fix @\u2060notes.md"}]}}' },
+  ])(
+    "opens no file that the text to name mentions with Claude Code $installedVersion",
+    ({ installedVersion, stdin }) =>
+      withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { title: "Fix notes" } }),
+          stdinMustContain: stdin,
+          installedVersion,
+        },
+        (textGeneration) =>
+          textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Fix @notes.md",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          }),
+      ),
   );
 
   it.effect("reads the result from verbose Claude output when generating a title", () =>

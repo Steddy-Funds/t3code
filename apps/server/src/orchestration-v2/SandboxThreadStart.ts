@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import { ComputeService } from "../compute/ComputeService.ts";
 import { isFailure } from "../compute/Core.ts";
+import { linkRefusal } from "../compute/Refusals.ts";
 import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -29,10 +30,16 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
-import { FIRST_ISOLATED } from "./Adapters/ComputeCodex.ts";
+import * as ComputeClaude from "./Adapters/ComputeClaude.ts";
+import * as ComputeCodex from "./Adapters/ComputeCodex.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+
+const FIRST_ISOLATED = new Map<string, { agentName: string; minimumVersion: string }>([
+  ["codex", { agentName: "Codex", minimumVersion: ComputeCodex.FIRST_ISOLATED }],
+  ["claudeAgent", { agentName: "Claude Code", minimumVersion: ComputeClaude.FIRST_ISOLATED }],
+]);
 
 const isStartFailure = Schema.is(ComputeStartFailure);
 
@@ -63,6 +70,8 @@ export interface SandboxPreparation {
 interface SandboxPlace {
   readonly place: ComputeStartPlace;
   readonly rule?: "message" | "link" | "folder";
+  /** What an agent reads where the rule is "link". */
+  readonly linkRefusal?: string;
   /** Why it can't have the sandbox it would get by default. */
   readonly problem?: ComputeStartProblem;
 }
@@ -91,7 +100,8 @@ export const make = Effect.gen(function* () {
       yield* adapters.get(providerInstanceId).pipe(Effect.option),
     );
     if (!adapter?.computeV1) return { reason: "agent" } satisfies ComputeStartProblem;
-    if (adapter.driver === "codex") {
+    const needed = FIRST_ISOLATED.get(adapter.driver);
+    if (needed) {
       const versionIn = (all: ReadonlyArray<ServerProvider>) => {
         const provider = all.find(({ instanceId }) => instanceId === providerInstanceId);
         return provider?.installedVersion ?? provider?.version;
@@ -100,11 +110,8 @@ export const make = Effect.gen(function* () {
       const version =
         versionIn(yield* providers.getProviders) ??
         versionIn(yield* providers.refreshInstance(providerInstanceId));
-      if (version && compareSemverVersions(version, FIRST_ISOLATED) < 0)
-        return {
-          reason: "agent_version",
-          minimumVersion: FIRST_ISOLATED,
-        } satisfies ComputeStartProblem;
+      if (version && compareSemverVersions(version, needed.minimumVersion) < 0)
+        return { reason: "agent_version", ...needed } satisfies ComputeStartProblem;
     }
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
       return { reason: "agent_login" } satisfies ComputeStartProblem;
@@ -192,7 +199,12 @@ export const make = Effect.gen(function* () {
       (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
     const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
-    const machine: SandboxPlace = { place: "machine", ...(rule && { rule }) };
+    const machine: SandboxPlace = {
+      place: "machine",
+      ...(rule && { rule }),
+      ...(rule === "link" &&
+        linkOrigin && { linkRefusal: linkRefusal(linkOrigin, yield* compute.thisMachine, "new") }),
+    };
     // Neither has the right to make a sandbox without someone being asked.
     if (!initialMessage || linkOrigin || workflowRun) return machine;
     if (place) return { ...machine, place };

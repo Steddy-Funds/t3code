@@ -23,6 +23,7 @@ import {
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
@@ -3378,12 +3379,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       let scheduled: ScheduledTask | undefined;
       const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
+      let mayCreate = true;
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
         Layer.provide(
           layerStub({
             bound: () => Effect.succeed(false),
-            authority: () => Effect.succeed({ grants: [{ scope: { kind: "create" } }] } as never),
+            authority: () =>
+              Effect.sync(
+                () => ({ grants: mayCreate ? [{ scope: { kind: "create" } }] : [] }) as never,
+              ),
             bringChildWork: (_, { childThreadId }) =>
               Effect.sync(() =>
                 childThreadId === ownSandbox ? { branch: "t3/look", uncommitted: 2 } : null,
@@ -3451,7 +3456,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const byUser = { createdBy: "user", creationSource: "web" } as const;
-        const open = Effect.fnUntraced(function* (threadId: ThreadId) {
+        const open = Effect.fnUntraced(function* (
+          threadId: ThreadId,
+          linkOrigin?: OrchestrationV2LinkOrigin,
+        ) {
           yield* orchestrator.dispatch({
             ...byUser,
             type: "thread.create",
@@ -3464,19 +3472,22 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
+            ...(linkOrigin && { linkOrigin }),
           });
         });
+        const start = (threadId: ThreadId) =>
+          orchestrator.dispatch({
+            ...byUser,
+            type: "message.dispatch",
+            commandId: CommandId.make(`start:${threadId}`),
+            threadId,
+            messageId: MessageId.make(`message:${threadId}`),
+            text: "Start some threads.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
         yield* open(parentThreadId);
-        yield* orchestrator.dispatch({
-          ...byUser,
-          type: "message.dispatch",
-          commandId: CommandId.make("parent:start"),
-          threadId: parentThreadId,
-          messageId: MessageId.make("parent:message"),
-          text: "Start some threads.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
+        yield* start(parentThreadId);
         const lastRun = (threadId: ThreadId) =>
           orchestrator.getThreadProjection(threadId).pipe(Effect.map(({ runs }) => runs.at(-1)));
         const create = (
@@ -3637,6 +3648,26 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);
         assert.include(nowhere.message, "submodules");
         assert.include(nowhere.message, "request_machine_access");
+
+        // Work from a linked machine may make none, and hears whose it is and what helps.
+        mayCreate = false;
+        problem = undefined;
+        const linked = ThreadId.make("thread:mcp-place-linked");
+        yield* open(linked, {
+          sessionId: "link",
+          label: "T3 Code · Laptop",
+          access: "full-access",
+        });
+        yield* start(linked);
+        const fromLink = { ...scope, thread: { ...scope.thread!, threadId: linked } };
+        const barred = yield* delegate(fromLink, { isolation: "worktree", place: "sandbox" }).pipe(
+          Effect.flip,
+        );
+        assert.include(barred.message, "This thread was started from Laptop, so");
+        assert.include(barred.message, "A thread started on Workshop can.");
+        const onMachine = yield* delegate(fromLink, { isolation: "worktree" });
+        assert.equal(onMachine.place, "machine");
+        assert.include(onMachine.placeReason, "started from Laptop");
       }).pipe(Effect.provide(layerTest));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );

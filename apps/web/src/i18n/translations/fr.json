@@ -3470,6 +3470,10 @@
   "bc5b3e98befaf0e5": ["L’environnement ", ["environmentId"], " est hors ligne."],
   "a73d2c3ed489108b": ["L’environnement ", ["environmentId"], " est bloqué."],
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
+  "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
+  "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
+  "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
   "90164b8a5bf68c9f": [
     "Impossible de confirmer que le serveur a redémarré sur t3@",
     ["version"],
@@ -18138,6 +18142,27 @@
     " de plus. Continuez à taper pour affiner la liste."
   ],
   "f08b0edca3adb547": "Cette connexion ne peut pas parcourir les dossiers. Saisissez un chemin absolu.",
+  "1629e29d244649dd": "Valeurs enregistrées",
+  "7b91f1dff48bbdf3": ["Impossible d’enregistrer la modification de ", ["name"]],
+  "745ae24b44c20aea": ["Remplacer la valeur de ", ["name"]],
+  "81ab183754e08ba1": ["Autoriser les agents à utiliser ", ["name"]],
+  "9ae3279ec45de26c": ["Ce projet a déjà ", ["name"], "."],
+  "c978eb836bac1834": "Collez l’identifiant ou la clé",
+  "9a8be057d0a6aea3": "Ajouter une valeur",
+  "b7088cd1c566d9c9": "Remplacer",
+  "8f8c7a03056194be": "Supprimer",
+  "3332570df5dbaba7": "Cette connexion ne peut pas ajouter de valeurs.",
+  "cc8ccaeb21b93e04": [
+    "Remplacer ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Ajouter une valeur enregistrée",
+  "228374d10a868018": "Personne ne pourra le relire ici. Les agents peuvent s’en servir dès l’enregistrement, pour tout ce que la clé permet.",
+  "5e30f0a44711f04a": "Nom",
+  "1c7e271fa4073c8d": "Valeur",
   "0aed6e958d5fffcd": "Impossible d’enregistrer la règle de regroupement",
   "15acc9e2fc4d0919": ["Règle de regroupement de ", ["path"], " sur ", ["environment"]],
   "078a838cc1bfe7d2": ["Par défaut (", ["mode"], ")"],
@@ -21522,6 +21547,7 @@
   "2188f8c4a49df39f": "pull request pr revue guidée guide préférences goût prompt personnalisé",
   "461a015c5a76d153": "commandes scripts configuration exécuter serveur de dev extraction worktree t3.json importer",
   "fa837fdbe5649031": "dossiers suivis multi dépôt espace de travail code-workspace réanalyser ajouter dossier",
+  "d842bbb512f50220": "bac à sable secret identifiant clé jeton mot de passe variable d’environnement npm registre privé",
   "56530cce23d87a06": "Icône de l’environnement",
   "1101a5eddb2993e3": "machine glyphe barre latérale mac mini studio portable bureau serveur cloud vm",
   "5c848638dd4603b3": "désactiver activer serveur local agents distant uniquement redémarrer",
@@ -25307,6 +25333,7 @@
       }
     ]
   ],
+  "9a13e448e4e4b034": [["path"], " (contient la valeur enregistrée ", ["name"], ")"],
   "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
   "c47c56aa549bbc9f": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres, Connexions.",
@@ -26070,6 +26097,7 @@
   "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " à ", ["commit"]],
   "f9b2b1de6e5fba04": "Autorisé",
   "d9e1765307098ba6": "Lancé",
+  "e5fd5f6dd378b3df": "Valeurs enregistrées utilisées",
   "e5cb24b0dea0bdb7": "Rien de plus",
   "c56e785c4113d6ed": [["cost"], " pour le bac à sable"],
   "7a2f3c01c674b630": "Journal de l’agent",

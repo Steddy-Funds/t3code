@@ -18,7 +18,7 @@ export const SAVED_VALUES_DESCRIPTION = msg(
 export const projectSavedValues = (settings: Overrides, projectId: ProjectId) =>
   Object.entries(settings.projectSettingsOverrides[projectId]?.savedValues ?? {})
     .map(([name, { enabled }]) => ({ name, enabled }))
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name));
 
 /** `null` removes it. */
 export function savedValuePatch(

@@ -17,7 +17,7 @@ export const SavedValue = Schema.Struct({
 export type SavedValue = typeof SavedValue.Type;
 
 /**
- * By the environment variable that holds each. What `savedValueProblem` refuses still decodes, since
+ * By the environment variable that holds each. What `savedValueNameProblem` refuses still decodes, since
  * one bad entry would otherwise drop all of them.
  */
 export const SavedValues = Schema.Record(TrimmedNonEmptyString, SavedValue);

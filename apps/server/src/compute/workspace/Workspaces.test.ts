@@ -1107,7 +1107,12 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       assert.deepEqual(yield* workspaces.savedValues(threadId), [
         { name: "NPM_TOKEN", value: token, enabled: false },
       ]);
-      const holding = { root: 0, path: "report.txt", reason: "name", savedValue: "NPM_TOKEN" };
+      const holding = {
+        root: 0,
+        path: "report.txt",
+        reason: "name",
+        savedValue: "NPM_TOKEN",
+      } as const;
       // Across two of the pieces that a file is read in.
       write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
       git(root, "add", "report.txt");

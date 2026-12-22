@@ -1,5 +1,3 @@
-import * as NodeFS from "node:fs";
-
 import {
   isSavedValueLength,
   savedValueNameProblem,
@@ -231,7 +229,7 @@ const make = Effect.gen(function* () {
         const value =
           before?.values === key && before.files.has(id)
             ? null
-            : await findSavedValue(NodeFS.createReadStream(blobs.path(id)), values);
+            : await findSavedValue(blobs.stream(id), values);
         if (value) found.set(id, value);
         else files.add(id);
       }

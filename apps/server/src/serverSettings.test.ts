@@ -1621,7 +1621,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         yield* fileSystem.readFileString(serverConfig.settingsPath),
         "npm-token-value",
       );
-      const forClient = valuesOf(ServerSettingsModule.redactServerSettingsForClient(saved));
+      const forClient = valuesOf(
+        ServerSettingsModule.redactServerSettingsForClient(saved, { secretReferences: true }),
+      );
       assert.deepEqual(forClient, {
         NPM_TOKEN: { enabled: true, value: "", valueRedacted: true },
       });

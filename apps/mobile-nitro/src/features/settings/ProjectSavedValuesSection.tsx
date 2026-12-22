@@ -62,9 +62,7 @@ export function ProjectSavedValuesSection(props: {
   const remove = (name: string) =>
     void confirmAlert({
       title: m(msg`Remove ${{ name }}?`),
-      message: m(
-        msg("Commands can no longer use it. You can add it again on the web or desktop."),
-      ),
+      message: m(msg("Commands can no longer use it. You can add it again on the web or desktop.")),
       confirmTitle: m(msg({ context: "verb, deletes a saved login or key" })`Remove`),
       destructive: true,
     }).then((confirmed) => {

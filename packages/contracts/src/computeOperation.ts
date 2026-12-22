@@ -30,12 +30,10 @@ const RunFields = {
   cwd: ComputePath,
   timeoutMs: Schema.optionalKey(PositiveInt),
   savedValues: Schema.optionalKey(
-    Schema.Array(TrimmedNonEmptyString)
-      .check(Schema.isMaxLength(32))
-      .annotate({
-        description:
-          "Names of the project's saved values that this command gets as environment variables.",
-      }),
+    Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(32)).annotate({
+      description:
+        "Names of the project's saved values that this command gets as environment variables.",
+    }),
   ),
 };
 const Dimensions = {

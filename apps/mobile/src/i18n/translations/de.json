@@ -2561,6 +2561,10 @@
   "3993cda2f9c34815": "Repositorys im Ordner dieses Projekts gehören dazu, sobald sie dort liegen.",
   "616ec985c9a18180": [["name"], " hinzufügen"],
   "a359bc4328ef13ba": ["In der Arbeitsbereichsdatei aufgeführt · ", ["path"]],
+  "7b91f1dff48bbdf3": ["Die Änderung an ", ["name"], " konnte nicht gespeichert werden"],
+  "3d82e47755a19e14": [["name"], " entfernen?"],
+  "efac689e9ba5f077": "Befehle können den Wert dann nicht mehr verwenden. Du kannst ihn im Web oder auf dem Desktop wieder hinzufügen.",
+  "8da524b4bb310141": "Entfernen",
   "6b790262919a7486": [
     [
       "count",
@@ -2586,6 +2590,8 @@
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Checkout entfernen",
   "9d1ed461ed54d833": ["Repositorys · ", ["environment"]],
+  "1629e29d244649dd": "Gespeicherte Werte",
+  "cc0adfcd95cdaca6": ["Gespeicherte Werte · ", ["environment"]],
   "538d8a4caf440163": "Wähle eine verbundene Umgebung.",
   "70637b2572ccdabd": "Eingeschränkte Berechtigungen",
   "edfb4e1dda239c75": [
@@ -7707,6 +7713,7 @@
       }
     ]
   ],
+  "9a13e448e4e4b034": [["path"], " (enthält den gespeicherten Wert ", ["name"], ")"],
   "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
   "c47c56aa549bbc9f": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen, Verbindungen neu.",
@@ -8032,6 +8039,10 @@
   "bc5b3e98befaf0e5": ["Umgebung ", ["environmentId"], " ist offline."],
   "a73d2c3ed489108b": ["Umgebung ", ["environmentId"], " ist blockiert."],
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
+  "706d2488c425d873": "Zugangsdaten und Schlüssel für Befehle in den Sandboxes dieses Projekts. Ein Agent nennt den Wert, den ein Befehl braucht, und der Befehl erhält ihn als Umgebungsvariable.",
+  "2839fda8f264bc95": "Verwende Buchstaben, Ziffern und Unterstriche, und beginne nicht mit einer Ziffer.",
+  "a25bd35d23a77e9a": "Ein Befehl verwendet diesen Namen bereits. Wähle einen anderen.",
+  "9be7fe1b4a4908ea": ["Gib ", ["min"], " bis ", ["max"], " Zeichen ein."],
   "90164b8a5bf68c9f": [
     "Es konnte nicht bestätigt werden, dass der Server mit t3@",
     ["version"],
@@ -12269,6 +12280,8 @@
   "29ae57a173db626e": "Noch keine neuere Version verfügbar.",
   "4e75e24839ff0af8": [["name"], " aus dem Projekt entfernen"],
   "37e80263a4e725ab": "Entfernen",
+  "81ab183754e08ba1": ["Agenten dürfen ", ["name"], " verwenden"],
+  "8f8c7a03056194be": "Entfernen",
   "fb3e47fd490abb12": "Thread-Suche leeren",
   "73c444d8a301d049": "Öffne zuerst ein Formular für eine geplante Aufgabe.",
   "82d19e72f239570e": "Keine passenden Threads",
@@ -15688,6 +15701,7 @@
   "3e8b6e548f2f31b2": [["count"], " aus ", ["repository"], " bei ", ["commit"]],
   "f9b2b1de6e5fba04": "Erlaubt",
   "d9e1765307098ba6": "Gestartet",
+  "e5fd5f6dd378b3df": "Verwendete gespeicherte Werte",
   "d57eef71f53204b9": "Kosten",
   "e5cb24b0dea0bdb7": "Nichts zusätzlich",
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],

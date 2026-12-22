@@ -2245,7 +2245,7 @@ it.effect("gives a saved value to the command that names it, and shows it to no 
     assert.deepInclude(yield* send({ kind: "read", path }), { content: "***" });
     assert.deepEqual((yield* service.run(owner, run)).attempts[0]?.savedValues, ["NPM_TOKEN"]);
 
-    const refused = { code: "denied", reason: "saved_value" };
+    const refused = { code: "denied", reason: "saved_value" } as const;
     assert.deepInclude(yield* Effect.flip(exec("OLD_TOKEN")), refused);
     assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN", "MISSING")), refused);
     state.foreign = true;

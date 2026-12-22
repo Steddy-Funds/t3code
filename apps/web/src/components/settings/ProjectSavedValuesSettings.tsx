@@ -249,6 +249,7 @@ function SavedValueDialog({
                   autoComplete="off"
                   autoFocus
                   spellCheck={false}
+                  // oxlint-disable-next-line t3code/no-untranslated-copy -- An environment variable's name.
                   placeholder="NPM_TOKEN"
                   value={typedName}
                   onChange={(event) => setName(event.target.value)}

@@ -2552,6 +2552,10 @@
   "3993cda2f9c34815": "Repositories inside this project's folder are part of it as soon as they are there.",
   "616ec985c9a18180": ["Add ", ["name"]],
   "a359bc4328ef13ba": ["Listed in the workspace file · ", ["path"]],
+  "7b91f1dff48bbdf3": ["Could not save the change to ", ["name"]],
+  "3d82e47755a19e14": ["Remove ", ["name"], "?"],
+  "efac689e9ba5f077": "Commands can no longer use it. You can add it again on the web or desktop.",
+  "8da524b4bb310141": "Remove",
   "6b790262919a7486": [
     [
       "count",
@@ -2577,6 +2581,8 @@
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Remove checkout",
   "9d1ed461ed54d833": ["Repositories · ", ["environment"]],
+  "1629e29d244649dd": "Saved values",
+  "cc0adfcd95cdaca6": ["Saved values · ", ["environment"]],
   "538d8a4caf440163": "Select a connected environment.",
   "70637b2572ccdabd": "Limited permissions",
   "edfb4e1dda239c75": [
@@ -7550,6 +7556,7 @@
       }
     ]
   ],
+  "9a13e448e4e4b034": [["path"], " (holds the saved value ", ["name"], ")"],
   "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",
   "c47c56aa549bbc9f": "The link to that machine changed. Link it again in Settings, Connections.",
@@ -7856,6 +7863,10 @@
   "bc5b3e98befaf0e5": ["Environment ", ["environmentId"], " is offline."],
   "a73d2c3ed489108b": ["Environment ", ["environmentId"], " is blocked."],
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
+  "706d2488c425d873": "Logins and keys for commands in this project’s sandboxes. An agent names the one a command needs, and the command gets it as an environment variable.",
+  "2839fda8f264bc95": "Use letters, digits and underscores, and don’t start with a digit.",
+  "a25bd35d23a77e9a": "A command already uses this name. Choose another.",
+  "9be7fe1b4a4908ea": ["Enter ", ["min"], " to ", ["max"], " characters."],
   "90164b8a5bf68c9f": [
     "Could not confirm that the server resumed on t3@",
     ["version"],
@@ -12036,6 +12047,8 @@
   "29ae57a173db626e": "No newer version is available yet.",
   "4e75e24839ff0af8": ["Remove ", ["name"], " from the project"],
   "37e80263a4e725ab": "Remove",
+  "81ab183754e08ba1": ["Let agents use ", ["name"]],
+  "8f8c7a03056194be": "Remove",
   "fb3e47fd490abb12": "Clear thread search",
   "73c444d8a301d049": "Open a scheduled task form first.",
   "82d19e72f239570e": "No matching threads",
@@ -15376,6 +15389,7 @@
   "3e8b6e548f2f31b2": [["count"], " from ", ["repository"], " at ", ["commit"]],
   "f9b2b1de6e5fba04": "Allowed",
   "d9e1765307098ba6": "Started",
+  "e5fd5f6dd378b3df": "Saved values used",
   "d57eef71f53204b9": "Cost",
   "e5cb24b0dea0bdb7": "Nothing extra",
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],

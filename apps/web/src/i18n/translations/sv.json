@@ -3416,6 +3416,10 @@
   "bc5b3e98befaf0e5": ["Miljön ", ["environmentId"], " är offline."],
   "a73d2c3ed489108b": ["Miljön ", ["environmentId"], " är blockerad."],
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
+  "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
+  "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
+  "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "90164b8a5bf68c9f": [
     "Kunde inte bekräfta att servern startade igen på t3@",
     ["version"],
@@ -17943,6 +17947,27 @@
     " till. Fortsätt skriva för att begränsa listan."
   ],
   "f08b0edca3adb547": "Den här anslutningen kan inte bläddra bland mappar. Ange en absolut sökväg.",
+  "1629e29d244649dd": "Sparade värden",
+  "7b91f1dff48bbdf3": ["Kunde inte spara ändringen av ", ["name"]],
+  "745ae24b44c20aea": ["Ersätt värdet för ", ["name"]],
+  "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
+  "9ae3279ec45de26c": ["Projektet har redan ", ["name"], "."],
+  "c978eb836bac1834": "Klistra in inloggningen eller nyckeln",
+  "9a8be057d0a6aea3": "Lägg till värde",
+  "b7088cd1c566d9c9": "Ersätt",
+  "8f8c7a03056194be": "Ta bort",
+  "3332570df5dbaba7": "Den här anslutningen kan inte lägga till värden.",
+  "cc8ccaeb21b93e04": [
+    "Ersätt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Lägg till ett sparat värde",
+  "228374d10a868018": "Ingen kan läsa det här igen. Agenter kan använda det så snart det har sparats, till allt som nyckeln tillåter.",
+  "5e30f0a44711f04a": "Namn",
+  "1c7e271fa4073c8d": "Värde",
   "0aed6e958d5fffcd": "Kunde inte spara grupperingsregeln",
   "15acc9e2fc4d0919": ["Grupperingsregel för ", ["path"], " på ", ["environment"]],
   "078a838cc1bfe7d2": ["Standard (", ["mode"], ")"],
@@ -21292,6 +21317,7 @@
   "2188f8c4a49df39f": "pull request pr guidad granskning guide inställningar smak prompt anpassad",
   "461a015c5a76d153": "kommandon skript konfiguration kör dev-server utcheckning worktree t3.json importera",
   "fa837fdbe5649031": "spårade mappar multi repo arbetsyta code-workspace skanna om lägg till mapp",
+  "d842bbb512f50220": "sandlåda hemlighet inloggning nyckel token lösenord miljövariabel npm privat register",
   "56530cce23d87a06": "Miljöns ikon",
   "1101a5eddb2993e3": "dator symbol sidofält mac mini studio laptop skrivbord server moln vm",
   "5c848638dd4603b3": "stäng av slå på inaktivera aktivera lokal server agenter bara fjärr starta om",
@@ -25016,6 +25042,7 @@
       }
     ]
   ],
+  "9a13e448e4e4b034": [["path"], " (innehåller det sparade värdet ", ["name"], ")"],
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",
@@ -25760,6 +25787,7 @@
   "3e8b6e548f2f31b2": [["count"], " från ", ["repository"], " vid ", ["commit"]],
   "f9b2b1de6e5fba04": "Tillåtet",
   "d9e1765307098ba6": "Startade",
+  "e5fd5f6dd378b3df": "Använda sparade värden",
   "e5cb24b0dea0bdb7": "Inget extra",
   "c56e785c4113d6ed": [["cost"], " för sandlådan"],
   "7a2f3c01c674b630": "Agentens logg",

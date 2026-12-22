@@ -3447,6 +3447,10 @@
   "bc5b3e98befaf0e5": ["O ambiente ", ["environmentId"], " está offline."],
   "a73d2c3ed489108b": ["O ambiente ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["O ambiente ", ["environmentId"], " não está conectado."],
+  "706d2488c425d873": "Logins e chaves para comandos nos sandboxes deste projeto. Um agente indica o nome do valor de que um comando precisa, e o comando o recebe como variável de ambiente.",
+  "2839fda8f264bc95": "Use letras, dígitos e sublinhados, e não comece com um dígito.",
+  "a25bd35d23a77e9a": "Um comando já usa este nome. Escolha outro.",
+  "9be7fe1b4a4908ea": ["Digite de ", ["min"], " a ", ["max"], " caracteres."],
   "90164b8a5bf68c9f": [
     "Não foi possível confirmar que o servidor voltou em t3@",
     ["version"],
@@ -18086,6 +18090,27 @@
     ". Continue digitando para filtrar a lista."
   ],
   "f08b0edca3adb547": "Esta conexão não pode navegar por pastas. Informe um caminho absoluto.",
+  "1629e29d244649dd": "Valores salvos",
+  "7b91f1dff48bbdf3": ["Não foi possível salvar a alteração em ", ["name"]],
+  "745ae24b44c20aea": ["Substituir o valor de ", ["name"]],
+  "81ab183754e08ba1": ["Permitir que agentes usem ", ["name"]],
+  "9ae3279ec45de26c": ["Este projeto já tem ", ["name"], "."],
+  "c978eb836bac1834": "Cole o login ou a chave",
+  "9a8be057d0a6aea3": "Adicionar valor",
+  "b7088cd1c566d9c9": "Substituir",
+  "8f8c7a03056194be": "Remover",
+  "3332570df5dbaba7": "Esta conexão não pode adicionar valores.",
+  "cc8ccaeb21b93e04": [
+    "Substituir ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Adicionar um valor salvo",
+  "228374d10a868018": "Ninguém poderá lê-lo aqui de novo. Os agentes podem usá-lo assim que for salvo, para tudo o que a chave permite.",
+  "5e30f0a44711f04a": "Nome",
+  "1c7e271fa4073c8d": "Valor",
   "0aed6e958d5fffcd": "Não foi possível salvar a regra de agrupamento",
   "15acc9e2fc4d0919": ["Regra de agrupamento de ", ["path"], " em ", ["environment"]],
   "078a838cc1bfe7d2": ["Padrão (", ["mode"], ")"],
@@ -21430,6 +21455,7 @@
   "2188f8c4a49df39f": "pull request pr revisão guiada guia preferências gosto prompt personalizado",
   "461a015c5a76d153": "comandos scripts setup executar servidor dev checkout worktree t3.json importar",
   "fa837fdbe5649031": "pastas rastreadas multi repo workspace code-workspace reescanear adicionar pasta",
+  "d842bbb512f50220": "sandbox segredo login chave token senha variável de ambiente npm registro privado",
   "56530cce23d87a06": "Ícone do ambiente",
   "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio notebook desktop servidor nuvem vm",
   "5c848638dd4603b3": "desligar ligar desativar ativar servidor local agentes só remoto reiniciar",
@@ -25202,6 +25228,7 @@
       }
     ]
   ],
+  "9a13e448e4e4b034": [["path"], " (contém o valor salvo ", ["name"], ")"],
   "358f554bb09029ed": "O servidor não conseguiu ler seus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este thread não tem acesso a esse sandbox. Um administrador pode concedê-lo.",
   "c47c56aa549bbc9f": "O vínculo com essa máquina mudou. Vincule-a novamente em Configurações, Conexões.",
@@ -25961,6 +25988,7 @@
   "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " em ", ["commit"]],
   "f9b2b1de6e5fba04": "Permitido",
   "d9e1765307098ba6": "Iniciado",
+  "e5fd5f6dd378b3df": "Valores salvos usados",
   "e5cb24b0dea0bdb7": "Nada extra",
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",

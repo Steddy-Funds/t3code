@@ -217,8 +217,13 @@ export const make = Effect.gen(function* () {
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const show = (sandbox: ComputeSandboxStart) =>
-      setupTracker.update(threadId, (snapshot) => ({ ...snapshot, sandbox }));
+    const { binding, ended } = yield* compute
+      .binding({ kind: "thread", threadId }, { threadId })
+      .pipe(Effect.orElseSucceed(() => ({ binding: null, ended: undefined })));
+    const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
+      ended ? { continues: true, ...start } : start;
+    const show = (start: ComputeSandboxStart) =>
+      setupTracker.update(threadId, (snapshot) => ({ ...snapshot, sandbox: withMark(start) }));
     yield* setupTracker.begin({
       threadId,
       branch: null,
@@ -242,7 +247,7 @@ export const make = Effect.gen(function* () {
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
       const start = yield* threadStart({ ...thread, projectId });
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
-      const snapshotDigest = yield* compute.parentFiles(threadId).pipe(
+      const parentSnapshot = compute.parentFiles(threadId).pipe(
         Effect.tapError(({ code, reason }) =>
           Effect.logWarning("Could not save the parent's files", { threadId, code, reason }),
         ),
@@ -254,9 +259,12 @@ export const make = Effect.gen(function* () {
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
+      // One that worked in a sandbox goes on with what that one left.
+      const snapshotDigest = binding?.state === "bound" ? null : yield* parentSnapshot;
+      const source = snapshotDigest ? { snapshotDigest } : null;
       const ready = yield* compute.startSandbox({
         threadId,
-        source: snapshotDigest ? { snapshotDigest } : yield* fromCommit,
+        source: source ?? (binding?.state === "bound" ? null : yield* fromCommit),
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;
@@ -280,6 +288,11 @@ export const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "agent", "done");
       yield* setupTracker.finish(threadId, "done");
     }).pipe(
+      Effect.mapError((error) =>
+        isStartFailure(error)
+          ? new ComputeStartFailure({ ...error, start: withMark(error.start) })
+          : error,
+      ),
       Effect.onError((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return setupTracker.finish(threadId, "cancelled");
         const { start, message } = startFailureOf(Cause.squash(cause));
@@ -288,7 +301,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return { threadStart, placeOf, prepare, drop: compute.dropSandbox };
+  return { threadStart, placeOf, prepare, drop: compute.dropSandbox, bound: compute.bound };
 });
 
 /** What a failed start says. Anything unforeseen is a sandbox that wasn't made. */

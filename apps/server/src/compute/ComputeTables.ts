@@ -82,6 +82,9 @@ export const ensureComputeTables = Effect.gen(function* () {
     WHERE state IN ('reserved', 'dispatched', 'unknown')`;
   yield* sql`CREATE INDEX IF NOT EXISTS compute_operations_provisions ON compute_operations (state)
     WHERE verb = 'create'`;
+  yield* sql`CREATE INDEX IF NOT EXISTS compute_operations_target
+    ON compute_operations (json_extract(record_json, '$.target.targetId'))
+    WHERE verb IN ('create', 'stop')`;
   yield* sql`
     CREATE TABLE IF NOT EXISTS compute_holds (
       version INTEGER NOT NULL DEFAULT 1,

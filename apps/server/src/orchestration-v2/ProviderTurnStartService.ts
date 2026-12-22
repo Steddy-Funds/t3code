@@ -507,7 +507,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const currentBinding = yield* launchBinding;
-    const waitForSandbox = yield* SandboxTurnStart.make;
+    const { waitForSandbox, waitForNext } = yield* SandboxTurnStart.make;
     const compute = yield* ComputeService;
     const computeStore = yield* ComputeStore;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -1524,6 +1524,7 @@ export const layer: Layer.Layer<
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag === "RuntimePolicyResolveError" && error.computeFailure) {
+          if (yield* waitForNext(projection, run, providerThread.driver)) return;
           yield* blockSandboxStart(
             "compute-start-failure",
             error.computeCode ?? "unavailable",

@@ -92,6 +92,8 @@ export class ComputeStore extends Context.Service<
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Its create and its stops, the newest first. */
+      readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
     /** When the last run or job on a sandbox ended. Zero when none has. */
     readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
@@ -121,6 +123,8 @@ export class ComputeStore extends Context.Service<
     readonly runs: Mutable<RunAttemptId, ComputeRunRecord> & {
       /** The thread's newest run that has not ended. */
       readonly active: (threadId: ThreadId) => Read<ComputeRunRecord>;
+      /** The last one that was let into a sandbox. */
+      readonly latest: (threadId: ThreadId) => Read<ComputeRunRecord>;
       /** Every instruction text a run started with. */
       readonly instructions: () => Effect.Effect<ReadonlyArray<ComputeDigest>, ComputeStoreError>;
     };
@@ -291,6 +295,10 @@ export const make = Effect.gen(function* () {
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
         AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+      ofTarget: (id) =>
+        operations.select(sql`
+        verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
+        ORDER BY json_extract(record_json, '$.updatedAtMs') DESC`),
     },
     lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
       const [row] = yield* sql<{ readonly at: number }>`
@@ -352,6 +360,10 @@ export const make = Effect.gen(function* () {
       ...runs.mutable,
       active: (id) =>
         runs.one(sql`json_extract(record_json, '$.threadId') = ${id} AND json_extract(record_json, '$.endedAtMs') IS NULL
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
+      latest: (id) =>
+        runs.one(sql`json_extract(record_json, '$.threadId') = ${id}
+          AND json_extract(record_json, '$.outcome') <> 'denied'
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
       instructions: Effect.fn("ComputeStore.runInstructions")(function* () {
         const rows = yield* sql<{ readonly digest: ComputeDigest }>`

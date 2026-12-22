@@ -77,8 +77,31 @@ export function computeInstructions(context: ComputeSessionContext) {
     .join("\n\n");
 }
 
+/** What changed under the agent since its last turn, said once. */
+export const newsText = (context: ComputeSessionContext) =>
+  [continuedText(context), endedJobsText(context)].filter(Boolean).join("\n\n");
+
+function continuedText({ continued }: ComputeSessionContext) {
+  if (!continued) return "";
+  const { savedAtMs, withheldCount } = continued;
+  const files =
+    savedAtMs === undefined
+      ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
+      : `This one has its files as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone.`;
+  return [
+    `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
+    "Every command and service has ended. Files that Git ignores, such as node_modules, and other Git branches and stashes did not come along.",
+    withheldCount
+      ? `${withheldCount} files were left out because their names suggest credentials.`
+      : "",
+    "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** Said once, on the first turn after they ended. The agent may still count on them. */
-export function endedJobsText({ endedJobs }: ComputeSessionContext) {
+function endedJobsText({ endedJobs }: ComputeSessionContext) {
   if (!endedJobs?.length) return "";
   const jobs = endedJobs.map(
     ({ jobId, kind, endedAtMs }) =>

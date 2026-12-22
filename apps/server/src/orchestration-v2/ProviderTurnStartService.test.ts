@@ -10,6 +10,7 @@ import {
   CheckpointScopeId,
   ComposerContextId,
   type ComputeBinding,
+  type ComputeBindingStatus,
   ComputeTargetId,
   ComputeWorkspaceId,
   ContextHandoffId,
@@ -86,6 +87,7 @@ function makeLocalCommandHarness(input: {
   readonly agentReviewNotesEnabled?: boolean;
   readonly computeStore?: Layer.Layer<ComputeStore>;
   readonly attach?: ComputeService["Service"]["attach"];
+  readonly sandboxStatus?: Partial<ComputeBindingStatus>;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly history?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly manualContinuation?: boolean;
@@ -1013,7 +1015,13 @@ function makeLocalCommandHarness(input: {
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(input.computeStore ?? layerEmptyStore),
     Layer.provide(WorktreeSetupTracker.layer),
-    Layer.provide(layerStub(input.attach ? { attach: input.attach } : {})),
+    Layer.provide(
+      layerStub({
+        ...(input.attach && { attach: input.attach }),
+        binding: (_, { threadId }) =>
+          Effect.succeed({ threadId, revision: 0, binding: null, ...input.sandboxStatus }),
+      }),
+    ),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1439,8 +1447,8 @@ effectIt.effect("puts the thread's earlier files in a new sandbox and names thos
   }).pipe(Effect.provide(layerEmptyStore)),
 );
 
-effectIt.effect.each(["admitted", "denied"] as const)(
-  "records a sandbox run before a session opens: %s",
+effectIt.effect.each(["admitted", "denied", "ended"] as const)(
+  "records a sandbox run before a session opens, unless it waits for a new one: %s",
   (outcome) =>
     Effect.gen(function* () {
       const store = yield* ComputeStore;
@@ -1448,6 +1456,7 @@ effectIt.effect.each(["admitted", "denied"] as const)(
         text: "Ship it",
         promptedTurn: true,
         computeStore: Layer.succeed(ComputeStore, store),
+        ...(outcome === "ended" && { sandboxStatus: { continues: true } }),
       });
       const { id: threadId, projectId } = harness.projection().thread;
       const binding = sandboxBinding(threadId);
@@ -1483,7 +1492,9 @@ effectIt.effect.each(["admitted", "denied"] as const)(
 
       yield* harness.start;
 
-      expect(yield* record).toBe(outcome);
+      expect(yield* record).toBe(outcome === "ended" ? null : outcome);
+      const [run] = harness.projection().runs.slice(-1);
+      expect(run?.status === "preparing" && run.continuesSandbox).toBe(outcome === "ended");
       expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
     }).pipe(Effect.provide(layerEmptyStore)),
 );

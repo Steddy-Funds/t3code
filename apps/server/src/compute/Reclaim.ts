@@ -1,5 +1,4 @@
 import type {
-  ComputeBindingStatus,
   ComputeJobId,
   ComputeSandboxTarget,
   ComputeTargetRef,
@@ -53,7 +52,7 @@ export const watchPreview = (previews: Previews, jobId: ComputeJobId) => {
   return Effect.acquireRelease(count(1), () => count(-1));
 };
 
-type Reason = NonNullable<ComputeBindingStatus["stoppedByT3"]>["reason"];
+type Reason = "idle" | "settled";
 
 const requestOf = (target: ComputeTargetRef, reason: Reason) => ({
   clientRequestId: `${reason}:${fingerprint(ref(target))}`,
@@ -66,17 +65,9 @@ const receiptOf = (store: Store, target: ComputeTargetRef, reason: Reason) =>
     ...requestOf(target, reason),
   });
 
-/** T3's own stop of a sandbox, if that is how it ended. */
-export const stopOf = Effect.fn("ComputeReclaim.stopOf")(function* (
-  store: Store,
-  target: ComputeTargetRef,
-) {
-  for (const reason of ["idle", "settled"] as const) {
-    const receipt = (yield* receiptOf(store, target, reason))?.value;
-    if (receipt?.state === "succeeded") return { reason, atMs: receipt.updatedAtMs };
-  }
-  return null;
-});
+/** Why T3 stopped a sandbox by itself, or null where someone asked for it. */
+export const stopReason = ({ namespace, clientRequestId }: ComputeReceipt): Reason | null =>
+  namespace !== monitor.namespace ? null : clientRequestId.startsWith("idle:") ? "idle" : "settled";
 
 const settledAt = Effect.fn("ComputeReclaim.settledAt")(function* (
   store: Store,

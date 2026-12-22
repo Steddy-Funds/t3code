@@ -666,6 +666,7 @@ export function computeFailureCopy(
           );
         case "expired":
           return resolve(msg("The access expired. An admin can grant it again."));
+        case "withheld":
         case "roots":
           return resolve(
             msg(

@@ -8,6 +8,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
@@ -16,7 +17,7 @@ import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
-import { refusal } from "../compute/Refusals.ts";
+import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
 import {
   computeTools,
   isBoundTool,
@@ -184,18 +185,35 @@ export const registrations = Effect.gen(function* () {
             }
             const { threadId } = current.thread;
             const actor = { kind: "thread", threadId } as const;
+            // One with a `target` runs on a machine, whatever became of the sandbox.
+            const inSandbox = !outside.has(name) && !Predicate.hasProperty(payload, "target");
+            const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
+              if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
+                const status = yield* service
+                  .binding(actor, { threadId })
+                  .pipe(Effect.orElseSucceed(() => null));
+                if (status?.connection === "stopped") {
+                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                }
+              }
+              return refusal(name, error);
+            });
             return invoke(service, actor, payload, {
               next: queue(threadId),
               ask: (input) => askForMachine(threads, service, actor, input),
             }).pipe(
-              Effect.match({
+              Effect.matchEffect({
                 onFailure: (error) =>
-                  new McpSchema.CallToolResult({
-                    isError: true,
-                    content: content(refusal(name, error)),
-                  }),
+                  explain(error).pipe(
+                    Effect.map(
+                      (refused) =>
+                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+                    ),
+                  ),
                 onSuccess: (result) =>
-                  new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                  Effect.succeed(
+                    new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                  ),
               }),
             );
           }),

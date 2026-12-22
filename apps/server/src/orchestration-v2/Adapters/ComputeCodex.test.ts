@@ -24,6 +24,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { layerEmptyStore, layerStub } from "../../compute/ComputeService.testkit.ts";
 import { ComputeStore } from "../../compute/ComputeStore.ts";
+import { failure } from "../../compute/Core.ts";
 import { codexRoute } from "../../compute/CodexRoute.ts";
 import { harnessEnvironment, harnessProfile } from "../../compute/HarnessProfile.ts";
 import { verifyLaunch } from "../../compute/Launch.ts";
@@ -204,8 +205,20 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
               grants: [],
             }),
           bind: () => Effect.succeed({ threadId, revision: binding.revision, binding }),
+          binding: () =>
+            Effect.succeed({
+              threadId,
+              revision: binding.revision,
+              binding,
+              connection: "stopped",
+              ended: { reason: "time" },
+              savedAtMs: 0,
+              changedSinceSave: true,
+              continues: true,
+            }),
           dispatch: (actor, { operation }) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
+              if (operation.kind === "exec") return yield* failure("outcome_unknown");
               reads.push({ actor, operation });
               return {
                 kind: "content" as const,
@@ -249,6 +262,22 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     assert.deepEqual(reads, [
       { actor: { kind: "thread", threadId }, operation: { kind: "read", path: "marker" } },
     ]);
+    const cut = yield* bridge.call({
+      ...call,
+      callId: "cut",
+      tool: "compute_exec",
+      arguments: {
+        bindingRevision: binding.revision,
+        clientRequestId: "cut",
+        command: "make",
+        cwd: "/src",
+      },
+    });
+    assert.isFalse(cut.success);
+    assert.match(
+      JSON.stringify(cut.contentItems),
+      /reached its time limit.*may have run until then.*saved as of 1970-01-01T00:00:00.000Z.*goes on in a new sandbox/,
+    );
     const moved = yield* bridge.call({
       ...call,
       callId: "move",

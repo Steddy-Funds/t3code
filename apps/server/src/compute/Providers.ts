@@ -8,6 +8,7 @@ import {
   type ComputeBudget,
   type ComputeLinkedSandbox,
   type ComputeOrderProvidersInput,
+  type ComputeOverdueSandbox,
   type ComputeProviderEntry,
   type ComputeProviderKind,
   type ComputeProviders,
@@ -98,21 +99,29 @@ export function providers(
   /**
    * Creates whose answer is still out count too, since one of those may run. Those of linked
    * machines are listed apart: only there is it known whether their work is saved. `asked` is what
-   * a look at the provider just now found, and a person's word on those past their time.
+   * a look at the provider since then found, and which past their time a person gave a yes for.
    */
   const runningAt = Effect.fn("ComputeProviders.runningAt")(function* (
     adapterId: ComputeAdapterId,
-    asked?: { readonly gone: ReadonlySet<ComputeTargetId>; readonly overdueGone: boolean },
+    asked?: Effect.Success<ReturnType<typeof lookAt>> & {
+      readonly overdueGone: ReadonlyArray<ComputeTargetId>;
+    },
   ) {
     const now = yield* Clock.currentTimeMillis;
-    let overdue = 0;
+    const overdue: ComputeOverdueSandbox[] = [];
     const counts = Effect.fnUntraced(function* (target: ComputeSandboxTarget, lent: boolean) {
       const late = isOverdue(target, now);
       // Nothing here looks at a linked machine's all the time.
-      const old = lent && now - (target.listedAtMs ?? 0) >= SILENT_MS;
-      if (late && (asked ? asked.overdueGone : old)) return false;
+      const { targetId, name, listedAtMs = 0 } = target;
+      const old = lent && now - listedAtMs >= SILENT_MS;
+      if (late && (asked ? asked.overdueGone.includes(targetId) : old)) return false;
       if (!(yield* mayRun(target, lent))) return false;
-      if (late) overdue++;
+      if (late)
+        overdue.push({
+          targetId,
+          name,
+          ...(asked && listedAtMs >= asked.since && { listed: true as const }),
+        });
       return true;
     });
     const lent = new Set<ComputeTargetId>();
@@ -145,25 +154,28 @@ export function providers(
     namespace: string,
   ) {
     const gone = new Set<ComputeTargetId>();
-    if (!isOwn(adapter)) return gone;
-    const now = yield* Clock.currentTimeMillis;
-    const lent = yield* store.operations.lent(adapter.adapterId, now);
-    if (!(yield* refreshAdapter(ports, adapter, { namespace, ...FULL_ACCESS }))) return gone;
+    const since = yield* Clock.currentTimeMillis;
+    const look = { gone, since };
+    if (!isOwn(adapter)) return look;
+    const lent = yield* store.operations.lent(adapter.adapterId, since);
+    if (!(yield* refreshAdapter(ports, adapter, { namespace, ...FULL_ACCESS }))) return look;
     yield* settleEnded(store);
     for (const { value } of lent) {
       const id = value.createdTarget?.targetId;
       if (id && !(yield* store.targets.get(id))) gone.add(id);
     }
-    return gone;
+    return look;
   });
 
-  const isRunning = ({ linked, overdue }: Effect.Success<ReturnType<typeof runningAt>>) =>
-    new ComputeFailure({
+  const isRunning = ({ linked, overdue }: Effect.Success<ReturnType<typeof runningAt>>) => {
+    const unseen = overdue.filter(({ listed }) => !listed);
+    return new ComputeFailure({
       code: "busy",
       reason: "running",
       ...(linked.length > 0 && { linked }),
-      ...(overdue > 0 && { overdue: true as const }),
+      ...(overdue.length > 0 && { overdue: unseen.length > 0 ? unseen : overdue.slice(0, 1) }),
     });
+  };
 
   const checkOf = (adapter: ComputeAdapter, maxAgeMs?: number) =>
     isOwn(adapter)
@@ -205,7 +217,7 @@ export function providers(
       ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: count,
-      ...(overdue > 0 && { overdue }),
+      ...(overdue.length > 0 && { overdue: overdue.length }),
       ...(forAdmin && {
         setup: {
           revision,
@@ -394,9 +406,9 @@ export function providers(
       if (user) return yield* isTaken(user);
       const before = existing && (yield* accountName(existing.value));
       if (existing && (!before || before !== check?.account)) {
-        const gone = yield* lookAt(existing.value, namespace);
+        const look = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
-          const running = yield* runningAt(existing.value.adapterId, { gone, overdueGone: false });
+          const running = yield* runningAt(existing.value.adapterId, { ...look, overdueGone: [] });
           if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
@@ -489,13 +501,7 @@ export function providers(
     actor: ComputeActor,
     input: ComputeRemoveProviderInput,
   ) {
-    const {
-      adapterId,
-      clientRequestId,
-      stopRunning,
-      withoutSaving = [],
-      overdueGone = false,
-    } = input;
+    const { adapterId, clientRequestId, stopRunning, withoutSaving = [], overdueGone = [] } = input;
     const namespace = yield* administrator(ports, actor);
     const receipt = yield* newReceipt(namespace, "removeProvider", input);
     if (yield* replay(store, receipt)) return yield* read(true);
@@ -507,8 +513,8 @@ export function providers(
       return row;
     });
     const { value } = yield* current;
-    const gone = yield* lookAt(value, namespace);
-    const stillRuns = runningAt(adapterId, { gone, overdueGone });
+    const look = yield* lookAt(value, namespace);
+    const stillRuns = runningAt(adapterId, { ...look, overdueGone });
     const toStop = Effect.gen(function* () {
       const running = yield* stillRuns;
       if (running.count > (stopRunning ? running.targets.length : 0))
@@ -588,7 +594,7 @@ export function providers(
       if (more.length) return yield* ask(more);
       if (failures[0]) {
         const running = yield* stillRuns;
-        return yield* running.overdue > 0 ? isRunning(running) : failures[0];
+        return yield* running.overdue.length > 0 ? isRunning(running) : failures[0];
       }
     });
     // Nobody asks it again after this. What it doesn't show as stopped then counts in full.

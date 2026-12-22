@@ -33,6 +33,9 @@ export type ComputeDigest = typeof ComputeDigest.Type;
 export const ComputePath = NonBlankString.check(Schema.isMaxLength(4096));
 export const ComputeClientRequestId = Id;
 
+/** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
+export const COMPUTE_STOP_AHEAD_MS = 2 * 60_000;
+
 export const ComputeFailureCode = Schema.Literals([
   "denied",
   "no_capacity",
@@ -152,6 +155,15 @@ export const ComputeLinkedSandbox = Schema.Struct({
 });
 export type ComputeLinkedSandbox = typeof ComputeLinkedSandbox.Type;
 
+/** A sandbox past its time that T3 couldn't see stop. */
+export const ComputeOverdueSandbox = Schema.Struct({
+  targetId: ComputeTargetId,
+  name: Schema.String,
+  /** The provider still lists it. Such a one is asked about by itself. */
+  listed: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeOverdueSandbox = typeof ComputeOverdueSandbox.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -161,8 +173,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
   /** With `running`: what only the machines that made it can stop, as their threads work there. */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
-  /** With `running`: some are past their time, and only a person can say that those are gone. */
-  overdue: Schema.optionalKey(Schema.Literal(true)),
+  /** With `running`: those past their time that only a person can say are gone. */
+  overdue: Schema.optionalKey(Schema.Array(ComputeOverdueSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),

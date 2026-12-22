@@ -1136,9 +1136,9 @@ export const computeUnsavedOf = (error: unknown) =>
 export const computeLinkedOf = (error: unknown) =>
   isComputeFailure(error) && error.linked?.length ? error.linked : null;
 
-/** Whether only a person can say that the sandboxes there past their time are gone. */
+/** The sandboxes past their time that only a person can say are gone, or null for any other error. */
 export const computeOverdueOf = (error: unknown) =>
-  isComputeFailure(error) && error.overdue === true;
+  isComputeFailure(error) && error.overdue?.length ? error.overdue : null;
 
 export function computeErrorCopy(error: unknown, resolve: M): string | null {
   return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;

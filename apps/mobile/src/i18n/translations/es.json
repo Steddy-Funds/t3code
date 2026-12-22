@@ -15535,6 +15535,7 @@
   "6556a9510af2abd8": ["Se detiene: ", ["time"]],
   "aa45e138e873a9ef": ["hasta ", ["until"], ", máximo ", ["price"]],
   "9ce5b65e946b7361": ["hasta ", ["until"]],
+  "491c4a03e9244b54": ["Fija el límite para todo en ", ["cap"], " al mes"],
   "10c3638d0c60eb2d": "Sin sandbox",
   "b2f0b69f3005fa52": "No se puede volver a iniciar desde aquí.",
   "16d131ad0de999e7": "Detener sandbox",
@@ -15723,6 +15724,21 @@
   "c41559fcf7726518": "Primero las Machines inactivas",
   "fbaa14665a8dfcca": ["Fija el límite para todo en ", ["cap"], ", hasta el ", ["day"]],
   "9a82e35c026be23f": ["Hasta el ", ["day"], ", dentro de los ", ["cap"], " para todo"],
+  "135316d6c3975321": [
+    "Empieza de nuevo el ",
+    ["day"],
+    ", dentro de los ",
+    ["cap"],
+    " al mes para todo"
+  ],
+  "b4543fa388f7ce11": [
+    "Empieza de nuevo el ",
+    ["day"],
+    ", dentro de los ",
+    ["cap"],
+    " para todo hasta el ",
+    ["end"]
+  ],
   "1b47646e9cbdde4c": "Pequeño",
   "1385dbf1d12edecf": "Medio",
   "29d01a21b68f3db0": "Grande",

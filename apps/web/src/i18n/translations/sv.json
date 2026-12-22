@@ -25600,6 +25600,7 @@
   "6556a9510af2abd8": ["Stoppas ", ["time"]],
   "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
   "9ce5b65e946b7361": ["till ", ["until"]],
+  "491c4a03e9244b54": ["Sätter gränsen för allt till ", ["cap"], " i månaden"],
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "d45e37ea292f15a2": "Varje modell startar i sin egen sandlåda.",
   "ed2a49ba479f0c69": "Varje modell startar i sin egen sandlåda, eller i sin egen worktree om dess agent inte kan köras i en.",
@@ -25820,6 +25821,8 @@
     ]
   ],
   "b28af8797e3e77da": ["Pris för ", ["size"], " per timme i dollar"],
+  "ed52ac5bed34be83": "varje månad",
+  "75c7cc46f3532676": "Hur länge gränsen gäller",
   "d4e24aeac2602b89": "Så installerar du",
   "c29443cf02d905d6": "Skaffa en nyckel",
   "efaff85d7c31ee42": "Ta bort utan att spara",
@@ -25840,7 +25843,6 @@
   "6b58011d2ff3e275": "Ingen beräkningskraft än",
   "d82c3596fbd06735": "GB minne",
   "56ecc0b266ef892a": "GB disk",
-  "39aa464fa7a9225f": "till",
   "258f6af841a8ba4b": "Den här datorns inloggning",
   "356b0e7ee6589a78": "Ingår inte i kontots plan",
   "1715c10ed87db238": "per timme",
@@ -25868,6 +25870,7 @@
   "44b35526644a4fe0": "Ersätt",
   "d253b9898166cedc": "Ändra",
   "f7d14c96c5d91e13": "Spara",
+  "40e725e1215be625": ["till ", ["day"]],
   "b9c3a5637be6f951": "Ta bort…",
   "7a9fa34d83e55726": "Spara",
   "9afcb96d75abe0b7": ["Uppdatera T3 Code på ", ["machine"], " för att använda sandlådor"],
@@ -25892,7 +25895,9 @@
   "794c049bf3ac60c1": "Minne, GB",
   "13b22287749dc4a5": "Disk, GB",
   "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
+  "af7057fe104f6a11": [["spent"], " använt eller reserverat · börjar om ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
+  "3f34c8337997114b": "till",
   "671f522bdabba151": "Sista dagen",
   "5c8aaae994c7aaa6": "Välj i dag eller en senare dag",
   "f302dd6801b4f249": "Längsta körtid",
@@ -25919,5 +25924,7 @@
   "873ccdd1042ae1dd": "Mest plats först",
   "c41559fcf7726518": "Lediga Machines först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
-  "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"]
+  "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
+  "135316d6c3975321": ["Börjar om ", ["day"], ", inom ", ["cap"], " i månaden för allt"],
+  "b4543fa388f7ce11": ["Börjar om ", ["day"], ", inom ", ["cap"], " för allt till ", ["end"]]
 }

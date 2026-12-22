@@ -16675,6 +16675,7 @@
   "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
   "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
   "9ce5b65e946b7361": ["do ", ["until"]],
+  "491c4a03e9244b54": ["Ustawia limit dla wszystkiego na ", ["cap"], " miesięcznie"],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
@@ -16883,6 +16884,21 @@
   "c41559fcf7726518": "Najpierw bezczynne Machines",
   "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
   "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
+  "135316d6c3975321": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " miesięcznie na wszystko"
+  ],
+  "b4543fa388f7ce11": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " na wszystko do ",
+    ["end"]
+  ],
   "1b47646e9cbdde4c": "Mały",
   "1385dbf1d12edecf": "Średni",
   "29d01a21b68f3db0": "Duży",

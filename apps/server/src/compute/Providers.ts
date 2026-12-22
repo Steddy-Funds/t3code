@@ -339,15 +339,7 @@ export function providers(
     actor: ComputeActor,
     input: ComputeSaveProviderInput,
   ) {
-    const {
-      account: given,
-      provider,
-      name,
-      enabled,
-      capMicros,
-      limits,
-      total,
-    } = input;
+    const { account: given, provider, name, enabled, capMicros, limits, total } = input;
     const namespace = yield* administrator(ports, actor);
     // The key stays out of the record of the request, its digest too.
     const request = { ...input, account: given && { by: given.by } };

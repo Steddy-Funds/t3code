@@ -27517,6 +27517,7 @@
   "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
   "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
   "9ce5b65e946b7361": ["do ", ["until"]],
+  "491c4a03e9244b54": ["Ustawia limit dla wszystkiego na ", ["cap"], " miesięcznie"],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "d45e37ea292f15a2": "Każdy model uruchamia się we własnej piaskownicy.",
   "ed2a49ba479f0c69": "Każdy model uruchamia się we własnej piaskownicy albo we własnym worktree, jeśli jego agent nie może w niej działać.",
@@ -27763,6 +27764,8 @@
     ]
   ],
   "b28af8797e3e77da": ["Cena ", ["size"], " za godzinę w dolarach"],
+  "ed52ac5bed34be83": "co miesiąc",
+  "75c7cc46f3532676": "Jak długo obowiązuje limit",
   "d4e24aeac2602b89": "Jak zainstalować",
   "c29443cf02d905d6": "Zdobądź klucz",
   "efaff85d7c31ee42": "Usuń bez zapisywania",
@@ -27783,7 +27786,6 @@
   "6b58011d2ff3e275": "Brak mocy obliczeniowej",
   "d82c3596fbd06735": "GB pamięci",
   "56ecc0b266ef892a": "GB dysku",
-  "39aa464fa7a9225f": "do",
   "258f6af841a8ba4b": "Logowanie tego komputera",
   "356b0e7ee6589a78": "Poza planem tego konta",
   "1715c10ed87db238": "za godzinę",
@@ -27813,6 +27815,7 @@
   "44b35526644a4fe0": "Zastąp",
   "d253b9898166cedc": "Zmień",
   "f7d14c96c5d91e13": "Zapisz",
+  "40e725e1215be625": ["do ", ["day"]],
   "b9c3a5637be6f951": "Usuń…",
   "7a9fa34d83e55726": "Zapisz",
   "9afcb96d75abe0b7": ["Zaktualizuj T3 Code na ", ["machine"], ", aby używać piaskownic"],
@@ -27837,7 +27840,9 @@
   "794c049bf3ac60c1": "Pamięć, GB",
   "13b22287749dc4a5": "Dysk, GB",
   "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
+  "af7057fe104f6a11": ["Wydano lub zarezerwowano ", ["spent"], " · zaczyna się od nowa ", ["day"]],
   "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
+  "3f34c8337997114b": "do",
   "671f522bdabba151": "Ostatni dzień",
   "5c8aaae994c7aaa6": "Wybierz dziś lub późniejszy dzień",
   "f302dd6801b4f249": "Najdłuższe działanie",
@@ -27864,5 +27869,20 @@
   "873ccdd1042ae1dd": "Najpierw z największą ilością miejsca",
   "c41559fcf7726518": "Najpierw bezczynne Machines",
   "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
-  "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"]
+  "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
+  "135316d6c3975321": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " miesięcznie na wszystko"
+  ],
+  "b4543fa388f7ce11": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " na wszystko do ",
+    ["end"]
+  ]
 }

@@ -82,6 +82,10 @@ export const ComputeFailureReason = Schema.Literals([
   "withheld",
   /** A person has to decide whether to lose work that can't be saved. `unsaved` says whose. */
   "unsaved",
+  /** Another provider already uses this account. `adapterId` says which. */
+  "account",
+  /** Sandboxes still run there. */
+  "running",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -115,6 +119,7 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   operationId: Schema.optionalKey(ComputeOperationId),
   quota: Schema.optionalKey(ComputeQuotaUse),
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
+  adapterId: Schema.optionalKey(ComputeAdapterId),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -190,6 +195,13 @@ export const ComputeSandboxStart = Schema.Struct({
 });
 export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
 
+/** `machine`: whoever the provider's own client on the server's machine is signed in as. */
+export const ComputeAccount = Schema.Struct({
+  by: Schema.Literals(["key", "machine"]),
+  name: Schema.optionalKey(Id),
+});
+export type ComputeAccount = typeof ComputeAccount.Type;
+
 export const ComputeAdapter = Schema.Struct({
   /** Opaque: never build or read one from the provider. */
   adapterId: ComputeAdapterId,
@@ -206,6 +218,10 @@ export const ComputeAdapter = Schema.Struct({
    */
   draining: Schema.optionalKey(Schema.Boolean),
   capabilities: Schema.Array(Schema.Literals(["inventory", "channel", "create", "stop"])),
+  /** Absent: the machine's own sign-in. */
+  account: Schema.optionalKey(ComputeAccount),
+  /** Kept for the names of its old sandboxes, and so that no other provider gets its id. */
+  removed: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
 
@@ -276,10 +292,29 @@ export const ComputeBudgetPolicy = Schema.Struct({
 });
 export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 
+/** Which provider a new sandbox comes from. One that is off, full or signed out is passed over. */
+export const ComputeStrategy = Schema.Literals(["order", "cheapest", "room", "idle"]);
+export type ComputeStrategy = typeof ComputeStrategy.Type;
+
 export const ComputeBudget = Schema.Struct({
   policy: ComputeBudgetPolicy,
   reservedMicros: NonNegativeInt,
   committedMicros: NonNegativeInt,
+  // Outside the policy, which a client that doesn't know them would write back without them.
+  /** In the order to use them. */
+  providers: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        adapterId: ComputeAdapterId,
+        /** Spent and reserved there, of what counts for everything. */
+        usedMicros: NonNegativeInt,
+        /** Its own limit, inside the one for everything. */
+        capMicros: Schema.optionalKey(NonNegativeInt),
+      }),
+    ),
+  ),
+  /** Absent: `order`. */
+  strategy: Schema.optionalKey(ComputeStrategy),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -724,6 +759,97 @@ export const ComputeInventory = Schema.Struct({
   inUse: ComputeResources,
 });
 export type ComputeInventory = typeof ComputeInventory.Type;
+
+/** A size a provider offers. */
+export const ComputeSize = Schema.Struct({
+  product: Id,
+  /** Absent where a sandbox gets the size that is asked for. */
+  size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
+  /** What it costs. 0 is free, and null means that the provider doesn't tell. */
+  hourlyMicros: Schema.NullOr(NonNegativeInt),
+  /** The account's plan doesn't have it. */
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeSize = typeof ComputeSize.Type;
+
+/** What a provider says of an account. Asking creates nothing. */
+export const ComputeProviderCheck = Schema.Struct({
+  account: Schema.optionalKey(Id),
+  /** How many more sandboxes may run there. Null where the provider has no such limit. */
+  canStart: Schema.NullOr(NonNegativeInt),
+  /** What is left of the hours the plan includes. */
+  hoursLeft: Schema.NullOr(Schema.Finite),
+  sizes: Schema.Array(ComputeSize),
+});
+export type ComputeProviderCheck = typeof ComputeProviderCheck.Type;
+
+export const ComputeProviderState = Schema.Literals([
+  "ready",
+  "signed_out",
+  "not_installed",
+  "not_running",
+  "needs_setting",
+  "no_answer",
+  // An app that doesn't know a later state still shows the provider.
+]).pipe(Schema.catchDecoding(() => Effect.succeedSome("no_answer" as const)));
+export type ComputeProviderState = typeof ComputeProviderState.Type;
+
+export const ComputeProviderEntry = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  provider: ComputeProvider,
+  name: Id,
+  /** Off: nothing new there. What runs goes on. */
+  enabled: Schema.Boolean,
+  state: ComputeProviderState,
+  /** `needs_setting`: what to run on the server's machine. */
+  command: Schema.optionalKey(Id),
+  running: NonNegativeInt,
+  /** Only for administrators. */
+  setup: Schema.optionalKey(
+    Schema.Struct({
+      revision: PositiveInt,
+      account: Schema.optionalKey(ComputeAccount),
+      /** Null while the provider doesn't answer. */
+      check: Schema.NullOr(ComputeProviderCheck),
+      /** The sizes that are on, with the price that counts. */
+      sizes: Schema.Array(Schema.Struct({ product: Id, hourlyMicros: NonNegativeInt })),
+      createWithoutAsking: Schema.Boolean,
+      capMicros: Schema.optionalKey(NonNegativeInt),
+      usedMicros: NonNegativeInt,
+    }),
+  ),
+});
+export type ComputeProviderEntry = typeof ComputeProviderEntry.Type;
+
+/** A kind that can be added, or why not. */
+export const ComputeProviderKind = Schema.Struct({
+  provider: ComputeProvider,
+  /** `added`: it exists once per machine. */
+  problem: Schema.optionalKey(Schema.Literals(["not_installed", "added"])),
+  /** Whether it has accounts of its own, so that a key can be given. */
+  accounts: Schema.Boolean,
+  /** The account its client on the server's machine is signed in to. Absent: none, or in use. */
+  machineAccount: Schema.optionalKey(Id),
+  sizes: Schema.Array(ComputeSize),
+});
+export type ComputeProviderKind = typeof ComputeProviderKind.Type;
+
+export const ComputeProviders = Schema.Struct({
+  observedAtMs: NonNegativeInt,
+  strategy: ComputeStrategy,
+  /** In the order to use them. */
+  providers: Schema.Array(ComputeProviderEntry),
+  /** Only for administrators. */
+  setup: Schema.optionalKey(
+    Schema.Struct({
+      /** Null until the first provider is added. */
+      budget: Schema.NullOr(ComputeBudget),
+      inUse: ComputeResources,
+      kinds: Schema.Array(ComputeProviderKind),
+    }),
+  ),
+});
+export type ComputeProviders = typeof ComputeProviders.Type;
 
 export const ComputeEligibleTarget = Schema.Struct({
   ...ComputeSandboxTarget.fields,

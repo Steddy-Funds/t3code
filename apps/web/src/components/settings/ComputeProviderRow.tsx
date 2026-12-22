@@ -376,19 +376,23 @@ function RemoveDialog({
   const gt = useGT();
   const { pending, error, send, requests } = useProviderChange(props);
   const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
-  const [overdue, setOverdue] = useState(false);
+  const [overdue, setOverdue] = useState<ReturnType<typeof computeOverdueOf>>(null);
   const [agreed, setAgreed] = useState<
     Pick<ComputeRemoveProviderInput, "withoutSaving" | "overdueGone">
   >({});
   const running = entry.running > 0;
+  const sandboxes = overdue?.map(({ name }) => name).join(", ");
+  const listed = overdue?.some((one) => one.listed);
   const remove = async () => {
     const answers = {
       ...agreed,
       ...(unsaved && { withoutSaving: unsaved.map(({ threadId }) => threadId) }),
-      ...(overdue && { overdueGone: true }),
+      ...(overdue && {
+        overdueGone: [...(agreed.overdueGone ?? []), ...overdue.map(({ targetId }) => targetId)],
+      }),
     };
     setUnsaved(null);
-    setOverdue(false);
+    setOverdue(null);
     const result = await send(
       requests.removeProvider({
         adapterId: entry.adapterId,
@@ -418,13 +422,15 @@ function RemoveDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {overdue
-              ? gt`T3 Code couldn’t see that the sandboxes past their time have stopped. Check at ${{ provider: title }} that none of them runs. After this, T3 Code can’t stop them.`
-              : running
-                ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-                : setup.account?.by === "key"
-                  ? gt`Its API key is deleted from ${{ machine }}.`
-                  : gt`You can add it again at any time.`}
+            {listed
+              ? gt`${{ provider: title }} still lists ${{ sandboxes }} as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it.`
+              : overdue
+                ? gt`T3 Code couldn’t see that these sandboxes have stopped: ${{ sandboxes }}. Check at ${{ provider: title }} that none of them runs. After this, T3 Code can’t stop them.`
+                : running
+                  ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
+                  : setup.account?.by === "key"
+                    ? gt`Its API key is deleted from ${{ machine }}.`
+                    : gt`You can add it again at any time.`}
           </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
@@ -443,11 +449,13 @@ function RemoveDialog({
                 : gt`Removing…`
               : unsaved
                 ? gt`Remove without saving`
-                : overdue
-                  ? gt`None runs, remove`
-                  : running
-                    ? gt`Stop them and remove`
-                    : gt`Remove`}
+                : listed
+                  ? gt`Remove anyway`
+                  : overdue
+                    ? gt`None runs, remove`
+                    : running
+                      ? gt`Stop them and remove`
+                      : gt`Remove`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

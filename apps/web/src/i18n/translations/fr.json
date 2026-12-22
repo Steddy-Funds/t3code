@@ -26134,6 +26134,7 @@
   "d4e24aeac2602b89": "Comment l’installer",
   "c29443cf02d905d6": "Obtenir une clé",
   "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "6834025c038f028b": "Retirer quand même",
   "c9f484bacc8c5dfb": "Aucun ne tourne, retirer",
   "a8bace16c3342056": "Les arrêter et retirer",
   "a4581b9283039748": "Où démarrent les nouveaux fils sans bac à sable.",
@@ -26164,8 +26165,16 @@
   ],
   "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
   "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
-  "1994f9cb5ba76f42": [
-    "T3 Code n’a pas pu voir que les bacs à sable dont le temps est écoulé se sont arrêtés. Vérifiez chez ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " indique encore ",
+    ["sandboxes"],
+    " comme en cours d’exécution, alors que son temps est écoulé. Arrêtez-le d’abord là-bas. Ensuite, T3 Code ne pourra plus l’arrêter."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code n’a pas pu voir que ces bacs à sable se sont arrêtés : ",
+    ["sandboxes"],
+    ". Vérifiez chez ",
     ["provider"],
     " qu’aucun ne tourne. Ensuite, T3 Code ne pourra plus les arrêter."
   ],

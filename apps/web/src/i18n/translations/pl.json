@@ -27770,6 +27770,7 @@
   "d4e24aeac2602b89": "Jak zainstalować",
   "c29443cf02d905d6": "Zdobądź klucz",
   "efaff85d7c31ee42": "Usuń bez zapisywania",
+  "6834025c038f028b": "Usuń mimo to",
   "c9f484bacc8c5dfb": "Żadna nie działa, usuń",
   "a8bace16c3342056": "Zatrzymaj je i usuń",
   "a4581b9283039748": "Gdzie zaczynają się nowe wątki bez piaskownicy.",
@@ -27800,8 +27801,16 @@
   ],
   "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
   "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
-  "1994f9cb5ba76f42": [
-    "T3 Code nie widzi, aby piaskownice po upływie czasu się zatrzymały. Sprawdź w ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " nadal pokazuje, że ",
+    ["sandboxes"],
+    " działa, choć czas już minął. Najpierw zatrzymaj tę piaskownicę tam. Potem T3 Code nie będzie mógł jej zatrzymać."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code nie widzi, aby te piaskownice się zatrzymały: ",
+    ["sandboxes"],
+    ". Sprawdź w ",
     ["provider"],
     ", czy żadna z nich nie działa. Potem T3 Code nie będzie mógł ich zatrzymać."
   ],

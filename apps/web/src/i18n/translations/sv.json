@@ -25827,6 +25827,7 @@
   "d4e24aeac2602b89": "Så installerar du",
   "c29443cf02d905d6": "Skaffa en nyckel",
   "efaff85d7c31ee42": "Ta bort utan att spara",
+  "6834025c038f028b": "Ta bort ändå",
   "c9f484bacc8c5dfb": "Ingen körs, ta bort",
   "a8bace16c3342056": "Stoppa dem och ta bort",
   "a4581b9283039748": "Var nya trådar startar utan sandlåda.",
@@ -25857,8 +25858,16 @@
   ],
   "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
   "65b2bd09ed92bcab": ["Ta bort ", ["provider"], "?"],
-  "1994f9cb5ba76f42": [
-    "T3 Code kunde inte se att sandlådorna vars tid är ute har stoppats. Kontrollera hos ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " visar fortfarande att ",
+    ["sandboxes"],
+    " körs, trots att tiden är ute. Stoppa den där först. Efter detta kan T3 Code inte stoppa den."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code kunde inte se att de här sandlådorna har stoppats: ",
+    ["sandboxes"],
+    ". Kontrollera hos ",
     ["provider"],
     " att ingen av dem körs. Efter detta kan T3 Code inte stoppa dem."
   ],

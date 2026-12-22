@@ -59,7 +59,7 @@ If a sandbox can't be created, your message stays in the thread with the reason.
 
 Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
-To stop using a provider without cutting anyone off, turn it off in **Settings → Compute**. It takes no new sandboxes, and those that run go on until they end. **Remove…** takes it off the list and deletes its API key. If sandboxes still run there, T3 Code saves their files and stops them first. If it can't see that one past its time has stopped, check at the provider that it no longer runs, then confirm. After the removal, T3 Code can't stop it. With every provider off, new threads start on the machine.
+To stop using a provider without cutting anyone off, turn it off in **Settings → Compute**. It takes no new sandboxes, and those that run go on until they end. **Remove…** takes it off the list and deletes its API key. If sandboxes still run there, T3 Code saves their files and stops them first. If it can't see that one past its time has stopped, it names it. Check at the provider that it no longer runs, then confirm. If the provider still lists one as running, T3 Code asks about that one separately. After the removal, T3 Code can't stop them. With every provider off, new threads start on the machine.
 
 ## When a sandbox ends
 

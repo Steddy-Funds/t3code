@@ -40,6 +40,7 @@ import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
+import { refusalText } from "./Refusals.ts";
 import { computeTools } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
@@ -510,6 +511,35 @@ it.effect(
       assert.isFalse(names.has("compute_grant"));
     }),
 );
+
+it("tells an agent to stop where only the user can help, and what still fits where not", () => {
+  const gib = 2 ** 30;
+  const size = (cpus: number) => ({
+    cpuMillicores: cpus * 1000,
+    memoryBytes: cpus * gib,
+    diskBytes: cpus * gib,
+  });
+  const quota = { asked: size(4), inUse: size(6), limit: size(8), sandboxes: 3 };
+  const refused = { code: "budget_exceeded", reason: "quota" } as const;
+  const fits = refusalText("create_compute", { ...refused, quota });
+  assert.include(fits, "at most 2 CPU, 2.0 GB memory");
+  assert.notInclude(fits, "Stop here");
+  const full = { ...quota, inUse: size(8) };
+  for (const failure of [
+    { ...refused, quota: full },
+    { ...refused, reason: "cap" },
+    { code: "denied", reason: "grant" },
+  ] as const)
+    assert.match(
+      refusalText("create_compute", failure),
+      /Stop here and tell the user\. Do not do the work on this machine.*is not a T3 sandbox/,
+    );
+  assert.match(
+    refusalText("compute_exec", { code: "denied", reason: "grant" }),
+    /tell the user\.$/,
+  );
+  assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
+});
 
 it.effect(
   "a file-only link reads, searches and patches without a process, and denies shell aliases, credentials and escapes",

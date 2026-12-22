@@ -15,6 +15,7 @@ import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
+import { refusalText } from "../compute/Refusals.ts";
 import {
   computeTools,
   isBoundTool,
@@ -165,17 +166,23 @@ export const registrations = Effect.gen(function* () {
             if (!current?.thread || !permitted(current.compute, "tools/call", name)) {
               return Effect.fail(
                 new McpSchema.InvalidParams({
-                  message: "Compute requires an authorized T3 thread.",
+                  message:
+                    "This thread may not use this sandbox tool. If the user asked for a sandbox, stop and tell them.",
                 }),
               );
             }
             const { threadId } = current.thread;
             return invoke(service, { kind: "thread", threadId }, payload, queue(threadId)).pipe(
               Effect.match({
-                onFailure: ({ code, reason, operationId }) =>
+                onFailure: (error) =>
                   new McpSchema.CallToolResult({
                     isError: true,
-                    content: content({ code, reason, operationId }),
+                    content: content({
+                      code: error.code,
+                      reason: error.reason,
+                      operationId: error.operationId,
+                      message: refusalText(name, error),
+                    }),
                   }),
                 onSuccess: (result) =>
                   new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),

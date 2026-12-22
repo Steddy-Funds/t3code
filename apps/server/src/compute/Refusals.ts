@@ -1,0 +1,147 @@
+import type { ComputeFailure, ComputeResources } from "@t3tools/contracts";
+
+/** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
+const outside = new Set([
+  "list_compute",
+  "place_compute",
+  "create_compute",
+  "lease_compute",
+  "bind_compute",
+]);
+
+export const NOT_A_SANDBOX =
+  "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
+
+/** Only the user can change what is in the way. */
+const forUser = (what: string) => ({ what, stop: true });
+const forAgent = (what: string) => ({ what, stop: false });
+
+const size = ({ cpuMillicores, memoryBytes, diskBytes }: ComputeResources) =>
+  `${cpuMillicores / 1000} CPU, ${(memoryBytes / 2 ** 30).toFixed(1)} GB memory and ${(diskBytes / 2 ** 30).toFixed(1)} GB disk`;
+
+function overQuota({ quota }: Pick<ComputeFailure, "quota">) {
+  if (!quota) return forUser("That is a larger sandbox than the user's settings allow.");
+  const { asked, inUse, limit, sandboxes } = quota;
+  const free: ComputeResources = {
+    cpuMillicores: Math.max(0, limit.cpuMillicores - inUse.cpuMillicores),
+    memoryBytes: Math.max(0, limit.memoryBytes - inUse.memoryBytes),
+    diskBytes: Math.max(0, limit.diskBytes - inUse.diskBytes),
+  };
+  const what = `The user's quota for all sandboxes together has no room for this one. It asks for ${size(asked)}. The quota is ${size(limit)}, and ${sandboxes} sandboxes hold ${size(inUse)}.`;
+  return free.cpuMillicores >= 1000 && free.memoryBytes >= 2 ** 29 && free.diskBytes
+    ? forAgent(
+        `${what} One of at most ${size(free)} still fits. If the work needs more, tell the user.`,
+      )
+    : forUser(
+        `${what} The user can stop a sandbox or raise the quota in Settings, Connections, Sandboxes.`,
+      );
+}
+
+function explain(failure: Pick<ComputeFailure, "code" | "reason" | "quota">) {
+  const { code, reason } = failure;
+  switch (code) {
+    case "denied":
+      switch (reason) {
+        case "grant":
+          return forUser(
+            "This thread has no access to do that. The user gives it with Sandbox… in the thread's menu.",
+          );
+        case "expired":
+          return forUser(
+            "This thread's access to sandboxes has expired. The user renews it with Sandbox… in the thread's menu.",
+          );
+        case "provider":
+          return forUser(
+            "Docker Sandboxes can open a browser on that machine, so nothing was created. The user has to run `sbx settings set browser.enabled false` there first.",
+          );
+        case "roots":
+          return forAgent("That path is outside the folders this thread may use.");
+        case "generation":
+          return forAgent("That sandbox no longer exists. list_compute names those that do.");
+        case "lease":
+          return forAgent("Another thread has reserved that sandbox. Use another one.");
+        case "job":
+          return forAgent("That job is not one this thread may use that way.");
+        default:
+          return forUser("This thread's mode or permissions do not allow that.");
+      }
+    case "budget_exceeded":
+      switch (reason) {
+        case "quota":
+          return overQuota(failure);
+        case "rate":
+          return forUser(
+            "The user has set no price for this kind of sandbox, so T3 can't check it against their budget. They set it in Settings, Connections, Sandboxes.",
+          );
+        case "ttl":
+        case "expired":
+          return forUser("The user's spending limits do not cover that much time.");
+        default:
+          return forUser("That would pass the user's spending cap for sandboxes.");
+      }
+    case "no_capacity":
+      switch (reason) {
+        case "lease":
+          return forAgent("That sandbox has to be reserved with lease_compute first.");
+        case "ttl":
+          return forAgent("That sandbox stops before then. Ask for less time.");
+        default:
+          return forUser("No running sandbox this thread may use has room for that.");
+      }
+    case "approval_required":
+      return forUser("The user has to approve this first.");
+    case "unsupported_surface":
+      return reason === "unsupported_harness" ||
+        reason === "native_tools" ||
+        reason === "startup_reads"
+        ? forUser("This thread's agent can't run in a sandbox. Only Codex and Claude threads can.")
+        : forAgent("That does not work in a sandbox.");
+    case "unavailable":
+      switch (reason) {
+        case "signed_out":
+          return forUser(
+            "The sandbox provider's client on that machine is not signed in. The user has to sign in to it there.",
+          );
+        case "quota":
+          return forUser("The sandbox provider has no room for another sandbox on this account.");
+        case "job":
+          return forAgent("That job can't be reached. compute_job says whether it has ended.");
+        default:
+          return forUser("The sandbox or its machine did not answer. Trying once more is fine.");
+      }
+    case "outcome_unknown":
+      return forAgent(
+        "No answer came back, so it may have worked. Call again with the same clientRequestId, which checks the first request and does nothing twice.",
+      );
+    case "stale_binding":
+      return forAgent(
+        "The thread's sandbox changed. Use the revision get_compute_binding returns now.",
+      );
+    case "request_conflict":
+      return forAgent("That clientRequestId belongs to another request. Use a new one.");
+    case "snapshot_mismatch":
+      return forAgent("The files no longer match that snapshot. Take one with snapshot_compute.");
+    case "busy":
+      return reason === "job"
+        ? forAgent("A job still runs in the sandbox. Wait for it, or end it with compute_cancel.")
+        : reason === "lease"
+          ? forAgent("Other threads still use that sandbox.")
+          : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+    case "not_found":
+      return forAgent("That does not exist, or no longer.");
+    case "invalid_request":
+      return forAgent("T3 refused these arguments. Check them against the tool's schema.");
+  }
+}
+
+/** What an agent reads when its compute tool was refused: why, and what to do now. */
+export function refusalText(
+  tool: string,
+  failure: Pick<ComputeFailure, "code" | "reason" | "quota">,
+) {
+  const { what, stop } = explain(failure);
+  if (!stop) return what;
+  return outside.has(tool)
+    ? `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`
+    : `${what} Stop here and tell the user.`;
+}

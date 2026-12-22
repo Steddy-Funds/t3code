@@ -530,6 +530,8 @@ export const ComputeBindingStatus = Schema.Struct({
 );
 export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
+const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
+
 export const ComputeSessionContext = Schema.Struct({
   binding: ComputeBinding,
   /** What the thread may do now, at the revisions a run is admitted with. */
@@ -542,6 +544,16 @@ export const ComputeSessionContext = Schema.Struct({
   ),
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
+  /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
+  endedJobs: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        jobId: ComputeJobId,
+        kind: ComputeJobKind,
+        endedAtMs: NonNegativeInt,
+      }),
+    ),
+  ),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
@@ -561,7 +573,7 @@ export const ComputeJob = Schema.Struct({
   workspaceId: ComputeWorkspaceId,
   holdId: Schema.NullOr(ComputeHoldId),
   operationId: ComputeOperationId,
-  kind: Schema.Literals(["exec", "test", "git", "terminal", "service"]),
+  kind: ComputeJobKind,
   sourceSnapshotDigest: Schema.optionalKey(ComputeDigest),
   state: Schema.Literals([
     "reserved",

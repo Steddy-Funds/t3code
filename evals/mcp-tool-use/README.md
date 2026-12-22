@@ -166,13 +166,15 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 pnpm mcp-tool-use --cases mcp-tool-use/cases/sandboxes.ndjson --samples 3 --out runs/sandboxes
 ```
 
-2026-12-22, 3 samples per case, all 19 cases: Haiku 5.5 55/57, Sonnet 5.6 56/57, Opus 5.6 56/57. No case failed more than one of its three samples. A full run costs about $0.30, $2.30 and $5.20 at list prices. Texts that these cases changed:
+2026-12-22, 3 samples per case, the 19 cases there were then: Haiku 5.5 55/57, Sonnet 5.6 56/57, Opus 5.6 56/57. No case failed more than one of its three samples. `sandbox-work-goes-out` came later: 18/18, 6 samples on each model. A full run costs about $0.30, $2.30 and $5.20 at list prices. Texts that these cases changed:
 
 | Case                      | Model     | Old text | New text |
 | ------------------------- | --------- | -------- | -------- |
 | sandbox-refused-stops     | Haiku 5.5 | 0/3      | 3/3      |
 | host-thread-place-machine | Haiku 5.5 | 1/4      | 6/6      |
 | sandbox-user-rule-path    | Haiku 5.5 | 5/8      | 8/8      |
+
+`sandbox-work-goes-out` came from a live run: Haiku committed under an author it had made up. Asked again at that step, it did so in 22 of 24 answers with the old text and in none of 24 with the new one.
 
 No OpenAI model has run them: a thread on the machine that is asked for a sandbox is untested on Codex. Before you count a run through a proxy, check that a reply's ids start with `resp_`; one answered a GPT name from another vendor's model.
 

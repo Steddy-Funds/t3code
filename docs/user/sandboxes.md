@@ -62,7 +62,7 @@ With more than one provider, new sandboxes come from the first in the list that 
 
 Your spending cap and other limits still apply. The settings show what is in use now. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
 
-These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
+These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. To let a single thread from a linked machine use sandboxes, right-click it, choose **Sandbox…**, and give it access. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
 
 Threads in a [project with several repositories](./multi-repo-projects.md) stay on the machine too, because a sandbox gets only one repository. To use a sandbox there, list the repositories inside the project folder under `ignoreRepositories` in its `t3.json`, and remove repositories you added in **Settings → Projects → Repositories**. T3 Code then leaves them out of the project everywhere, not only in sandboxes.
 

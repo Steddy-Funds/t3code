@@ -203,6 +203,8 @@ export class ComputeService extends Context.Service<
       threadId: ThreadId,
       turn: { readonly startedAtMs: number; readonly endedAtMs: number },
     ) => Effect.Effect<void, ComputeFailure>;
+    /** What this machine is called. */
+    readonly thisMachine: Effect.Effect<string>;
     /** Where new threads start. Null where no sandbox can be made without asking. */
     readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**

@@ -15,6 +15,13 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import { computeMoveNote, computeSwitchCost } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeReturnClashTitle,
+  computeReturnNote,
+  type ComputeReturnRefusal,
+  computeReturnState,
+  computeStayedNotice,
+} from "@t3tools/client-runtime/state/compute-work";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -1298,37 +1305,19 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const query = useEnvironmentQuery(computeEnvironment.commits({ environmentId, input }));
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const [changes, setChanges] = useState(true);
-  const [refused, setRefused] = useState<Exclude<
-    ComputeReturnResult,
-    { readonly kind: "returned" }
-  > | null>(null);
+  const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
 
-  const found = refused?.kind === "problems" ? refused.commits : query.data;
-  const clash = refused?.kind === "clash" ? refused : null;
-  const stuck = found === null ? query.error !== null : found.problems.length > 0;
-  const count = found?.commits.length ?? 0;
-  const committed = found !== null && found.head !== found.base;
-  const inOwn = ownWorktree && clash === null;
+  const { found, clash, stuck } = computeReturnState(query.data, refused);
+  const unread = found === null && query.error !== null;
   const title = gt`Return to ${{ machine }}?`;
 
   const onReturned = (result: ComputeReturnResult) => {
     if (result.kind !== "returned") return setRefused(result);
-    const { leftOut, withheldCount = 0 } = result;
-    const count = (leftOut?.count ?? 0) + withheldCount;
-    if (count) {
-      const names = (leftOut?.files ?? []).map((file) => computeLeftOutFile(file, m));
-      if (withheldCount)
-        names.push(
-          gt`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials`, other: part`${{ count: withheldCount }} files with credentials` })}`,
-        );
+    const stayed = computeStayedNotice(result, m);
+    if (stayed)
       toastManager.add(
-        stackedThreadToast({
-          type: "warning",
-          title: gt`${plural({ count }, { one: part`${{ count }} file stayed in the sandbox`, other: part`${{ count }} files stayed in the sandbox` })}`,
-          description: names.join("\n"),
-        }),
+        stackedThreadToast({ type: "warning", title: stayed.title, description: stayed.detail }),
       );
-    }
     onClose();
   };
 
@@ -1338,7 +1327,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
-        stuck ? (
+        stuck || unread ? (
           <>
             {found === null ? (
               <Button variant="outline" size="sm" disabled={pending} onClick={query.refresh}>
@@ -1378,7 +1367,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
         )
       }
     >
-      {stuck ? (
+      {stuck || unread ? (
         <Alert variant="error">
           <AlertTitle>
             <T>The sandbox’s work can’t come along</T>
@@ -1402,11 +1391,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
         <>
           {clash ? (
             <Alert variant="warning">
-              <AlertTitle>
-                {clash.diverged
-                  ? gt`The thread’s worktree has commits the sandbox doesn’t have`
-                  : gt`${plural({ count: clash.count }, { one: part`${{ count: clash.count }} file in the thread’s worktree is in the way`, other: part`${{ count: clash.count }} files in the thread’s worktree are in the way` })}`}
-              </AlertTitle>
+              <AlertTitle>{computeReturnClashTitle(clash, m)}</AlertTitle>
               <AlertDescription>
                 {clash.files.length ? (
                   <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto font-mono text-xs leading-5">
@@ -1430,17 +1415,12 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
             </p>
           )}
           <p>
-            {inOwn
-              ? count > 0
-                ? gt`${plural({ count }, { one: part`${{ count }} commit comes along to the thread’s worktree.`, other: part`${{ count }} commits come along to the thread’s worktree.` })}`
-                : gt`The thread continues in its worktree on ${{ machine }}.`
-              : count > 0
-                ? gt`${plural({ count }, { one: part`${{ count }} commit comes along as ${{ branch: found.branch }}, in a new worktree.`, other: part`${{ count }} commits come along as ${{ branch: found.branch }}, in a new worktree.` })}`
-                : committed
-                  ? gt`The thread continues on ${{ branch: found.branch }}, in a new worktree.`
-                  : changes && found.uncommitted > 0
-                    ? gt`The thread continues on ${{ machine }}.`
-                    : gt`The thread continues with its files on ${{ machine }}.`}
+            {computeReturnNote(
+              found,
+              { changes, inOwnWorktree: ownWorktree && clash === null },
+              machine,
+              m,
+            )}
           </p>
           {found.uncommitted > 0 ? (
             <label className="flex items-center gap-2">

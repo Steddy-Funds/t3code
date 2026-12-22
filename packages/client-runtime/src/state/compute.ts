@@ -479,7 +479,7 @@ export function computeEndReason(
     case "idle":
       return resolve(msg`Stopped ${{ time }} because nobody used it.`);
     case "stopped":
-      return resolve(msg`Stopped ${{ time }}.`);
+      return resolve(msg`Stopped ${{ time }} in T3 Code.`);
     case "settled":
       return resolve(msg`Stopped ${{ time }} when its threads were settled.`);
   }

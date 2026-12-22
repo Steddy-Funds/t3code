@@ -343,6 +343,7 @@ import {
 import {
   readThreadShell,
   resolveThreadDetailRef,
+  useEnvironmentSupportsServerBrowser,
   useProject,
   useQuietThreadProjection,
   useThreadUpdatedAt,
@@ -1335,6 +1336,9 @@ export default function ChatView(props: ChatViewProps) {
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const sandboxed = useOpenThreadSandboxed(isServerThread ? activeThreadRef : null);
+  const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
+    activeThreadRef?.environmentId ?? null,
+  );
   const browserAvailable = usePreviewAvailable(activeThreadRef);
   const activeThreadShell = serverThread;
   const limitRecoveryRun =

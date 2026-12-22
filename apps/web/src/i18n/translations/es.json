@@ -25169,6 +25169,10 @@
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
+  "40b2764462ccfde8": "Al plan del proveedor no le quedan inicios por ahora",
+  "6e943b057aa27f4a": ["Al plan de ", ["provider"], " no le quedan inicios por ahora"],
+  "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
+  "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25786,6 +25790,7 @@
   "6556a9510af2abd8": ["Se detiene: ", ["time"]],
   "aa45e138e873a9ef": ["hasta ", ["until"], ", máximo ", ["price"]],
   "9ce5b65e946b7361": ["hasta ", ["until"]],
+  "491c4a03e9244b54": ["Fija el límite para todo en ", ["cap"], " al mes"],
   "10c3638d0c60eb2d": "Sin sandbox",
   "d45e37ea292f15a2": "Cada modelo empieza en su propio sandbox.",
   "ed2a49ba479f0c69": "Cada modelo empieza en su propio sandbox, o en su propio worktree si su agente no puede ejecutarse en uno.",
@@ -25905,6 +25910,7 @@
   "48ef92be50724f15": "Ocultar",
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "9fa2c77d640bbcc3": "Volver a ejecutar en un nuevo sandbox…",
+  "cf90ee426e291357": "Abrir Machines",
   "be85f674c63b8fd6": ["Perdido: ", ["files"]],
   "aeb62cf21902c7d7": ["Sus archivos están guardados hasta ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (enlace duro)"],
@@ -25984,6 +25990,16 @@
       }
     ]
   ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Queda ", ["startsLeft"], " inicio hoy"],
+        "other": ["Quedan ", ["startsLeft"], " inicios hoy"]
+      }
+    ]
+  ],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -25995,6 +26011,8 @@
     ]
   ],
   "b28af8797e3e77da": ["Precio de ", ["size"], " por hora en dólares"],
+  "ed52ac5bed34be83": "cada mes",
+  "75c7cc46f3532676": "Cuánto dura el límite",
   "d4e24aeac2602b89": "Cómo instalarlo",
   "c29443cf02d905d6": "Obtener una clave",
   "efaff85d7c31ee42": "Quitar sin guardar",
@@ -26015,7 +26033,6 @@
   "6b58011d2ff3e275": "Aún no hay cómputo",
   "d82c3596fbd06735": "GB de memoria",
   "56ecc0b266ef892a": "GB de disco",
-  "39aa464fa7a9225f": "hasta el",
   "258f6af841a8ba4b": "Inicio de sesión de esta máquina",
   "356b0e7ee6589a78": "No incluido en el plan de esta cuenta",
   "1715c10ed87db238": "por hora",
@@ -26043,6 +26060,7 @@
   "44b35526644a4fe0": "Reemplazar",
   "d253b9898166cedc": "Cambiar",
   "f7d14c96c5d91e13": "Guardar",
+  "40e725e1215be625": ["hasta el ", ["day"]],
   "b9c3a5637be6f951": "Quitar…",
   "7a9fa34d83e55726": "Guardar",
   "9afcb96d75abe0b7": ["Actualiza T3 Code en ", ["machine"], " para usar sandboxes"],
@@ -26067,7 +26085,9 @@
   "794c049bf3ac60c1": "Memoria, GB",
   "13b22287749dc4a5": "Disco, GB",
   "64346e96037cbfd4": ["Terminó el ", ["day"], ". No hay sandboxes nuevos."],
+  "af7057fe104f6a11": [["spent"], " gastados o reservados · empieza de nuevo el ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastados o reservados"],
+  "3f34c8337997114b": "hasta el",
   "671f522bdabba151": "Último día",
   "5c8aaae994c7aaa6": "Elige hoy o un día posterior",
   "f302dd6801b4f249": "Ejecución más larga",
@@ -26094,5 +26114,20 @@
   "873ccdd1042ae1dd": "Primero el que tenga más espacio",
   "c41559fcf7726518": "Primero las Machines inactivas",
   "fbaa14665a8dfcca": ["Fija el límite para todo en ", ["cap"], ", hasta el ", ["day"]],
-  "9a82e35c026be23f": ["Hasta el ", ["day"], ", dentro de los ", ["cap"], " para todo"]
+  "9a82e35c026be23f": ["Hasta el ", ["day"], ", dentro de los ", ["cap"], " para todo"],
+  "135316d6c3975321": [
+    "Empieza de nuevo el ",
+    ["day"],
+    ", dentro de los ",
+    ["cap"],
+    " al mes para todo"
+  ],
+  "b4543fa388f7ce11": [
+    "Empieza de nuevo el ",
+    ["day"],
+    ", dentro de los ",
+    ["cap"],
+    " para todo hasta el ",
+    ["end"]
+  ]
 }

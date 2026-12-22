@@ -23,7 +23,7 @@ With administrator access:
 
 The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 4 hours for one sandbox. Change them on the same page. Prices come from the provider.
 
-A spending limit ends on the day you choose, or starts again every month on the day you set it. Nothing left over is carried into the next month. A sandbox that runs across the change counts in each month for its time there. A provider's own limit can have a month of its own, and otherwise starts again together with the limit for everything.
+A spending limit ends on the day you choose. Choose **every month** beside the amount and it starts again every month instead, counted from the day you save it. What is spent by then still counts in the first month. Nothing left over is carried into the next month. A sandbox that runs across the change counts in each month for its time there. A provider's own limit can have a month of its own, and otherwise starts again together with the limit for everything.
 
 A Boat key is kept on the machine that runs T3 Code and isn't shown again. When it expires, the provider's row says **Key expired or revoked**. Choose **Replace key** there.
 
@@ -169,7 +169,9 @@ A thread can also get access to a machine itself, this one or a linked one, with
 
 ## Watch use and cost
 
-Administrators see every sandbox in **Machines**, listed with the machines, with its load, threads, running jobs, reservations, and when it last responded. This includes idle sandboxes and ones that stopped responding. Select one to see its threads, or choose **Stop sandbox** there to end it for all of them. Their files are saved first, which can take 10 minutes for a large project. If something can't be saved, the sandbox isn't stopped, and you see which threads would lose work and since when. Try again, or choose **Stop without saving**.
+**Machines** lists every sandbox with the machines: its load, the threads in it, running jobs, and when it last responded. This includes idle sandboxes and ones that stopped responding. Everyone who can work in threads there sees them. Select one to see all of its threads.
+
+Administrators also see prices, limits, and reservations, and can choose **Stop sandbox** to end a sandbox for all of its threads. Their files are saved first, which can take 10 minutes for a large project. If something can't be saved, the sandbox isn't stopped, and you see which threads would lose work and since when. Try again, or choose **Stop without saving**.
 
 Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
 
@@ -177,7 +179,7 @@ A thread that joins another's sandbox gets a folder of its own there, with its o
 
 A reservation counts toward the spending cap until you release it or it runs out. Settling a thread, or returning it to your machine, releases what it no longer uses, and a job that is still running counts until it ends.
 
-A thread that created a sandbox billed by the hour keeps it reserved, even when you settle or return the thread. The reservation lasts until the sandbox ends, you delete the thread, or you release it: right-click the thread, choose **Sandbox…**, then **Release**. While another thread works in the sandbox, you can't release it, and deleting the first thread leaves it reserved. Releasing it lets other threads use the sandbox. It costs the same whoever uses it, so only stopping it saves money.
+A thread that created a sandbox billed by the hour keeps it reserved, even when you settle or return the thread. The reservation lasts until the sandbox ends, you delete the thread, or you release it: right-click the thread, choose **Sandbox…**, then **Release**. While another thread works in the sandbox, you can't release it, and deleting the first thread leaves it reserved. Releasing it lets other threads use the sandbox. It costs the same whoever uses it, so only stopping it saves money. If you delete a sandbox on the provider's side before T3 Code has seen it stopped, its whole time limit counts.
 
 ## If something doesn't work
 

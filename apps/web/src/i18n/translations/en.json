@@ -24854,6 +24854,10 @@
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
+  "40b2764462ccfde8": "The provider’s plan has no starts left for now",
+  "6e943b057aa27f4a": [["provider"], "’s plan has no starts left for now"],
+  "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
+  "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
   "0fe5d3853d3ecbba": "Preparing",
   "595d9869a41b4e95": "Ready",
@@ -25434,6 +25438,7 @@
   "6556a9510af2abd8": ["Stops at ", ["time"]],
   "aa45e138e873a9ef": ["until ", ["until"], ", up to ", ["price"]],
   "9ce5b65e946b7361": ["until ", ["until"]],
+  "491c4a03e9244b54": ["Sets the limit for everything to ", ["cap"], " a month"],
   "10c3638d0c60eb2d": "No sandbox",
   "d45e37ea292f15a2": "Each model starts in its own sandbox.",
   "ed2a49ba479f0c69": "Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.",
@@ -25553,6 +25558,7 @@
   "48ef92be50724f15": "Hide",
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "9fa2c77d640bbcc3": "Run again in a new sandbox…",
+  "cf90ee426e291357": "Open Machines",
   "be85f674c63b8fd6": ["Lost: ", ["files"]],
   "aeb62cf21902c7d7": ["Its files are saved up to ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hard link)"],
@@ -25632,6 +25638,16 @@
       }
     ]
   ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start left today"],
+        "other": [["startsLeft"], " starts left today"]
+      }
+    ]
+  ],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -25643,6 +25659,8 @@
     ]
   ],
   "b28af8797e3e77da": ["Price of ", ["size"], " an hour in dollars"],
+  "ed52ac5bed34be83": "every month",
+  "75c7cc46f3532676": "How long the limit lasts",
   "d4e24aeac2602b89": "How to install",
   "c29443cf02d905d6": "Get a key",
   "efaff85d7c31ee42": "Remove without saving",
@@ -25663,7 +25681,6 @@
   "6b58011d2ff3e275": "No compute yet",
   "d82c3596fbd06735": "GB memory",
   "56ecc0b266ef892a": "GB disk",
-  "39aa464fa7a9225f": "until",
   "258f6af841a8ba4b": "This machine's sign-in",
   "356b0e7ee6589a78": "Not in this account's plan",
   "1715c10ed87db238": "an hour",
@@ -25691,6 +25708,7 @@
   "44b35526644a4fe0": "Replace",
   "d253b9898166cedc": "Change",
   "f7d14c96c5d91e13": "Save",
+  "40e725e1215be625": ["until ", ["day"]],
   "b9c3a5637be6f951": "Remove…",
   "7a9fa34d83e55726": "Save",
   "9afcb96d75abe0b7": ["Update T3 Code on ", ["machine"], " to use sandboxes"],
@@ -25715,7 +25733,9 @@
   "794c049bf3ac60c1": "Memory, GB",
   "13b22287749dc4a5": "Disk, GB",
   "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
+  "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
+  "3f34c8337997114b": "until",
   "671f522bdabba151": "Last day",
   "5c8aaae994c7aaa6": "Pick today or a later day",
   "f302dd6801b4f249": "Longest run",
@@ -25742,5 +25762,20 @@
   "873ccdd1042ae1dd": "Most room first",
   "c41559fcf7726518": "Idle machines first",
   "fbaa14665a8dfcca": ["Sets the limit for everything to ", ["cap"], ", until ", ["day"]],
-  "9a82e35c026be23f": ["Until ", ["day"], ", inside the ", ["cap"], " for everything"]
+  "9a82e35c026be23f": ["Until ", ["day"], ", inside the ", ["cap"], " for everything"],
+  "135316d6c3975321": [
+    "Starts again ",
+    ["day"],
+    ", inside the ",
+    ["cap"],
+    " a month for everything"
+  ],
+  "b4543fa388f7ce11": [
+    "Starts again ",
+    ["day"],
+    ", inside the ",
+    ["cap"],
+    " for everything until ",
+    ["end"]
+  ]
 }

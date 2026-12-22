@@ -2,7 +2,7 @@ import type { ComputeBindingStatus, ComputeFailure, ComputeResources } from "@t3
 import * as DateTime from "effect/DateTime";
 
 import type { ComputeAuthority } from "./ComputePorts.ts";
-import { cannotStart } from "./Start.ts";
+import { cannotStart, noStartsText } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
 export const outside: ReadonlySet<string> = new Set([
@@ -16,7 +16,10 @@ export const outside: ReadonlySet<string> = new Set([
 export const NOT_A_SANDBOX =
   "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
 
-type Refused = Pick<ComputeFailure, "code" | "reason" | "quota" | "operationId">;
+type Refused = Pick<
+  ComputeFailure,
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+>;
 
 /** Only the user can change what is in the way. */
 const forUser = (what: string) => ({ what, stop: true });
@@ -154,7 +157,9 @@ function explain(failure: Refused) {
             ? forAgent(
                 "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
               )
-            : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+            : reason === "rate"
+              ? forUser(noStartsText(failure.startsAgainAtMs))
+              : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(

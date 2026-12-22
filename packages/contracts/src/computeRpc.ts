@@ -40,6 +40,7 @@ import {
   ComputeRawScope,
   ComputeResourceRequest,
   ComputeRoots,
+  ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
@@ -241,8 +242,11 @@ export const ComputeSaveProviderInput = Schema.Struct({
   ).check(Schema.isMaxLength(64)),
   createWithoutAsking: Schema.Boolean,
   capMicros: Schema.optionalKey(NonNegativeInt),
-  /** `capMicros` starts again every month from then. Absent: with the total for everything. */
-  monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+  /**
+   * `capMicros` starts again every month from then. Null: with the total for everything. Absent:
+   * unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.
@@ -410,6 +414,7 @@ export const COMPUTE_WS_METHODS = {
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
   computeAllowLink: "compute.allowLink",
+  computeSubscribeSandboxes: "compute.subscribeSandboxes",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
   computeRelease: "compute.release",
@@ -497,6 +502,12 @@ export const WsComputeRpcs = [
     payload: ComputeAllowLinkInput,
     success: ComputeProviders,
     error,
+  }),
+  Rpc.make(M.computeSubscribeSandboxes, {
+    payload: Empty,
+    success: ComputeSandboxes,
+    error,
+    stream: true,
   }),
   Rpc.make(M.computeCreate, { payload: ComputeCreateInput, success: ComputeSandboxTarget, error }),
   Rpc.make(M.computeLease, { payload: ComputeLeaseInput, success: ComputeHold, error }),

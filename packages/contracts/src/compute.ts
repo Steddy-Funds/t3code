@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -161,6 +162,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   /** With `running`: what only the machines that made it can stop, as their threads work there. */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
+  /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
+  startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -200,6 +203,7 @@ export const ComputeStartProblem = Schema.Struct({
     "no_room",
     "spending_cap",
     "signed_out",
+    "no_starts",
     "not_running",
     "no_answer",
     "needs_setting",
@@ -218,6 +222,8 @@ export const ComputeStartProblem = Schema.Struct({
   ),
   /** `spending_cap` and `limits_ended`: when the spending limits end, or ended. */
   limitsEndAtMs: Schema.optionalKey(PositiveInt),
+  /** `no_starts`, if the provider says when there are some again. */
+  startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
 });
@@ -859,6 +865,10 @@ export const ComputeProviderCheck = Schema.Struct({
   account: Schema.optionalKey(Id),
   /** How many more sandboxes may run there. Null where the provider has no such limit. */
   canStart: Schema.NullOr(NonNegativeInt),
+  /** All starts of the plan are used. Null where the provider doesn't say until when. */
+  startsAgainAtMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** How many starts the plan still has today, where the provider says so. */
+  startsLeft: Schema.optionalKey(NonNegativeInt),
   /** What is left of the hours the plan includes. */
   hoursLeft: Schema.NullOr(Schema.Finite),
   sizes: Schema.Array(ComputeSize),
@@ -868,6 +878,8 @@ export type ComputeProviderCheck = typeof ComputeProviderCheck.Type;
 export const ComputeProviderState = Schema.Literals([
   "ready",
   "signed_out",
+  /** All starts of its plan are used for now. */
+  "no_starts",
   "not_installed",
   "not_running",
   "needs_setting",
@@ -908,6 +920,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** Off: nothing new there. What runs goes on. */
   enabled: Schema.Boolean,
   state: ComputeProviderState,
+  /** `no_starts`, if the provider says when there are some again. */
+  startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
@@ -973,6 +987,32 @@ export const ComputeProviders = Schema.Struct({
   ),
 });
 export type ComputeProviders = typeof ComputeProviders.Type;
+
+/** A sandbox for whoever operates threads: nothing of prices, limits or reservations. */
+export const ComputeSandboxRow = Schema.Struct({
+  ...Struct.pick(ComputeInventoryItem.fields, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+  target: Schema.Struct(
+    Struct.pick(ComputeSandboxTarget.fields, [
+      "targetId",
+      "generation",
+      "environmentId",
+      "provider",
+      "name",
+      "status",
+      "lastPingAtMs",
+      "sample",
+    ]),
+  ),
+  /** Its provider takes nothing new, and it is stopped once it is quiet. */
+  emptying: Schema.Boolean,
+});
+export type ComputeSandboxRow = typeof ComputeSandboxRow.Type;
+
+export const ComputeSandboxes = Schema.Struct({
+  observedAtMs: NonNegativeInt,
+  items: Schema.Array(ComputeSandboxRow),
+});
+export type ComputeSandboxes = typeof ComputeSandboxes.Type;
 
 export const ComputeEligibleTarget = Schema.Struct({
   ...ComputeSandboxTarget.fields,

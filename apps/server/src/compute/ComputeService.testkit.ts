@@ -71,6 +71,7 @@ const untouched: ComputeService["Service"] = {
   },
   inventory: unexpected,
   subscribeInventory: unexpectedStream,
+  subscribeSandboxes: unexpectedStream,
   create: unexpected,
   lease: unexpected,
   release: unexpected,

@@ -18,6 +18,7 @@ import { Checkbox } from "../ui/checkbox";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SecretInput } from "./SecretInput";
 
 const KEY_PAGES: Partial<Record<ComputeProvider, string>> = { boat: "https://boat.dev/dashboard" };
@@ -144,7 +145,7 @@ export function ComputeSignInField({
 /** What an account answered to a test. */
 export function ComputeCheckResult({ check }: { readonly check: ComputeProviderCheck }) {
   const gt = useGT();
-  const { account, canStart, hoursLeft } = check;
+  const { account, canStart, startsLeft, hoursLeft } = check;
   const hours = hoursLeft === null ? null : Math.floor(hoursLeft);
   return (
     <p role="status" className="text-sm text-success-foreground">
@@ -153,6 +154,9 @@ export function ComputeCheckResult({ check }: { readonly check: ComputeProviderC
         canStart === null
           ? null
           : gt`${plural({ canStart }, { one: part`${{ canStart }} more sandbox can start`, other: part`${{ canStart }} more sandboxes can start` })}`,
+        startsLeft === undefined
+          ? null
+          : gt`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
         hours === null
           ? null
           : gt`${plural({ hours }, { one: part`${{ hours }} hour left`, other: part`${{ hours }} hours left` })}`,
@@ -270,4 +274,44 @@ export function ComputeError({ children }: { readonly children: ReactNode }) {
       {children}
     </p>
   ) : null;
+}
+
+/** After an amount: until when it lasts, or that it starts again every month. */
+export function ComputePeriodSelect({
+  once,
+  monthly,
+  disabled,
+  onChange,
+}: {
+  readonly once: string;
+  readonly monthly: boolean;
+  readonly disabled?: boolean;
+  readonly onChange: (monthly: boolean) => void;
+}) {
+  const gt = useGT();
+  const items = [
+    { value: false, label: once },
+    { value: true, label: gt({ context: "after an amount of money" })`every month` },
+  ];
+  return (
+    <Select
+      items={items}
+      value={monthly}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      <SelectTrigger size="sm" className="w-36" aria-label={gt`How long the limit lasts`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {items.map(({ value, label }) => (
+          <SelectItem key={label} value={value}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
 }

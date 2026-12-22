@@ -184,13 +184,15 @@ export function providers(
     const checked = isMachine
       ? Result.succeed(null)
       : yield* checkOf(adapter, recent).pipe(Effect.result);
-    const lentState = !lent ? "no_answer" : lent.allowed ? "ready" : "not_allowed";
-    const state = isMachine
-      ? lentState
-      : Result.isSuccess(checked)
-        ? "ready"
-        : stateOf(checked.failure, adapter);
     const check = Result.isSuccess(checked) ? checked.success : null;
+    const startsAgainAtMs = check?.startsAgainAtMs;
+    const lentState = !lent ? "no_answer" : lent.allowed ? "ready" : "not_allowed";
+    const ownState = Result.isFailure(checked)
+      ? stateOf(checked.failure, adapter)
+      : startsAgainAtMs === undefined
+        ? "ready"
+        : "no_starts";
+    const state = isMachine ? lentState : ownState;
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
     const renewsAtMs = own ? renewalOf(own) : null;
@@ -201,6 +203,7 @@ export function providers(
       name,
       enabled: adapter.enabled && !adapter.draining && !adapter.off,
       state,
+      ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: (yield* runningAt(adapterId)).count,
       ...(lent && { lent }),
@@ -474,16 +477,7 @@ export function providers(
     actor: ComputeActor,
     input: ComputeSaveProviderInput,
   ) {
-    const {
-      account: given,
-      provider,
-      name,
-      enabled,
-      capMicros,
-      monthlyFromMs,
-      limits,
-      total,
-    } = input;
+    const { account: given, provider, name, enabled, capMicros, limits, total } = input;
     const namespace = yield* administrator(ports, actor);
     // The key stays out of the record of the request, its digest too.
     const request = { ...input, account: given && { by: given.by } };
@@ -531,8 +525,7 @@ export function providers(
         const gone = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
           const running = yield* runningAt(existing.value.adapterId, gone);
-          if (running.count > 0 || (yield* isUnsettled(existing.value.adapterId)))
-            return yield* isRunning(running);
+          if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
       }
@@ -617,11 +610,12 @@ export function providers(
                 renewed ? (limits.monthlyFromMs ?? null) : undefined,
               );
         const spent = { ...changed, policy: budget?.value.policy ?? policy };
-        if (capMicros !== undefined)
-          yield* checkMonth(
-            monthlyFromMs,
-            budget?.value.providers?.find((one) => one.adapterId === adapterId)?.monthlyFromMs,
-          );
+        const hadMonth = budget?.value.providers?.find(
+          (one) => one.adapterId === adapterId,
+        )?.monthlyFromMs;
+        const month = input.monthlyFromMs === undefined ? hadMonth : input.monthlyFromMs;
+        const monthlyFromMs = month ?? undefined;
+        if (capMicros !== undefined) yield* checkMonth(monthlyFromMs, hadMonth);
         yield* replaceBudget(budget, {
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {

@@ -1,5 +1,5 @@
 import type {
-  ComputeBudgetPolicy,
+  ComputeBudget,
   ComputeProvider,
   ComputeProviderEntry,
   ComputeProviders,
@@ -14,6 +14,7 @@ import {
   computeFailureOf,
   computeGiB,
   computeLinkedOf,
+  computeNoStartsLabel,
   computeProviderName,
   formatHourly,
   formatMicros,
@@ -36,14 +37,35 @@ export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSa
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
 
+/** The limits for everything, which end for good or start again every month. */
+type Limits = Pick<ComputeBudget, "policy" | "monthlyFromMs">;
+
+/** Limits that start again every month never end. */
+export const computeLimitsEnded = ({ policy, monthlyFromMs }: Limits, nowMs: number) =>
+  monthlyFromMs === undefined && policy.endsAtMs <= nowMs;
+
+/** From when spending set to start again every month does so: now, or since the last period ended. */
+export function computeMonthStart(limits: Limits, nowMs: number): number {
+  // On the hour, so a retry sends the same request.
+  const hour = Math.floor(nowMs / 3_600_000) * 3_600_000;
+  return computeLimitsEnded(limits, nowMs) ? Math.max(hour, limits.policy.endsAtMs) : hour;
+}
+
+/** The day on which spending starts again. `formatLastDay` names the last day before an end. */
+export const computeRenewalDay = (
+  renewsAtMs: number,
+  formatLastDay: (endsAtMs: number) => string,
+): string => formatLastDay(renewsAtMs + 1);
+
 /** The limit for everything that a provider's own limit needs, while the one there is too low or over. */
 export function computeNewTotal(
-  policy: ComputeBudgetPolicy | undefined,
+  limits: Limits | undefined,
   capMicros: number | null,
   nowMs: number,
 ): ComputeProviderSave["total"] {
-  if (!policy || capMicros === null) return undefined;
-  const ended = policy.endsAtMs <= nowMs;
+  if (!limits || capMicros === null) return undefined;
+  const { policy } = limits;
+  const ended = computeLimitsEnded(limits, nowMs);
   if (!ended && capMicros <= policy.capMicros) return undefined;
   return {
     expectedRevision: policy.revision,
@@ -53,19 +75,31 @@ export function computeNewTotal(
 }
 
 /** Beside a provider's own limit: what everything may spend, or will once this is saved. */
-export const computeCapNote = (
-  policy: ComputeBudgetPolicy,
+export function computeCapNote(
+  { policy, monthlyFromMs }: Limits,
   total: ComputeProviderSave["total"],
-  formatDay: (endsAtMs: number) => string,
+  formatLastDay: (endsAtMs: number) => string,
   resolve: M,
-): string =>
-  total
-    ? resolve(
-        msg`Sets the limit for everything to ${{ cap: formatMicros(total.capMicros) }}, until ${{ day: formatDay(total.endsAtMs) }}`,
-      )
+  /** When the provider's limit starts again, if it has a month of its own. */
+  ownRenewsAtMs?: number,
+): string {
+  const monthly = monthlyFromMs !== undefined;
+  const cap = formatMicros((total ?? policy).capMicros);
+  const last = formatLastDay((total ?? policy).endsAtMs);
+  if (total)
+    return monthly
+      ? resolve(msg`Sets the limit for everything to ${{ cap }} a month`)
+      : resolve(msg`Sets the limit for everything to ${{ cap }}, until ${{ day: last }}`);
+  const renewsAtMs = ownRenewsAtMs ?? (monthly ? policy.endsAtMs : undefined);
+  if (renewsAtMs === undefined)
+    return resolve(msg`Until ${{ day: last }}, inside the ${{ cap }} for everything`);
+  const day = computeRenewalDay(renewsAtMs, formatLastDay);
+  return monthly
+    ? resolve(msg`Starts again ${{ day }}, inside the ${{ cap }} a month for everything`)
     : resolve(
-        msg`Until ${{ day: formatDay(policy.endsAtMs) }}, inside the ${{ cap: formatMicros(policy.capMicros) }} for everything`,
+        msg`Starts again ${{ day }}, inside the ${{ cap }} for everything until ${{ end: last }}`,
       );
+}
 
 /** A size on offer, whether new sandboxes may have it, and the price typed for it. */
 export interface ComputeSizeChoice extends ComputeSize {
@@ -146,7 +180,10 @@ export function computeProviderChange(
   setup: Setup,
   offered: readonly ComputeSize[],
   change: Partial<
-    Pick<ComputeProviderSave, "name" | "enabled" | "account" | "sizes" | "createWithoutAsking">
+    Pick<
+      ComputeProviderSave,
+      "name" | "enabled" | "account" | "sizes" | "createWithoutAsking" | "monthlyFromMs"
+    >
   > & {
     readonly capMicros?: number | null;
     readonly total?: ComputeProviderSave["total"] | undefined;
@@ -235,7 +272,12 @@ export const computeStartsInSandbox = (compute: ComputeProviders) =>
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(
-  { state, setup }: Pick<ComputeProviderEntry, "state" | "setup">,
+  {
+    provider,
+    state,
+    setup,
+    startsAgainAtMs,
+  }: Pick<ComputeProviderEntry, "provider" | "state" | "setup" | "startsAgainAtMs">,
   resolve: M,
 ): string | null {
   switch (state) {
@@ -245,6 +287,8 @@ export function computeProviderTrouble(
       return setup?.account?.by === "key"
         ? resolve(msg("Key expired or revoked"))
         : resolve(msg("Signed out"));
+    case "no_starts":
+      return computeNoStartsLabel(computeProviderName(provider, resolve), startsAgainAtMs, resolve);
     case "no_answer":
       return resolve(msg("No answer"));
     case "not_running":

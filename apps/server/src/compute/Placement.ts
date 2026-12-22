@@ -15,10 +15,12 @@ import {
   type ComputeJob,
   type ComputeResourceRequest,
   type ComputeResources,
+  type ComputeSandboxes,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Struct from "effect/Struct";
 
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeQuote } from "./ComputeReceipt.ts";
@@ -156,6 +158,32 @@ export function inventoryView(observation: Observation): ComputeInventory {
     inUse: observation.quotaUse,
   };
 }
+
+export const sandboxesView = ({
+  observedAtMs,
+  items,
+  adapters,
+}: ComputeInventory): ComputeSandboxes => ({
+  observedAtMs,
+  items: items
+    .filter(({ target: { status }, activeJobs }) =>
+      status === "stopped" ? activeJobs > 0 : status !== "deleted",
+    )
+    .map((item) => ({
+      ...Struct.pick(item, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+      target: Struct.pick(item.target, [
+        "targetId",
+        "generation",
+        "environmentId",
+        "provider",
+        "name",
+        "status",
+        "lastPingAtMs",
+        "sample",
+      ]),
+      emptying: adapters.some((a) => a.adapterId === item.target.adapterId && a.draining === true),
+    })),
+});
 
 function availableResources(target: ComputeEligibleTarget, holds: readonly ComputeHold[]) {
   const reserved = sumHolds(holds);

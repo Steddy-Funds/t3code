@@ -8,6 +8,7 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
   COMPUTE_MACHINE,
+  AuthStandardClientScopes,
   AuthSessionId,
   ComputeAdapterId,
   ComputeGrantId,
@@ -25,7 +26,7 @@ import {
   ThreadId,
   type ComputeAdapter,
   type ComputeBudget,
-  type ComputeFailure,
+  ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHoldId,
@@ -639,6 +640,57 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("shows sandboxes without their money, and asks a provider once for all open pages", () =>
+  Effect.gen(function* () {
+    const stopped = { ...target("ended", "boat"), status: "stopped" as const };
+    const { service, calls } = yield* fixture([docker, stopped]);
+    yield* service.lease(owner, {
+      threadId,
+      clientRequestId: "lease",
+      ttlSeconds: 60,
+      maxCostMicros: 0,
+      target: ref(docker),
+    });
+    calls.length = 0;
+    const operator: ComputeActor = { ...admin, scopes: AuthStandardClientScopes };
+    const pages = Effect.all(
+      [
+        service.subscribeSandboxes(operator).pipe(Stream.take(1), Stream.runCollect),
+        service.subscribeSandboxes(operator).pipe(Stream.take(1), Stream.runCollect),
+        service.subscribeInventory(admin).pipe(Stream.take(1), Stream.runCollect),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const [[seen]] = yield* pages;
+    assert.deepEqual(calls, ["inventory", "inventory"]);
+    const { targetId, generation, environmentId, provider, name, status, lastPingAtMs } = docker;
+    const { sample } = docker;
+    assert.deepEqual(seen?.items, [
+      {
+        stale: false,
+        activeJobs: 0,
+        threadIds: [threadId],
+        target: {
+          targetId,
+          generation,
+          environmentId,
+          provider,
+          name,
+          status,
+          lastPingAtMs,
+          sample,
+        },
+        emptying: false,
+      },
+    ]);
+    yield* TestClock.adjust("30 seconds");
+    yield* pages;
+    assert.lengthOf(calls, 4);
+    const refused = yield* service.subscribeSandboxes(owner).pipe(Stream.runDrain, Effect.flip);
+    assert.equal(refused.code, "denied");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("lists stopped sandboxes and never places a thread in one", () =>
   Effect.gen(function* () {
     const { service, calls } = yield* fixture(
@@ -1056,6 +1108,14 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
         createWithoutAsking: [docker.adapterId, boat.adapterId],
       },
     });
+    const startsAgainAtMs = now + 60_000;
+    state.providerRefuses = new ComputeFailure({ code: "busy", reason: "rate", startsAgainAtMs });
+    const none = yield* start.pipe(Effect.flip);
+    assert.deepEqual(none.start.problem, { reason: "no_starts", startsAgainAtMs });
+    assert.include(none.message, DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs)));
+    assert.lengthOf(calls.splice(0), 2);
+    assert.lengthOf(yield* store.operations.pending(), 0);
+    state.providerRefuses = null;
     state.silent = "sbx";
     assert.deepInclude(yield* start, { provider: "boat", targetName: "created" });
     assert.lengthOf(yield* store.operations.pending(), 1);
@@ -1554,6 +1614,12 @@ it.effect("adds a second account of a provider, and never tells or keeps its key
     const seen = yield* read({ ...admin, scopes: ["orchestration:read"] });
     assert.notProperty(seen, "setup");
     for (const entry of seen.providers) assert.notProperty(entry, "setup");
+    added.used.set(key, now + 60_000);
+    assert.deepInclude(
+      (yield* read(admin)).providers.find((entry) => entry.name === "Work"),
+      { state: "no_starts", startsAgainAtMs: now + 60_000 },
+    );
+    added.used.clear();
 
     // Here the account's name is its key, so only the name may hold it.
     const { value } = (yield* store.adapters.get(work.adapterId))!;
@@ -1692,6 +1758,16 @@ it.effect("uses providers in the user's order, each within its own spending limi
       endsAtMs: after.policy.endsAtMs + 1,
     });
     assert.equal(raised.providers?.[0]?.capMicros, 2000);
+
+    const month = (change: Partial<ComputeSaveProviderInput>) =>
+      Effect.map(
+        save("boat", { capMicros: 2000, ...change }),
+        ({ providers }) => providers[0]?.setup?.monthlyFromMs,
+      );
+    assert.equal(yield* month({ monthlyFromMs: now }), now);
+    // An app that doesn't know the choice leaves it as it is.
+    assert.equal(yield* month({ name: "Renamed" }), now);
+    assert.isUndefined(yield* month({ monthlyFromMs: null }));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2185,7 +2261,7 @@ const hourly = {
 };
 const anHour = { ...create, ttlSeconds: 3600, maxCostMicros: 36_000 };
 
-it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as const)(
+it.effect.each(["stopped", "missing", "no answer", "restarted", "never listed"] as const)(
   "counts only the time that a sandbox ran, once the provider shows its end: %s",
   (how) =>
     Effect.gen(function* () {
@@ -2210,13 +2286,20 @@ it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as 
       assert.deepEqual(yield* spent, whole);
       yield* reconcile(ports);
       assert.deepEqual(yield* spent, whole);
+      for (const status of ["unknown", "failed"] as const) {
+        state.targets = [{ ...created, status }];
+        yield* reconcile(ports);
+        assert.deepEqual(yield* spent, whole);
+      }
       state.unlisted = true;
       yield* reconcile(ports);
       assert.deepEqual(yield* spent, whole);
       const second = { ...anHour, clientRequestId: "second" };
       assert.equal((yield* service.create(owner, second).pipe(Effect.flip)).reason, "cap");
       if (how === "restarted") yield* recoverPreparations(store);
-      if (how === "never listed") {
+      if (how === "missing" || how === "never listed") {
+        // Another account's listing succeeds and shows none of these, although they may run.
+        if (how === "missing") Object.assign(state, { unlisted: false, targets: [] });
         yield* TestClock.setTime(now + 3_599_999);
         yield* reconcile(ports);
         assert.deepEqual(yield* spent, whole);
@@ -2228,7 +2311,7 @@ it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as 
 
       yield* TestClock.setTime(now + 300_001);
       state.unlisted = false;
-      state.targets = how === "gone" ? [] : [{ ...created, status: "stopped" }];
+      state.targets = [{ ...created, status: "stopped" }];
       yield* reconcile(ports);
       // 301 seconds: one that has begun counts as a whole one.
       assert.deepEqual(yield* spent, [0, 3010, 3010]);

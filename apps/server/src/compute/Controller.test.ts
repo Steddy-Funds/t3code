@@ -331,9 +331,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
           return Effect.fail(failure("unavailable", "provider"));
         return made ? Effect.succeed(made) : Effect.fail(failure("not_found", "provider"));
       }),
-    stop: () =>
+    stop: ({ runtimeMode, interactionMode }) =>
       Effect.gen(function* () {
         calls.push("stop");
+        // A linked server refuses it in any other mode.
+        if (runtimeMode !== "full-access" || interactionMode !== "default")
+          return yield* failure("denied", "permission");
         if (state.providerRefuses) return yield* state.providerRefuses;
       }),
     channel: () =>
@@ -803,7 +806,7 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
           : {
               ...thread,
               id,
-              runtimeMode: state.runtimeMode,
+              runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
               lineage: { ...thread.lineage, rootThreadId: id },
             },
       ),
@@ -1312,7 +1315,11 @@ it.effect("moves a thread after its turn, with what it did meanwhile, and stops 
     state.whileSaving = Effect.suspend(() => {
       if (++saves === 1) return Effect.fail(failure("busy", "workspace"));
       return saves === 2
-        ? send("during the last save").pipe(Effect.orDie, Effect.asVoid)
+        ? send("during the last save").pipe(
+            Effect.orDie,
+            // From then on the thread itself may only read.
+            Effect.andThen(Effect.sync(() => (state.runtimeMode = "approval-required"))),
+          )
         : Effect.void;
     });
     const over = { ...attempt, status: "completed" as const, completedAt: null };
@@ -1335,6 +1342,12 @@ it.effect("moves a thread after its turn, with what it did meanwhile, and stops 
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "moved this thread to another sandbox: next (boat");
     assert.lengthOf(news.match(/- service/g) ?? [], 2);
+    // A person's stop saves it first, also in that mode.
+    const { target } = moved.binding!;
+    saves = 0;
+    yield* service.stopSandbox(admin, { clientRequestId: "stop", target });
+    assert.equal(yield* next, "stopping");
+    assert.equal(saves, 1);
   }).pipe(Effect.provide(layer)),
 );
 

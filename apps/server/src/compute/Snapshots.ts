@@ -262,7 +262,7 @@ export function snapshots(ports: ControllerPorts) {
     if (yield* isGone(store, status.binding))
       return { digest: status.binding.snapshotDigest ?? (yield* failure("not_found", "digest")) };
     return yield* saveFiles(
-      { kind: "thread", threadId: parentId },
+      { kind: "t3", threadId: parentId },
       {
         threadId: parentId,
         bindingRevision: status.revision,

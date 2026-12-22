@@ -1570,6 +1570,12 @@ function providerThreadForRun(
     : projection.providerThreads.find((candidate) => candidate.id === run.providerThreadId);
 }
 
+/** Records a card an agent shows its user without waiting for the answer. */
+type AgentRequestCommand = Extract<
+  OrchestrationV2InternalCommand,
+  { readonly type: "link_request.record" | "machine_request.record" }
+>;
+
 function providerTurnForRun(
   projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "attempts">,
   run: OrchestrationV2Run,
@@ -12874,6 +12880,104 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** A new card needs its run's current root and a live run. An answer may land long after either. */
+  const checkNewCard = Effect.fnUntraced(function* (
+    command: AgentRequestCommand,
+    run: OrchestrationV2Run,
+  ) {
+    const cause =
+      run.rootNodeId !== command.nodeId
+        ? `Node ${command.nodeId} is not the root of run ${run.id}.`
+        : !isActiveRun(run) || (yield* stopReachedRun(command, command.threadId, run.id))
+          ? `Run ${run.id} is not active.`
+          : undefined;
+    if (cause !== undefined)
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+  });
+
+  /** An update keeps where and when the card was asked, even after a steer restarted its run. */
+  const cardBase = Effect.fnUntraced(function* (
+    projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "turnItems" | "attempts" | "providerTurns"
+    >,
+    command: AgentRequestCommand,
+    run: OrchestrationV2Run,
+    existing:
+      | Extract<OrchestrationV2TurnItem, { readonly type: "link_request" | "machine_request" }>
+      | undefined,
+    now: DateTime.Utc,
+  ) {
+    return {
+      id: command.turnItemId,
+      threadId: command.threadId,
+      runId: run.id,
+      nodeId: existing?.nodeId ?? command.nodeId,
+      ...(existing === undefined
+        ? {
+            providerThreadId: run.providerThreadId,
+            providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
+          }
+        : {
+            providerThreadId: existing.providerThreadId,
+            providerTurnId: existing.providerTurnId,
+          }),
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+      startedAt: existing?.startedAt ?? now,
+      updatedAt: now,
+    };
+  });
+
+  /**
+   * The agent asked without waiting, so the answer reaches it as a notification: it starts a
+   * turn, or follows the one running. A closed thread is never woken; a yes ends its snooze.
+   */
+  const wakeAsker = Effect.fnUntraced(function* (
+    command: AgentRequestCommand,
+    thread: OrchestrationV2AppThread,
+    granted: boolean,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { wake } = command;
+    if (granted && thread.snoozedUntil != null) {
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+      });
+    }
+    if (wake === undefined || thread.archivedAt !== null || thread.deletedAt !== null) return;
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        messageId: wake.messageId,
+        text: wake.text,
+        notification: { ...wake.notification, sourceRunId: command.runId },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      events,
+      effects,
+    );
+  });
+
   /**
    * Records or updates the card for a link an agent asked the user to make.
    * The pairing code goes straight to the link and never through orchestration.
@@ -12914,27 +13018,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Link request ${command.turnItemId} belongs to another run.`,
         });
       }
-      // Only a new card needs its run's current root and a live run. An answer
-      // may land long after a steer restarted the run or the run ended, and the
-      // link it reports is already made.
-      if (existing === undefined && run.rootNodeId !== command.nodeId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Node ${command.nodeId} is not the root of run ${command.runId}.`,
-        });
-      }
-      if (
-        existing === undefined &&
-        (!isActiveRun(run) || (yield* stopReachedRun(command, command.threadId, run.id)))
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Run ${command.runId} is not active.`,
-        });
-      }
-      const nodeId = existing?.nodeId ?? command.nodeId;
+      if (existing === undefined) yield* checkNewCard(command, run);
       const now = yield* DateTime.now;
       // A request is answered once, and a retry finds its card as it was
       // asked: either one records the card unchanged.
@@ -12947,28 +13031,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: _commandId,
         turnItemId: _turnItemId,
         answeringTurnItemIds,
-        wake,
+        wake: _wake,
         ...fields
       } = command;
       const turnItem: OrchestrationV2TurnItem = unchanged
         ? existing
         : {
             ...fields,
-            id: command.turnItemId,
-            // An update keeps where the card was asked, even after a restart.
-            ...(existing === undefined
-              ? {
-                  providerThreadId: run.providerThreadId,
-                  providerTurnId: providerTurnForRun(projection, run)?.id ?? null,
-                }
-              : {
-                  nodeId: existing.nodeId,
-                  providerThreadId: existing.providerThreadId,
-                  providerTurnId: existing.providerTurnId,
-                }),
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+            ...(yield* cardBase(projection, command, run, existing, now)),
             status: pending
               ? "waiting"
               : command.linkStatus === "linked"
@@ -12977,23 +13047,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ? "failed"
                   : "cancelled",
             title: command.label ?? command.url ?? "Link an environment",
-            startedAt: existing?.startedAt ?? now,
             completedAt: pending ? null : now,
-            updatedAt: now,
             type: "link_request",
           };
-      if (!unchanged && command.linkStatus === "linked" && projection.thread.snoozedUntil != null) {
-        yield* emit(
-          events,
-          command,
-        )({
-          type: "thread.unsnoozed",
-          threadId: command.threadId,
-          providerInstanceId: projection.thread.providerInstanceId,
-          occurredAt: now,
-          payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
-        });
-      }
       yield* emit(
         events,
         command,
@@ -13001,7 +13057,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         type: "turn-item.updated",
         threadId: command.threadId,
         runId: command.runId,
-        nodeId,
+        ...(turnItem.nodeId === null ? {} : { nodeId: turnItem.nodeId }),
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
         payload: turnItem,
@@ -13039,33 +13095,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
       }
-      // The agent asked without waiting, so the answer reaches it as a
-      // notification: it starts a turn, or follows the one running. Only the
-      // answer that closes the card wakes it, and never a closed thread.
-      if (
-        wake === undefined ||
-        unchanged ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null
-      ) {
-        return;
-      }
-      yield* dispatchMessage(
-        {
-          type: "message.dispatch",
-          commandId: command.commandId,
-          threadId: command.threadId,
-          messageId: wake.messageId,
-          text: wake.text,
-          notification: { ...wake.notification, sourceRunId: run.id },
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          createdBy: "agent",
-          creationSource: "server",
-        },
-        events,
-        effects,
-      );
+      if (!unchanged)
+        yield* wakeAsker(
+          command,
+          projection.thread,
+          command.linkStatus === "linked",
+          events,
+          effects,
+        );
     },
   );
 
@@ -13076,7 +13113,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
-      const { threadId, runId, turnItemId, machineStatus, wake } = command;
+      const { threadId, runId, turnItemId, machineStatus } = command;
       const projection = yield* projectionStore
         .getThreadRecords(threadId, ["runs", "nodes", "turnItems", "attempts", "providerTurns"], {
           turnItemTypes: ["machine_request"],
@@ -13095,10 +13132,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const pending = machineStatus === "pending";
       if (existing === undefined) {
         if (!pending) return yield* fail(`There is no request ${turnItemId}.`);
-        if (run.rootNodeId !== command.nodeId)
-          return yield* fail(`Node ${command.nodeId} is not the root of run ${runId}.`);
-        if (!isActiveRun(run) || (yield* stopReachedRun(command, threadId, run.id)))
-          return yield* fail(`Run ${runId} is not active.`);
+        yield* checkNewCard(command, run);
       } else {
         if (existing.type !== "machine_request" || existing.runId !== runId)
           return yield* fail(`Turn item ${turnItemId} is not a machine request of run ${runId}.`);
@@ -13119,23 +13153,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
         payload: {
-          id: turnItemId,
-          threadId,
-          runId,
-          nodeId: existing?.nodeId ?? command.nodeId,
-          providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
-          providerTurnId:
-            existing === undefined
-              ? (providerTurnForRun(projection, run)?.id ?? null)
-              : existing.providerTurnId,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+          ...(yield* cardBase(projection, command, run, existing, now)),
           status: pending ? "waiting" : machineStatus === "allowed" ? "completed" : "cancelled",
           title: "Machine access",
-          startedAt: existing?.startedAt ?? now,
           completedAt: pending ? null : now,
-          updatedAt: now,
           type: "machine_request",
           request: command.request,
           machineStatus,
@@ -13143,36 +13164,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.expiresAtMs === undefined ? {} : { expiresAtMs: command.expiresAtMs }),
         },
       });
-      const { thread } = projection;
-      if (wake === undefined || thread.archivedAt !== null || thread.deletedAt !== null) return;
-      if (machineStatus === "allowed" && thread.snoozedUntil != null) {
-        yield* emit(
-          events,
-          command,
-        )({
-          type: "thread.unsnoozed",
-          threadId,
-          providerInstanceId: thread.providerInstanceId,
-          occurredAt: now,
-          payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
-        });
-      }
-      yield* dispatchMessage(
-        {
-          type: "message.dispatch",
-          commandId: command.commandId,
-          threadId,
-          messageId: wake.messageId,
-          text: wake.text,
-          notification: { ...wake.notification, sourceRunId: run.id },
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          createdBy: "agent",
-          creationSource: "server",
-        },
-        events,
-        effects,
-      );
+      yield* wakeAsker(command, projection.thread, machineStatus === "allowed", events, effects);
     },
   );
 

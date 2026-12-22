@@ -140,14 +140,16 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     return yield* failure("unavailable", "generation");
   if (existing && existing.value.generation > target.generation) return;
   const previous = existing && sameTarget(existing.value, target) ? existing.value : null;
-  const sample = target.sample && { ...target.sample, receivedAtMs };
-  const older = previous?.sample && sample && previous.sample.sampledAtMs > sample.sampledAtMs;
+  const { sample } = target;
+  const last = previous?.sample ?? null;
+  const older = sample && last && last.sampledAtMs > sample.sampledAtMs;
+  // The clock of the machine that took a reading may differ from ours, so it only puts its own
+  // readings in order. The same one again is as old as when it first came.
+  const isNew = sample && (!last || sample.sampledAtMs > last.sampledAtMs);
   const next: ComputeSandboxTarget = {
     ...target,
-    sample: older ? previous.sample : (sample ?? previous?.sample ?? null),
-    lastPingAtMs: older
-      ? previous.lastPingAtMs
-      : (target.lastPingAtMs ?? previous?.lastPingAtMs ?? null),
+    sample: isNew ? { ...sample, receivedAtMs } : last,
+    lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
   };
   yield* written(

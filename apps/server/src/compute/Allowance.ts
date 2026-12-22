@@ -4,13 +4,12 @@ import * as Effect from "effect/Effect";
 
 import { quotaUse } from "./Accounting.ts";
 import { taskParent, type Store } from "./Core.ts";
-import { dimensions, providerRank } from "./Placement.ts";
+import { dimensions, LEAST, providerRank } from "./Placement.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
 /** A thread that does one task for another. */
 const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 20 * GIB };
-const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;

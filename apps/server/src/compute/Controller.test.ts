@@ -554,7 +554,11 @@ it.effect(
         "unknown_cost",
       );
       assert.isNull((yield* service.inventory(admin)).budget);
-      state.targets = [docker];
+      // The clock of the machine that runs it is an hour ahead.
+      const ahead = now + 3_600_000;
+      const reading = { ...sample, sampledAtMs: ahead, receivedAtMs: ahead };
+      state.targets = [{ ...docker, lastPingAtMs: ahead, sample: reading }];
+      assert.lengthOf(yield* service.list(owner, { threadId }), 1);
       yield* TestClock.setTime(now + 91_000);
       assert.deepEqual(yield* service.list(owner, { threadId }), []);
       assert.isTrue((yield* service.inventory(admin)).items.every((item) => item.stale));
@@ -692,7 +696,10 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     lineage: { ...thread.lineage, parentThreadId: threadId, relationshipToParent: "subagent" },
   };
   const threads = {
-    findThread: (id: ThreadId) => Effect.succeed(id === otherId ? task : thread),
+    findThread: (id: ThreadId) =>
+      Effect.succeed(
+        id === otherId ? task : { ...thread, id, lineage: { ...thread.lineage, rootThreadId: id } },
+      ),
   };
   const ports: ControllerPorts = {
     ...made.ports,
@@ -757,6 +764,7 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
         "terminal",
         "service",
         "preview",
+        "lease",
         "capture",
         "offload",
         "replace",
@@ -793,6 +801,53 @@ it.effect("starts a thread in a sandbox by the setting alone, and runs its comma
       operation,
     });
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["free", "hourly"] as const)(
+  "lets another thread use a %s sandbox the setting made while it has room",
+  (price) =>
+    Effect.gen(function* () {
+      const { service, start, state } = yield* bySetting();
+      if (price === "hourly") state.hourlyMicros = 1;
+      yield* start;
+      const { binding } = yield* service.binding(owner, { threadId });
+      if (!binding) return assert.fail("the first thread has its sandbox");
+      const guestId = ThreadId.make("guest");
+      const guest: ComputeActor = { kind: "thread", threadId: guestId };
+      const list = service.list(guest, { threadId: guestId });
+      // Its commands use what is free, so a full one is not offered.
+      assert.deepEqual(yield* list, []);
+      const large = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
+      const reading = { sampledAtMs: now + 1, receivedAtMs: now, total: large, available: large };
+      state.targets = state.targets.map((row) => ({ ...row, sample: reading }));
+      const [offered, ...others] = yield* list;
+      assert.lengthOf(others, 0);
+      assert.isTrue(offered?.shared);
+      assert.notInclude(offered?.operations, "stop");
+      assert.deepEqual(
+        (yield* service.authorized(guest, { threadId: guestId })).map(({ kind }) => kind),
+        ["create"],
+      );
+      const { target } = binding;
+      const { revision: bindingRevision } = yield* service.bind(guest, {
+        threadId: guestId,
+        clientRequestId: "join",
+        expectedRevision: 0,
+        target,
+        source: { kind: "worker" },
+      });
+      const operation = { kind: "exec" as const, cwd: binding.roots[0]!, command: "true" };
+      yield* service.dispatch(guest, {
+        threadId: guestId,
+        bindingRevision,
+        clientRequestId: "command",
+        operation,
+      });
+      const stop = { threadId: guestId, clientRequestId: "stop", target };
+      assert.equal((yield* service.stop(guest, stop).pipe(Effect.flip)).code, "denied");
+      const { sharedWith } = yield* service.binding(owner, { threadId });
+      assert.deepEqual(sharedWith, [guestId]);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["made", "never made"] as const)(

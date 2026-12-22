@@ -86,6 +86,8 @@ export class ComputeStore extends Context.Service<
     readonly delegations: Immutable<ThreadId, ComputeDelegation>;
     readonly grants: Mutable<ComputeGrantId, ComputeGrant> & {
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
+      /** Those to the sandboxes the setting made, until they end. */
+      readonly bySetting: (nowMs: number) => Rows<ComputeGrant>;
     };
     readonly budget: Mutable<1, ComputeBudget>;
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
@@ -280,6 +282,9 @@ export const make = Effect.gen(function* () {
     grants: {
       ...grants.mutable,
       forThread: (id) => grants.select(sql`thread_id = ${id}`),
+      bySetting: (now) =>
+        grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
+          AND json_extract(record_json, '$.expiresAtMs') > ${now}`),
     },
     budget: budget.mutable,
     operations: {

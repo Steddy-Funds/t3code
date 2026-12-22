@@ -27155,11 +27155,7 @@
   "5bc2d24a95a4f0ca": "Daj dostęp…",
   "0f94bc680024ab17": "Brak piaskownic i innych komputerów.",
   "2978d4520f6f6087": "Cofnij",
-  "eb213dee3b48a2b3": "Odczyt plików",
-  "50ec331e2d73329a": "Odczyt i zmiana plików",
-  "2a5527fa01dcbda7": "Uruchamianie poleceń",
   "100a3d7dc2048761": "Cały komputer",
-  "24dd2427e0a82bdf": "To nie może uruchomić żadnego polecenia.",
   "e413815bcc0195a8": "Wysyłanie tam testów podczas pracy gdzie indziej",
   "84be72734307d12f": "Rezerwowanie, co może kosztować",
   "c2e0ca785847f277": "Zatrzymywanie",
@@ -28487,5 +28483,45 @@
     "Piaskownice na ",
     ["machine"],
     " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
-  ]
+  ],
+  "f519495f9431e9ee": "Odczyt i zmiana plików",
+  "a50810e722b2aefc": "Uruchamianie poleceń",
+  "8221aa7c2381772d": "Rozpocznij bez dostępu",
+  "648c8b91fbe776bf": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "d2d4964ed8dddda7": "Usuń dostęp",
+  "3f40642ec2959169": "Foldery z pełną ścieżką, po jednym w wierszu",
+  "1282bad97364c04f": "To nie może uruchomić żadnego polecenia.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "few": [["days"], " dni"],
+        "many": [["days"], " dni"],
+        "one": [["days"], " dzień"],
+        "other": [["days"], " dnia"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "few": [["hours"], " godz."],
+        "many": [["hours"], " godz."],
+        "one": [["hours"], " godz."],
+        "other": [["hours"], " godz."]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],
+  "805e6f047ba03724": ["Ten wątek miał się rozpocząć z dostępem do ", ["machine"]],
+  "b28b88e1adafa241": "Nie ma go. Nadal możesz na to zezwolić.",
+  "161f06c68e1bffd2": [["agent"], " prosi o możliwość zmiany plików na ", ["machine"]],
+  "80cc64d9358a8857": "Może czytać i zmieniać te foldery, ale niczego nie uruchomi:",
+  "936e77801abf5aeb": "Bez dostępu do komputera",
+  "5b232c2672f5cc7a": [["machine"], " nie jest już powiązane"],
+  "be9c5f3a5dcc14dd": "Tylko z jednym modelem",
+  "95cc03ba702ece06": ["Dostęp do ", ["machine"]]
 }

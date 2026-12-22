@@ -25496,11 +25496,7 @@
   "5bc2d24a95a4f0ca": "Zugriff geben…",
   "0f94bc680024ab17": "Keine Sandboxes und keine anderen Rechner.",
   "2978d4520f6f6087": "Widerrufen",
-  "eb213dee3b48a2b3": "Dateien lesen",
-  "50ec331e2d73329a": "Dateien lesen und ändern",
-  "2a5527fa01dcbda7": "Befehle ausführen",
   "100a3d7dc2048761": "Ganzer Rechner",
-  "24dd2427e0a82bdf": "Damit lassen sich keine Befehle ausführen.",
   "e413815bcc0195a8": "Testläufe dorthin schicken und dabei anderswo arbeiten",
   "84be72734307d12f": "Reservieren, was Geld kosten kann",
   "c2e0ca785847f277": "Stoppen",
@@ -26781,5 +26777,41 @@
     "Sandboxes auf ",
     ["machine"],
     " können dann keine Seiten mehr in dessen Browser öffnen, auch nicht die, die du selbst erstellst."
-  ]
+  ],
+  "f519495f9431e9ee": "Dateien lesen und ändern",
+  "a50810e722b2aefc": "Befehle ausführen",
+  "8221aa7c2381772d": "Ohne Zugriff starten",
+  "648c8b91fbe776bf": "Er beginnt mit dem Thread, und die Zeit zählt ab dann.",
+  "d2d4964ed8dddda7": "Zugriff entfernen",
+  "3f40642ec2959169": "Ordner mit vollständigem Pfad, einer pro Zeile",
+  "1282bad97364c04f": "Damit lassen sich keine Befehle ausführen.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " Tag"],
+        "other": [["days"], " Tage"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " Stunde"],
+        "other": [["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Für ", ["duration"], " ab dem Start"],
+  "805e6f047ba03724": ["Dieser Thread sollte mit Zugriff auf ", ["machine"], " starten"],
+  "b28b88e1adafa241": "Er hat ihn nicht. Du kannst ihn noch erlauben.",
+  "161f06c68e1bffd2": [["agent"], " möchte Dateien auf ", ["machine"], " ändern"],
+  "80cc64d9358a8857": "Er kann diese Ordner lesen und ändern, aber nichts ausführen:",
+  "936e77801abf5aeb": "Kein Rechnerzugriff",
+  "5b232c2672f5cc7a": [["machine"], " ist nicht mehr verknüpft"],
+  "be9c5f3a5dcc14dd": "Nur mit einem Modell",
+  "95cc03ba702ece06": ["Zugriff auf ", ["machine"]]
 }

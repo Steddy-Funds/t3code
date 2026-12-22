@@ -17,6 +17,7 @@ import { base64Bytes } from "./lib/base64";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   ComputeAdapterId,
+  ComputeStartAccess,
   ResponseContextRecord,
   ElementContextDetails,
   DEFAULT_MODEL,
@@ -473,6 +474,7 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
 
 const isDraftFromRun = Schema.is(DraftFromRun);
 const isComputeAdapterId = Schema.is(ComputeAdapterId);
+const isStartAccess = Schema.is(ComputeStartAccess);
 
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
@@ -497,6 +499,7 @@ const PersistedDraftThreadState = Schema.Struct({
   fromRun: Schema.optionalKey(DraftFromRun),
   sandboxAdapterId: Schema.optionalKey(ComputeAdapterId),
   uncommitted: Schema.optionalKey(Schema.Boolean),
+  machineAccess: Schema.optionalKey(ComputeStartAccess),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -620,6 +623,8 @@ export interface DraftSessionState {
   sandboxAdapterId?: ComputeAdapterId;
   /** A sandbox takes the checkout's uncommitted changes along, until another branch or project is picked. */
   uncommitted?: boolean;
+  /** The machine a person gives this thread at its start. It never outlives a change of project. */
+  machineAccess?: ComputeStartAccess;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -746,6 +751,7 @@ interface ComposerDraftStoreState {
       fromRun?: DraftFromRun;
       sandboxAdapterId?: ComputeAdapterId;
       uncommitted?: boolean;
+      machineAccess?: ComputeStartAccess | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1930,17 +1936,27 @@ function keptPlace(
   existing: DraftThreadState | undefined,
   projectChanged: boolean,
   options:
-    | Pick<Partial<DraftThreadState>, "branch" | "worktreePath" | "envMode" | "place">
+    | (Pick<Partial<DraftThreadState>, "branch" | "worktreePath" | "envMode" | "place"> & {
+        readonly machineAccess?: ComputeStartAccess | null;
+      })
     | undefined,
-): Pick<DraftThreadState, "place" | "fromRun" | "uncommitted" | "sandboxAdapterId"> {
+): Pick<
+  DraftThreadState,
+  "place" | "fromRun" | "uncommitted" | "sandboxAdapterId" | "machineAccess"
+> {
   const { place, fromRun, uncommitted, sandboxAdapterId } = existing ?? {};
+  const machineAccess =
+    options?.machineAccess === undefined && !projectChanged
+      ? existing?.machineAccess
+      : options?.machineAccess;
+  const access = machineAccess ? { machineAccess } : {};
   const chosen =
     projectChanged ||
     options?.branch !== undefined ||
     options?.worktreePath !== undefined ||
     options?.envMode !== undefined ||
     options?.place !== undefined;
-  if (fromRun && chosen) return {};
+  if (fromRun && chosen) return access;
   return {
     ...(place ? { place } : {}),
     ...(fromRun ? { fromRun } : {}),
@@ -1948,6 +1964,7 @@ function keptPlace(
       ? { sandboxAdapterId }
       : {}),
     ...(uncommitted && !projectChanged && options?.branch === undefined ? { uncommitted } : {}),
+    ...access,
   };
 }
 
@@ -2014,6 +2031,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.fromRun?.runId === right.fromRun?.runId &&
     left.sandboxAdapterId === right.sandboxAdapterId &&
     left.uncommitted === right.uncommitted &&
+    left.machineAccess === right.machineAccess &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2219,6 +2237,9 @@ function normalizePersistedDraftThreads(
           ? { sandboxAdapterId: candidateDraftThread.sandboxAdapterId }
           : {}),
         ...(candidateDraftThread.uncommitted === true ? { uncommitted: true } : {}),
+        ...(isStartAccess(candidateDraftThread.machineAccess)
+          ? { machineAccess: candidateDraftThread.machineAccess }
+          : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
       };
@@ -2735,12 +2756,15 @@ export function partializeComposerDraftStoreState(
     if (!keptSessionKeys.has(threadKey)) {
       continue;
     }
-    const { worktreeRepositories, ...persistedDraftThread } = draftThread;
+    const { worktreeRepositories, machineAccess, ...persistedDraftThread } = draftThread;
     persistedDraftThreadsByThreadKey[threadKey] = {
       ...persistedDraftThread,
       // The turn is dispatched only after its uploads finish, so a reload restores an unsent draft.
       ...(state.sendingDraftsByThreadKey[threadKey] !== undefined && { promotedTo: null }),
       ...(worktreeRepositories ? { worktreeRepositories: [...worktreeRepositories] } : {}),
+      ...(machineAccess
+        ? { machineAccess: { ...machineAccess, folders: [...machineAccess.folders] } }
+        : {}),
     };
   }
   return {
@@ -3083,6 +3107,9 @@ function toHydratedDraftThreadState(
       ? { sandboxAdapterId: persistedDraftThread.sandboxAdapterId }
       : {}),
     ...(persistedDraftThread.uncommitted ? { uncommitted: true } : {}),
+    ...(persistedDraftThread.machineAccess
+      ? { machineAccess: persistedDraftThread.machineAccess }
+      : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3411,6 +3438,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.fromRun?.runId === existing.fromRun?.runId &&
               nextDraftThread.sandboxAdapterId === existing.sandboxAdapterId &&
               nextDraftThread.uncommitted === existing.uncommitted &&
+              nextDraftThread.machineAccess === existing.machineAccess &&
               checkoutPullRequestsEqual(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,

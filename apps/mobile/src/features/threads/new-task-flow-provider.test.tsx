@@ -57,7 +57,10 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/vcs", () => ({
   vcsEnvironment: { status: mocks.status, listRefs: mocks.refs },
 }));
-vi.mock("../../state/compute", () => ({ useNewThreadPlace: () => null }));
+vi.mock("../../state/compute", () => ({
+  useNewThreadPlace: () => null,
+  useStartMachines: () => null,
+}));
 vi.mock("../../state/filesystem", () => ({ filesystemEnvironment: {} }));
 vi.mock("../../state/projects", () => ({
   projectEnvironment: { readFile: mocks.readFile, openScratch: {} },

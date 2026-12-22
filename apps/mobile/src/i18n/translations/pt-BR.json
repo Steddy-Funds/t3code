@@ -16350,5 +16350,54 @@
   "1385dbf1d12edecf": "Médio",
   "29d01a21b68f3db0": "Grande",
   "fe5152e353840f46": "Extragrande",
-  "fd5b7317e3d19217": "Qualquer tamanho dentro dos limites"
+  "fd5b7317e3d19217": "Qualquer tamanho dentro dos limites",
+  "f519495f9431e9ee": "Ler e alterar arquivos",
+  "a50810e722b2aefc": "Executar comandos",
+  "34fbbeab251021d0": [
+    "Os comandos rodam como o usuário que executa o T3 Code em ",
+    ["machine"],
+    " e podem ler, alterar ou excluir tudo o que esse usuário pode. As pastas abaixo não os limitam. Threads que este iniciar com acesso total recebem o mesmo."
+  ],
+  "1282bad97364c04f": "Isto não pode executar nenhum comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dia"],
+        "other": [["days"], " dias"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],
+  "7f2708dbb3b11f9f": "Escolhe uma máquina que este thread pode usar",
+  "648c8b91fbe776bf": "Começa com o thread, e o tempo conta a partir daí.",
+  "3f40642ec2959169": "Pastas com o caminho completo, uma por linha",
+  "d36adbdd35fcfcbd": "Iniciar sem acesso",
+  "266f227d16e92a81": "Começa com o thread, e o tempo conta a partir daí.",
+  "7173b1841a5e3a04": "Acesso a",
+  "739e0af3c1d747d9": "O que o thread pode fazer lá",
+  "eed49a1d0a9aa436": "Pastas com o caminho completo, uma por linha",
+  "2794f530040042ef": "Por quanto tempo",
+  "3db17b150b481221": ["Permitir comandos em ", ["machine"]],
+  "cba58f5e2d6d594b": "Dar acesso",
+  "d6bf7cdef23d49f4": "Remover acesso",
+  "805e6f047ba03724": ["Este thread deveria iniciar com acesso a ", ["machine"]],
+  "b28b88e1adafa241": "Ele não o tem. Você ainda pode permitir.",
+  "161f06c68e1bffd2": [["agent"], " pede para alterar arquivos em ", ["machine"]],
+  "80cc64d9358a8857": "Ele pode ler e alterar estas pastas, sem executar nada:",
+  "936e77801abf5aeb": "Sem acesso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " não está mais vinculado"],
+  "be9c5f3a5dcc14dd": "Somente com um modelo",
+  "95cc03ba702ece06": ["Acesso a ", ["machine"]]
 }

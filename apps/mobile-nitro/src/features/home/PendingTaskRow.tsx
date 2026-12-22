@@ -89,6 +89,16 @@ async function openTask(task: PendingTask, environmentLabel: string | null) {
     openNewChatWithDraft();
     return;
   }
+  if (task.failure !== undefined && task.machineAccess !== undefined) {
+    // Android shows no more than three buttons. Delete is in the row's menu too.
+    const index = await showAlert(mNow(msg("Could not start thread")), task.failure, [
+      { title: mNow(msg("Cancel")), style: "cancel" },
+      { title: mNow(msg("Start without access")) },
+      { title: mNow(msg("Retry")) },
+    ]);
+    if (index > 0) await retryQueuedChat(task.messageId, index === 1);
+    return;
+  }
   if (task.failure !== undefined) {
     const again = task.fromRun !== undefined;
     const index = await showAlert(mNow(msg("Could not start thread")), task.failure, [
@@ -185,6 +195,15 @@ export function PendingTaskRow(props: {
   const menu: MenuEntry[] = [
     ...(failed ? [{ id: "retry", title: m(msg("Retry")), systemImage: "arrow.clockwise" }] : []),
     ...(again ? [{ id: "edit", title: m(msg("Edit task")), systemImage: "pencil" }] : []),
+    ...(failed && task.machineAccess !== undefined
+      ? [
+          {
+            id: "retry-without-access",
+            title: m(msg("Start without access")),
+            systemImage: "play",
+          },
+        ]
+      : []),
     {
       id: "delete",
       title: deleteLabel,
@@ -193,8 +212,10 @@ export function PendingTaskRow(props: {
     },
   ];
   const handleAction = (id: string): Promise<boolean> => {
-    if (id === "retry" && failed) return retryQueuedChat(task.messageId).then(() => true);
     if (id === "edit" && again) return editRunAgain(task).then(() => true);
+    if (failed && id !== "delete") {
+      return retryQueuedChat(task.messageId, id === "retry-without-access").then(() => true);
+    }
     return confirmDelete(task);
   };
 

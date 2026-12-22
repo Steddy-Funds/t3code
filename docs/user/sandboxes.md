@@ -239,6 +239,12 @@ A thread with full access [goes to the machine itself](#work-on-your-machine-for
 
 A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads it starts in **Full access** get the same access. They get none while **Settings → Threads → Agents’ tasks on the machine** is below **Full access**.
 
+### Give a machine when you start a thread
+
+With administrator access, you can give a new thread a machine before you send its first message. Choose **No machine access** next to where the thread runs, then pick the machine, what the thread may do there, the folders, and for how long. It works like access you give later: the thread needs **Full access**, and you see and revoke it under **Access**.
+
+The access starts with the thread, not while you write the message or while it waits to be sent, and the time counts from then. If T3 Code can't give it at that moment, for example because the machine is no longer linked, the thread starts without it and asks you in a card. A thread that never starts gets none. If the start fails and you choose **Try again**, the thread still gets the machine. If someone else does, it asks in a card. If you choose another project for the message, choose the machine again.
+
 ## Watch use and cost
 
 **Machines** lists every sandbox with the machines: its load, the threads in it, running jobs, and when it last responded. This includes idle sandboxes and ones that stopped responding. Everyone who can work in threads there sees them. Select one to see all of its threads.

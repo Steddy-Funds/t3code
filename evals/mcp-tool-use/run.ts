@@ -73,6 +73,7 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
@@ -417,12 +418,13 @@ export const McpToolUseCase = Schema.Struct({
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /**
-     * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
-     * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
+     * `offered` by the setting or `open` by access given, the thread may create sandboxes. With
+     * access to a machine itself, and no sandbox, it is `granted`. It works in a sandbox as
+     * `bound`, or as `bound_root` if it is the user's own with full access: then it has only T3's
+     * tools, and only on Claude. `switched` left its sandbox for the machine.
      */
     sandboxes: Schema.optional(
-      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+      Schema.Literals(["offered", "open", "granted", "bound", "bound_root", "switched"]),
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -481,6 +483,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
+    startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -1024,6 +1028,13 @@ const SANDBOX = {
   machines: [{ environmentId: EVAL_ENVIRONMENT_ID, name: "workshop", access: null }],
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
+const START_MACHINE_ACCESS = {
+  target: Schema.decodeSync(Contracts.ComputeTargetRef)({
+    targetId: "machine-1",
+    generation: 1,
+  }),
+  expiresAtMs: 4102444800000,
+};
 
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
@@ -1555,15 +1566,19 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack } = testCase.setup;
+  const { returned, takenBack, startMachine } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
       : "";
+  const startNote = startMachine
+    ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
+    startNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,

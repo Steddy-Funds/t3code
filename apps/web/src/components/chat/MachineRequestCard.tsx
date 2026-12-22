@@ -73,7 +73,7 @@ function PendingMachineRequest({
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(request, agent, m);
+  const { title, reason, reach } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);
@@ -96,7 +96,7 @@ function PendingMachineRequest({
           <MonitorIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />
           <span className="min-w-0 wrap-anywhere">{title}</span>
         </h3>
-        <p className="text-sm wrap-anywhere text-foreground">{request.reason}</p>
+        <p className="text-sm wrap-anywhere text-foreground">{reason}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
         <p>{reach}</p>

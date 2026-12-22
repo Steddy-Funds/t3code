@@ -17561,5 +17561,58 @@
   "1385dbf1d12edecf": "Średni",
   "29d01a21b68f3db0": "Duży",
   "fe5152e353840f46": "Bardzo duży",
-  "fd5b7317e3d19217": "Dowolny rozmiar w ramach limitów"
+  "fd5b7317e3d19217": "Dowolny rozmiar w ramach limitów",
+  "f519495f9431e9ee": "Odczyt i zmiana plików",
+  "a50810e722b2aefc": "Uruchamianie poleceń",
+  "34fbbeab251021d0": [
+    "Polecenia działają jako użytkownik, który uruchamia T3 Code na ",
+    ["machine"],
+    ", i mogą odczytać, zmienić lub usunąć wszystko, co może ten użytkownik. Poniższe foldery ich nie ograniczają. Wątki uruchomione przez ten wątek z pełnym dostępem dostają to samo."
+  ],
+  "1282bad97364c04f": "To nie może uruchomić żadnego polecenia.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "few": [["days"], " dni"],
+        "many": [["days"], " dni"],
+        "one": [["days"], " dzień"],
+        "other": [["days"], " dnia"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "few": [["hours"], " godz."],
+        "many": [["hours"], " godz."],
+        "one": [["hours"], " godz."],
+        "other": [["hours"], " godz."]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],
+  "7f2708dbb3b11f9f": "Wybiera komputer, z którego ten wątek może korzystać",
+  "648c8b91fbe776bf": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "3f40642ec2959169": "Foldery z pełną ścieżką, po jednym w wierszu",
+  "d36adbdd35fcfcbd": "Rozpocznij bez dostępu",
+  "266f227d16e92a81": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "7173b1841a5e3a04": "Dostęp do",
+  "739e0af3c1d747d9": "Co wątek może tam robić",
+  "eed49a1d0a9aa436": "Foldery z pełną ścieżką, po jednym w wierszu",
+  "2794f530040042ef": "Na jak długo",
+  "3db17b150b481221": ["Zezwól na polecenia na ", ["machine"]],
+  "cba58f5e2d6d594b": "Daj dostęp",
+  "d6bf7cdef23d49f4": "Usuń dostęp",
+  "805e6f047ba03724": ["Ten wątek miał się rozpocząć z dostępem do ", ["machine"]],
+  "b28b88e1adafa241": "Nie ma go. Nadal możesz na to zezwolić.",
+  "161f06c68e1bffd2": [["agent"], " prosi o możliwość zmiany plików na ", ["machine"]],
+  "80cc64d9358a8857": "Może czytać i zmieniać te foldery, ale niczego nie uruchomi:",
+  "936e77801abf5aeb": "Bez dostępu do komputera",
+  "5b232c2672f5cc7a": [["machine"], " nie jest już powiązane"],
+  "be9c5f3a5dcc14dd": "Tylko z jednym modelem",
+  "95cc03ba702ece06": ["Dostęp do ", ["machine"]]
 }

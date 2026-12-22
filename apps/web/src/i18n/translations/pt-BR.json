@@ -25436,11 +25436,7 @@
   "5bc2d24a95a4f0ca": "Dar acesso…",
   "0f94bc680024ab17": "Nenhum sandbox e nenhuma outra máquina.",
   "2978d4520f6f6087": "Revogar",
-  "eb213dee3b48a2b3": "Ler arquivos",
-  "50ec331e2d73329a": "Ler e alterar arquivos",
-  "2a5527fa01dcbda7": "Executar comandos",
   "100a3d7dc2048761": "Máquina inteira",
-  "24dd2427e0a82bdf": "Isto não pode executar nenhum comando.",
   "e413815bcc0195a8": "Enviar testes para ele enquanto trabalha em outro lugar",
   "84be72734307d12f": "Reservá-lo, o que pode custar dinheiro",
   "c2e0ca785847f277": "Pará-lo",
@@ -26707,5 +26703,41 @@
     "Os sandboxes em ",
     ["machine"],
     " não poderão mais abrir páginas no navegador dessa máquina, incluindo os que você mesmo criar."
-  ]
+  ],
+  "f519495f9431e9ee": "Ler e alterar arquivos",
+  "a50810e722b2aefc": "Executar comandos",
+  "8221aa7c2381772d": "Iniciar sem acesso",
+  "648c8b91fbe776bf": "Começa com o thread, e o tempo conta a partir daí.",
+  "d2d4964ed8dddda7": "Remover acesso",
+  "3f40642ec2959169": "Pastas com o caminho completo, uma por linha",
+  "1282bad97364c04f": "Isto não pode executar nenhum comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dia"],
+        "other": [["days"], " dias"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],
+  "805e6f047ba03724": ["Este thread deveria iniciar com acesso a ", ["machine"]],
+  "b28b88e1adafa241": "Ele não o tem. Você ainda pode permitir.",
+  "161f06c68e1bffd2": [["agent"], " pede para alterar arquivos em ", ["machine"]],
+  "80cc64d9358a8857": "Ele pode ler e alterar estas pastas, sem executar nada:",
+  "936e77801abf5aeb": "Sem acesso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " não está mais vinculado"],
+  "be9c5f3a5dcc14dd": "Somente com um modelo",
+  "95cc03ba702ece06": ["Acesso a ", ["machine"]]
 }

@@ -16429,5 +16429,54 @@
   "1385dbf1d12edecf": "Moyen",
   "29d01a21b68f3db0": "Grand",
   "fe5152e353840f46": "Très grand",
-  "fd5b7317e3d19217": "Toute taille dans les limites"
+  "fd5b7317e3d19217": "Toute taille dans les limites",
+  "f519495f9431e9ee": "Lire et modifier des fichiers",
+  "a50810e722b2aefc": "Exécuter des commandes",
+  "34fbbeab251021d0": [
+    "Les commandes s’exécutent avec l’utilisateur de T3 Code sur ",
+    ["machine"],
+    " et peuvent lire, modifier ou supprimer tout ce que cet utilisateur peut atteindre. Les dossiers ci-dessous ne les limitent pas. Les fils que celui-ci lance avec un accès complet obtiennent la même chose."
+  ],
+  "1282bad97364c04f": "Cela ne permet d’exécuter aucune commande.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " jour"],
+        "other": [["days"], " jours"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure"],
+        "other": [["hours"], " heures"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Pendant ", ["duration"], " à partir du démarrage"],
+  "7f2708dbb3b11f9f": "Choisit une machine que ce fil peut utiliser",
+  "648c8b91fbe776bf": "Il commence avec le fil, et la durée compte à partir de ce moment.",
+  "3f40642ec2959169": "Dossiers avec leur chemin complet, un par ligne",
+  "d36adbdd35fcfcbd": "Démarrer sans accès",
+  "266f227d16e92a81": "Il commence avec le fil, et la durée compte à partir de ce moment.",
+  "7173b1841a5e3a04": "Accès à",
+  "739e0af3c1d747d9": "Ce que le fil peut y faire",
+  "eed49a1d0a9aa436": "Dossiers avec leur chemin complet, un par ligne",
+  "2794f530040042ef": "Pour combien de temps",
+  "3db17b150b481221": ["Autoriser les commandes sur ", ["machine"]],
+  "cba58f5e2d6d594b": "Donner accès",
+  "d6bf7cdef23d49f4": "Retirer l’accès",
+  "805e6f047ba03724": ["Ce fil devait démarrer avec un accès à ", ["machine"]],
+  "b28b88e1adafa241": "Il ne l’a pas. Vous pouvez encore l’autoriser.",
+  "161f06c68e1bffd2": [["agent"], " demande à modifier des fichiers sur ", ["machine"]],
+  "80cc64d9358a8857": "Il peut lire et modifier ces dossiers, sans rien exécuter :",
+  "936e77801abf5aeb": "Aucun accès à une machine",
+  "5b232c2672f5cc7a": [["machine"], " n’est plus associé"],
+  "be9c5f3a5dcc14dd": "Seulement avec un seul modèle",
+  "95cc03ba702ece06": ["Accès à ", ["machine"]]
 }

@@ -3479,6 +3479,18 @@
   "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
   "123db36a7facd2a8": "Sandlådan har avslutats",
   "81988266c964a2e5": "Den här sandlådan svarar inte",
+  "655716f840c37b98": "Det finns ingen plats just nu. T3 Code försöker skapa plats när du skickar ett meddelande.",
+  "a96f70d6f48b4cd3": "Töms",
+  "77a11d7649e0ac84": "Den tar inte emot nya sandlådor medan du tömmer den.",
+  "ce2a43e717404483": "Den tar inte emot nya sandlådor eller trådar. Sandlådor som inte används sparas och stoppas när deras trådar kan fortsätta hos en annan leverantör.",
+  "971bd450daa3c22e": [
+    "Töm ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
   "facb8dffcc1c485d": "Flyttad till en annan sandlåda",
   "99b09728cd0f4bc6": "Filerna följde med. Kommandon och terminaler i den gamla avslutades.",
   "fec2c48214bc50ec": "Tråden flyttades inte",

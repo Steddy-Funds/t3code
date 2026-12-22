@@ -4154,6 +4154,18 @@
   "6d5c7dd4a5067865": "Wiadomość wysłana teraz chwilę na to zaczeka.",
   "123db36a7facd2a8": "Piaskownica zakończyła działanie",
   "81988266c964a2e5": "Ta piaskownica nie odpowiada",
+  "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
+  "a96f70d6f48b4cd3": "Opróżnianie",
+  "77a11d7649e0ac84": "Nie przyjmuje nowych piaskownic, gdy go opróżniasz.",
+  "ce2a43e717404483": "Nie przyjmuje nowych piaskownic ani wątków. Nieużywane piaskownice są zapisywane i zatrzymywane, gdy ich wątki mogą działać dalej u innego dostawcy.",
+  "971bd450daa3c22e": [
+    "Opróżnij ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
   "facb8dffcc1c485d": "Przeniesiono do innej piaskownicy",
   "99b09728cd0f4bc6": "Pliki też zostały przeniesione. Polecenia i terminale w poprzedniej zostały zakończone.",
   "fec2c48214bc50ec": "Wątek nie został przeniesiony",

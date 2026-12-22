@@ -37,7 +37,7 @@ Save a price for a kind of sandbox, then turn on **Create without asking** for i
 - **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
 - **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
 
-Your spending cap and other limits still apply. The settings show what is in use now and how many more sandboxes fit. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
+Your spending cap and other limits still apply. The settings show what is in use now and how many more sandboxes fit. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
 
 These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
 
@@ -48,6 +48,8 @@ An agent in a sandbox gives each task it hands out a sandbox of its own too, wit
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
 
 Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
+
+To stop using a provider without cutting anyone off, turn on **Empty Docker Sandboxes** or **Empty Boat** in the same settings. It takes no new sandboxes or threads, and T3 Code saves and stops each quiet sandbox there once its threads can go on at another provider. The others run until their time is up.
 
 ## When a sandbox ends
 

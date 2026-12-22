@@ -3497,6 +3497,18 @@
   "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
   "123db36a7facd2a8": "O sandbox foi encerrado",
   "81988266c964a2e5": "Este sandbox não responde",
+  "655716f840c37b98": "Não há espaço no momento. O T3 Code tenta liberar espaço quando você envia uma mensagem.",
+  "a96f70d6f48b4cd3": "Esvaziando",
+  "77a11d7649e0ac84": "Ele não aceita novos sandboxes enquanto você o esvazia.",
+  "ce2a43e717404483": "Ele não aceita novos sandboxes nem threads. Sandboxes sem atividade são salvos e parados assim que seus threads puderem continuar em outro provedor.",
+  "971bd450daa3c22e": [
+    "Esvaziar ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
   "facb8dffcc1c485d": "Movido para outro sandbox",
   "99b09728cd0f4bc6": "Os arquivos foram junto. Os comandos e terminais do anterior foram encerrados.",
   "fec2c48214bc50ec": "O thread não foi movido",

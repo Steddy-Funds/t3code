@@ -3541,6 +3541,18 @@
   "6d5c7dd4a5067865": "Eine Nachricht, die du jetzt sendest, wartet einen Moment darauf.",
   "123db36a7facd2a8": "Sandbox beendet",
   "81988266c964a2e5": "Diese Sandbox antwortet nicht",
+  "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
+  "a96f70d6f48b4cd3": "Wird geleert",
+  "77a11d7649e0ac84": "Er nimmt keine neuen Sandboxes an, während du ihn leerst.",
+  "ce2a43e717404483": "Er nimmt keine neuen Sandboxes oder Threads an. Ruhige Sandboxes werden gespeichert und gestoppt, sobald ihre Threads bei einem anderen Anbieter weiterlaufen können.",
+  "971bd450daa3c22e": [
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    },
+    " leeren"
+  ],
   "facb8dffcc1c485d": "In eine andere Sandbox umgezogen",
   "99b09728cd0f4bc6": "Die Dateien sind mitgekommen. Befehle und Terminals in der alten Sandbox wurden beendet.",
   "fec2c48214bc50ec": "Der Thread ist nicht umgezogen",

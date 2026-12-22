@@ -107,8 +107,8 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
   expect(detail({ changedSinceSave: true, continues: true })).toContain(
     "None of its files were saved.",
   );
-  expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toBe(
-    "No room for another sandbox",
+  expect(detail({ ...lost, cannotContinue: { reason: "no_room" } })).toContain(
+    "tries to make some",
   );
 });
 

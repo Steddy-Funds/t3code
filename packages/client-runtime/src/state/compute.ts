@@ -451,7 +451,9 @@ function endedDetail(
     case "limits_ended":
       return resolve(msg("Spending limits ended"));
     case "no_room":
-      return resolve(msg("No room for another sandbox"));
+      return resolve(
+        msg("There is no room right now. T3 Code tries to make some when you send a message."),
+      );
     case "spending_cap":
       return resolve(msg("Spending limit reached"));
     default:
@@ -726,10 +728,14 @@ export function grantableTargets(
   inventory: ComputeInventory | null,
   granted: readonly ComputeTargetRef[],
 ) {
+  const emptied = new Set(
+    inventory?.adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])),
+  );
   return (inventory?.items ?? []).filter(
     ({ target, stale }) =>
       !stale &&
       target.status === "running" &&
+      !emptied.has(target.adapterId) &&
       !granted.some((other) => sameComputeTarget(other, target)),
   );
 }

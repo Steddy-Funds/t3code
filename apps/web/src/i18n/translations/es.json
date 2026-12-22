@@ -3511,6 +3511,18 @@
   "6d5c7dd4a5067865": "Si envías un mensaje ahora, esperará un momento a que se conecte.",
   "123db36a7facd2a8": "El sandbox ha finalizado",
   "81988266c964a2e5": "Este sandbox no responde",
+  "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
+  "a96f70d6f48b4cd3": "Vaciando",
+  "77a11d7649e0ac84": "No acepta sandboxes nuevos mientras lo vacías.",
+  "ce2a43e717404483": "No acepta sandboxes ni hilos nuevos. Los sandboxes sin actividad se guardan y se detienen en cuanto sus hilos pueden seguir en otro proveedor.",
+  "971bd450daa3c22e": [
+    "Vaciar ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
   "facb8dffcc1c485d": "Movido a otro sandbox",
   "99b09728cd0f4bc6": "Sus archivos se trasladaron. Los comandos y terminales del anterior terminaron.",
   "fec2c48214bc50ec": "El hilo no se movió",

@@ -49,7 +49,7 @@ import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
 import { SandboxTargetStatus } from "./SandboxInventory";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
-import { newSandboxes } from "./sandbox.logic";
+import { newSandboxes, takesNew } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { SandboxMoveActions, SandboxNote, SandboxState, useSandboxSnapshot } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
@@ -507,10 +507,7 @@ function CreateSandbox({
   readonly onClose: () => void;
 }) {
   if (inventory === null) return null;
-  return inventory.budget !== null &&
-    inventory.adapters.some(
-      ({ enabled, capabilities }) => enabled && capabilities.includes("create"),
-    ) ? (
+  return inventory.budget !== null && inventory.adapters.some(takesNew) ? (
     <div>
       <Button variant="outline" size="xs" onClick={onCreate}>
         <T>Create a sandbox…</T>

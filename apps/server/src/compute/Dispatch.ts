@@ -181,7 +181,6 @@ export function dispatches(
           const live = yield* authorize(actor, input);
           if (
             live.grant.grantId !== grant.grantId ||
-            live.authority.policyRevision !== authority.policyRevision ||
             !sameTarget(live.target, target) ||
             fingerprint(live.roots) !== fingerprint(roots)
           )

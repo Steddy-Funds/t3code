@@ -127,11 +127,7 @@ export function workspaceAccess(
       const connection = yield* channel(ports, authority, target, id);
       const live = yield* ports.policy.resolve(actor, threadId);
       const scope = sandboxScope(live, target, permission);
-      if (
-        authority.policyRevision !== live.policyRevision ||
-        !scope ||
-        !roots.every((root) => scope.roots.includes(root))
-      )
+      if (!scope || !roots.every((root) => scope.roots.includes(root)))
         return yield* failure("denied", "grant");
       // Settling a thread ends its work, not the saving of it.
       if (permission !== "capture") yield* openThread(ports.store, threadId);
@@ -159,7 +155,7 @@ export function workspaceAccess(
           bindingRevision: revision,
           workspaceId,
           roots,
-          policyRevision: live.policyRevision,
+          policyRevision: authority.policyRevision,
         },
       });
     }, publicResult),

@@ -166,7 +166,7 @@ function explain(failure: Refused) {
         );
       if (reason === "roots")
         return forAgent(
-          "That job's files are gone: a later job of this thread took their place, a command removed them, or T3 no longer keeps them after so many later jobs. If you need them, run the job again.",
+          "That job's files are gone: its sandbox ended, a later job of this thread took their place, a command removed them, or T3 no longer keeps them after so many later jobs. If you need them, run the job again.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":

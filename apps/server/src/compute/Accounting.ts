@@ -157,10 +157,7 @@ export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(func
 });
 
 /** Whether a sandbox was last listed as running, by a provider that is still asked. */
-const mayStillRun = Effect.fnUntraced(function* (
-  store: Store,
-  { verb, target }: ComputeReceipt,
-) {
+const mayStillRun = Effect.fnUntraced(function* (store: Store, { verb, target }: ComputeReceipt) {
   const made = verb === "create" && target && (yield* store.targets.get(target.targetId))?.value;
   if (!made || !COSTS.has(made.status)) return false;
   return (yield* store.adapters.get(made.adapterId))?.value.enabled === true;

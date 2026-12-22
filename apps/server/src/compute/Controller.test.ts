@@ -1828,7 +1828,7 @@ it.effect("lets what runs go on at a provider that is off, and stops it before r
 
     const removal = yield* Effect.forkChild(remove("yes", true));
     // This one never says that it has stopped.
-    yield* TestClock.adjust("1 minute");
+    yield* TestClock.adjust("55 seconds");
     const left = yield* Fiber.join(removal);
     assert.include(calls, "stop");
     assert.notInclude(

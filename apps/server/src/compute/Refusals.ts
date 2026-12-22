@@ -12,6 +12,8 @@ const outside = new Set([
 export const NOT_A_SANDBOX =
   "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
 
+type Refused = Pick<ComputeFailure, "code" | "reason" | "quota" | "operationId">;
+
 /** Only the user can change what is in the way. */
 const forUser = (what: string) => ({ what, stop: true });
 const forAgent = (what: string) => ({ what, stop: false });
@@ -37,7 +39,7 @@ function overQuota({ quota }: Pick<ComputeFailure, "quota">) {
       );
 }
 
-function explain(failure: Pick<ComputeFailure, "code" | "reason" | "quota">) {
+function explain(failure: Refused) {
   const { code, reason } = failure;
   switch (code) {
     case "denied":
@@ -134,14 +136,18 @@ function explain(failure: Pick<ComputeFailure, "code" | "reason" | "quota">) {
   }
 }
 
-/** What an agent reads when its compute tool was refused: why, and what to do now. */
-export function refusalText(
-  tool: string,
-  failure: Pick<ComputeFailure, "code" | "reason" | "quota">,
-) {
+function message(tool: string, failure: Refused) {
   const { what, stop } = explain(failure);
   if (!stop) return what;
   return outside.has(tool)
     ? `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`
     : `${what} Stop here and tell the user.`;
 }
+
+/** What an agent reads when its compute tool was refused: why, and what to do now. */
+export const refusal = (tool: string, failure: Refused) => ({
+  code: failure.code,
+  reason: failure.reason,
+  operationId: failure.operationId,
+  message: message(tool, failure),
+});

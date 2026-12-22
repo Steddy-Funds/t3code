@@ -40,7 +40,7 @@ import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
-import { refusalText } from "./Refusals.ts";
+import { refusal } from "./Refusals.ts";
 import { computeTools } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
@@ -519,6 +519,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     memoryBytes: cpus * gib,
     diskBytes: cpus * gib,
   });
+  const refusalText = (...args: Parameters<typeof refusal>) => refusal(...args).message;
   const quota = { asked: size(4), inUse: size(6), limit: size(8), sandboxes: 3 };
   const refused = { code: "budget_exceeded", reason: "quota" } as const;
   const fits = refusalText("create_compute", { ...refused, quota });

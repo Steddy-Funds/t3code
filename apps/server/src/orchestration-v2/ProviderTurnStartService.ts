@@ -110,6 +110,8 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { launchBinding } from "../compute/Launch.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { sandboxAttachmentPath } from "../compute/workspace/Attach.ts";
@@ -486,6 +488,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | WorktreeSetupTracker.WorktreeSetupTracker
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -504,6 +507,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const currentBinding = yield* launchBinding;
+    const waitForSandbox = yield* SandboxTurnStart.make;
     const compute = yield* ComputeService;
     const computeStore = yield* ComputeStore;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -982,6 +986,16 @@ export const layer: Layer.Layer<
       );
       const storedSessionId = storedProviderThread?.providerSessionId;
       const computeBinding = yield* currentBinding(input.threadId);
+      if (
+        storedProviderThread &&
+        (yield* waitForSandbox(
+          projection,
+          run,
+          computeBinding !== null,
+          storedProviderThread.driver,
+        ))
+      )
+        return;
       const sharedSessionId = idAllocator.derive.providerSession(run);
       const sandboxSessionId = idAllocator.derive.sandboxSession({
         providerInstanceId: run.providerInstanceId,

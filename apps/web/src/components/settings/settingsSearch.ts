@@ -1702,6 +1702,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "project-saved-values",
+    title: msg("Saved values"),
+    to: "/settings/projects",
+    searchTerms: [
+      msg("sandbox secret login key token password environment variable npm private registry"),
+    ],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",

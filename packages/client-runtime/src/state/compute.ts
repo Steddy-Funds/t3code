@@ -610,7 +610,12 @@ const NAMED_LEFT_OUT = 5;
 export const NAMED_TO_APPROVE = 20;
 
 /** A file that a save left out, and why where that is known. */
-export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, resolve: M): string {
+export function computeLeftOutFile(
+  { path, reason, sizeBytes, savedValue }: LeftOutFile,
+  resolve: M,
+): string {
+  if (savedValue !== undefined)
+    return resolve(msg`${{ path }} (holds the saved value ${{ name: savedValue }})`);
   switch (reason) {
     case "size":
       return sizeBytes === undefined ? path : `${path} (${formatBytes(sizeBytes)})`;
@@ -645,7 +650,9 @@ export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
-  files.some(({ reason }) => reason !== "link" && reason !== "repository");
+  files.some(
+    ({ reason, savedValue }) => !savedValue && reason !== "link" && reason !== "repository",
+  );
 
 /** The files a snapshot asks for, with the reasons that the last save gave. */
 export const computeApprovalFiles = (

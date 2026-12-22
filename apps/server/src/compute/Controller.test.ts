@@ -23,6 +23,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeDispatchResult,
   type ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
@@ -75,6 +76,7 @@ import { ownMachine, rawHost } from "./RawHost.ts";
 import { reclaim, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import { liveTarget, type ControllerPorts } from "./Routing.ts";
+import type { ComputeSavedValue } from "./SavedValues.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -229,6 +231,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     title: "thread",
     brought: [] as string[],
     pushed: [] as string[],
+    savedValues: [] as ComputeSavedValue[],
+    foreign: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     revision: 1,
@@ -426,6 +430,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             namespace: fingerprint([actor, id]),
             runtimeMode: "full-access" as const,
             interactionMode: "default" as const,
+            foreign: state.foreign,
             policyRevision: state.changing ? ++changes : 1,
             grants: state.revoked ? [] : live,
           };
@@ -440,7 +445,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
-      savedValues: () => Effect.succeed([]),
+      savedValues: () => Effect.sync(() => state.savedValues),
       prepare: (access, source) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
@@ -2145,6 +2150,55 @@ it.effect("runs a terminal, a service and three commands at once in a 2-CPU sand
       ["succeeded", "succeeded", "succeeded"],
     );
     assert.lengthOf(yield* store.holds.active(), 0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("gives a saved value to the command that names it, and shows it to no agent", () =>
+  Effect.gen(function* () {
+    const machine = yield* realWorker;
+    const { store, service, state } = yield* fixture([docker], machine);
+    const token = "npm_0123456789abcdef";
+    state.savedValues = [
+      { name: "NPM_TOKEN", value: token, enabled: true },
+      { name: "OLD_TOKEN", value: "old_0123456789", enabled: false },
+    ];
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const context = yield* service.session(owner, { threadId });
+    if (!context) return assert.fail("a bound thread needs a session");
+    assert.deepEqual(context.savedValues, ["NPM_TOKEN"]);
+    const run = { threadId, runId: RunId.make("run") };
+    yield* admitRun(store, {
+      attempt: { id: RunAttemptId.make("attempt"), runId: run.runId },
+      binding: context.binding,
+      context,
+      ...admission,
+    });
+    let calls = 0;
+    const send = (operation: ComputeOperation) =>
+      service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `value-${calls++}`,
+        operation,
+      });
+    const command = 'printf %s "$NPM_TOKEN" | tee token.txt; printf " %s" "${#NPM_TOKEN}"';
+    const exec = (...savedValues: string[]) =>
+      send({ kind: "exec", command, cwd: machine.root, savedValues });
+    const stdout = (result: ComputeDispatchResult) =>
+      result.kind === "job" ? result.output?.stdout : undefined;
+    assert.equal(stdout(yield* exec()), " 0");
+    assert.equal(stdout(yield* exec("NPM_TOKEN")), `*** ${token.length}`);
+    const path = NodePath.join(machine.root, "token.txt");
+    assert.equal(yield* Effect.promise(() => NodeFSP.readFile(path, "utf8")), token);
+    assert.deepInclude(yield* send({ kind: "read", path }), { content: "***" });
+    assert.deepEqual((yield* service.run(owner, run)).attempts[0]?.savedValues, ["NPM_TOKEN"]);
+
+    const refused = { code: "denied", reason: "saved_value" };
+    assert.deepInclude(yield* Effect.flip(exec("OLD_TOKEN")), refused);
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN", "MISSING")), refused);
+    state.foreign = true;
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN")), refused);
+    assert.deepEqual(yield* service.savedValues(owner, { threadId }), []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

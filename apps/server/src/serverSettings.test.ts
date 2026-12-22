@@ -15,6 +15,7 @@ import {
   ServerSettingsPatch,
   UsageLimitSourceConfig,
   UsageLimitSourceId,
+  type ProjectSettingsOverrides,
   type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@t3tools/contracts";
@@ -1595,6 +1596,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.isUndefined(removed.mcpServers.supabase);
         assert.equal(envVars(removed, "project")[0]?.value, "project-token");
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("keeps a project's saved values in the secret store until they are removed", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const secretStore = yield* ServerSecretStore.ServerSecretStore;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const projectId = ProjectId.make("project-values");
+      const patch = (entry: ProjectSettingsOverrides | null) =>
+        serverSettings.updateSettings({ projectSettingsOverrides: { [projectId]: entry } });
+      const valuesOf = (settings: ServerSettings) =>
+        settings.projectSettingsOverrides[projectId]?.savedValues;
+      const inStore = secretStore.get(
+        `saved-value-${Buffer.from(projectId).toString("base64url")}-${Buffer.from("NPM_TOKEN").toString("base64url")}`,
+      );
+
+      const saved = yield* patch({
+        savedValues: { NPM_TOKEN: { enabled: true, value: "npm-token-value" } },
+      });
+      assert.equal(valuesOf(saved)?.NPM_TOKEN?.value, "npm-token-value");
+      assert.notInclude(
+        yield* fileSystem.readFileString(serverConfig.settingsPath),
+        "npm-token-value",
+      );
+      const forClient = valuesOf(ServerSettingsModule.redactServerSettingsForClient(saved));
+      assert.deepEqual(forClient, {
+        NPM_TOKEN: { enabled: true, value: "", valueRedacted: true },
+      });
+
+      // Switched off with what the client sees, then an older client that knows no saved values.
+      yield* patch({ savedValues: { NPM_TOKEN: { ...forClient!.NPM_TOKEN!, enabled: false } } });
+      yield* patch({ defaultAutoPull: false });
+      assert.deepInclude(valuesOf(yield* serverSettings.getSettings)?.NPM_TOKEN, {
+        enabled: false,
+        value: "npm-token-value",
+      });
+
+      assert.isTrue(Option.isSome(yield* inStore));
+      assert.deepEqual(valuesOf(yield* patch({ savedValues: {} })), {});
+      assert.isTrue(Option.isNone(yield* inStore));
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
   it.effect("keeps an MCP server's OAuth client secret in the secret store", () =>

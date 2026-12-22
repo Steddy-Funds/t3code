@@ -85,6 +85,17 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
 
+## Give commands a login or key
+
+A private package registry or an app may need a key that isn't in the project. Save it for the project instead of pasting it into the chat:
+
+1. On the web or desktop, open the project in **Settings → Projects** and choose **Add value** under **Saved values**. You need permission to change settings and manage providers.
+2. Name it after the environment variable the program reads, such as `NPM_TOKEN`, and paste the login or key. It needs at least 8 characters. Nobody can read it in T3 Code again.
+
+Agents in the project's sandboxes see the names. A command gets a value only if the agent names it for that command, and the run's details list the values it used. Commands on a machine, your own terminals, and threads from guest links or linked machines get none. Turn a value off or remove it at any time, on phones and tablets too. A command that already runs keeps it.
+
+T3 Code shows an agent `***` in place of the value, and leaves files that hold it out of snapshots and pushes. That prevents accidents, not misuse: an agent that uses a key can do whatever the key allows, and can send it elsewhere or write it down in another form. Other threads in the same sandbox may be able to read it too while the command runs. Save a key that can do only what the project needs, such as a read-only registry token.
+
 ## Snapshots
 
 T3 Code saves a snapshot of the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. A snapshot is what lets a thread go on in another sandbox after its own has ended. If one can't be saved, the thread keeps its last good one.
@@ -95,6 +106,7 @@ Some files are left out, and everything else is saved without them. The thread d
 
 - New files over 32 MB, files with a second name on the disk (hard links), and files named as if they hold credentials. Choose **Save too…** to have them saved. A large file is then also saved when it changes later, any other only as it is now. You can also have the agent commit a large file, since files in Git are saved whatever their size.
 - Links that lead out of the project, and Git repositories inside it. These can't be saved.
+- Files that hold one of the project's [saved values](#give-commands-a-login-or-key). These can't be saved either.
 
 If the sandbox ends before that, these files are lost.
 
@@ -117,7 +129,7 @@ A sandbox isn't signed in to your Git server. T3 Code takes the commits out and 
 
 T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it.
 
-All commits stay behind if one of them holds a file such as `.env`, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. At most 100 commits go at once.
+All commits stay behind if one of them holds a file such as `.env`, a saved value, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. At most 100 commits go at once.
 
 If the sandbox has ended, you can still bring the commits from its last snapshot.
 

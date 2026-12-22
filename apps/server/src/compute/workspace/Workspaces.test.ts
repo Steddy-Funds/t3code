@@ -1085,6 +1085,62 @@ it.effect.each(refusals)("refuses commits with $name", ({ rule, path, make }) =>
   }).pipe(Effect.scoped),
 );
 
+it.effect("neither saves nor brings out a file that holds a saved value", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, bring } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      const token = "npm_0123456789abcdef";
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        projectSettingsOverrides: {
+          [ProjectId.make("project")]: {
+            savedValues: {
+              NPM_TOKEN: { enabled: false, value: token },
+              "not a name": { enabled: true, value: token },
+              SHORT: { enabled: true, value: "short" },
+            },
+          },
+        },
+      });
+      assert.deepEqual(yield* workspaces.savedValues(threadId), [
+        { name: "NPM_TOKEN", value: token, enabled: false },
+      ]);
+      const holding = { root: 0, path: "report.txt", reason: "name", savedValue: "NPM_TOKEN" };
+      // Across two of the pieces that a file is read in.
+      write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
+      git(root, "add", "report.txt");
+      write(root, "report.txt", "clean again\n");
+      write(root, "note.txt", "no short value\n");
+      const saved = snapshotOf(yield* workspaces.capture(access, {}));
+      assert.deepEqual(saved.leftOut, { count: 1, files: [holding] });
+      assert.deepEqual(
+        saved.entries.map(({ path }) => path),
+        ["note.txt"],
+      );
+      assert.deepEqual(snapshotOf(yield* workspaces.capture(access, {})).leftOut, saved.leftOut);
+
+      const before = everything(project);
+      write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
+      const commit = commitAll(root, "a report");
+      write(root, "report.txt", "clean again\n");
+      commitAll(root, "clean");
+      const result = yield* bring();
+      assert.isFalse(result.applied);
+      const [problem] = result.problems;
+      assert.deepEqual(problem, {
+        rule: "withheld_file",
+        commit,
+        path: "report.txt",
+        savedValue: "NPM_TOKEN",
+      });
+      assert.strictEqual(everything(project), before);
+      assert.include(problemText(problem!, result), "holds the saved value NPM_TOKEN");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("pushes one branch under a readable name, and says why when the remote refuses", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

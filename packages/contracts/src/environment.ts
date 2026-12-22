@@ -250,6 +250,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   machineResources: Schema.optionalKey(Schema.Boolean),
   /** A controller accepts thread bindings. An adapter peer only hosts provider operations. */
   computeV1: Schema.optionalKey(Schema.Boolean),
+  /** Keeps `savedValues` of a project and gives them to commands in its sandboxes. */
+  savedValues: Schema.optionalKey(Schema.Boolean),
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
   linkedMachines: Schema.optionalKey(Schema.Boolean),

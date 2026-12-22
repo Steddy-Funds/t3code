@@ -220,7 +220,6 @@ function ChooseSandbox({
 }: StepProps & { readonly created: ComputeSandboxTarget | null }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
-  const m = useMessages();
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const canBind = useAtomValue(computeEnvironment.bind.permissionAtom(environmentId));
   const canReserve = useAtomValue(computeEnvironment.lease.permissionAtom(environmentId));

@@ -25289,7 +25289,12 @@
       }
     ]
   ],
-  "f9a62d8fc9b63faf": [["path"], " (enthält ", ["name"], ", einen entfernten oder ersetzten gespeicherten Wert)"],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (enthält ",
+    ["name"],
+    ", einen entfernten oder ersetzten gespeicherten Wert)"
+  ],
   "9a13e448e4e4b034": [["path"], " (enthält den gespeicherten Wert ", ["name"], ")"],
   "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
@@ -25395,7 +25400,11 @@
   "8e052dbae6bb304d": "Wie lange",
   "a58f34fd5523a6b8": "Zurück",
   "98c4241702fd8c7f": "Für",
-  "f3024eaaddb25898": ["Wenn ", ["name"], " kein Geheimnis war, kann T3 Code aufhören, danach zu suchen."],
+  "f3024eaaddb25898": [
+    "Wenn ",
+    ["name"],
+    " kein Geheimnis war, kann T3 Code aufhören, danach zu suchen."
+  ],
   "3dd4560d15f789f2": ["Nicht mehr nach ", ["name"], " suchen"],
   "1de86ef630733882": "Nicht mehr danach suchen",
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
@@ -25814,7 +25823,11 @@
   ],
   "b43d810c3c1e3461": "Eine Datei",
   "4f6a209486e62341": ["Sie steckt in Commit ", ["commit"], "."],
-  "b26052a91a2c6c58": ["Sie enthält ", ["name"], ", einen entfernten oder ersetzten gespeicherten Wert."],
+  "b26052a91a2c6c58": [
+    "Sie enthält ",
+    ["name"],
+    ", einen entfernten oder ersetzten gespeicherten Wert."
+  ],
   "a916d82866d15024": ["Sie enthält den gespeicherten Wert ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " hat andere Commits"],
   "f81f53bc93592045": "Wähle einen anderen Namen.",

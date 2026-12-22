@@ -25046,7 +25046,12 @@
       }
     ]
   ],
-  "f9a62d8fc9b63faf": [["path"], " (innehåller ", ["name"], ", ett sparat värde som togs bort eller ersattes)"],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (innehåller ",
+    ["name"],
+    ", ett sparat värde som togs bort eller ersattes)"
+  ],
   "9a13e448e4e4b034": [["path"], " (innehåller det sparade värdet ", ["name"], ")"],
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
@@ -25567,7 +25572,11 @@
   ],
   "b43d810c3c1e3461": "En fil",
   "4f6a209486e62341": ["Den finns i commit ", ["commit"], "."],
-  "b26052a91a2c6c58": ["Den innehåller ", ["name"], ", ett sparat värde som togs bort eller ersattes."],
+  "b26052a91a2c6c58": [
+    "Den innehåller ",
+    ["name"],
+    ", ett sparat värde som togs bort eller ersattes."
+  ],
   "a916d82866d15024": ["Den innehåller det sparade värdet ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " har andra commits"],
   "f81f53bc93592045": "Välj ett annat namn.",

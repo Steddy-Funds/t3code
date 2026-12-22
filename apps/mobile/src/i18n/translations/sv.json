@@ -7638,7 +7638,12 @@
       }
     ]
   ],
-  "f9a62d8fc9b63faf": [["path"], " (innehåller ", ["name"], ", ett sparat värde som togs bort eller ersattes)"],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (innehåller ",
+    ["name"],
+    ", ett sparat värde som togs bort eller ersattes)"
+  ],
   "9a13e448e4e4b034": [["path"], " (innehåller det sparade värdet ", ["name"], ")"],
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",

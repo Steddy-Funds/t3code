@@ -345,7 +345,6 @@ export function providers(
       name,
       enabled,
       capMicros,
-      monthlyFromMs,
       limits,
       total,
     } = input;
@@ -467,11 +466,12 @@ export function providers(
             ? { ...budget.value, policy }
             : yield* withPolicy(budget?.value, policy, budget ? undefined : limits?.monthlyFromMs);
         const spent = { ...changed, policy: budget?.value.policy ?? policy };
-        if (capMicros !== undefined)
-          yield* checkMonth(
-            monthlyFromMs,
-            budget?.value.providers?.find((one) => one.adapterId === adapterId)?.monthlyFromMs,
-          );
+        const hadMonth = budget?.value.providers?.find(
+          (one) => one.adapterId === adapterId,
+        )?.monthlyFromMs;
+        const month = input.monthlyFromMs === undefined ? hadMonth : input.monthlyFromMs;
+        const monthlyFromMs = month ?? undefined;
+        if (capMicros !== undefined) yield* checkMonth(monthlyFromMs, hadMonth);
         yield* replaceBudget(budget, {
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {

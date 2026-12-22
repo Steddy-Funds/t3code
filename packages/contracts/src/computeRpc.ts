@@ -234,8 +234,11 @@ export const ComputeSaveProviderInput = Schema.Struct({
   ).check(Schema.isMaxLength(64)),
   createWithoutAsking: Schema.Boolean,
   capMicros: Schema.optionalKey(NonNegativeInt),
-  /** `capMicros` starts again every month from then. Absent: with the total for everything. */
-  monthlyFromMs: Schema.optionalKey(NonNegativeInt),
+  /**
+   * `capMicros` starts again every month from then. Null: with the total for everything. Absent:
+   * unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.

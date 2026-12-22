@@ -25378,7 +25378,17 @@
   "9623ccbd0b9acc13": "Tailscale hat nicht geantwortet, daher wurde der Client nicht gespeichert. Versuche es erneut.",
   "5b45696cd1fbbfd7": "In deinem Tailnet",
   "9cefe8292b43d523": "Sandboxes in deinem Tailnet",
-  "3a3cb948b6b2832d": ["Mit einem OAuth-Client von Tailscale kannst du die Sandbox eines Threads deinem Tailnet beitreten lassen. Er braucht den Scope ", {"t": "code", "i": 1, "c": "auth_keys"}, " und die Tags", " ", {"t": "code", "i": 2, "c": "tag:t3-sandbox"}, " und", " ", {"t": "code", "i": 3, "c": "tag:t3-sandbox-full"}, ". Beim Speichern wird für jedes Tag ein Schlüssel erstellt und wieder gelöscht."],
+  "3a3cb948b6b2832d": [
+    "Mit einem OAuth-Client von Tailscale kannst du die Sandbox eines Threads deinem Tailnet beitreten lassen. Er braucht den Scope ",
+    { "t": "code", "i": 1, "c": "auth_keys" },
+    " und die Tags",
+    " ",
+    { "t": "code", "i": 2, "c": "tag:t3-sandbox" },
+    " und",
+    " ",
+    { "t": "code", "i": 3, "c": "tag:t3-sandbox-full" },
+    ". Beim Speichern wird für jedes Tag ein Schlüssel erstellt und wieder gelöscht."
+  ],
   "bca1d5056c6db56d": [["resources"], " frei"],
   "8e052dbae6bb304d": "Wie lange",
   "a58f34fd5523a6b8": "Zurück",

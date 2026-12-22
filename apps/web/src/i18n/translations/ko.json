@@ -24064,7 +24064,17 @@
   "9623ccbd0b9acc13": "Tailscale이 응답하지 않아 클라이언트를 저장하지 않았습니다. 다시 시도하세요.",
   "5b45696cd1fbbfd7": "tailnet 연결",
   "9cefe8292b43d523": "tailnet의 샌드박스",
-  "3a3cb948b6b2832d": ["Tailscale OAuth 클라이언트가 있으면 스레드의 샌드박스를 tailnet에 참여시킬 수 있습니다. 필요한 범위는 ", {"t": "code", "i": 1, "c": "auth_keys"}, ", 필요한 태그는", " ", {"t": "code", "i": 2, "c": "tag:t3-sandbox"}, " 및", " ", {"t": "code", "i": 3, "c": "tag:t3-sandbox-full"}, "입니다. 저장할 때 태그마다 키를 만들었다가 다시 삭제합니다."],
+  "3a3cb948b6b2832d": [
+    "Tailscale OAuth 클라이언트가 있으면 스레드의 샌드박스를 tailnet에 참여시킬 수 있습니다. 필요한 범위는 ",
+    { "t": "code", "i": 1, "c": "auth_keys" },
+    ", 필요한 태그는",
+    " ",
+    { "t": "code", "i": 2, "c": "tag:t3-sandbox" },
+    " 및",
+    " ",
+    { "t": "code", "i": 3, "c": "tag:t3-sandbox-full" },
+    "입니다. 저장할 때 태그마다 키를 만들었다가 다시 삭제합니다."
+  ],
   "bca1d5056c6db56d": [["resources"], " 남음"],
   "8e052dbae6bb304d": "시간",
   "a58f34fd5523a6b8": "뒤로",

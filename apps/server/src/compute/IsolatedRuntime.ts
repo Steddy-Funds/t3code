@@ -97,6 +97,8 @@ export function isolatedRuntime(
     ...(runtime.getModelContextWindow
       ? { getModelContextWindow: runtime.getModelContextWindow }
       : {}),
+    ...(runtime.isUsageLoginCurrent ? { isUsageLoginCurrent: runtime.isUsageLoginCurrent } : {}),
+    ...(runtime.onTurnItemDelivered ? { onTurnItemDelivered: runtime.onTurnItemDelivered } : {}),
     ...(runtime.subscribeEvents ? { subscribeEvents: runtime.subscribeEvents } : {}),
     ...(runtime.injectHistory ? { injectHistory: runtime.injectHistory } : {}),
     continuesCompute: (input) =>

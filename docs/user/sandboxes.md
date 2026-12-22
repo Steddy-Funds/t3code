@@ -2,7 +2,7 @@
 
 Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Threads run on their own machine until you choose otherwise, thread by thread.
 
-Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed and signed in on the machine that runs T3 Code. Codex must be version 0.179.0 or later.
+Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed and signed in on the machine that runs T3 Code. Codex must be version 0.179.0 or later. A sandbox thread calls the same model endpoint as the provider's other threads, but the MCP servers, hooks, and instructions in your Codex and Claude settings don't apply to it.
 
 ## Set up a sandbox
 

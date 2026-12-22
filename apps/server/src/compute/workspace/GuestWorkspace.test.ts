@@ -247,6 +247,49 @@ describe("GuestWorkspace", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("names what only another user can read, and doesn't take it for deleted", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      repository(root);
+      write(root, "seeds/sub/start.sql", "start\n");
+      git(root, "add", "seeds");
+      git(root, "commit", "-q", "-m", "seeds");
+      write(root, ".gitignore", "cache/\n");
+      write(root, "note.md", "note\n");
+      write(root, "owned.log", "log\n");
+      const closed = ["seeds", "services/db data", "cache/db"].map((path) =>
+        NodePath.join(root, path),
+      );
+      for (const folder of closed) write(folder, "base/1", "row\n");
+      const modes = (folders: number, file: number) => {
+        for (const folder of closed) NodeFS.chmodSync(folder, folders);
+        NodeFS.chmodSync(NodePath.join(root, "owned.log"), file);
+      };
+      modes(0o000, 0o000);
+      yield* Effect.addFinalizer(() => Effect.sync(() => modes(0o755, 0o644)));
+      const guest = worker(NodePath.join(dir, "state"), [root]);
+      const { send } = guest;
+      const saved = yield* send({ kind: "capture", revision: 2, leaveOut: "unsavable" });
+      const { entries, leftOut } = readManifest(yield* fetchBlob(guest, captured(saved)));
+      assert.deepStrictEqual(
+        leftOut?.files.map(({ path, reason }) => [path, reason]),
+        [
+          ["owned.log", "unreadable"],
+          ["seeds", "unreadable"],
+          ["seeds/sub/start.sql", "unreadable"],
+          ["services/db data", "unreadable"],
+        ],
+      );
+      assert.deepStrictEqual(
+        entries.map(({ path }) => path),
+        [".gitignore", "note.md"],
+      );
+      const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
+      assert.strictEqual(error.code, "denied");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("saves everything beside what has to stay behind", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;

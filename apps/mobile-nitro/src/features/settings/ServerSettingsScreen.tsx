@@ -5,6 +5,13 @@ import {
   revokeToolApprovalWrites,
   supportsSharedSettingsSync,
 } from "@t3tools/client-runtime/state/shared-settings";
+import {
+  SANDBOX_DOCKER_NOTE,
+  SANDBOX_DOCKER_TITLE,
+  SANDBOX_SIZE_NOTE,
+  SANDBOX_SIZE_TITLE,
+  sandboxSizeChoices,
+} from "@t3tools/client-runtime/state/compute";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthSettingsWriteScope,
@@ -68,6 +75,8 @@ export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = 
 const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "sandboxDocker",
+    "sandboxSize",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -88,7 +97,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
 interface Choice<T> {
   readonly value: T;
   readonly title: string | Msg;
-  readonly description: string | Msg;
+  readonly description?: string | Msg;
 }
 
 const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
@@ -588,6 +597,9 @@ export function ServerSettingsScreen() {
     ),
   ];
 
+  const hasSandboxes = targets.some(
+    (target) => target.environment.serverConfig.environment.capabilities.computeV1 === true,
+  );
   const hasProjectOverrides =
     projectSelected &&
     targets.some((target) =>
@@ -621,6 +633,7 @@ export function ServerSettingsScreen() {
     title: string,
     options: ReadonlyArray<Choice<ServerSettings[K]>>,
     nullable = false,
+    note?: string,
   ) => {
     const mixed = !pending && (nullable ? isMixed(key) : uniform(key) === null);
     const filtered =
@@ -628,13 +641,13 @@ export function ServerSettingsScreen() {
     return (
       <GroupedSection
         title={mixed ? `${title} · ${m(msg("Mixed"))}` : title}
-        {...footerOf(managed(key))}
+        {...footerOf(managed(key) ?? note)}
       >
         {filtered.map((option) => (
           <ChoiceRow
             key={String(option.value)}
             title={m(option.title)}
-            description={m(option.description)}
+            {...(option.description !== undefined && { description: m(option.description) })}
             selected={!(nullable && isMixed(key)) && uniform(key) === option.value}
             disabled={disabledFor(key)}
             onPress={() => write({ [key]: option.value } as ServerSettingsPatch)}
@@ -715,6 +728,20 @@ export function ServerSettingsScreen() {
         {page === "threads" ? (
           <>
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
+            {hasSandboxes ? (
+              <>
+                <GroupedSection title={m(msg("Sandboxes"))}>
+                  {toggle("sandboxDocker", m(SANDBOX_DOCKER_TITLE), m(SANDBOX_DOCKER_NOTE))}
+                </GroupedSection>
+                {choices(
+                  "sandboxSize",
+                  m(SANDBOX_SIZE_TITLE),
+                  sandboxSizeChoices(m).map(({ size, label }) => ({ value: size, title: label })),
+                  false,
+                  m(SANDBOX_SIZE_NOTE),
+                )}
+              </>
+            ) : null}
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
             <GroupedSection title={m(msg("Preview browser"))}>

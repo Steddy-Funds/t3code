@@ -65,6 +65,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   emptying: "The sandbox provider is being emptied and takes no new sandboxes.",
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",
+  size: "The sandbox size of this project is larger than the limits or any sandbox provider allow.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
   not_running: "The sandbox provider isn't running.",
@@ -115,7 +116,7 @@ export function parentUnsaved({ code, reason }: ComputeFailure, approve: readonl
     code === "approval_required"
       ? `The user has to approve ${names} first, because of its name or size.`
       : code === "denied" && reason === "roots"
-        ? "A symbolic link there leads out of the project or to a file T3 keeps back."
+        ? "A symbolic link there leads out of the project or to a file T3 keeps back, or a file can be read only by another user of the sandbox."
         : code === "unsupported_surface"
           ? "T3 can't save a repository inside the project, a changed submodule or an unfinished merge."
           : code === "invalid_request" && reason === "quota"
@@ -291,14 +292,22 @@ export function starts(
   const endLater = (threadId: ThreadId, target: ComputeSandboxTarget) =>
     end(threadId, discard(threadId, target));
 
+  /** One that goes on after a sandbox with Docker gets it again, whatever its project says by now. */
+  const wants = Effect.fn("ComputeStart.wants")(function* (threadId: ThreadId) {
+    const { docker, size } = yield* policy.projectSandbox(threadId);
+    const { binding } = (yield* readBinding(store, threadId)).status;
+    const before = binding && (yield* store.targets.get(binding.target.targetId))?.value;
+    const found = yield* readChoices(store, size);
+    return { found, size, docker: docker || before?.docker === true };
+  }, publicResult);
+
   const make = Effect.fn("ComputeStart.make")(function* (
     { threadId, onProgress, only }: MakeInput,
     start: ComputeSandboxStart,
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const found = yield* readChoices(store).pipe(
-      publicResult,
+    const { found, size, docker } = yield* wants(threadId).pipe(
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
     if (!found?.choices.length)
@@ -317,7 +326,7 @@ export function starts(
           firstRefusal ??= no({ reason: "no_answer" });
           continue;
         }
-        const allowed = yield* allowance(store, threadId, found.budget, adapter, rate).pipe(
+        const allowed = yield* allowance(store, threadId, size, found.budget, adapter, rate).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {
@@ -343,6 +352,7 @@ export function starts(
                 clientRequestId: `${START}${earlier.length}`,
                 adapterId,
                 product: rate.product,
+                ...(docker && { docker: true }),
                 ...plan,
               }),
             ),

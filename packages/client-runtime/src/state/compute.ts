@@ -18,6 +18,8 @@ import {
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
+  SANDBOX_SIZES,
+  SandboxSize,
   type ScopedThreadRef,
   type ThreadId,
   type VcsStatusResult,
@@ -333,6 +335,22 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
 }
 
 /** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+export const SANDBOX_DOCKER_TITLE = msg("Docker in sandboxes");
+export const SANDBOX_DOCKER_NOTE = msg(
+  "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
+);
+export const SANDBOX_SIZE_TITLE = msg("Sandbox size");
+export const SANDBOX_SIZE_NOTE = msg(
+  "What a thread’s new sandbox gets. A larger one takes more of the limits and can cost more.",
+);
+
+/** The sizes a project can ask for, smallest first. */
+export const sandboxSizeChoices = (resolve: M) =>
+  SandboxSize.literals.map((size) => ({
+    size,
+    label: computeResourcesLabel(SANDBOX_SIZES[size], resolve),
+  }));
+
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
   base: string | null,
@@ -484,6 +502,8 @@ function endedDetail(
       return resolve(
         msg("There is no room right now. T3 Code tries to make some when you send a message."),
       );
+    case "size":
+      return resolve(msg("This project’s sandbox size doesn’t fit"));
     case "spending_cap":
       return resolve(msg("Spending limit reached"));
     case "emptying":
@@ -622,6 +642,8 @@ export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, res
       return resolve(msg`${{ path }} (link out of the project)`);
     case "repository":
       return resolve(msg`${{ path }} (Git repository)`);
+    case "unreadable":
+      return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
     default:
       return path;
   }
@@ -645,7 +667,9 @@ export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
-  files.some(({ reason }) => reason !== "link" && reason !== "repository");
+  files.some(
+    ({ reason }) => reason !== "link" && reason !== "repository" && reason !== "unreadable",
+  );
 
 /** The files a snapshot asks for, with the reasons that the last save gave. */
 export const computeApprovalFiles = (

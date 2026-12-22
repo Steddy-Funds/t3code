@@ -328,10 +328,10 @@ export function snapshots(ports: ControllerPorts) {
     const { digest, leftOut } = saved.snapshot;
     if (!leftOut) return digest;
     const unsavable = leftOut.files.find(
-      ({ reason }) => reason === "link" || reason === "repository",
+      ({ reason }) => reason === "link" || reason === "repository" || reason === "unreadable",
     );
     return yield* parentUnsaved(
-      unsavable?.reason === "link"
+      unsavable?.reason === "link" || unsavable?.reason === "unreadable"
         ? failure("denied", "roots")
         : unsavable
           ? failure("unsupported_surface", "workspace")

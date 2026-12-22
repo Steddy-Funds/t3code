@@ -97,12 +97,12 @@ export function computeInstructions(context: ComputeSessionContext) {
       : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
-    "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
+    `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
-      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
+      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh` or `orch`, and go on with the rest until the answer comes."
       : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
@@ -125,6 +125,7 @@ const leftReasons = {
   name: "its name suggests logins",
   link: "a symbolic link that leads out of the project or to a file T3 keeps back",
   repository: "a Git repository of its own",
+  unreadable: "only another user of the sandbox can read it, such as a container's",
 };
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
@@ -149,6 +150,9 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
+      : "",
+    has("unreadable")
+      ? "T3 can't save what you can't read. Keep a database's files in a named volume, or let Git ignore them. If their content matters, write a dump into the project."
       : "",
   ]
     .filter(Boolean)

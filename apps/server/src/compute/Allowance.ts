@@ -1,10 +1,12 @@
-import type {
-  ComputeAdapter,
-  ComputeBudget,
-  ComputeCreateGrant,
-  ComputeProvider,
-  ComputeStartProblem,
-  ThreadId,
+import {
+  SANDBOX_SIZES,
+  type ComputeAdapter,
+  type ComputeBudget,
+  type ComputeCreateGrant,
+  type ComputeProvider,
+  type ComputeStartProblem,
+  type SandboxSize,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -16,8 +18,7 @@ import { dimensions, LEAST, providerRank } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
-const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
-/** A thread that does one task for another. */
+/** For a thread that does one task for another, where its project names no size. */
 const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 5 * GIB };
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
@@ -27,12 +28,20 @@ const SPARE_SECONDS = 5;
 export const productSize = (provider: ComputeProvider, product: string) =>
   provider === "boat" ? boatSize(product) : null;
 
+const holds = (provider: ComputeProvider, product: string, size: SandboxSize) => {
+  const { cpuMillicores, memoryBytes } = SANDBOX_SIZES[size];
+  const fixed = productSize(provider, product);
+  return !fixed || (fixed.cpuMillicores >= cpuMillicores && fixed.memoryBytes >= memoryBytes);
+};
+
 /**
- * The cheapest product of each provider, in their fixed order: of those `rights` name, or else of
- * those that may be used without asking. There are none while all of those are being emptied.
+ * The cheapest product of each provider that holds `size`, in their fixed order: of those `rights`
+ * name, or else of those that may be used without asking. There are none while all of those are
+ * being emptied. Where none holds it, `allowance` says so.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   store: Store,
+  size: SandboxSize = "standard",
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
   const budget = (yield* store.budget.get(1))?.value;
@@ -41,6 +50,9 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
   for (const adapterId of new Set(adapterIds)) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
+    if (!adapter) continue;
+    const holding = ({ product }: { product: string }) =>
+      Number(holds(adapter.provider, product, size));
     const [rate] = (budget?.policy.rates ?? [])
       .filter(
         (rate) =>
@@ -48,8 +60,8 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
           (rights?.some((r) => r.adapterId === adapterId && r.products.includes(rate.product)) ??
             true),
       )
-      .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
-    if (!adapter || !rate) continue;
+      .sort((a, b) => holding(b) - holding(a) || a.hourlyMicros - b.hourlyMicros);
+    if (!rate) continue;
     if (takesNew(adapter)) choices.push({ adapter, rate });
     else emptying ||= takesNew({ ...adapter, draining: false });
   }
@@ -72,6 +84,7 @@ export const capProblem = (
 export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
   threadId: ThreadId,
+  asked: SandboxSize,
   budget: ComputeBudget,
   { provider }: Pick<ComputeAdapter, "provider">,
   { hourlyMicros, product }: ComputeBudget["policy"]["rates"][number],
@@ -89,9 +102,20 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   // Before the room, because no room that is made helps against it.
   const overCap = capProblem(budget, maxCostMicros);
   if (overCap) return no(overCap);
+  const isTask = yield* taskParent(store, threadId);
+  // A person chose this size so that the work fits, so a thread gets all of it or nothing.
+  const whole = asked !== "standard" && !isTask;
   const size = productSize(provider, product);
-  const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
-  const least = { ...LEAST, ...size };
+  const wanted = {
+    ...(asked === "standard" && isTask ? WANTED_FOR_TASK : SANDBOX_SIZES[asked]),
+    ...size,
+  };
+  const least = { ...(whole ? wanted : LEAST), ...size };
+  if (
+    whole &&
+    (!holds(provider, product, asked) || dimensions.some((key) => wanted[key] > limits.quota[key]))
+  )
+    return no({ reason: "size" });
   const { inUse, sandboxes } = yield* quotaUse(store, now);
   const resources = { ...wanted };
   for (const key of dimensions)
@@ -106,16 +130,17 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
-  store: Store,
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
   threadId: ThreadId,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
-  const found = yield* readChoices(store, rights);
+  const { size } = yield* policy.projectSandbox(threadId);
+  const found = yield* readChoices(store, size, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
-    const allowed = yield* allowance(store, threadId, found.budget, adapter, rate);
+    const allowed = yield* allowance(store, threadId, size, found.budget, adapter, rate);
     if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
     first ??= allowed.problem;
   }
@@ -124,12 +149,12 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
 
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
 export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
-  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  ports: Pick<ControllerPorts, "store" | "policy">,
   threadId: ThreadId,
 ) {
-  const next = yield* nextSandbox(store, threadId);
+  const next = yield* nextSandbox(ports, threadId);
   if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
-  const authority = yield* policy
+  const authority = yield* ports.policy
     .resolve({ kind: "thread", threadId }, threadId)
     .pipe(Effect.orElseSucceed(() => null));
   if (!authority) return null;
@@ -137,7 +162,7 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   const rights = authority.grants.flatMap(({ issuer, scope }) =>
     issuer === "setting" && scope.kind === "create" ? [scope] : [],
   );
-  if (rights.length) return yield* nextSandbox(store, threadId, rights);
+  if (rights.length) return yield* nextSandbox(ports, threadId, rights);
   if (authority.interactionMode === "plan")
     return { problem: { reason: "interaction_mode" } as const };
   if (authority.runtimeMode !== "full-access")

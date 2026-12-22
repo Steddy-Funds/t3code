@@ -206,6 +206,7 @@ export const makeWorkers = Effect.gen(function* () {
             }),
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
+      projectSandbox: () => Effect.succeed({ docker: false, size: "standard" }),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },

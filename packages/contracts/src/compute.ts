@@ -114,9 +114,10 @@ export const ComputeLeftOut = Schema.Struct({
       /**
        * A person can have a file saved too that is too large, has a second name on the disk
        * (`hard_link`) or is named like a file with logins. Nobody can for a symbolic link that
-       * leads out of the project (`link`) or a repository inside it.
+       * leads out of the project (`link`), a repository inside it or what only another user of the
+       * sandbox can read (`unreadable`).
        */
-      reason: Schema.Literals(["size", "hard_link", "name", "link", "repository"]),
+      reason: Schema.Literals(["size", "hard_link", "name", "link", "repository", "unreadable"]),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
     }),
   ).check(Schema.isMaxLength(100)),
@@ -182,6 +183,8 @@ export const ComputeStartProblem = Schema.Struct({
     "emptying",
     "limits_ended",
     "no_room",
+    // The size its project asks for is more than the limits or any provider allow.
+    "size",
     "spending_cap",
     "signed_out",
     "not_running",
@@ -253,6 +256,17 @@ export const ComputeResourceRequest = Schema.Struct({
   diskBytes: PositiveInt,
 });
 export type ComputeResourceRequest = typeof ComputeResourceRequest.Type;
+
+const GIB = 1024 ** 3;
+/** What a project asks for the sandboxes T3 makes for its threads. */
+export const SandboxSize = Schema.Literals(["standard", "medium", "large", "xlarge"]);
+export type SandboxSize = typeof SandboxSize.Type;
+export const SANDBOX_SIZES: Record<SandboxSize, ComputeResourceRequest> = {
+  standard: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
+  medium: { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 20 * GIB },
+  large: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 40 * GIB },
+  xlarge: { cpuMillicores: 16_000, memoryBytes: 32 * GIB, diskBytes: 80 * GIB },
+};
 
 export const ComputeSample = Schema.Struct({
   sampledAtMs: NonNegativeInt,

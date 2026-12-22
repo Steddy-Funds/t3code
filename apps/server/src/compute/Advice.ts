@@ -33,6 +33,7 @@ const reasonOf = ({ shared, distinctThreads }: ComputeEligibility, current: bool
 export interface ComputeAdvice {
   readonly sandboxes: ReadonlyArray<
     Pick<ComputeEligibility, "available" | "activeJobs" | "roots" | "operations" | "shared"> & {
+      readonly docker?: true;
       readonly target: ComputeTargetRef;
       readonly name: string;
       readonly provider: ComputeProvider;
@@ -55,17 +56,20 @@ export interface ComputeAdvice {
         readonly ttlSeconds: number;
         readonly hourlyUsd: number;
         readonly maxCostMicros: number;
+        /** Its project has Docker in the sandboxes T3 makes. */
+        readonly docker?: true;
       };
 }
 
 /** What T3 would choose for a thread, best first, and what a new sandbox would cost it. */
 export function advice(
-  { store, policy }: ControllerPorts,
+  ports: ControllerPorts,
   list: (
     actor: ComputeActor,
     input: ComputeListInput,
   ) => Effect.Effect<ReadonlyArray<ComputeEligibility>, ComputeFailure>,
 ) {
+  const { store, policy } = ports;
   const advise = Effect.fn("ComputeService.advise")(function* (
     actor: ComputeActor,
     input: ComputeListInput,
@@ -97,17 +101,19 @@ export function advice(
         hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
         ...(expiresAtMs !== null && { endsAtMs: expiresAtMs }),
         ...(option.shared && { shared: option.shared }),
+        ...(target.docker && { docker: target.docker }),
         roots,
         operations,
       };
     });
     const { grants } = yield* policy.resolve(actor, threadId);
     const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
-    const next = yield* nextSandbox(store, threadId, rights);
+    const next = yield* nextSandbox(ports, threadId, rights);
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };
     const { adapter, rate, plan } = next;
+    const { docker } = yield* policy.projectSandbox(threadId);
     const { resources, ttlSeconds, maxCostMicros } = plan;
     return {
       sandboxes,
@@ -119,6 +125,7 @@ export function advice(
         ttlSeconds,
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
+        ...(docker && { docker: true as const }),
       },
     };
   }, publicResult);

@@ -18,6 +18,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -148,7 +149,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* AuthSessionRepository;
   const own = yield* ServerEnvironment;
   const links = yield* PeerLinks;
-  const { managedPolicy } = yield* ServerSettingsService;
+  const { managedPolicy, getSettings } = yield* ServerSettingsService;
   const maxRuntime = managedPolicy?.limits?.maxRuntimeMode;
   const checkSession = verifyClient(sessions);
 
@@ -195,6 +196,12 @@ const make = Effect.gen(function* () {
         Effect.map(({ runs }) => runs.length > 0),
         Effect.mapError(() => failure("unavailable", "storage")),
       );
+
+  const projectSandbox = Effect.fn("ComputePolicy.projectSandbox")(function* (threadId: ThreadId) {
+    const projectId = (yield* threads.findThread(threadId))?.projectId ?? null;
+    const { settings } = resolveProjectSettings(yield* getSettings, projectId);
+    return { docker: settings.sandboxDocker, size: settings.sandboxSize };
+  }, Effect.mapError(() => failure("unavailable", "storage")));
 
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
@@ -278,6 +285,7 @@ const make = Effect.gen(function* () {
     resolve,
     grantScope,
     inTurn,
+    projectSandbox,
     machines,
   });
 });

@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Environments → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too. Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 
@@ -33,7 +33,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Environments → Sandboxes**. Three things change for every thread with full access on this T3 Code server:
 
-- **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
+- **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory unless its project asks for [a larger one](#docker-and-larger-sandboxes), for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
 - **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
 - **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
 
@@ -45,13 +45,24 @@ Threads in a [project with several repositories](./multi-repo-projects.md) stay 
 
 An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
-An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.
+An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory or the size its project asks for, less where that doesn't fit. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.
 
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
 
 Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
 To stop using a provider without cutting anyone off, turn on **Empty Docker Sandboxes** or **Empty Boat** in the same settings. It takes no new sandboxes or threads, and T3 Code saves and stops each quiet sandbox there once its threads can go on at another provider. The others run until their time is up. **Machines** shows them all as **Emptying**. While no other provider may create without asking, new threads start on the machine, and the message box says why.
+
+## Docker and larger sandboxes
+
+A project that starts its database or its whole app with Docker Compose needs Docker in its sandboxes, and often more memory. In **Settings → Threads**, choose the project, then:
+
+- Turn on **Docker in sandboxes**. The sandboxes T3 Code starts for the project's threads can then run Docker and Docker Compose. Only that thread and its subagents can work in such a sandbox, because whoever can use Docker there can reach everything in it.
+- Choose a **Sandbox size**: 2 CPU and 4 GB of memory, 4 and 8, 8 and 16, or 16 and 32. The size counts against your limits for all sandboxes together, its disk space included. A thread gets the whole size or no sandbox. Boat has sandboxes of fixed sizes and prices, so save a price for one that is large enough.
+
+Both apply to sandboxes started from then on. With no project chosen, they apply to every project without a choice of its own. In a project without the setting, an agent can still create a sandbox with Docker when the work needs it.
+
+Containers keep running when the agent's command is stopped or T3 Code restarts, until something stops them or the sandbox ends. Images, containers and volumes don't come along to another sandbox, and no snapshot has them. Keep a database in a named volume rather than a project folder, and write a dump into the project if you need its content later.
 
 ## When a sandbox ends
 
@@ -80,7 +91,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 ## What is different in a sandbox
 
 - **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
-- **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
+- **No system packages.** Commands run without `sudo`, so install tools inside the project or your home folder there. Docker works only in a [sandbox that was made with it](#docker-and-larger-sandboxes).
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
@@ -94,7 +105,7 @@ Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Cod
 Some files are left out, and everything else is saved without them. The thread details list them under the time of the last save:
 
 - New files over 32 MB, files with a second name on the disk (hard links), and files named as if they hold credentials. Choose **Save too…** to have them saved. A large file is then also saved when it changes later, any other only as it is now. You can also have the agent commit a large file, since files in Git are saved whatever their size.
-- Links that lead out of the project, and Git repositories inside it. These can't be saved.
+- Links that lead out of the project, Git repositories inside it, and files or folders that belong to another user in the sandbox, such as the data folder of a database in a container. These can't be saved.
 
 If the sandbox ends before that, these files are lost.
 
@@ -160,4 +171,5 @@ A thread that created a sandbox billed by the hour keeps it reserved, even when 
 
 - **One of these folders can't be used**: choose folders below `/home/t3-job`.
 - **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Environments → Sandboxes**: they count all sandboxes together.
+- **This project's sandbox size doesn't fit**: choose a smaller [size](#docker-and-larger-sandboxes) for the project, raise the limits, or save a price for a larger kind of sandbox.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

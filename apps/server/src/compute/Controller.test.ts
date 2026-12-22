@@ -37,6 +37,8 @@ import {
   type ComputeSnapshotEntry,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
+  SANDBOX_SIZES,
+  type SandboxSize,
   type OrchestrationV2AppThread,
   ProjectId,
   type RuntimeMode,
@@ -252,6 +254,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
     inTurn: false,
+    project: { docker: false, size: "standard" as SandboxSize },
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
   };
@@ -316,6 +319,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         const created: ComputeSandboxTarget = {
           ...target(state.createdName, provider),
           expiresAtMs: validUntilMs,
+          ...(input.docker && { docker: input.docker }),
           ...(hourlyMicros !== null && {
             cost: { kind: "metered", rateRevision: policyRevision, hourlyMicros, validUntilMs },
           }),
@@ -432,6 +436,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
+      projectSandbox: () => Effect.sync(() => state.project),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -903,6 +908,72 @@ it.effect("keeps a sandbox with Docker to the thread it was made for", () =>
       })
       .pipe(Effect.flip);
     assert.equal(refused.code, "denied");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts a thread with the Docker and the size of its project, or says why not", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store } = yield* bySetting();
+    const limits = (cpus: number, products: ReadonlyArray<string>, revision: number) =>
+      service.setBudget(admin, {
+        clientRequestId: `limits ${revision}`,
+        expectedRevision: revision - 1,
+        policy: {
+          ...budget.policy,
+          revision,
+          capMicros: 100,
+          endsAtMs: now + 600_000,
+          maxTtlSeconds: 300,
+          quota: { cpuMillicores: cpus * 1000, memoryBytes: 64 * GIB, diskBytes: 200 * GIB },
+          rates: [
+            { ...budget.policy.rates[0]!, product: "shell" },
+            ...products.map((product, at) => ({
+              adapterId: boat.adapterId,
+              product,
+              hourlyMicros: at + 1,
+            })),
+          ],
+          createWithoutAsking: [products.length ? boat.adapterId : docker.adapterId],
+        },
+      });
+    const made = Effect.map(store.operations.provisions(now), (rows) =>
+      rows.map(({ value }) => value.quote?.resources),
+    );
+    const refused = Effect.map(Effect.flip(start), (error) => error.start.problem?.reason);
+    state.project = { docker: true, size: "large" };
+
+    // Neither limits below the size nor a provider without it make a smaller one.
+    yield* limits(6, [], 2);
+    assert.equal(yield* refused, "size");
+    yield* limits(32, ["small", "default"], 3);
+    assert.equal(yield* refused, "size");
+    assert.deepInclude(yield* service.advise(owner, { threadId }), {
+      new: {
+        problem:
+          "The sandbox size of this project is larger than the limits or any sandbox provider allow.",
+      },
+    });
+    assert.deepEqual(yield* made, []);
+
+    yield* limits(32, ["small", "large"], 4);
+    const advised = yield* service.advise(owner, { threadId });
+    assert.deepInclude(advised.new, { product: "large", docker: true });
+    yield* start;
+    assert.deepEqual(yield* made, [SANDBOX_SIZES.large]);
+    const { binding } = yield* service.binding(owner, { threadId });
+    const running = yield* store.targets.get(binding!.target.targetId);
+    assert.isTrue(running?.value.docker);
+
+    // A thread that goes on keeps its Docker. The size is the one its project has by then.
+    state.project = { docker: false, size: "standard" };
+    state.targets = [];
+    yield* service.list(owner, { threadId });
+    state.createdName = "next";
+    yield* limits(32, [], 5);
+    yield* start;
+    const next = yield* store.targets.get(ComputeTargetId.make("next"));
+    assert.isTrue(next?.value.docker);
+    assert.deepInclude(yield* made, SANDBOX_SIZES.standard);
   }).pipe(Effect.provide(layer)),
 );
 

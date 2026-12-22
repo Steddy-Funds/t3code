@@ -4654,10 +4654,7 @@ it.effect("takes any size without a paid start first, and pays once for what was
     assert.equal(third.provider, "boat");
     // Once without paying at each, then once more where it can be paid for.
     assert.deepEqual(asks(), ["create", "create", "create", "paid for small"]);
-    assert.equal(
-      (yield* store.operations.paidStarts(boat.adapterId, 0)).length,
-      1,
-    );
+    assert.equal((yield* store.operations.paidStarts(boat.adapterId, 0)).length, 1);
 
     yield* setQuota(40);
     const asked = { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 10 * GIB };

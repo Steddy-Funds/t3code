@@ -109,14 +109,13 @@ export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
   );
 });
 
-/** That the thread went on in a new sandbox is news only until its next run has started. */
-const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
+/** That the thread went on in a new sandbox is news for its agent until its next run has started. */
+const isNews = Effect.fn("ComputeController.isNews")(function* (
   store: Store,
-  { threadId, continued }: ComputeBindingStatus,
+  threadId: ThreadId,
+  { atMs }: Pick<NonNullable<ComputeBindingStatus["continued"]>, "atMs">,
 ) {
-  if (!continued) return {};
-  const lastRun = (yield* store.runs.latest(threadId))?.value;
-  return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
+  return ((yield* store.runs.latest(threadId))?.value.startedAtMs ?? 0) < atMs;
 });
 
 /** What the thread's agent has to do something about, or its next work may be lost. */
@@ -232,7 +231,7 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
-    const { continued: _, saveProblem, ...current } = status;
+    const { continued, saveProblem, ...current } = status;
     const lasts =
       saveProblem &&
       (saveProblem.reason !== "other" ||
@@ -240,7 +239,11 @@ export function bindings(
     return {
       ...current,
       ...(lasts && { saveProblem }),
-      ...(yield* continuedNews(store, status)),
+      ...(continued && {
+        continued: (yield* isNews(store, threadId, continued))
+          ? continued
+          : { ...continued, told: true as const },
+      }),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
@@ -294,6 +297,7 @@ export function bindings(
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
+    const { continued } = status;
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
@@ -307,7 +311,7 @@ export function bindings(
             : ("run" as const),
         }),
       ...(endedJobs.length && { endedJobs }),
-      ...(yield* continuedNews(store, status)),
+      ...(continued && (yield* isNews(store, threadId, continued)) && { continued }),
       ...(yield* saveNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({

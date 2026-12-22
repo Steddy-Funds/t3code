@@ -1174,12 +1174,13 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
         session ? newsText(session) : null,
       );
       assert.include(yield* news, files === "saved" ? "1970" : "None of its files were saved");
-      assert.property(yield* read, "continued");
+      const { continued } = yield* read;
+      assert.isDefined(continued);
       yield* TestClock.adjust(1000);
       const startedAtMs = yield* Clock.currentTimeMillis;
       yield* run(startedAtMs, startedAtMs);
       assert.equal(yield* news, "");
-      assert.notProperty(yield* read, "continued");
+      assert.deepEqual((yield* read).continued, { ...continued!, told: true });
     }).pipe(Effect.provide(layer)),
 );
 

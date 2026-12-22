@@ -582,6 +582,8 @@ const ComputeContinued = Schema.Struct({
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** Why nothing after `savedAtMs` was saved. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
+  /** The agent has run since, so it knows. The person may still want to look it up. */
+  told: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */

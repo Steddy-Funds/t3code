@@ -89,6 +89,7 @@ export class ComputeStore extends Context.Service<
       readonly all: () => Rows<ComputeSandboxTarget>;
       readonly forAdapter: (adapterId: ComputeAdapterId) => Rows<ComputeSandboxTarget>;
     };
+    /** Lists leave out those whose files there were deleted. */
     readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
@@ -248,6 +249,7 @@ export const make = Effect.gen(function* () {
     ComputeWorkspace,
     (w) => w.workspaceId,
   );
+  const filled = sql`json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`;
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
   const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
@@ -299,8 +301,8 @@ export const make = Effect.gen(function* () {
     },
     bindings: {
       ...bindings.mutable,
-      active: () => bindings.select(sql`target_id IS NOT NULL`),
-      forTarget: (id) => bindings.select(sql`target_id = ${id}`),
+      active: () => bindings.select(sql`target_id IS NOT NULL AND ${filled}`),
+      forTarget: (id) => bindings.select(sql`target_id = ${id} AND ${filled}`),
     },
     delegations: delegations.immutable,
     grants: {

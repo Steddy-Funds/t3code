@@ -86,18 +86,20 @@ export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
   const {
     status: { binding },
   } = yield* readBinding(ports.store, authority.threadId, revision);
-  if (!binding || binding.state !== "bound") return yield* failure("stale_binding", "workspace");
+  if (binding?.state !== "bound" || binding.emptiedAtMs !== undefined)
+    return yield* failure("stale_binding", "workspace");
   const scope = sandboxScope(authority, binding.target, "bind");
   if (!scope || !binding.roots.every((root) => scope.roots.includes(root)))
     return yield* failure("denied", "grant");
   return binding;
 }, publicResult);
 
-/** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
+/** Whether the thread's files in its sandbox are gone for good. Then nothing newer is left behind. */
 export const isGone = Effect.fn("ComputeController.isGone")(function* (
   store: ControllerPorts["store"],
-  { target }: ComputeBinding,
+  { target, emptiedAtMs }: ComputeBinding,
 ) {
+  if (emptiedAtMs !== undefined) return true;
   const row = yield* store.targets.get(target.targetId);
   return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
 });

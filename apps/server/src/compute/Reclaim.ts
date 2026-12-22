@@ -34,12 +34,12 @@ import { saveAll } from "./workspace/AutoCapture.ts";
 
 const idleAfter = 60 * 60_000;
 /** A task is over once its run is, and a sandbox has no work once its threads have left. */
-const doneIdleAfter = 5 * 60_000;
+export const doneIdleAfter = 5 * 60_000;
 /** Settling can be undone, so its sandbox stays that long. */
 const undoWithin = 60_000;
 /** Enough for the next message in a queue. */
 const drainIdleAfter = 60_000;
-const retryAfter = 5 * 60_000;
+export const retryAfter = 5 * 60_000;
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
   runtimeMode: "full-access",

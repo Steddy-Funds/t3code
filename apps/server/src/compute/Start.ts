@@ -508,7 +508,9 @@ export function starts(
   const worksIn = Effect.fn("ComputeStart.worksIn")(function* (threadId: ThreadId) {
     const { binding } = (yield* readBinding(store, threadId)).status;
     const target =
-      binding?.state === "bound" && (yield* store.targets.get(binding.target.targetId));
+      binding?.state === "bound" &&
+      binding.emptiedAtMs === undefined &&
+      (yield* store.targets.get(binding.target.targetId));
     return target &&
       connectionOf(target.value, binding.target, yield* Clock.currentTimeMillis) !== "stopped"
       ? target.value

@@ -12,6 +12,8 @@ export interface JobUser {
   readonly uid: number;
   readonly gid: number;
   /** As in `JobAccount`. */
+  readonly home?: string;
+  /** As in `JobAccount`. */
   readonly temporary?: string | null;
 }
 

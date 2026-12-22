@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 
 import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../ComputePorts.ts";
 import { digest, failure, fingerprint } from "../Core.ts";
@@ -24,7 +25,7 @@ import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { indexOf, type JobUser } from "./Git.ts";
+import { indexOf, runTo, type JobUser } from "./Git.ts";
 import {
   baseBytes,
   captureExceptions,
@@ -370,6 +371,28 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return done();
   };
 
+  const empty = async (
+    context: ComputeWorkerContext,
+    user: JobUser | undefined,
+  ): Promise<ComputeWorkerResult> => {
+    // Threads without an account of their own have their files in one home.
+    if (!user?.temporary || !user.home) throw failure("unsupported_surface", "roots");
+    const { home, temporary } = user;
+    for (const root of context.roots) {
+      const claim = await readRecord(claimPath(root), readClaim);
+      if (!inside(home, root) || (claim && claim.workspaceId !== context.workspaceId))
+        throw failure("stale_binding", "workspace");
+    }
+    const folders = ["tmp", "var", "shm", "attachments"].map((at) => NodePath.join(temporary, at));
+    // Root's, so it also gets into folders the account closed. It follows no link.
+    const nowhere = new NodeStream.Writable({ write: (_chunk, _encoding, done) => done() });
+    const all = ["-xdev", "-mindepth", "1", "-delete"];
+    await runTo("find", ["-P", home, ...folders, ...all], { cwd: "/" }, nowhere);
+    for (const root of context.roots) await NodeFSP.rm(claimPath(root), { force: true });
+    await NodeFSP.rm(folder(context), { recursive: true, force: true });
+    return { kind: "ack" };
+  };
+
   const run = async (
     { context, command }: ComputeGuestWorkspaceRequest,
     user: JobUser | undefined,
@@ -395,6 +418,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         });
       case "restore":
         return inAccount(user, () => restore(context, command, user));
+      case "empty":
+        return inAccount(user, () => empty(context, user));
       case "installSkills":
         return inAccount(user, async () => {
           const state = await loadState(context);

@@ -243,6 +243,8 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
+  /** About what a copy of the project takes in a sandbox: its files, and their packed commit. */
+  readonly copyBytes: (threadId: ThreadId) => Result<number>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
   readonly receive: (
     access: ComputeWorkspaceAccess,

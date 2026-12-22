@@ -43,7 +43,7 @@ export const sandboxOver = Effect.gen(function* () {
   return Effect.fn("Compute.sandboxOver")(
     function* (threadId: ThreadId, revision: number) {
       const binding = (yield* bindings.get(threadId))?.value.binding;
-      if (binding?.revision !== revision) return true;
+      if (binding?.revision !== revision || binding.emptiedAtMs !== undefined) return true;
       const target = (yield* targets.get(binding.target.targetId))?.value;
       return !target || hasEnded(target, binding.target, yield* Clock.currentTimeMillis);
     },

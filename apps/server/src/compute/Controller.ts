@@ -17,6 +17,7 @@ import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
+import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
@@ -40,6 +41,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     sharing(ports, arrivals),
   );
   const { startPlace, startSandbox, dropSandbox } = started;
+  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
   const { move, settled, resume } = moves(
     ports,
     started,
@@ -47,6 +49,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     sandboxes,
     running,
     saved.capture,
+    emptyLater,
   );
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
@@ -75,7 +78,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
-  return { controller, resumeMoves: resume, stopUnused };
+  return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
 
 export const makeController = (ports: ControllerPorts, previews?: Previews) =>
@@ -175,7 +178,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -199,6 +202,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
+      yield* emptyUnused.pipe(Effect.forkScoped);
       return controller;
     }),
   );

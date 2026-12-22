@@ -541,6 +541,8 @@ export const ComputeBinding = Schema.Struct({
   snapshotDigest: Schema.NullOr(ComputeDigest),
   skillDigest: Schema.NullOr(ComputeDigest),
   failure: Schema.optionalKey(ComputeFailure),
+  /** Its files there were deleted once all of them were saved. As if its sandbox had ended. */
+  emptiedAtMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeBinding = typeof ComputeBinding.Type;
 

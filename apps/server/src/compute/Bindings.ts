@@ -217,9 +217,12 @@ export function bindings(
     const place = status.binding?.target;
     const target = place && (yield* store.targets.get(place.targetId))?.value;
     const now = yield* Clock.currentTimeMillis;
-    const connection = place && connectionOf(target, place, now);
+    const emptied = status.binding?.emptiedAtMs !== undefined;
+    const connection = place && (emptied ? "stopped" : connectionOf(target, place, now));
     const ended =
-      place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
+      status.binding && connection === "stopped"
+        ? yield* readEnded(ports, status.binding, target)
+        : null;
     const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";
@@ -227,9 +230,10 @@ export function bindings(
       place !== undefined &&
       (saved?.partly ||
         (!complete && (yield* hasChanged(store, { threadId, target: place }, saved))));
-    const sharedWith = (place ? yield* store.bindings.forTarget(place.targetId) : []).flatMap(
-      ({ value }) =>
-        value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
+    const sharedWith = (
+      place && !emptied ? yield* store.bindings.forTarget(place.targetId) : []
+    ).flatMap(({ value }) =>
+      value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
     const { continued: _, saveProblem, ...current } = status;
@@ -375,7 +379,7 @@ export function bindings(
       if (
         !prior ||
         (prior.state !== "bound" && prior.state !== "blocked") ||
-        sameTarget(prior.target, target)
+        (sameTarget(prior.target, target) && prior.emptiedAtMs === undefined)
       )
         return yield* failure("stale_binding", "workspace");
       // The right to the old sandbox ended with it.

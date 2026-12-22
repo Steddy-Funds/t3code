@@ -50,7 +50,7 @@ import {
 import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importRevision, readAuthor } from "./Import.ts";
+import { copyBytes, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -156,6 +156,11 @@ const make = Effect.gen(function* () {
     if (thread.worktreePath) return thread.worktreePath;
     const project = Option.getOrNull(yield* storage(projects.get(thread.projectId)));
     return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
+  });
+
+  const projectBytes = Effect.fn("ComputeWorkspaces.projectBytes")(function* (threadId: ThreadId) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => copyBytes(cwd));
   });
 
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
@@ -588,6 +593,7 @@ const make = Effect.gen(function* () {
     capture,
     commits,
     projectFolder,
+    copyBytes: projectBytes,
     receive,
     branchName,
     branch,

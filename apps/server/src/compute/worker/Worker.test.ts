@@ -860,6 +860,8 @@ while True:
       yield* one.exec("while [ ! -e frozen ]; do sleep 0.1; done");
       assert.equal((yield* channel.request(other.message(save, at))).kind, "manifest");
 
+      yield* output(other, "mkdir -p ~/closed/in; echo x > ~/closed/in/x; chmod 0 ~/closed");
+      yield* output(other, `for at in ${folders.join(" ")}; do echo x > $at/x; done`);
       yield* output(other, `echo own > a.txt; ln -s ${one.root} ../link`);
       const swap = `import ctypes
 libc = ctypes.CDLL(None)
@@ -872,6 +874,17 @@ while True: libc.renameat2(-100, b"${other.root}", -100, b"/home/t3-0000000b/lin
       );
       assert.include(seen, "own\n");
       assert.notInclude(seen.join(""), "secret");
+
+      const empty = { kind: "empty" } as const;
+      assert.equal(
+        (yield* Effect.flip(channel.request(other.message(empty)))).code,
+        "stale_binding",
+      );
+      // What it deletes can be swapped for a link to another thread's files at any moment.
+      yield* channel.request(other.message(empty, at)).pipe(Effect.retry({ times: 5 }));
+      assert.equal(yield* output(other, "ls -A ~"), "project\n");
+      assert.equal(yield* output(other, `ls -A ${folders.join(" ")} | grep x`), "");
+      assert.equal(yield* output(one, "cat a.txt /tmp/x"), "secret\nx\n");
     }),
   );
 });

@@ -90,6 +90,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     head: ComputeCommit,
     pack: ComputeDigest,
   }),
+  // Deletes what the thread's account has there, unless a newer workspace is in its folder.
+  Schema.Struct({ kind: Schema.Literal("empty") }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
   Schema.Struct({

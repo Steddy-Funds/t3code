@@ -14,6 +14,7 @@ import {
   ComputeJobId,
   ComputeOperationId,
   ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   EventId,
   NodeId,
@@ -69,6 +70,7 @@ import {
   recoverPreparations,
 } from "./Controller.ts";
 import { failure, fingerprint, publicResult, ref, threadRoot } from "./Core.ts";
+import { emptying } from "./Emptying.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
@@ -488,6 +490,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           },
         ),
       projectFolder: () => Effect.succeed("/src"),
+      copyBytes: () => Effect.succeed(2 * GIB),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
         Effect.succeed({
@@ -1199,6 +1202,7 @@ it.effect(
 it.effect.each([
   "other project",
   "full",
+  "full disk",
   "ends soon",
   "unsaved",
   "unshared",
@@ -1210,9 +1214,14 @@ it.effect.each([
       const { service, start, state, store } = yield* roomy;
       yield* start(threadId);
       if (why === "other project") state.projects.set(thirdId, ProjectId.make("another"));
-      if (why === "full") {
+      if (why === "full" || why === "full disk") {
         const { total } = state.createdSample;
-        const available = { ...total, memoryBytes: GIB };
+        // A copy takes 2 GB, and 3 stay free.
+        const less = why === "full" ? { memoryBytes: GIB } : { diskBytes: 4.9 * GIB };
+        const available = {
+          ...total,
+          ...mapResources((key) => Math.floor({ ...total, ...less }[key])),
+        };
         state.targets = state.targets.map((row) => ({
           ...row,
           sample: { sampledAtMs: now + 1, receivedAtMs: now, total, available },
@@ -1291,6 +1300,92 @@ it.effect("leaves a sandbox to a thread on its way there, until a person stops i
     assert.include(calls, "stop");
     assert.equal(targetName, "box 2");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["over", "partly saved", "waiting", "called back"] as const)(
+  "deletes a task's files from its parent's sandbox only once it is over and all is saved: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, start, state, store, requests } = yield* roomy;
+      const childOf = (id: ThreadId, parentThreadId: ThreadId) =>
+        store.delegations.insert({
+          threadId: id,
+          parentThreadId,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
+          createdAtMs: now,
+        });
+      yield* start(threadId);
+      yield* childOf(otherId, threadId);
+      yield* start(otherId);
+      const status = service.binding(other, { threadId: otherId });
+      const { binding, revision, sharedWith } = yield* status;
+      assert.deepEqual(sharedWith, [threadId]);
+      const { target } = binding!;
+      const run = runOf(otherId, { endedAtMs: now + 60_000, outcome: "succeeded" });
+      yield* store.runs.insert({ ...run, target });
+      if (how === "partly saved") state.refsLeft = 1;
+      if (how === "waiting") {
+        yield* start(fourthId);
+        yield* childOf(fourthId, otherId);
+        yield* store.runs.insert({
+          ...runOf(fourthId),
+          attemptId: RunAttemptId.make("below"),
+          target,
+        });
+      }
+      yield* emptying(ports, (actor, input) =>
+        // Its parent sends it a message during the save.
+        (how === "called back"
+          ? service.dispatch(other, {
+              threadId: otherId,
+              bindingRevision: revision,
+              clientRequestId: "late",
+              operation: { kind: "exec", cwd: ".", command: "true", detached: true },
+            })
+          : Effect.void
+        ).pipe(Effect.andThen(service.capture(actor, input))),
+      ).emptyUnused.pipe(Effect.forkScoped);
+      const emptied = () =>
+        requests.flatMap(({ command, context }) =>
+          command.kind === "empty" ? [[context.threadId, context.workspaceId]] : [],
+        );
+      const pass = Effect.fnUntraced(function* (minutes: number) {
+        for (let step = 0; step < minutes * 6; step++) {
+          const time = yield* Clock.currentTimeMillis;
+          const seen = { ...state.createdSample, sampledAtMs: time, receivedAtMs: time };
+          state.targets = state.targets.map((row) => ({
+            ...row,
+            lastPingAtMs: time,
+            sample: seen,
+          }));
+          yield* service.list(owner, { threadId });
+          yield* TestClock.adjust("10 seconds");
+        }
+      });
+      yield* pass(5);
+      assert.deepEqual(emptied(), []);
+      yield* pass(3);
+      if (how !== "over") {
+        assert.deepEqual(emptied(), []);
+        assert.notEqual((yield* status).connection, "stopped");
+        return;
+      }
+      assert.deepEqual(emptied(), [[otherId, binding!.workspaceId]]);
+      const over = yield* status;
+      assert.deepInclude(over, { connection: "stopped", continues: true });
+      assert.notProperty(over, "changedSinceSave");
+      assert.notProperty(yield* service.binding(owner, { threadId }), "sharedWith");
+      // Its next message goes on from the save, here in the same sandbox.
+      const { snapshotDigest } = over.binding!;
+      assert.isString(snapshotDigest);
+      assert.equal(yield* start(otherId), "box 1");
+      const again = yield* status;
+      assert.deepInclude(again.binding, { state: "bound", target, snapshotDigest });
+      assert.notEqual(again.connection, "stopped");
+      assert.notEqual(again.binding?.workspaceId, binding!.workspaceId);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("has threads that start together make no more sandboxes than they need", () =>
@@ -1580,6 +1675,34 @@ it.effect("moves a thread without ending what its fork runs in the same folder",
     assert.equal((yield* store.jobs.get(own!.value.jobId))?.value.state, "failed");
     assert.equal((yield* store.jobs.get(jobId))?.value.state, "running");
     assert.equal(yield* old, "running");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("deletes what a moved thread leaves in a sandbox that another one keeps", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { store, status, binding, old, requests } = made;
+    const workspaceId = ComputeWorkspaceId.make("another's");
+    const others = { ...binding, threadId: thirdId, workspaceId, roots: [threadRoot(thirdId)] };
+    yield* store.bindings.insert({ threadId: thirdId, revision: 1, binding: others });
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        yield* service.move(admin, {
+          threadId,
+          bindingRevision: binding.revision,
+          clientRequestId: "move",
+          to: { kind: "new", adapterId: boat.adapterId },
+        });
+        yield* pass(2);
+        assert.equal((yield* status).binding?.provider, "boat");
+        assert.equal(yield* old, "running");
+        const emptied = requests.flatMap(({ command, context, target }) =>
+          command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
+        );
+        assert.deepEqual(emptied, [{ target: binding.target, workspaceId: binding.workspaceId }]);
+      }),
+    );
   }).pipe(Effect.provide(layer)),
 );
 

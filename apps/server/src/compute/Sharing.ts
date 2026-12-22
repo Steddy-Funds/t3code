@@ -25,6 +25,8 @@ const LASTS_MS = 60 * 60_000;
 /** What a thread that waits for its next message keeps of its room. */
 const IDLE_SHARE = 1 / 4;
 const GIB = 1024 ** 3;
+/** What has to stay free on the disk beside a new copy, for what the thread installs and builds. */
+const SPARE_DISK = 3 * GIB;
 
 /** The sandbox each thread is on its way to. It counts there from the choice until it is bound. */
 export type Arrivals = Map<ThreadId, ComputeTargetRef>;
@@ -44,7 +46,7 @@ const roomFor = ({ cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskByt
   );
 
 /** Finds the sandbox a new thread shares with others of its project, each in an account of its own. */
-export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) {
+export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals: Arrivals) {
   const choosing = Semaphore.makeUnsafe(1);
   const opening = new Map<
     ThreadId,
@@ -94,6 +96,7 @@ export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) 
   const findRoom = Effect.fn("ComputeSharing.findRoom")(function* (
     threadId: ThreadId,
     project: ProjectId | null,
+    copyBytes: number,
     failed: ReadonlyArray<ComputeTargetRef>,
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
@@ -124,6 +127,7 @@ export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) 
         !create.clientRequestId.startsWith(START) ||
         (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS_MS) ||
         !fits(LEAST, target.sample.available) ||
+        target.sample.available.diskBytes < copyBytes + SPARE_DISK ||
         observation.holds.some((hold) => here(hold) && hold.operationId !== create.operationId) ||
         // Its sandbox has to run on until its time is up, and can't make room for others.
         observation.bindings.some(
@@ -150,10 +154,13 @@ export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) 
   ) {
     const looks = failed.length < MOST_FAILED;
     const project = yield* policy.projectOf(threadId);
+    const copyBytes = looks
+      ? yield* workspaces.copyBytes(threadId).pipe(Effect.orElseSucceed(() => 0))
+      : 0;
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = looks ? yield* findRoom(threadId, project, failed) : null;
+          const target = looks ? yield* findRoom(threadId, project, copyBytes, failed) : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };

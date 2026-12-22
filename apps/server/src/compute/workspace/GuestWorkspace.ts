@@ -123,6 +123,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     };
   };
 
+  const checkOwn = async ({ roots, workspaceId }: ComputeWorkerContext) => {
+    for (const root of roots) {
+      const claim = await readRecord(claimPath(root), readClaim);
+      if (claim?.workspaceId !== workspaceId || !(await occupied(root)))
+        throw failure("not_found", "roots");
+    }
+  };
+
   const captureOnce = async (
     context: ComputeWorkerContext,
     command: Command<"capture">,
@@ -330,6 +338,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     switch (command.kind) {
       case "capture":
         return exclusive(async () => {
+          if (command.unreplaced) await checkOwn(context);
           for (const root of context.roots) await rootDirectory([root], root);
           return capture(context, command);
         });

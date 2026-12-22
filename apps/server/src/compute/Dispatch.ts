@@ -37,6 +37,7 @@ import {
   written,
 } from "./Core.ts";
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { fits, unreserved } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
 import { addRunJob } from "./records/RunRecords.ts";
@@ -62,6 +63,7 @@ export function dispatches(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
+  files: ReturnType<typeof jobFiles>,
 ) {
   const { store, policy } = ports;
   const authorize = Effect.fn("ComputeController.authorize")(function* (
@@ -168,11 +170,8 @@ export function dispatches(
           snapshotDigest: input.snapshotDigest,
         }),
       );
-      yield* restoreOffload(ports, actor, authority, input, selected).pipe(
-        Effect.tapError(abortPreparation),
-      );
     }
-    const command: ComputeWorkerCommand = yield* store
+    const admit = store
       .transaction(
         Effect.gen(function* (): Effect.fn.Return<
           ComputeWorkerCommand,
@@ -246,7 +245,15 @@ export function dispatches(
           };
         }),
       )
-      .pipe(publicResult, Effect.tapError(abortPreparation));
+      .pipe(publicResult);
+    const command = yield* (
+      offload
+        ? restoreOffload(ports, actor, authority, input, selected, files.keep).pipe(
+            Effect.andThen(admit),
+            files.alone({ threadId, target }),
+          )
+        : admit
+    ).pipe(Effect.tapError(abortPreparation));
     const request: ComputeWorkerRequest = {
       version: 1,
       operationId,

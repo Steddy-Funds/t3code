@@ -3278,12 +3278,24 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     const { jobId } = first.job;
     const work = service.bringOffloadWork(owner, { threadId, jobId });
     assert.equal((yield* work.pipe(Effect.flip)).code, "busy");
+    // The next job there takes the folder of this one, so it waits for it and for its files' save.
+    const next = service.offload(owner, { ...input, clientRequestId: "next" });
+    assert.equal((yield* next.pipe(Effect.flip)).reason, "job");
     yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
-    // The thread saves again meanwhile, and what the job started from is still needed.
+    state.whileSaving = Effect.fail(failure("unavailable", "workspace"));
+    const again = service.offload(owner, { ...input, clientRequestId: "again" });
+    assert.equal((yield* again.pipe(Effect.flip)).reason, "unsaved");
+    state.whileSaving = Effect.void;
+    const later = yield* service.offload(owner, { ...input, clientRequestId: "later" });
+    if (later.kind !== "job") return assert.fail("offload needs a tracked job");
+    const left = (yield* store.workspaces.get(first.job.workspaceId))!.value.snapshotDigest!;
+    assert.notEqual(left, result.snapshot.digest);
+    // The thread saves again meanwhile, and what the job started from and left is still needed.
     const { value: status, version } = (yield* store.bindings.get(threadId))!;
     const binding = { ...current!, snapshotDigest: null };
     yield* store.bindings.replace({ ...status, binding }, version);
     yield* store.snapshots.removeUnused(Infinity);
+    assert.isNotNull(yield* store.snapshots.get(left));
     assert.deepEqual(yield* work, { branch: "t3-offload/thread" });
     assert.deepEqual(state.received, [`${threadId}: t3-offload/thread`]);
     const theirs = service.bringOffloadWork(other, { threadId: otherId, jobId });

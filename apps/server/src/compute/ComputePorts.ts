@@ -167,7 +167,7 @@ export interface ComputeWorkspaceAccess {
 
 export type ComputeCaptureRequest = Pick<
   Extract<ComputeWorkspaceCommand, { kind: "capture" }>,
-  "exceptions" | "approved" | "leaveOut"
+  "exceptions" | "approved" | "leaveOut" | "unreplaced"
 >;
 
 export interface ComputeCommitsRequest extends ComputeCommitsInput {

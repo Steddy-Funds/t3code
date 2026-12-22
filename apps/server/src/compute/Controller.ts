@@ -14,6 +14,7 @@ import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
+import { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
@@ -27,9 +28,10 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
+  const files = jobFiles(ports, running.settle);
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
-  const saved = snapshots(ports, access);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, files);
+  const saved = snapshots(ports, access, files);
   const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
   const started = starts(
     ports,
@@ -72,7 +74,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
       ),
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel),
+    ...dispatches(ports, access, deliverCancel, files),
   });
   return { controller, resumeMoves: resume, stopUnused };
 }

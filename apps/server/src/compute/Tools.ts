@@ -248,13 +248,13 @@ export const computeTools = [
   ),
   tool(
     "offload_compute",
-    "Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself. Files it changed stay there until you call bring_offload_work.",
+    "Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself. Files it changed stay there until you call bring_offload_work. This thread can have one such job at a time in each sandbox. The next one there is refused until it has exited, and leaves its files to be brought.",
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.offload(a, i),
   ),
   tool(
     "bring_offload_work",
-    "Get the files that a job of offload_compute changed, once it has exited. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. Do it before that sandbox ends, since its files end with it.",
+    "Get the files that a job of offload_compute changed, once it has exited, also when a later job went to the same sandbox. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. Do it before that sandbox ends, since its files end with it.",
     ComputeJobInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) =>
       s

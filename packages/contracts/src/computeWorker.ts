@@ -67,6 +67,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */
     twoPacks: Schema.optionalKey(Schema.Literal(true)),
+    /** Fails as `not_found` once the folders hold other files than this workspace was restored to. */
+    unreplaced: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("restore"),

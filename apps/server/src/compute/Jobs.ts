@@ -43,7 +43,7 @@ import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
-const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
+export const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
 
 const terminated = Effect.map(Clock.currentTimeMillis, (confirmedAtMs): ComputeWorkerJobStatus => ({
   state: "exited",

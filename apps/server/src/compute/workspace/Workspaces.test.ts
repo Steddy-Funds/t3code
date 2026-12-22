@@ -366,6 +366,15 @@ describe("ComputeWorkspaces", () => {
         assert.isFalse(exists(second.root, "gone.txt"));
         assert.strictEqual(text(second.root, ".env.example"), "TOKEN=\n");
 
+        // Once other files took the folder's place, they never pass for the first ones.
+        yield* store.workspaces.insert(restored);
+        const joined = { threadId, stateDir: second.stateDir };
+        const next = sandbox(dir, "work-d", { root: second.root, joined });
+        const left = workspaces.capture(second.access, { exceptions: asked, unreplaced: true });
+        snapshotOf(yield* left);
+        yield* workspaces.restore(next.access, snapshot);
+        assert.strictEqual((yield* Effect.flip(left)).reason, "roots");
+
         // A copy main cannot verify is never sent.
         const large = snapshot.entries.find(({ path }) => path === "large.bin")?.value;
         if (large?.kind !== "file") throw new Error("Expected the large file");

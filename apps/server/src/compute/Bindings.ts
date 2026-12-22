@@ -40,6 +40,7 @@ import {
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
@@ -177,6 +178,7 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
 export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  files: ReturnType<typeof jobFiles>,
 ) {
   const { store, policy } = ports;
   const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
@@ -525,12 +527,15 @@ export function bindings(
         // The worker hears of the new revision only once it is published. It refuses older ones
         // from then on, and after a failed move the thread is still at the old one.
         const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
-        const workspace =
-          "source" in input
-            ? yield* ports.workspaces.prepare(access, input.source)
-            : snapshot
-              ? yield* ports.workspaces.restore(access, snapshot)
-              : yield* failure("snapshot_mismatch", "digest");
+        const workspace = yield* Effect.gen(function* () {
+          // Binding to the files that are there replaces none of them.
+          if (!("source" in input && input.source.kind === "worker"))
+            yield* files.keep(actor, authority, { ...next, revision }, "bind");
+          if ("source" in input) return yield* ports.workspaces.prepare(access, input.source);
+          return yield* snapshot
+            ? ports.workspaces.restore(access, snapshot)
+            : failure("snapshot_mismatch", "digest");
+        }).pipe(files.alone(next));
         if (
           !matchesWorkspace(next, workspace) ||
           (snapshot && snapshot.digest !== workspace.snapshotDigest) ||

@@ -35,7 +35,7 @@ import {
 } from "./Core.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { jobs } from "./Jobs.ts";
-import { offloadWork } from "./OffloadWork.ts";
+import { offloadWork, type jobFiles } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { longestSave } from "./workspace/AutoCapture.ts";
@@ -83,6 +83,7 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   authority: ComputeAuthority,
   input: ComputeOffloadInput,
   workspaceId: ComputeWorkspaceId,
+  keep: ReturnType<typeof jobFiles>["keep"],
 ) {
   const { target, snapshotDigest } = input;
   const binding = yield* checkBound(ports, authority, input.bindingRevision);
@@ -109,6 +110,7 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
     environmentId: checked.target.environmentId,
   };
   const access = workspaceAccess(ports, actor, authority, copy, "offload");
+  yield* keep(actor, authority, copy, "offload");
   const workspace = yield* ports.workspaces.restore(access, manifest);
   if (!matchesWorkspace(copy, workspace) || workspace.snapshotDigest !== snapshotDigest)
     return yield* failure("snapshot_mismatch", "digest");
@@ -126,7 +128,11 @@ const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
-export function snapshots(ports: ControllerPorts, jobAccess: ReturnType<typeof jobs>["access"]) {
+export function snapshots(
+  ports: ControllerPorts,
+  jobAccess: ReturnType<typeof jobs>["access"],
+  files: ReturnType<typeof jobFiles>,
+) {
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
   // subagent there, waits for the first download.
@@ -342,7 +348,7 @@ export function snapshots(ports: ControllerPorts, jobAccess: ReturnType<typeof j
     );
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
-  const bringOffloadWork = offloadWork(ports, { lockOf, jobAccess });
+  const bringOffloadWork = offloadWork(ports, { lockOf, jobAccess, files });
   return {
     parentFiles,
     capture,

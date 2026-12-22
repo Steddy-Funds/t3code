@@ -150,6 +150,10 @@ function explain(failure: Refused) {
         ? forAgent("A job still runs in the sandbox. Wait for it, or end it with compute_cancel.")
         : reason === "lease"
           ? forAgent("Other threads still use that sandbox.")
+          : reason === "unsaved"
+            ? forAgent(
+                "An earlier job of this thread left files in its folder there, and T3 could not save them, so nothing took their place. Use another sandbox.",
+              )
           : reason === "roots"
             ? forAgent(
                 "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
@@ -159,6 +163,10 @@ function explain(failure: Refused) {
       if (reason === "link")
         return forAgent(
           "No machine of that name is linked here with full access. get_compute_binding lists those this thread can ask for.",
+        );
+      if (reason === "roots")
+        return forAgent(
+          "That job's files are gone. A later job of this thread in the same sandbox took their place, or a command removed them, before T3 had saved them. If you need them, run the job again.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":

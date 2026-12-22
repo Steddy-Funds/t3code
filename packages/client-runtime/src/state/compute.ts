@@ -1154,7 +1154,13 @@ export function computeFailureCopy(
           ? resolve(msg("Threads still use that sandbox."))
           : reason === "roots"
             ? resolve(msg("That sandbox already holds another thread's files."))
-            : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+            : reason === "unsaved"
+              ? resolve(
+                  msg(
+                    "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
+                  ),
+                )
+              : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return resolve(msg("That no longer exists."));
     case "invalid_request":

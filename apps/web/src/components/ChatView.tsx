@@ -2063,6 +2063,8 @@ export default function ChatView(props: ChatViewProps) {
   } = useComposerDock({
     threadKey: routeThreadKey,
     overlay: composerOverlayElement,
+    canvas: chatCanvasStore,
+    rightPanelOpen,
     embedded,
     isDraftHeroState,
     panelAnimationsActive,

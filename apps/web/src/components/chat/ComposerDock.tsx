@@ -11,6 +11,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
+import type { ChatCanvasStore } from "./canvasStore";
 import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { useComposerDockWidthStore } from "./ComposerDockResizeHandle";
@@ -44,6 +45,8 @@ interface ComposerDock {
 export function useComposerDock(input: {
   readonly threadKey: string;
   readonly overlay: HTMLElement | null;
+  readonly canvas: ChatCanvasStore;
+  readonly rightPanelOpen: boolean;
   readonly embedded: boolean;
   readonly isDraftHeroState: boolean;
   readonly panelAnimationsActive: boolean;
@@ -56,7 +59,7 @@ export function useComposerDock(input: {
   const [quickComposerSlot, setQuickComposerSlot] = useState<HTMLElement | null>(null);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const chosenWidth = useComposerDockWidthStore((state) => state.width);
-  const fits = useComposerDockFits(input.overlay);
+  const fits = useComposerDockFits(input.canvas, input.rightPanelOpen);
   const available = !input.embedded && fits && !input.isDraftHeroState;
   const docked = dockedThreadKey === input.threadKey && available;
   useDockedEditorFill(input.overlay, docked);

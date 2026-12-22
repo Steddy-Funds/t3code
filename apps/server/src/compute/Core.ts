@@ -3,6 +3,7 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeOperationId,
+  isRuntimeModeAbove,
   type ComputeBindingStatus,
   type ComputeDelegation,
   type ComputeFailureCode,
@@ -93,6 +94,13 @@ export const sandboxScope = (
         scope.operations.includes(permission),
     );
 
+/** Whether an agent may do everything in its own sandbox. Only full access also reaches machines. */
+export const mayRunInSandbox = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
+  interactionMode === "default" && !isRuntimeModeAbove("auto", runtimeMode);
+
 const SHARED = "shared:";
 export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
@@ -135,8 +143,24 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
+/** What anyone but T3 may see of a binding's record. */
+export const publicStatus = ({
+  untold: _,
+  ...status
+}: ComputeBindingStatus): ComputeBindingStatus => status;
+
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";
+
+/** Whether the thread's sandbox, or its last one, has Docker because it asked for that itself. */
+export const askedForDocker = Effect.fn("ComputeController.askedForDocker")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const { binding } = (yield* readBinding(store, threadId)).status;
+  const made = binding ? yield* store.operations.ofTarget(binding.target.targetId) : [];
+  return made.some(({ value }) => value.dockerAsked === true);
+});
 
 /** The thread it does a task for. A fork works for the user, as any thread of theirs. */
 export const taskParent = Effect.fn("ComputeController.taskParent")(function* (

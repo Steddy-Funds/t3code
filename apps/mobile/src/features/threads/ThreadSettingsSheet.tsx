@@ -84,6 +84,7 @@ import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { useOpenThreadSandboxed } from "../../state/compute";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
   setComposerDraftText,
@@ -113,6 +114,7 @@ import { ModelRow } from "./ThreadSettingsRows";
 import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
+  withSandboxDescription,
   withManagedRuntimeModeLimits,
   withProviderRuntimeModeLimits,
   type RuntimeModeChoice,
@@ -298,6 +300,8 @@ type ThreadSettingsSessionProps = {
   readonly threadId?: ThreadId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
+  /** The thread works in a sandbox, or this draft starts in one. */
+  readonly sandboxed?: boolean;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
@@ -508,9 +512,10 @@ function ThreadSettingsSessionProvider(
       : null;
   const appliedRuntimeModeLimits = useEnvironmentQuery(runtimeModeLimitsFor(appliedModel)).data
     ?.limits;
+  const supportedChoices = runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes);
   const runtimeModeChoices = withProviderRuntimeModeLimits(
     withManagedRuntimeModeLimits(
-      runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes),
+      props.sandboxed ? withSandboxDescription(supportedChoices) : supportedChoices,
       [config?.managedPolicy],
       messages,
     ),
@@ -1324,6 +1329,7 @@ export function ExistingThreadSettingsRouteScreen({
   const { selectedThread, selectedThreadDetailRef, selectedEnvironmentRuntime } =
     useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
+  const sandboxed = useOpenThreadSandboxed(selectedThreadDetailRef);
   // Streamed text would otherwise re-render the whole model picker on every delta.
   const structure = useQuietThreadStructure(selectedThreadDetailRef);
   const reportedModelSelection = useThreadReportedModelSelection(selectedThreadDetailRef);
@@ -1366,6 +1372,7 @@ export function ExistingThreadSettingsRouteScreen({
       threadId={selectedThread.id}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
+      sandboxed={sandboxed}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
@@ -1398,6 +1405,7 @@ export function NewTaskThreadSettingsRouteScreen() {
       environmentId={flow.selectedEnvironmentId}
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}
+      sandboxed={flow.place === "sandbox"}
       providerGroups={flow.providerGroups}
       selectedModel={flow.selectedModel}
       prompt={flow.prompt}

@@ -181,10 +181,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           </SelectGroupLabel>
           {draftPlace ? (
             <SelectItem value="sandbox" disabled={draftPlace.offer.problem !== undefined}>
-              <SandboxItemContent
-                problem={draftPlace.offer.problem}
-                runtimeMode={draftPlace.runtimeMode}
-              />
+              <SandboxItemContent offer={draftPlace.offer} runtimeMode={draftPlace.runtimeMode} />
             </SelectItem>
           ) : null}
           <SelectItem value="local" disabled={forceNewWorktree}>

@@ -66,6 +66,10 @@ const startChangesText = {
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 
+/** For a thread in a sandbox without Docker. */
+export const DOCKER_BY_USER =
+  "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose Move to another sandbox under Sandbox… in this thread's menu. Until then, do the work that needs none.";
+
 export function computeInstructions(context: ComputeSessionContext) {
   const {
     startChanges,
@@ -74,8 +78,10 @@ export function computeInstructions(context: ComputeSessionContext) {
     instructions,
     skillIndex,
     sandboxName,
+    docker,
     hostName,
     machines,
+    savedValues,
   } = context;
   const location = {
     provider: binding.provider,
@@ -88,17 +94,24 @@ export function computeInstructions(context: ComputeSessionContext) {
     roots: binding.roots,
     authorized: grants.map((grant) => grant.scope),
     machines,
+    savedValues,
   };
   return [
-    "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
+    `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : ` ${DOCKER_BY_USER}`} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
+    docker
+      ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Containers, images and volumes are gone after a move and when the sandbox ends."
+      : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
-    "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
+    `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
-      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
+      ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh` or `orch`, and go on with the rest until the answer comes."
+      : "",
+    savedValues?.length
+      ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
       : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
@@ -122,12 +135,19 @@ const leftReasons = {
   link: "a symbolic link that leads out of the project or to a file T3 keeps back",
   repository: "a Git repository of its own",
 };
+const UNREADABLE = "only another user of the sandbox can read it, such as a container's";
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
-  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes }) => {
-    const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
-    return `- ${roots[root] ?? "."}/${path}${size}: ${leftReasons[reason]}`;
-  });
+  const named = files
+    .slice(0, 10)
+    .map(({ root, path, reason, unreadable, sizeBytes, savedValue, savedValueRetired }) => {
+      const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
+      const held = savedValueRetired
+        ? `it holds a saved value that was removed or replaced, ${savedValue}`
+        : `it holds the saved value ${savedValue}`;
+      const why = savedValue ? held : unreadable ? UNREADABLE : leftReasons[reason];
+      return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
+    });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
     "\n",
   );
@@ -137,7 +157,10 @@ function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
 function leftOutText({ leftOut, binding }: ComputeSessionContext) {
   if (!leftOut) return "";
   const has = (...reasons: ReadonlyArray<keyof typeof leftReasons>) =>
-    leftOut.files.some(({ reason }) => reasons.includes(reason));
+    leftOut.files.some(
+      ({ reason, unreadable, savedValue }) =>
+        !unreadable && !savedValue && reasons.includes(reason),
+    );
   return [
     `T3 saves this sandbox after each turn, and these are not in the save. They are lost when the sandbox ends:\n${leftList(leftOut, binding.roots)}`,
     has("size", "hard_link", "name")
@@ -145,6 +168,15 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
+      : "",
+    leftOut.files.some(({ unreadable }) => unreadable)
+      ? "T3 can't save what you can't read. Keep a database's files in a named volume, or let Git ignore them. If their content matters, write a dump into the project."
+      : "",
+    leftOut.files.some(({ savedValue, savedValueRetired }) => savedValue && !savedValueRetired)
+      ? "Nobody can have a file saved that holds a saved value. Do not commit it either: T3 would refuse to push. Take the value out and have the program read the environment variable."
+      : "",
+    leftOut.files.some(({ savedValueRetired }) => savedValueRetired)
+      ? "Nobody can have a file saved either that holds a removed or replaced value, and T3 refuses to push it. Take that value out. If it is an ordinary word in this project and no secret, leave the file as it is and tell the user: where T3 lists the file, they can say that it wasn't a secret."
       : "",
   ]
     .filter(Boolean)
@@ -178,10 +210,14 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   const withheld = withheldCount
     ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out for a name that suggests credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
     : "";
+  const containers = continued.docker
+    ? "Its Docker containers, images and volumes are gone, with any data in them."
+    : "";
   if (continued.planned)
     return [
       `T3 moved this thread to another sandbox: ${sandboxName ?? "a new one"} (${binding.provider}${hostName ? `, on ${hostName}` : ""}). Its files, commits, local branches and stashes came along, uncommitted changes included. They are now in ${binding.roots.join(", ")}, wherever they were before.`,
       "Every command and service of the old one has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+      containers,
       withheld,
       left,
       "Install and start again what you still need.",
@@ -195,6 +231,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   return [
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
     "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
+    containers,
     refsLeft
       ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
       : "",

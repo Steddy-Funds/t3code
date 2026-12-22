@@ -40,7 +40,7 @@ function remoteWords(stderr: string) {
         /^remote: +(\S.*)$/.exec(line)?.[1] ?? /\[remote rejected\].*? \((.+)\)$/.exec(line)?.[1];
       return said ? [said.trim()] : [];
     });
-  return [...new Set(lines)].join("\n").slice(0, 2_000);
+  return [...new Set(lines)].join("\n");
 }
 
 function pushProblem(stderr: string): PushProblem {

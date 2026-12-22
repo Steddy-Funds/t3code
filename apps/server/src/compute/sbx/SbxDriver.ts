@@ -86,6 +86,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
 
   const provider: SandboxProvider = {
     label: "Docker Sandboxes",
+    docker: true,
     local: true,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,

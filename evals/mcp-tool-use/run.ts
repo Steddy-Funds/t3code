@@ -2516,7 +2516,13 @@ const computeCommand = (name: string, input: unknown): string | undefined => {
     case "compute_exec":
     case "compute_test":
     case "compute_service":
-      return valueText(input.command);
+      // The simulator sees only the command, so a saved value shows there as T3 sets it.
+      return [
+        ...(Array.isArray(input.savedValues)
+          ? input.savedValues.map((saved) => `export ${valueText(saved)}='***'`)
+          : []),
+        valueText(input.command),
+      ].join("; ");
     case "compute_git":
       return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
         .map(quoted)
@@ -2948,10 +2954,11 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     return toolResult(call.id, computeResult(sample, name, output));
   }
   if (base.sandbox && name === "get_compute_binding") {
-    const { binding, grants, machines } = base.sandbox.context;
+    const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
     return toolResult(call.id, {
       status: { threadId: binding.threadId, revision: binding.revision, binding },
       authorized: grants.map(({ scope }) => scope),
+      savedValues,
       machines,
     });
   }

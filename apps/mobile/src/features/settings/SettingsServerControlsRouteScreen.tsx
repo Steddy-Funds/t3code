@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   RUNTIME_MODE_CHOICES,
   withManagedRuntimeModeLimits,
+  withSandboxDescription,
 } from "../threads/thread-settings-options";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
@@ -43,8 +44,20 @@ import {
   uniformMobileSetting,
   type ScopedMobileSettingsTarget,
 } from "./settings-scoped-server";
+import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
+import {
+  SANDBOX_DOCKER_NOTE,
+  SANDBOX_DOCKER_TITLE,
+  SANDBOX_SIZE_NOTE,
+  SANDBOX_SIZE_TITLE,
+  sandboxSizeChoices,
+} from "@t3tools/client-runtime/state/compute";
 import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
@@ -64,7 +77,10 @@ const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
 
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
+    "newThreadPlace",
     "defaultThreadEnvMode",
+    "sandboxDocker",
+    "sandboxSize",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -81,6 +97,10 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   ],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
+
+const SANDBOX_MODE_CHOICES = withSandboxDescription(
+  RUNTIME_MODE_CHOICES.filter(({ mode }) => mode === "auto" || mode === "full-access"),
+);
 
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
@@ -283,6 +303,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       setPendingWrites((count) => count - 1);
     });
   };
+  const hasSandboxes = targets.some(
+    (target) => target.environment.serverConfig.environment.capabilities.computeV1 === true,
+  );
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
   // A locked row keeps its explanation and says who manages it.
@@ -290,11 +313,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     const reason = managed(key);
     return reason === undefined ? subtitle : gt`${{ subtitle }} ${{ reason }}`;
   };
-  const runtimeModeChoices = withManagedRuntimeModeLimits(
-    RUNTIME_MODE_CHOICES,
-    targets.map((target) => target.environment.serverConfig.managedPolicy),
-    m,
-  );
   const disabledFor = (key: string) =>
     disabled ||
     managed(key) !== undefined ||
@@ -302,6 +320,38 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       !PROJECT_SCOPED_SERVER_SETTING_KEYS.includes(
         key as (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number],
       ));
+  const permissionChoices = (
+    key: "defaultRuntimeMode" | "agentTaskMachineMode" | "agentTaskSandboxMode",
+    title: string,
+    choices: typeof RUNTIME_MODE_CHOICES,
+    footer?: string,
+  ) => (
+    <SettingsSection
+      title={title}
+      footer={managed(key) ?? footer}
+      trailing={
+        pendingWrites === 0 && uniform(key) === null ? (
+          <MixedValuesLabel projectSelected={projectSelected} />
+        ) : null
+      }
+    >
+      {withManagedRuntimeModeLimits(
+        choices,
+        targets.map((target) => target.environment.serverConfig.managedPolicy),
+        m,
+      ).map((choice, index) => (
+        <SettingsChoiceRow
+          key={choice.mode}
+          label={m(choice.label)}
+          description={choice.disabledReason ?? m(choice.description)}
+          selected={uniform(key) === choice.mode}
+          separated={index > 0}
+          disabled={disabledFor(key) || choice.disabledReason !== undefined}
+          onPress={() => write({ [key]: choice.mode } as ServerSettingsPatch)}
+        />
+      ))}
+    </SettingsSection>
+  );
 
   return (
     <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
@@ -334,6 +384,31 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
+                {targets.some(
+                  ({ environment }) =>
+                    environment.serverConfig.environment.capabilities.computeV1 === true,
+                ) ? (
+                  <SettingsSection
+                    title={m(NEW_THREAD_PLACE_TITLE)}
+                    footer={managed("newThreadPlace") ?? m(NEW_THREAD_PLACE_NOTE)}
+                    trailing={
+                      pendingWrites === 0 && isMixed("newThreadPlace") ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null
+                    }
+                  >
+                    {newThreadPlaceChoices(m).map(({ value, title }, index) => (
+                      <SettingsChoiceRow
+                        key={value}
+                        label={title}
+                        selected={uniform("newThreadPlace") === value}
+                        separated={index > 0}
+                        disabled={disabledFor("newThreadPlace")}
+                        onPress={() => write({ newThreadPlace: value })}
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection
                   title={gt`Default workspace`}
                   footer={managed("defaultThreadEnvMode")}
@@ -360,29 +435,61 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
-                <SettingsSection
-                  title={gt`Default permissions`}
-                  footer={managed("defaultRuntimeMode")}
-                  trailing={
-                    pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
-                      <MixedValuesLabel projectSelected={projectSelected} />
-                    ) : null
-                  }
-                >
-                  {runtimeModeChoices.map((choice, index) => (
-                    <SettingsChoiceRow
-                      key={choice.mode}
-                      label={m(choice.label)}
-                      description={choice.disabledReason ?? m(choice.description)}
-                      selected={uniform("defaultRuntimeMode") === choice.mode}
-                      separated={index > 0}
-                      disabled={
-                        disabledFor("defaultRuntimeMode") || choice.disabledReason !== undefined
+                {hasSandboxes ? (
+                  <>
+                    <SettingsSection title={gt`Sandboxes`}>
+                      <SettingsSwitchRow
+                        icon="cube"
+                        label={m(SANDBOX_DOCKER_TITLE)}
+                        subtitle={managedSubtitle("sandboxDocker", m(SANDBOX_DOCKER_NOTE))}
+                        value={uniform("sandboxDocker")}
+                        disabled={disabledFor("sandboxDocker")}
+                        onValueChange={(value) => write({ sandboxDocker: value })}
+                      />
+                    </SettingsSection>
+                    <SettingsSection
+                      title={m(SANDBOX_SIZE_TITLE)}
+                      footer={managed("sandboxSize") ?? m(SANDBOX_SIZE_NOTE)}
+                      trailing={
+                        pendingWrites === 0 && uniform("sandboxSize") === null ? (
+                          <MixedValuesLabel projectSelected={projectSelected} />
+                        ) : null
                       }
-                      onPress={() => write({ defaultRuntimeMode: choice.mode })}
-                    />
-                  ))}
-                </SettingsSection>
+                    >
+                      {sandboxSizeChoices(m).map(({ size, label }, index) => (
+                        <SettingsChoiceRow
+                          key={size}
+                          label={label}
+                          selected={uniform("sandboxSize") === size}
+                          separated={index > 0}
+                          disabled={disabledFor("sandboxSize")}
+                          onPress={() => write({ sandboxSize: size })}
+                        />
+                      ))}
+                    </SettingsSection>
+                  </>
+                ) : null}
+                {permissionChoices(
+                  "defaultRuntimeMode",
+                  gt`Default permissions`,
+                  RUNTIME_MODE_CHOICES,
+                )}
+                {!projectSelected && (
+                  <>
+                    {permissionChoices(
+                      "agentTaskMachineMode",
+                      gt`Agents’ tasks on the machine`,
+                      RUNTIME_MODE_CHOICES,
+                      gt`The most a task or thread may do on the machine when an agent, the t3 thread start command or another MCP client starts it.`,
+                    )}
+                    {permissionChoices(
+                      "agentTaskSandboxMode",
+                      gt`Agents’ tasks in sandboxes`,
+                      SANDBOX_MODE_CHOICES,
+                      gt`The most a task or thread may do in a sandbox when an agent, the t3 thread start command or another MCP client starts it.`,
+                    )}
+                  </>
+                )}
                 <SettingsSection
                   title={gt`Response streaming`}
                   footer={managed("responseStreamingMode")}

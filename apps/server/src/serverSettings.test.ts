@@ -4,6 +4,7 @@ import {
   MachineBucketId,
   DEFAULT_MACHINE_THRESHOLDS,
   DEFAULT_SERVER_SETTINGS,
+  MAX_RETIRED_SAVED_VALUES,
   type ManagedPolicyDocument,
   ModelSelection,
   ProjectId,
@@ -15,6 +16,8 @@ import {
   ServerSettingsPatch,
   UsageLimitSourceConfig,
   UsageLimitSourceId,
+  type ProjectSettingsOverrides,
+  type SavedValuePatch,
   type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@t3tools/contracts";
@@ -40,6 +43,7 @@ import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
+import { retiredSecretNameOf } from "./savedValueSecrets.ts";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -1597,6 +1601,118 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect(
+    "changes a project's saved values only by name, and keeps them in the secret store",
+    () =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const { settingsPath, secretsDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const projectId = ProjectId.make("project-values");
+        const change = (
+          values: NonNullable<ServerSettingsPatch["projectSavedValues"]>[ProjectId],
+        ) => serverSettings.updateSettings({ projectSavedValues: { [projectId]: values } });
+        const override = (entry: ProjectSettingsOverrides | null) =>
+          serverSettings.updateSettings({ projectSettingsOverrides: { [projectId]: entry } });
+        const valuesOf = (settings: ServerSettings) =>
+          settings.projectSettingsOverrides[projectId]?.savedValues;
+        const secretFiles = fileSystem
+          .readDirectory(secretsDir)
+          .pipe(Effect.map((names) => names.filter((name) => name.startsWith("saved-value"))));
+
+        // The name of the secret still has to fit in a file name.
+        const long = `NPM_${"X".repeat(120)}`;
+        const saved = yield* change({
+          [long]: { value: "npm-token-value" },
+          DEPLOY_KEY: { value: "deploy-key-value" },
+        });
+        assert.deepEqual(valuesOf(saved)?.[long], {
+          enabled: true,
+          value: "npm-token-value",
+          valueRedacted: true,
+        });
+        assert.notInclude(yield* fileSystem.readFileString(settingsPath), "npm-token-value");
+        const stale = valuesOf(
+          ServerSettingsModule.redactServerSettingsForClient(saved, { secretReferences: true }),
+        )!;
+        assert.deepEqual(stale[long], { enabled: true, value: "", valueRedacted: true });
+
+        yield* change({ [long]: { enabled: false } });
+        yield* change({ DEPLOY_KEY: null });
+        // What an open window last read, then an app that knows no saved values: its next change of
+        // the project, and its reset of the last setting it knows.
+        yield* override({ savedValues: stale, defaultAutoPull: true });
+        yield* override({ defaultAutoPull: false });
+        yield* override(null);
+        yield* override({ savedValues: {} });
+        const kept = yield* serverSettings.getSettings;
+        assert.deepEqual(Object.entries(kept.projectSettingsOverrides[projectId]!), [
+          [
+            "savedValues",
+            { [long]: { enabled: false, value: "npm-token-value", valueRedacted: true } },
+          ],
+        ]);
+
+        yield* change(null);
+        assert.isUndefined((yield* serverSettings.getSettings).projectSettingsOverrides[projectId]);
+        assert.deepEqual(yield* secretFiles, []);
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("keeps a replaced or removed saved value until it is told to forget it", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const projectId = ProjectId.make("project-values");
+      const change = (NPM_TOKEN: SavedValuePatch | null) =>
+        serverSettings.updateSettings({ projectSavedValues: { [projectId]: { NPM_TOKEN } } });
+      const retired = serverSettings
+        .retiredSavedValues(projectId)
+        .pipe(Effect.map((values) => values.map(({ value, retiredAtMs }) => [value, retiredAtMs])));
+
+      yield* change({ value: "first-token" });
+      yield* change({ value: "first-token" });
+      yield* change({ enabled: false });
+      assert.deepEqual(yield* retired, []);
+      yield* TestClock.setTime(1000);
+      yield* change({ value: "second-token" });
+      yield* TestClock.setTime(2000);
+      yield* change(null);
+      assert.deepEqual(yield* retired, [
+        ["first-token", 1000],
+        ["second-token", 2000],
+      ]);
+      const { projectSettingsOverrides } = yield* serverSettings.getSettings;
+      assert.isUndefined(projectSettingsOverrides[projectId]);
+
+      yield* serverSettings.forgetSavedValues(projectId, 2000);
+      assert.deepEqual(yield* retired, [["second-token", 2000]]);
+
+      const values = Array.from({ length: MAX_RETIRED_SAVED_VALUES }, (_, i) => ({
+        name: i ? "NPM_TOKEN" : "OTHER",
+        value: `old-value-${i}`,
+        retiredAtMs: 2000,
+      }));
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const stored = new TextEncoder().encode(JSON.stringify(values));
+      yield* secrets.set(retiredSecretNameOf(projectId), stored);
+      yield* change({ value: "third-token" });
+      const full = yield* Effect.flip(change(null));
+      assert.equal(full.operation, "retire-saved-value");
+      const kept = yield* serverSettings.getSettings;
+      assert.isDefined(kept.projectSettingsOverrides[projectId]?.savedValues?.NPM_TOKEN);
+      assert.lengthOf(yield* retired, MAX_RETIRED_SAVED_VALUES);
+      // One that was no secret goes at once, with what its name had before.
+      yield* serverSettings.updateSettings({
+        projectSavedValues: { [projectId]: { NPM_TOKEN: null } },
+        forgetSavedValues: { [projectId]: ["NPM_TOKEN"] },
+      });
+      assert.deepEqual(yield* retired, [["old-value-0", 2000]]);
+      // As when the project is deleted.
+      yield* serverSettings.updateSettings({ projectSavedValues: { [projectId]: null } });
+      assert.deepEqual(yield* retired, []);
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("keeps an MCP server's OAuth client secret in the secret store", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
@@ -2215,6 +2331,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.isFalse(settings.promptSuggestionsEnabled);
       assert.equal(settings.defaultRuntimeMode, "approval-required");
+      assert.equal(settings.agentTaskMachineMode, "approval-required");
+      assert.equal(settings.agentTaskSandboxMode, "auto");
       assert.deepEqual(settings.projectSettingsOverrides, {});
 
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), broken);

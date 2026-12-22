@@ -8,12 +8,14 @@ import {
   formatHourly,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
+import { takesNew } from "@t3tools/client-runtime/state/compute-start";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import type {
-  ComputeAdapterId,
-  ComputeEligibility,
-  ComputeSandboxTarget,
-  ScopedThreadRef,
+import {
+  isRuntimeModeAbove,
+  type ComputeAdapterId,
+  type ComputeEligibility,
+  type ComputeSandboxTarget,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -30,13 +32,7 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import {
-  isActiveGrant,
-  parseAmount,
-  SANDBOX_DURATIONS,
-  takesNew,
-  UNTIL_STOP,
-} from "./sandbox.logic";
+import { isActiveGrant, parseAmount, SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -176,7 +172,7 @@ export function CreateSandboxForm({
   // Other threads get this from the one they came from, if at all, so they are offered a grant.
   const mayCreateUnasked =
     shell !== null &&
-    shell.runtimeMode === "full-access" &&
+    !isRuntimeModeAbove("auto", shell.runtimeMode) &&
     shell.lineage.parentThreadId === null &&
     !shell.forkedFrom &&
     !shell.delegatedFrom &&
@@ -273,7 +269,7 @@ export function CreateSandboxForm({
     >
       {chosen === undefined || policy === undefined ? (
         <p>
-          <T>Set a price for a kind of sandbox in Settings, Connections first.</T>
+          <T>Turn on a size for a provider in Settings → Compute first.</T>
         </p>
       ) : (
         <>

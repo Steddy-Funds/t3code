@@ -36,11 +36,14 @@ import type {
   EnvironmentId,
   ProviderInteractionMode,
   RuntimeMode,
+  SandboxSize,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
+
+import type { ComputeSavedValue } from "./SavedValues.ts";
 
 type Result<A> = Effect.Effect<A, ComputeFailure>;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
@@ -80,6 +83,15 @@ export interface ComputeAuthority {
   readonly grants: ReadonlyArray<ComputeGrant>;
   /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
   readonly own?: boolean;
+  /** Someone else can write in it, or in one it came from: a guest or another server. */
+  readonly foreign?: boolean;
+  /** A thread it came from is gone, which makes it `foreign` too. */
+  readonly orphaned?: boolean;
+}
+
+export interface ProjectSandbox {
+  readonly docker: boolean;
+  readonly size: SandboxSize;
 }
 
 export interface ComputePolicyPort {
@@ -89,6 +101,8 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** What its project asks for the sandboxes T3 makes for it. */
+  readonly projectSandbox: (threadId: ThreadId) => Result<ProjectSandbox>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,
@@ -221,6 +235,8 @@ export interface ComputeWorkspacePort {
     file: "log" | "instructions",
   ) => Result<{ readonly path: string; readonly sizeBytes: number } | null>;
   readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
+  /** Those of the thread's project, also the ones its agents may not use. */
+  readonly savedValues: (threadId: ThreadId) => Result<ReadonlyArray<ComputeSavedValue>>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,

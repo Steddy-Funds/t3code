@@ -4726,6 +4726,7 @@ export default function ChatView(props: ChatViewProps) {
                                 getShortcutContext={getShortcutContextStable}
                                 terminalOpen={Boolean(terminalUiState.terminalOpen)}
                                 gitCwd={gitCwd}
+                                sandboxed={sandboxed || place === "sandbox"}
                                 pullRequestProjectId={
                                   supportsPullRequests ? (activeProject?.id ?? null) : null
                                 }
@@ -4858,6 +4859,7 @@ export default function ChatView(props: ChatViewProps) {
                                               multipleModelSelections,
                                             )}
                                             cwd={gitCwd}
+                                            sandboxed={place === "sandbox"}
                                             onRuntimeModeChange={handleRuntimeModeChangeStable}
                                           />
                                         ),

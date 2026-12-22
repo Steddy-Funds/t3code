@@ -3,7 +3,6 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureResult,
   ComputeFailure,
-  ComputeLeftOut,
   ComputeMove,
   ComputeMoveInput,
   ComputeSandboxTarget,
@@ -30,6 +29,7 @@ import {
   publicResult,
   readBinding,
   ref,
+  publicStatus,
   sameTarget,
   sandboxScope,
   written,
@@ -38,6 +38,7 @@ import type { jobs } from "./Jobs.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import type { ComputeStartFailure, starts } from "./Start.ts";
+import { wasShown } from "./workspace/Manifest.ts";
 import { checkBound, isGone, isTaken } from "./WorkspaceAccess.ts";
 
 type Unsaved = NonNullable<ComputeMove["unsaved"]>;
@@ -59,14 +60,6 @@ const problemOf = (error: ComputeStartFailure | ComputeFailure | ComputeStoreErr
   const silent = error._tag === "ComputeFailure" && error.code === "unavailable";
   return { problem: { reason: silent ? "no_answer" : "other" } };
 };
-
-/** Whether a person who gave up `shown` has seen everything in `left`. */
-const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
-  shown !== undefined &&
-  left.count <= shown.count &&
-  left.files.every(({ root, path }) =>
-    shown.files.some((file) => file.root === root && file.path === path),
-  );
 
 /**
  * Moves a thread to another sandbox while its own still runs. The new one is made and the files are
@@ -302,7 +295,7 @@ export function moves(
       );
       const fiber = taken && running.get(threadId);
       if (fiber) yield* Fiber.interrupt(fiber);
-      return status;
+      return publicStatus(status);
     }
     const known =
       to.kind === "sandbox" ||
@@ -343,7 +336,7 @@ export function moves(
       }),
     );
     if (status.move && !status.move.problem) yield* begin(threadId, status.move.clientRequestId);
-    return status;
+    return publicStatus(status);
   }, publicResult);
 
   /** Goes on with the moves an earlier run of the server left. */

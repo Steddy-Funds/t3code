@@ -12,10 +12,10 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
-import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
-import { failure, publicResult } from "../compute/Core.ts";
+import { isFull } from "../compute/Authority.ts";
+import { failure, mayRunInSandbox, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
 import {
@@ -30,9 +30,6 @@ import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
 type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
-
-const isFull = ({ runtimeMode, interactionMode }: ComputeAuthority) =>
-  runtimeMode === "full-access" && interactionMode === "default";
 
 /** The raw machines an ancestor can use, now or after its user changes its mode back. */
 const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
@@ -104,7 +101,7 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     return { compute: grants.length ? "granted" : "restricted" };
   if (!grants.length) return {};
   if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
-  return isFull(authority) && grants.every(({ scope }) => scope.kind !== "raw")
+  return mayRunInSandbox(authority) && grants.every(({ scope }) => scope.kind !== "raw")
     ? { compute: "open" }
     : { compute: "granted" };
 }, publicResult);
@@ -186,7 +183,8 @@ export const registrations = Effect.gen(function* () {
             const { threadId } = current.thread;
             const actor = { kind: "thread", threadId } as const;
             // One with a `target` runs on a machine, whatever became of the sandbox.
-            const inSandbox = !outside.has(name) && !Predicate.hasProperty(payload, "target");
+            const elsewhere = Predicate.hasProperty(payload, "target");
+            const inSandbox = !outside.has(name) && !elsewhere;
             const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
                 const status = yield* service
@@ -200,7 +198,7 @@ export const registrations = Effect.gen(function* () {
               const mode = yield* service
                 .authority(actor, { threadId })
                 .pipe(Effect.orElseSucceed(() => undefined));
-              return refusal(name, error, mode);
+              return refusal(name, error, mode && { ...mode, elsewhere });
             });
             return invoke(service, actor, payload, {
               next: queue(threadId),

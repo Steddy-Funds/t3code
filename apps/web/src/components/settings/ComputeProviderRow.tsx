@@ -319,7 +319,7 @@ function ProviderEditor({
       </SettingsRow>
       <SettingsRow
         title={gt`Create without asking`}
-        description={gt`Any thread with full access may create these sizes, inside the limits.`}
+        description={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
         control={
           <Switch
             aria-label={gt`Create without asking`}

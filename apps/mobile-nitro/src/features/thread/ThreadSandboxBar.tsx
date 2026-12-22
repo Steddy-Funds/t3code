@@ -15,6 +15,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSavedWayOn,
   computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
@@ -27,10 +28,16 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
 import {
+  COMMIT_PROMPT,
+  computeWorkLabel,
+  pullRequestPrompt,
+} from "@t3tools/client-runtime/state/compute-work";
+import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -40,12 +47,12 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
+import { msg, part, plural } from "gt-i18n";
 import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import { computeAdminAtom, computeEnvironment, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -57,6 +64,12 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
+import {
+  askAgent,
+  ReturnFromSandbox,
+  SandboxSheetButton,
+  useThreadMachineName,
+} from "./SandboxSheet.tsx";
 
 /** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in, and nothing on other threads. */
 export function ThreadSandboxBar({
@@ -137,7 +150,7 @@ function BoundSandbox({
       </Pressable>
       {startShown ? null : (
         <>
-          <SandboxNote status={status} binding={binding} />
+          <SandboxNote threadRef={threadRef} status={status} binding={binding} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
         </>
       )}
@@ -155,9 +168,11 @@ function BoundSandbox({
 
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
+  threadRef,
   status,
   binding,
 }: {
+  readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
@@ -166,20 +181,20 @@ function SandboxNote({
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
+  const wayOn = computeSavedWayOn(binding, status, m);
   return note ? (
-    <View layout={{ gap: 2, paddingLeft: 20 }}>
-      <Detail color={theme.foreground}>{note.title}</Detail>
-      <Detail color={theme.muted}>{note.detail}</Detail>
-      {lost && !continues ? (
-        <Detail color={theme.muted}>
-          {m(msg("To go on, move or return the thread in T3 Code on the web or desktop."))}
-        </Detail>
-      ) : null}
+    <View>
+      <View layout={{ gap: 2, paddingLeft: 20 }}>
+        <Detail color={theme.foreground}>{note.title}</Detail>
+        <Detail color={theme.muted}>{note.detail}</Detail>
+        {wayOn ? <Detail color={theme.muted}>{wayOn}</Detail> : null}
+      </View>
+      {lost && !continues ? <ReturnFromSandbox threadRef={threadRef} tone="text" compact /> : null}
     </View>
   ) : null;
 }
 
-/** How a move to another sandbox goes. It is started on the web or desktop. */
+/** How a move to another sandbox goes. */
 function SandboxMove({
   threadRef: { environmentId, threadId },
   status,
@@ -192,9 +207,7 @@ function SandboxMove({
   const theme = useTheme();
   const m = useMessages();
   const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
-  const machine =
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry.target.label ??
-    m(msg("This machine"));
+  const machine = useThreadMachineName(environmentId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const note = computeMoveNote(status, machine, m);
@@ -428,8 +441,80 @@ function SandboxDetails({
           )}
         </Detail>
       ) : null}
-      <Detail color={theme.muted}>{m(msg("Change this in T3 Code on the web or desktop."))}</Detail>
+      <SandboxActions threadRef={{ environmentId, threadId }} status={status} binding={binding} />
     </View>
+  );
+}
+
+/** What a person can do with the sandbox here. Choosing and sharing one stays on the web. */
+function SandboxActions({
+  threadRef,
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { environmentId } = threadRef;
+  const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  // The price and the provider of a new sandbox are an administrator's to see.
+  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const { work } = status;
+  const commits = work ? computeWorkLabel(work, m) : null;
+  const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
+  const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
+  const pullRequest = resolveThreadCurrentPullRequestLink(shell?.pullRequests ?? []);
+  return (
+    <>
+      {uncommitted > 0 ? (
+        <Detail color={theme.muted}>
+          {m(
+            msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`,
+          )}
+        </Detail>
+      ) : null}
+      <View layout={{ flexDirection: "row", flexWrap: "wrap", marginLeft: -20 }}>
+        {commits !== null ? (
+          <SandboxSheetButton
+            threadRef={threadRef}
+            step="commits"
+            label={commits}
+            tone="text"
+            compact
+            disabled={!mayBring}
+          />
+        ) : uncommitted > 0 ? (
+          <Button
+            label={m(msg("Ask the agent to commit"))}
+            tone="text"
+            compact
+            onPress={() => askAgent(threadRef, COMMIT_PROMPT)}
+          />
+        ) : null}
+        {commits === null && work?.branchState === "pushed" && pullRequest === null ? (
+          <Button
+            label={m(msg("Ask for a pull request"))}
+            tone="text"
+            compact
+            onPress={() => askAgent(threadRef, pullRequestPrompt(work.branch))}
+          />
+        ) : null}
+        {admin && computeActions(binding, status.connection).has("move") ? (
+          <SandboxSheetButton
+            threadRef={threadRef}
+            step="new"
+            label={m(msg("New sandbox…"))}
+            tone="text"
+            compact
+            disabled={computeMoving(status)}
+          />
+        ) : null}
+        <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
+      </View>
+    </>
   );
 }
 

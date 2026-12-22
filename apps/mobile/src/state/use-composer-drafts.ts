@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { lazyScopedThreadKeySet, parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import type {
   EnvironmentShellState,
@@ -537,6 +538,8 @@ export interface ComposerDraftWorkspaceSelection {
   readonly pullRequestReference?: string;
   /** Where the user chose to run the thread; absent follows the server's default. */
   readonly place?: "sandbox" | "machine";
+  /** The sandbox run the thread starts from, in place of a branch. Goes with local mode. */
+  readonly fromRun?: DraftFromRun;
   /**
    * Local mode chosen before refs named the current branch. It is never cleared when refs load:
    * a local task runs on the checkout, so the draft keeps following it (a later checkout change
@@ -567,6 +570,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
+  fromRun: Schema.optional(DraftFromRun),
   followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
 });

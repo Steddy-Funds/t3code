@@ -585,9 +585,7 @@ function blockedDetail({ reason, adapterName }: ComputeStartProblem, resolve: M)
     case "provider_asks":
       return adapterName === undefined
         ? resolve(
-            msg(
-              "The provider picked for this thread no longer creates sandboxes without asking.",
-            ),
+            msg("The provider picked for this thread no longer creates sandboxes without asking."),
           )
         : resolve(
             msg`${{ provider: adapterName }}, picked for this thread, no longer creates sandboxes without asking.`,

@@ -15241,7 +15241,10 @@
   "83e401c9b32fed14": [["provider"], " är avstängd eller borttagen"],
   "ae1a5cc22a134689": "Trådens sandlådor skapas där tills du väljer en annan.",
   "4c7c059742f373f9": "Leverantören som valts för den här tråden skapar inte längre sandlådor utan att fråga.",
-  "5e4e9d19c50b5d99": [["provider"], ", som valts för den här tråden, skapar inte längre sandlådor utan att fråga."],
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", som valts för den här tråden, skapar inte längre sandlådor utan att fråga."
+  ],
   "5dc679bfca283b9a": "Sandlådan har avslutats · dess leverantör skapar inga utan att fråga",
   "3a35f445c0291a3c": "Den valda leverantören skapar inga utan att fråga",
   "19ba2d9ff1ee84e0": [["provider"], " skapar inte längre sandlådor utan att fråga"],

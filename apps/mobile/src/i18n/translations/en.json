@@ -15131,7 +15131,10 @@
   "83e401c9b32fed14": [["provider"], " is switched off or removed"],
   "ae1a5cc22a134689": "This thread’s sandboxes are made there until you pick another.",
   "4c7c059742f373f9": "The provider picked for this thread no longer creates sandboxes without asking.",
-  "5e4e9d19c50b5d99": [["provider"], ", picked for this thread, no longer creates sandboxes without asking."],
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", picked for this thread, no longer creates sandboxes without asking."
+  ],
   "5dc679bfca283b9a": "Sandbox ended · its provider creates none without asking",
   "3a35f445c0291a3c": "The picked provider creates none without asking",
   "19ba2d9ff1ee84e0": [["provider"], " no longer creates sandboxes without asking"],

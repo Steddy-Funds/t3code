@@ -15454,7 +15454,10 @@
   "83e401c9b32fed14": [["provider"], " est désactivé ou supprimé"],
   "ae1a5cc22a134689": "Les bacs à sable de ce fil y sont créés jusqu’à ce que vous en choisissiez un autre.",
   "4c7c059742f373f9": "Le fournisseur choisi pour ce fil ne crée plus de bacs à sable sans demander.",
-  "5e4e9d19c50b5d99": [["provider"], ", choisi pour ce fil, ne crée plus de bacs à sable sans demander."],
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", choisi pour ce fil, ne crée plus de bacs à sable sans demander."
+  ],
   "5dc679bfca283b9a": "Bac à sable terminé · son fournisseur n’en crée pas sans demander",
   "3a35f445c0291a3c": "Le fournisseur choisi n’en crée pas sans demander",
   "19ba2d9ff1ee84e0": [["provider"], " ne crée plus de bacs à sable sans demander"],

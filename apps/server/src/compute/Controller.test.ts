@@ -1637,38 +1637,40 @@ it.effect("keeps a thread at its picked provider until a person picks another", 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("takes a person's own create or move as the thread's new pick, even if it ends first", () =>
-  Effect.gen(function* () {
-    const { service, state, status, ask, takeBack } = yield* movable;
-    const picked = Effect.map(status, ({ pickedAdapterId }) => pickedAdapterId);
-    const createAt = (actor: ComputeActor, { adapterId }: ComputeSandboxTarget) =>
-      service.create(actor, {
-        threadId,
-        clientRequestId: `at ${adapterId}`,
-        adapterId,
-        product: "small",
-        resources: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
-        ttlSeconds: 600,
-        maxCostMicros: 1,
-      });
-    state.inTurn = true;
-    yield* ask();
-    assert.equal(yield* picked, boat.adapterId);
-    yield* takeBack;
-    assert.isUndefined(yield* picked);
+it.effect(
+  "takes a person's own create or move as the thread's new pick, even if it ends first",
+  () =>
+    Effect.gen(function* () {
+      const { service, state, status, ask, takeBack } = yield* movable;
+      const picked = Effect.map(status, ({ pickedAdapterId }) => pickedAdapterId);
+      const createAt = (actor: ComputeActor, { adapterId }: ComputeSandboxTarget) =>
+        service.create(actor, {
+          threadId,
+          clientRequestId: `at ${adapterId}`,
+          adapterId,
+          product: "small",
+          resources: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
+          ttlSeconds: 600,
+          maxCostMicros: 1,
+        });
+      state.inTurn = true;
+      yield* ask();
+      assert.equal(yield* picked, boat.adapterId);
+      yield* takeBack;
+      assert.isUndefined(yield* picked);
 
-    yield* createAt(admin, docker);
-    assert.equal(yield* picked, docker.adapterId);
-    assert.equal((yield* createAt(owner, boat).pipe(Effect.flip)).code, "denied");
+      yield* createAt(admin, docker);
+      assert.equal(yield* picked, docker.adapterId);
+      assert.equal((yield* createAt(owner, boat).pipe(Effect.flip)).code, "denied");
 
-    yield* ask("again");
-    state.targets = [];
-    yield* service.list(owner, { threadId });
-    yield* TestClock.adjust("5 seconds");
-    const ended = yield* status;
-    assert.notProperty(ended, "move");
-    assert.equal(ended.next?.adapterId, boat.adapterId);
-  }).pipe(Effect.provide(layer)),
+      yield* ask("again");
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+      yield* TestClock.adjust("5 seconds");
+      const ended = yield* status;
+      assert.notProperty(ended, "move");
+      assert.equal(ended.next?.adapterId, boat.adapterId);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("adds a second account of a provider, and never tells or keeps its key", () =>

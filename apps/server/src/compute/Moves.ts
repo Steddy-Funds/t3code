@@ -310,7 +310,9 @@ export function moves(
         Effect.gen(function* () {
           const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
           // The next one is made there. A thread that never had one stays on its machine.
-          if (binding ? !(yield* isGone(store, binding)) : !(yield* pickedProvider(store, threadId)))
+          if (
+            binding ? !(yield* isGone(store, binding)) : !(yield* pickedProvider(store, threadId))
+          )
             return null;
           if (!known) return yield* failure("denied", "grant");
           return yield* pickProvider(store, threadId, to.adapterId, bindingRevision);

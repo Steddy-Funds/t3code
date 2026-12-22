@@ -15445,7 +15445,10 @@
   "83e401c9b32fed14": [["provider"], " ist ausgeschaltet oder entfernt"],
   "ae1a5cc22a134689": "Die Sandboxes dieses Threads werden dort erstellt, bis du einen anderen wählst.",
   "4c7c059742f373f9": "Der für diesen Thread gewählte Anbieter erstellt keine Sandboxes mehr ohne Nachfrage.",
-  "5e4e9d19c50b5d99": [["provider"], ", für diesen Thread gewählt, erstellt keine Sandboxes mehr ohne Nachfrage."],
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", für diesen Thread gewählt, erstellt keine Sandboxes mehr ohne Nachfrage."
+  ],
   "5dc679bfca283b9a": "Sandbox beendet · ihr Anbieter erstellt keine ohne Nachfrage",
   "3a35f445c0291a3c": "Der gewählte Anbieter erstellt keine ohne Nachfrage",
   "19ba2d9ff1ee84e0": [["provider"], " erstellt keine Sandboxes mehr ohne Nachfrage"],

@@ -25547,11 +25547,7 @@
   "5bc2d24a95a4f0ca": "Donner accès…",
   "0f94bc680024ab17": "Aucun bac à sable et aucune autre machine.",
   "2978d4520f6f6087": "Révoquer",
-  "eb213dee3b48a2b3": "Lire des fichiers",
-  "50ec331e2d73329a": "Lire et modifier des fichiers",
-  "2a5527fa01dcbda7": "Exécuter des commandes",
   "100a3d7dc2048761": "Toute la machine",
-  "24dd2427e0a82bdf": "Cela ne permet d’exécuter aucune commande.",
   "e413815bcc0195a8": "Y envoyer des tests tout en travaillant ailleurs",
   "84be72734307d12f": "Le réserver, ce qui peut coûter de l’argent",
   "c2e0ca785847f277": "L’arrêter",
@@ -26829,5 +26825,41 @@
     "Les bacs à sable sur ",
     ["machine"],
     " ne pourront alors plus ouvrir de pages dans son navigateur, y compris ceux que vous créez vous-même."
-  ]
+  ],
+  "f519495f9431e9ee": "Lire et modifier des fichiers",
+  "a50810e722b2aefc": "Exécuter des commandes",
+  "8221aa7c2381772d": "Démarrer sans accès",
+  "648c8b91fbe776bf": "Il commence avec le fil, et la durée compte à partir de ce moment.",
+  "d2d4964ed8dddda7": "Retirer l’accès",
+  "3f40642ec2959169": "Dossiers avec leur chemin complet, un par ligne",
+  "1282bad97364c04f": "Cela ne permet d’exécuter aucune commande.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " jour"],
+        "other": [["days"], " jours"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure"],
+        "other": [["hours"], " heures"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Pendant ", ["duration"], " à partir du démarrage"],
+  "805e6f047ba03724": ["Ce fil devait démarrer avec un accès à ", ["machine"]],
+  "b28b88e1adafa241": "Il ne l’a pas. Vous pouvez encore l’autoriser.",
+  "161f06c68e1bffd2": [["agent"], " demande à modifier des fichiers sur ", ["machine"]],
+  "80cc64d9358a8857": "Il peut lire et modifier ces dossiers, sans rien exécuter :",
+  "936e77801abf5aeb": "Aucun accès à une machine",
+  "5b232c2672f5cc7a": [["machine"], " n’est plus associé"],
+  "be9c5f3a5dcc14dd": "Seulement avec un seul modèle",
+  "95cc03ba702ece06": ["Accès à ", ["machine"]]
 }

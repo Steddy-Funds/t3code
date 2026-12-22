@@ -16052,5 +16052,54 @@
   "1385dbf1d12edecf": "Medium",
   "29d01a21b68f3db0": "Large",
   "fe5152e353840f46": "Extra large",
-  "fd5b7317e3d19217": "Any size inside the limits"
+  "fd5b7317e3d19217": "Any size inside the limits",
+  "f519495f9431e9ee": "Read and change files",
+  "a50810e722b2aefc": "Run commands",
+  "34fbbeab251021d0": [
+    "Commands run as the user T3 Code runs as on ",
+    ["machine"],
+    " and can read, change or delete anything that user can. The folders below do not limit them. Threads this one starts with full access get the same."
+  ],
+  "1282bad97364c04f": "This cannot run any command.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour"],
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],
+  "7f2708dbb3b11f9f": "Chooses a machine this thread may use",
+  "648c8b91fbe776bf": "It starts with the thread, and the time counts from then.",
+  "3f40642ec2959169": "Folders with their full path, one a line",
+  "d36adbdd35fcfcbd": "Start without access",
+  "266f227d16e92a81": "It starts with the thread, and the time counts from then.",
+  "7173b1841a5e3a04": "Access to",
+  "739e0af3c1d747d9": "What the thread may do there",
+  "eed49a1d0a9aa436": "Folders with their full path, one a line",
+  "2794f530040042ef": "For how long",
+  "3db17b150b481221": ["Allow commands on ", ["machine"]],
+  "cba58f5e2d6d594b": "Give access",
+  "d6bf7cdef23d49f4": "Remove access",
+  "805e6f047ba03724": ["This thread was to start with access to ", ["machine"]],
+  "b28b88e1adafa241": "It doesn’t have it. You can still allow it.",
+  "161f06c68e1bffd2": [["agent"], " asks to change files on ", ["machine"]],
+  "80cc64d9358a8857": "It can read and change these folders, and run nothing:",
+  "936e77801abf5aeb": "No machine access",
+  "5b232c2672f5cc7a": [["machine"], " is no longer linked"],
+  "be9c5f3a5dcc14dd": "Only with one model",
+  "95cc03ba702ece06": ["Access to ", ["machine"]]
 }

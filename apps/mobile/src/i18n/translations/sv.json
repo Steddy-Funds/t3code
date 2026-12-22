@@ -16182,5 +16182,54 @@
   "1385dbf1d12edecf": "Medel",
   "29d01a21b68f3db0": "Stor",
   "fe5152e353840f46": "Extra stor",
-  "fd5b7317e3d19217": "Valfri storlek inom gränserna"
+  "fd5b7317e3d19217": "Valfri storlek inom gränserna",
+  "f519495f9431e9ee": "Läsa och ändra filer",
+  "a50810e722b2aefc": "Köra kommandon",
+  "34fbbeab251021d0": [
+    "Kommandon körs som användaren som kör T3 Code på ",
+    ["machine"],
+    " och kan läsa, ändra eller ta bort allt som den användaren kan. Mapparna nedan begränsar dem inte. Trådar som den här startar med full åtkomst får samma sak."
+  ],
+  "1282bad97364c04f": "Det här kan inte köra några kommandon.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dag"],
+        "other": [["days"], " dagar"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme"],
+        "other": [["hours"], " timmar"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],
+  "7f2708dbb3b11f9f": "Väljer en dator som den här tråden får använda",
+  "648c8b91fbe776bf": "Den börjar med tråden, och tiden räknas från då.",
+  "3f40642ec2959169": "Mappar med fullständig sökväg, en per rad",
+  "d36adbdd35fcfcbd": "Starta utan åtkomst",
+  "266f227d16e92a81": "Den börjar med tråden, och tiden räknas från då.",
+  "7173b1841a5e3a04": "Åtkomst till",
+  "739e0af3c1d747d9": "Vad tråden får göra där",
+  "eed49a1d0a9aa436": "Mappar med fullständig sökväg, en per rad",
+  "2794f530040042ef": "Hur länge",
+  "3db17b150b481221": ["Tillåt kommandon på ", ["machine"]],
+  "cba58f5e2d6d594b": "Ge åtkomst",
+  "d6bf7cdef23d49f4": "Ta bort åtkomst",
+  "805e6f047ba03724": ["Den här tråden skulle starta med åtkomst till ", ["machine"]],
+  "b28b88e1adafa241": "Den har den inte. Du kan fortfarande tillåta den.",
+  "161f06c68e1bffd2": [["agent"], " ber om att få ändra filer på ", ["machine"]],
+  "80cc64d9358a8857": "Den kan läsa och ändra de här mapparna, men inte köra något:",
+  "936e77801abf5aeb": "Ingen datoråtkomst",
+  "5b232c2672f5cc7a": [["machine"], " är inte längre länkad"],
+  "be9c5f3a5dcc14dd": "Endast med en modell",
+  "95cc03ba702ece06": ["Åtkomst till ", ["machine"]]
 }

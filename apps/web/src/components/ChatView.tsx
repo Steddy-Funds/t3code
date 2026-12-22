@@ -321,7 +321,8 @@ import {
   computeStartChoices,
 } from "@t3tools/client-runtime/state/compute-start";
 import { sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
-import { useNewThreadPlace, useOpenThreadSandboxed } from "../state/compute";
+import { computeAccessChoice } from "@t3tools/client-runtime/state/compute-start-access";
+import { useNewThreadPlace, useOpenThreadSandboxed, useStartMachines } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
@@ -2858,6 +2859,27 @@ export default function ChatView(props: ChatViewProps) {
           pickedAdapterId !== undefined,
         )
       : undefined;
+  const startMachines = useStartMachines(
+    isLocalDraftThread && draftThread
+      ? {
+          environmentId,
+          projectId: draftThread.projectId,
+          runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const accessChoice =
+    isLocalDraftThread && draftThread
+      ? computeAccessChoice({
+          environmentId,
+          place,
+          offer: startMachines,
+          chosen: draftThread.machineAccess,
+          several: multipleModelSelections !== null,
+        })
+      : null;
+  const draftAccess = accessChoice ? { choice: accessChoice, runtimeMode } : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const envMode: DraftThreadEnvMode =
     place === "sandbox" && fromRun === undefined
@@ -3794,6 +3816,7 @@ export default function ChatView(props: ChatViewProps) {
     fromRun,
     sandboxAdapterId: pickedAdapterId,
     takesUncommitted,
+    machineAccess: accessChoice?.given,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4859,6 +4882,7 @@ export default function ChatView(props: ChatViewProps) {
                                   onStartFromOriginChange={onStartFromOriginChange}
                                   envMode={envMode}
                                   draftPlace={draftPlace}
+                                  draftAccess={draftAccess}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4998,6 +5022,7 @@ export default function ChatView(props: ChatViewProps) {
                   onEnvModeChange={onEnvModeChangeStable}
                   envMode={envMode}
                   draftPlace={draftPlace}
+                  draftAccess={draftAccess}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,

@@ -496,6 +496,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
           maySwitch: runtimeMode === "full-access",
           machines: [],
         }),
+      rawTargets: Effect.succeed([]),
+      machineName: Effect.succeed,
+      rawProblem: () => null,
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),

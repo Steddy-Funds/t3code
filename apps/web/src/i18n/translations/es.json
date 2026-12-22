@@ -25430,11 +25430,7 @@
   "5bc2d24a95a4f0ca": "Dar acceso…",
   "0f94bc680024ab17": "No hay sandboxes ni otras máquinas.",
   "2978d4520f6f6087": "Revocar",
-  "eb213dee3b48a2b3": "Leer archivos",
-  "50ec331e2d73329a": "Leer y cambiar archivos",
-  "2a5527fa01dcbda7": "Ejecutar comandos",
   "100a3d7dc2048761": "Toda la máquina",
-  "24dd2427e0a82bdf": "Esto no puede ejecutar ningún comando.",
   "e413815bcc0195a8": "Enviarle pruebas mientras trabaja en otro sitio",
   "84be72734307d12f": "Reservarlo, lo que puede costar dinero",
   "c2e0ca785847f277": "Detenerlo",
@@ -26690,5 +26686,41 @@
     "Los sandboxes en ",
     ["machine"],
     " ya no podrán abrir páginas en su navegador, incluidos los que crees tú."
-  ]
+  ],
+  "f519495f9431e9ee": "Leer y cambiar archivos",
+  "a50810e722b2aefc": "Ejecutar comandos",
+  "8221aa7c2381772d": "Iniciar sin acceso",
+  "648c8b91fbe776bf": "Empieza con el hilo, y el tiempo cuenta desde entonces.",
+  "d2d4964ed8dddda7": "Quitar acceso",
+  "3f40642ec2959169": "Carpetas con su ruta completa, una por línea",
+  "1282bad97364c04f": "Esto no puede ejecutar ningún comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " día"],
+        "other": [["days"], " días"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Durante ", ["duration"], " desde el inicio"],
+  "805e6f047ba03724": ["Este hilo debía iniciarse con acceso a ", ["machine"]],
+  "b28b88e1adafa241": "No lo tiene. Aún puedes permitirlo.",
+  "161f06c68e1bffd2": [["agent"], " pide cambiar archivos en ", ["machine"]],
+  "80cc64d9358a8857": "Puede leer y cambiar estas carpetas, sin ejecutar nada:",
+  "936e77801abf5aeb": "Sin acceso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " ya no está vinculado"],
+  "be9c5f3a5dcc14dd": "Solo con un modelo",
+  "95cc03ba702ece06": ["Acceso a ", ["machine"]]
 }

@@ -6,6 +6,7 @@ import {
 import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import {
   CommandId,
+  ComputeStartAccess,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
   IsoDateTime,
@@ -60,6 +61,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
+  machineAccess: Schema.optional(ComputeStartAccess),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
@@ -104,6 +106,8 @@ export interface QueuedThreadCreation {
   readonly repositories?: ReadonlyArray<string>;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
+  /** The machine a person gives the thread; its time counts from the start, not from the tap. */
+  readonly machineAccess?: ComputeStartAccess;
 }
 
 export interface QueuedThreadMessage {

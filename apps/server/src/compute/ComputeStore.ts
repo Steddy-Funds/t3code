@@ -102,6 +102,8 @@ export class ComputeStore extends Context.Service<
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
       readonly bySetting: (nowMs: number) => Rows<ComputeGrant>;
+      /** Those given with a start (`MachineAccess.startWithMachine`) whose run still waits for it. */
+      readonly beforeStart: () => Rows<ComputeGrant>;
     };
     readonly budget: Mutable<1, ComputeBudget>;
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
@@ -362,6 +364,13 @@ export const make = Effect.gen(function* () {
       bySetting: (now) =>
         grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
           AND json_extract(record_json, '$.expiresAtMs') > ${now}`),
+      beforeStart: () =>
+        grants.select(sql`json_extract(record_json, '$.revokedAtMs') IS NULL AND grant_id IN (
+          SELECT json_extract(given.record_json, '$.grantId') FROM compute_operations AS given
+          JOIN orchestration_v2_projection_turn_items AS card
+            ON card.turn_item_id = 'turn-item:machine-request:' || given.request_id
+          JOIN orchestration_v2_projection_runs AS run ON run.run_id = card.run_id
+          WHERE given.verb = 'grant' AND run.status = 'preparing')`),
     },
     budget: budget.mutable,
     operations: {

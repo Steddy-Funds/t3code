@@ -16416,5 +16416,54 @@
   "1385dbf1d12edecf": "Mittel",
   "29d01a21b68f3db0": "Groß",
   "fe5152e353840f46": "Sehr groß",
-  "fd5b7317e3d19217": "Jede Größe innerhalb der Limits"
+  "fd5b7317e3d19217": "Jede Größe innerhalb der Limits",
+  "f519495f9431e9ee": "Dateien lesen und ändern",
+  "a50810e722b2aefc": "Befehle ausführen",
+  "34fbbeab251021d0": [
+    "Befehle laufen als der Benutzer, unter dem T3 Code auf ",
+    ["machine"],
+    " läuft, und können alles lesen, ändern oder löschen, was dieser Benutzer kann. Die Ordner unten schränken sie nicht ein. Threads, die dieser mit Vollzugriff startet, erhalten dasselbe."
+  ],
+  "1282bad97364c04f": "Damit lassen sich keine Befehle ausführen.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " Tag"],
+        "other": [["days"], " Tage"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " Stunde"],
+        "other": [["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Für ", ["duration"], " ab dem Start"],
+  "7f2708dbb3b11f9f": "Wählt einen Rechner, den dieser Thread nutzen darf",
+  "648c8b91fbe776bf": "Er beginnt mit dem Thread, und die Zeit zählt ab dann.",
+  "3f40642ec2959169": "Ordner mit vollständigem Pfad, einer pro Zeile",
+  "d36adbdd35fcfcbd": "Ohne Zugriff starten",
+  "266f227d16e92a81": "Er beginnt mit dem Thread, und die Zeit zählt ab dann.",
+  "7173b1841a5e3a04": "Zugriff auf",
+  "739e0af3c1d747d9": "Was der Thread dort tun darf",
+  "eed49a1d0a9aa436": "Ordner mit vollständigem Pfad, einer pro Zeile",
+  "2794f530040042ef": "Wie lange",
+  "3db17b150b481221": ["Befehle auf ", ["machine"], " erlauben"],
+  "cba58f5e2d6d594b": "Zugriff geben",
+  "d6bf7cdef23d49f4": "Zugriff entfernen",
+  "805e6f047ba03724": ["Dieser Thread sollte mit Zugriff auf ", ["machine"], " starten"],
+  "b28b88e1adafa241": "Er hat ihn nicht. Du kannst ihn noch erlauben.",
+  "161f06c68e1bffd2": [["agent"], " möchte Dateien auf ", ["machine"], " ändern"],
+  "80cc64d9358a8857": "Er kann diese Ordner lesen und ändern, aber nichts ausführen:",
+  "936e77801abf5aeb": "Kein Rechnerzugriff",
+  "5b232c2672f5cc7a": [["machine"], " ist nicht mehr verknüpft"],
+  "be9c5f3a5dcc14dd": "Nur mit einem Modell",
+  "95cc03ba702ece06": ["Zugriff auf ", ["machine"]]
 }

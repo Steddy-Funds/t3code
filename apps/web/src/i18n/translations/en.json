@@ -25101,11 +25101,7 @@
   "5bc2d24a95a4f0ca": "Give access…",
   "0f94bc680024ab17": "No sandboxes and no other machines.",
   "2978d4520f6f6087": "Revoke",
-  "eb213dee3b48a2b3": "Read files",
-  "50ec331e2d73329a": "Read and change files",
-  "2a5527fa01dcbda7": "Run commands",
   "100a3d7dc2048761": "Whole machine",
-  "24dd2427e0a82bdf": "This cannot run any command.",
   "e413815bcc0195a8": "Send it test runs while working elsewhere",
   "84be72734307d12f": "Reserve it, which can cost money",
   "c2e0ca785847f277": "Stop it",
@@ -26316,5 +26312,41 @@
     "Sandboxes on ",
     ["machine"],
     " can then no longer open pages in its browser, including those you make yourself."
-  ]
+  ],
+  "f519495f9431e9ee": "Read and change files",
+  "a50810e722b2aefc": "Run commands",
+  "8221aa7c2381772d": "Start without access",
+  "648c8b91fbe776bf": "It starts with the thread, and the time counts from then.",
+  "d2d4964ed8dddda7": "Remove access",
+  "3f40642ec2959169": "Folders with their full path, one a line",
+  "1282bad97364c04f": "This cannot run any command.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour"],
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],
+  "805e6f047ba03724": ["This thread was to start with access to ", ["machine"]],
+  "b28b88e1adafa241": "It doesn’t have it. You can still allow it.",
+  "161f06c68e1bffd2": [["agent"], " asks to change files on ", ["machine"]],
+  "80cc64d9358a8857": "It can read and change these folders, and run nothing:",
+  "936e77801abf5aeb": "No machine access",
+  "5b232c2672f5cc7a": [["machine"], " is no longer linked"],
+  "be9c5f3a5dcc14dd": "Only with one model",
+  "95cc03ba702ece06": ["Access to ", ["machine"]]
 }

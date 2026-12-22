@@ -31,6 +31,8 @@ import type {
   ComputeSandboxTarget,
   ComputeSkillSource,
   ComputeSnapshotManifest,
+  ComputeStartMachinesInput,
+  ComputeStartProblem,
   ComputeTargetRef,
   ComputeWorkerRequest,
   ComputeWorkerResult,
@@ -139,6 +141,14 @@ export interface ComputePolicyPort {
     readonly maySwitch: boolean;
     readonly machines: ReadonlyArray<ComputeMachine>;
   }>;
+  /** The machines there are to give, whoever asks. */
+  readonly rawTargets: Result<ReadonlyArray<ComputeRawTarget>>;
+  /** What the user calls a machine, whether or not it can be given now. Its id once it is unlinked. */
+  readonly machineName: (environmentId: EnvironmentId) => Result<string>;
+  /** Why a thread in these modes can't be given a machine itself. */
+  readonly rawProblem: (
+    modes: Pick<ComputeStartMachinesInput, "runtimeMode" | "interactionMode">,
+  ) => ComputeStartProblem | null;
 }
 
 export interface ComputeRoute {

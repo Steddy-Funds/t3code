@@ -24,6 +24,7 @@ import {
   type ComputeSaveProblem,
   type ComputeSnapshotEntry,
   type ComputeStartProblem,
+  type ComputeStartMachinesInput,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
@@ -161,6 +162,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:thread-start",
     tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
+  const startMachines = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:start-machines",
+    tag: WS_METHODS.computeStartMachines,
     staleTimeMs: 5_000,
     refreshIntervalMs: 60_000,
   });
@@ -391,6 +398,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   return {
     binding,
     threadStart,
+    startMachines,
+    /** Whether this connection may give a new thread a machine. */
+    startMachinesPermissionAtom: (environmentId: EnvironmentId | null) =>
+      createCommandPermissions(runtime, WS_METHODS.computeStartMachines).permissionAtom(
+        environmentId,
+      ),
     targets,
     grants,
     snapshot,
@@ -1256,6 +1269,15 @@ export function createThreadSandboxAtoms(options: {
     ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
   );
 
+  /** Whether this connection may give a new thread there a machine. */
+  const mayGiveMachineAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        get(supportedAtom(environmentId)) &&
+        get(compute.startMachinesPermissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:may-give-machine:${environmentId}`)),
+  );
+
   /** Whether this connection administers sandboxes there. */
   const adminAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
@@ -1382,6 +1404,10 @@ export function createThreadSandboxAtoms(options: {
     /** Where a new thread like this one may run. */
     startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
       compute.threadStart({ environmentId, input }),
+    mayGiveMachineAtom,
+    /** The machines a new thread like this one can be given. */
+    startMachinesAtom: ({ environmentId, ...input }: ComputeNewThreadModes) =>
+      compute.startMachines({ environmentId, input }),
     read: (ref: ScopedThreadRef) => registry.get(sandboxedAtom(ref)),
     /** `read`, after the server's first answer. Rejects when none comes. */
     confirm: async (ref: ScopedThreadRef) =>
@@ -1390,6 +1416,9 @@ export function createThreadSandboxAtoms(options: {
 }
 
 export type ComputeNewThread = ComputeThreadStartInput & { readonly environmentId: EnvironmentId };
+export type ComputeNewThreadModes = ComputeStartMachinesInput & {
+  readonly environmentId: EnvironmentId;
+};
 
 /** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
 export const awaitBound = <E>(

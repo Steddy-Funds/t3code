@@ -25240,11 +25240,7 @@
   "5bc2d24a95a4f0ca": "Ge åtkomst…",
   "0f94bc680024ab17": "Inga sandlådor och inga andra datorer.",
   "2978d4520f6f6087": "Återkalla",
-  "eb213dee3b48a2b3": "Läsa filer",
-  "50ec331e2d73329a": "Läsa och ändra filer",
-  "2a5527fa01dcbda7": "Köra kommandon",
   "100a3d7dc2048761": "Hela datorn",
-  "24dd2427e0a82bdf": "Det här kan inte köra några kommandon.",
   "e413815bcc0195a8": "Skicka testkörningar dit medan arbetet sker någon annanstans",
   "84be72734307d12f": "Reservera den, vilket kan kosta pengar",
   "c2e0ca785847f277": "Stoppa den",
@@ -26490,5 +26486,41 @@
     "Sandlådor på ",
     ["machine"],
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
-  ]
+  ],
+  "f519495f9431e9ee": "Läsa och ändra filer",
+  "a50810e722b2aefc": "Köra kommandon",
+  "8221aa7c2381772d": "Starta utan åtkomst",
+  "648c8b91fbe776bf": "Den börjar med tråden, och tiden räknas från då.",
+  "d2d4964ed8dddda7": "Ta bort åtkomst",
+  "3f40642ec2959169": "Mappar med fullständig sökväg, en per rad",
+  "1282bad97364c04f": "Det här kan inte köra några kommandon.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dag"],
+        "other": [["days"], " dagar"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme"],
+        "other": [["hours"], " timmar"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],
+  "805e6f047ba03724": ["Den här tråden skulle starta med åtkomst till ", ["machine"]],
+  "b28b88e1adafa241": "Den har den inte. Du kan fortfarande tillåta den.",
+  "161f06c68e1bffd2": [["agent"], " ber om att få ändra filer på ", ["machine"]],
+  "80cc64d9358a8857": "Den kan läsa och ändra de här mapparna, men inte köra något:",
+  "936e77801abf5aeb": "Ingen datoråtkomst",
+  "5b232c2672f5cc7a": [["machine"], " är inte längre länkad"],
+  "be9c5f3a5dcc14dd": "Endast med en modell",
+  "95cc03ba702ece06": ["Åtkomst till ", ["machine"]]
 }

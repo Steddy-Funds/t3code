@@ -3,11 +3,13 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   computeErrorMessage,
   type ComputeNewThread,
+  type ComputeNewThreadModes,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import type {
+  ComputeStartMachines,
   ComputeThreadStart,
   EnvironmentId,
   OrchestrationV2Run,
@@ -114,4 +116,15 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
     thread !== null && supported ? sandboxes.startAtom(thread) : null,
   );
   return start === null ? null : AsyncResult.getOrElse(start, () => null);
+}
+
+/** The machines a new thread like this one can be given, or null where this person can give none. */
+export function useStartMachines(
+  thread: ComputeNewThreadModes | null,
+): ComputeStartMachines | null {
+  const allowed = useAtomValue(sandboxes.mayGiveMachineAtom(thread?.environmentId ?? null));
+  const offer = useOptionalAtomValue(
+    thread !== null && allowed ? sandboxes.startMachinesAtom(thread) : null,
+  );
+  return offer === null ? null : AsyncResult.getOrElse(offer, () => null);
 }

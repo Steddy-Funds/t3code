@@ -16353,5 +16353,54 @@
   "1385dbf1d12edecf": "Medio",
   "29d01a21b68f3db0": "Grande",
   "fe5152e353840f46": "Muy grande",
-  "fd5b7317e3d19217": "Cualquier tamaño dentro de los límites"
+  "fd5b7317e3d19217": "Cualquier tamaño dentro de los límites",
+  "f519495f9431e9ee": "Leer y cambiar archivos",
+  "a50810e722b2aefc": "Ejecutar comandos",
+  "34fbbeab251021d0": [
+    "Los comandos se ejecutan como el usuario con el que corre T3 Code en ",
+    ["machine"],
+    " y pueden leer, cambiar o eliminar todo lo que pueda ese usuario. Las carpetas de abajo no los limitan. Los hilos que este inicie con acceso completo obtienen lo mismo."
+  ],
+  "1282bad97364c04f": "Esto no puede ejecutar ningún comando.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " día"],
+        "other": [["days"], " días"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora"],
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "6ab8ad23d0e3aee2": ["Durante ", ["duration"], " desde el inicio"],
+  "7f2708dbb3b11f9f": "Elige una máquina que este hilo puede usar",
+  "648c8b91fbe776bf": "Empieza con el hilo, y el tiempo cuenta desde entonces.",
+  "3f40642ec2959169": "Carpetas con su ruta completa, una por línea",
+  "d36adbdd35fcfcbd": "Iniciar sin acceso",
+  "266f227d16e92a81": "Empieza con el hilo, y el tiempo cuenta desde entonces.",
+  "7173b1841a5e3a04": "Acceso a",
+  "739e0af3c1d747d9": "Lo que el hilo puede hacer allí",
+  "eed49a1d0a9aa436": "Carpetas con su ruta completa, una por línea",
+  "2794f530040042ef": "Durante cuánto tiempo",
+  "3db17b150b481221": ["Permitir comandos en ", ["machine"]],
+  "cba58f5e2d6d594b": "Dar acceso",
+  "d6bf7cdef23d49f4": "Quitar acceso",
+  "805e6f047ba03724": ["Este hilo debía iniciarse con acceso a ", ["machine"]],
+  "b28b88e1adafa241": "No lo tiene. Aún puedes permitirlo.",
+  "161f06c68e1bffd2": [["agent"], " pide cambiar archivos en ", ["machine"]],
+  "80cc64d9358a8857": "Puede leer y cambiar estas carpetas, sin ejecutar nada:",
+  "936e77801abf5aeb": "Sin acceso a máquinas",
+  "5b232c2672f5cc7a": [["machine"], " ya no está vinculado"],
+  "be9c5f3a5dcc14dd": "Solo con un modelo",
+  "95cc03ba702ece06": ["Acceso a ", ["machine"]]
 }

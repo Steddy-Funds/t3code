@@ -488,6 +488,9 @@ export interface NewSandbox {
   readonly hourlyMicros: number;
 }
 
+/** Whether what a person picked is one of `newSandboxes`. */
+export const isNewSandbox = (key: string) => key.startsWith("new:");
+
 export const newSandboxes = ({ adapters, budget }: ComputeInventory): readonly NewSandbox[] =>
   (budget?.policy.createWithoutAsking ?? [])
     .flatMap((adapterId) => {

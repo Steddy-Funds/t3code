@@ -10,7 +10,9 @@ import {
   computeErrorMessage,
   computeFailureCopy,
   computeLeftOutLabel,
+  computeLeftOutLines,
   computeLeftOutNames,
+  computeMoveLeavesLabel,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
@@ -243,6 +245,7 @@ function SandboxMove({
   const { move } = status;
   const moving = computeMoving(status);
   const withoutFiles = computeMoveWithout(status);
+  const givesUp = move?.unsaved === "approval" ? withoutFiles : undefined;
   const change = async (to: ComputeMoveTo | null) => {
     setPending(true);
     setError(null);
@@ -264,6 +267,20 @@ function SandboxMove({
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
       setError(computeErrorMessage(squashAtomCommandFailure(result), m));
   };
+  const retry = async (to: ComputeMoveTo) => {
+    if (
+      givesUp === undefined ||
+      (await confirmAlert({
+        title: m(msg("Move anyway?")),
+        message: [
+          computeMoveLeavesLabel(status, m),
+          ...computeLeftOutLines(givesUp, binding.roots, m),
+        ].join("\n"),
+        confirmTitle: m(msg("Move anyway")),
+      }))
+    )
+      await change(to);
+  };
   return (
     <View>
       <View layout={{ gap: 2, paddingLeft: 20 }}>
@@ -278,15 +295,11 @@ function SandboxMove({
         <View layout={{ flexDirection: "row", flexWrap: "wrap" }}>
           {moving ? null : (
             <Button
-              label={
-                move.unsaved === "approval" && withoutFiles
-                  ? m(msg("Move anyway"))
-                  : m(msg("Try again"))
-              }
+              label={givesUp ? m(msg("Move anyway")) : m(msg("Try again"))}
               tone="text"
               compact
               disabled={pending}
-              onPress={() => void change(move.to)}
+              onPress={() => void retry(move.to)}
             />
           )}
           <Button
@@ -303,7 +316,7 @@ function SandboxMove({
 }
 
 /** Saves what the last save left out, once a person has said yes to the files it asks for. */
-function SaveToo({
+export function SaveToo({
   threadRef: { environmentId, threadId },
   status: { connection, leftOut, saveProblem },
   binding,

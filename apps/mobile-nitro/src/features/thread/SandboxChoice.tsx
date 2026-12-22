@@ -3,8 +3,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   computeActions,
   computeErrorMessage,
-  computeLeftOutLabel,
-  computeLeftOutNames,
+  computeMoveLeavesLabel,
   computeOutcomeUnknown,
   computeShortName,
   computeStateLabel,
@@ -13,6 +12,7 @@ import {
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  COMPUTE_CHOICE_GONE,
   computeChoiceRows,
   computeCurrentCommit,
   computeDurationLabel,
@@ -44,7 +44,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { useNavigation, useRoute } from "nitro-ui-navigation";
+import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -55,6 +55,7 @@ import {
   computeEnvironment,
   useSandboxHostName,
   useThreadCompute,
+  useThreadComputeFailure,
 } from "../../state/compute.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -71,12 +72,14 @@ import { ChoiceRow } from "../settings/controls.tsx";
 import {
   Field,
   Footer,
+  LeftOutFiles,
   Line,
   SwitchLine,
   useSandboxRequest,
   useSandboxSnapshot,
   Withheld,
 } from "./SandboxSheet.tsx";
+import { SaveToo } from "./ThreadSandboxBar.tsx";
 
 interface ChoiceProps {
   readonly threadRef: ScopedThreadRef;
@@ -91,15 +94,23 @@ interface ChoiceProps {
  */
 export function SandboxChoiceSheet() {
   const theme = useTheme();
-  const navigation = useNavigation();
-  const { environmentId, threadId } = useRoute().params as DetailRoutes["ThreadSandboxChoice"];
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes, "ThreadSandboxChoice">>();
+  const { environmentId, threadId, bound } = useRoute()
+    .params as DetailRoutes["ThreadSandboxChoice"];
   const threadRef = { environmentId, threadId };
   const request = useSandboxRequest();
   const current = useThreadCompute(threadRef);
+  const failure = useThreadComputeFailure(threadRef);
   const [status, setStatus] = useState(current);
   const [closing, setClosing] = useState(false);
   // The binding can change before the request that changes it is answered.
   if (status !== current && !request.pending && !closing) setStatus(current);
+  // The title says which of the two this is.
+  const isBound = status === null ? bound : status.binding !== null;
+  useEffect(() => {
+    if (isBound !== bound) navigation.setParams({ bound: isBound });
+  }, [isBound, bound, navigation]);
   const props = {
     threadRef,
     request,
@@ -117,7 +128,19 @@ export function SandboxChoiceSheet() {
       background={theme.sheet}
     >
       {status === null ? (
-        <ActivityIndicator />
+        failure.error === null ? (
+          <ActivityIndicator />
+        ) : (
+          <Footer error={failure.error}>
+            <Button
+              label={m(msg("Try again"))}
+              tone="primary"
+              fullWidth
+              disabled={failure.pending}
+              onPress={failure.refresh}
+            />
+          </Footer>
+        )
       ) : status.binding ? (
         <MoveSandbox {...props} status={status} binding={status.binding} />
       ) : (
@@ -145,7 +168,7 @@ function useSandboxChoice(
     readInventory === null ? null : AsyncResult.getOrElse(readInventory, () => null);
   const [picked, setPicked] = useState<string | null>(null);
   const choice = computeSandboxChoice(status, targets, inventory, picked);
-  const waits = choice.starting.length > 0 && !read.waiting;
+  const waits = choice.waits && !read.waiting;
   const checkAgain = useEffectEvent(refresh);
   useEffect(() => {
     if (!waits) return;
@@ -197,6 +220,7 @@ function ChooseSandbox({ threadRef, status, request, onClose }: ChoiceProps) {
         choice={choice}
         value={chosen?.target.targetId}
         existing={chosen}
+        gone={choice.gone}
         bound={false}
       />
       {chosen ? (
@@ -267,7 +291,7 @@ function MoveSandbox({
   const m = useMessages();
   const choice = useSandboxChoice(threadRef, status);
   const [accepted, setAccepted] = useState(false);
-  const { planned, fresh, existing, value, move, replace } = computeMoveChoice(
+  const { planned, fresh, existing, gone, value, move, replace } = computeMoveChoice(
     binding,
     status,
     choice.inventory,
@@ -331,6 +355,7 @@ function MoveSandbox({
         fresh={fresh}
         value={value}
         existing={existing}
+        gone={gone}
         bound
       />
       {planned ? (
@@ -350,7 +375,14 @@ function MoveSandbox({
           </Line>
           <Withheld page={page} />
           {leftOut ? (
-            <Line color={theme.warningForeground}>{computeLeftOutLabel(leftOut, m)}</Line>
+            <View layout={{ gap: 4 }}>
+              <LeftOutFiles
+                title={computeMoveLeavesLabel(status, m)}
+                leftOut={leftOut}
+                roots={binding.roots}
+              />
+              <SaveToo threadRef={threadRef} status={status} binding={binding} />
+            </View>
           ) : null}
         </>
       ) : (
@@ -377,9 +409,11 @@ function MoveSandbox({
             )}
           </Line>
           {leftOut ? (
-            <Line color={theme.warningForeground}>
-              {`${m(msg("Not in the snapshot, so these are lost too:"))} ${computeLeftOutNames(leftOut, m)}`}
-            </Line>
+            <LeftOutFiles
+              title={m(msg("Not in the snapshot, so these are lost too:"))}
+              leftOut={leftOut}
+              roots={binding.roots}
+            />
           ) : null}
           <SwitchLine
             label={m(msg("Lose the changes made since that snapshot"))}
@@ -415,6 +449,7 @@ function Targets({
   fresh = [],
   value,
   existing,
+  gone,
   bound,
 }: {
   readonly environmentId: EnvironmentId;
@@ -422,6 +457,7 @@ function Targets({
   readonly fresh?: readonly NewSandbox[];
   readonly value: string | undefined;
   readonly existing: ComputeEligibility | undefined;
+  readonly gone: boolean;
   readonly bound: boolean;
 }) {
   const theme = useTheme();
@@ -457,6 +493,7 @@ function Targets({
           ].join(" ")}
         </Line>
       )}
+      {gone ? <Line color={theme.warningForeground}>{m(COMPUTE_CHOICE_GONE)}</Line> : null}
       {starting.map((target) => (
         <Line key={target.targetId} color={theme.muted}>
           {`${computeShortName(target.name)} · ${computeTargetStatusLabel("starting", m)}`}

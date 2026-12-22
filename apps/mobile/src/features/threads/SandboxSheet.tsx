@@ -1,16 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   computeErrorMessage,
-  computeLeftOutNames,
+  computeLeftOutLines,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
   COMMIT_PROMPT,
+  COMPUTE_NEW_SAVE,
+  COMPUTE_RETURN_DENIED,
   type ComputeCommitsNotice,
   computeCommitsNotice,
   computeCommitsState,
+  computeLastSaveLabel,
   computeReturnClashTitle,
   computeReturnFailure,
   computeReturnLoss,
@@ -18,6 +21,7 @@ import {
   type ComputeReturnRefusal,
   computeReturnState,
   computeStayedNotice,
+  computeUncommittedLostLabel,
   gitHost,
   pullRequestPrompt,
   shortCommit,
@@ -27,16 +31,18 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ComputeBinding,
-  ComputeBindingStatus,
-  ComputeCommits,
-  ComputeSnapshotPage,
-  EnvironmentId,
-  ScopedThreadRef,
+import {
+  AuthSourceControlWriteScope,
+  type ComputeBinding,
+  type ComputeBindingStatus,
+  type ComputeCommits,
+  type ComputeLeftOut,
+  type ComputeSnapshotPage,
+  type EnvironmentId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react-native";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -50,6 +56,7 @@ import { computeEnvironment, computeReturnAtom, useThreadCompute } from "../../s
 import { useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../state/use-composer-drafts";
 
@@ -100,13 +107,18 @@ export function useSandboxRequest() {
   const tellIfClosed = (message: string, title = gt`Sandbox`) => {
     if (!shown.current) Dialog.alert(title, message);
   };
-  const send = async <A, E>(result: Promise<AtomCommandResult<A, E>>, onDone?: () => void) => {
+  /** `onDone` runs only while the sheet is open. */
+  const send = async <A, E>(
+    result: Promise<AtomCommandResult<A, E>>,
+    onDone?: (value: A) => void,
+  ) => {
     setPending(true);
     setError(null);
     const settled = await result;
     setPending(false);
-    if (settled._tag === "Success") onDone?.();
-    else if (!isAtomCommandInterrupted(settled)) {
+    if (settled._tag === "Success") {
+      if (shown.current) onDone?.(settled.value);
+    } else if (!isAtomCommandInterrupted(settled)) {
       const message = computeErrorMessage(squashAtomCommandFailure(settled), m);
       setError(message);
       tellIfClosed(message);
@@ -151,8 +163,6 @@ export function SandboxSheet({
     <Sheet
       title={step === "commits" ? gt`Commits from the sandbox` : gt`Return to ${{ machine }}?`}
       onClose={onClose}
-      // A push can take minutes. How the others end is told in this sheet.
-      dismissDisabled={request.pending && step !== "commits"}
     >
       <ScrollView
         nestedScrollEnabled
@@ -196,10 +206,10 @@ export function Footer({
 /** Offers to take the sandbox's work along, as the web's dialog does. */
 function ReturnWithWork({
   threadRef,
-  status: { leftOut },
+  status,
   binding,
   machine,
-  request: { pending, error, send },
+  request: { pending, error, send, tellIfClosed },
   go,
   onClose,
 }: StepProps) {
@@ -207,7 +217,9 @@ function ReturnWithWork({
   const gt = useGT();
   const m = useMessages();
   const ownWorktree = useThreadShell(threadRef)?.worktreePath != null;
+  const { leftOut, connection } = status;
   const allowed = useAtomValue(computeEnvironment.returnToMachine.permissionAtom(environmentId));
+  const denied = useEnvironmentScopeDenied(environmentId, AuthSourceControlWriteScope);
   const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
   const returnToMachine = useAtomCommand(computeEnvironment.returnToMachine, {
     reportFailure: false,
@@ -217,11 +229,16 @@ function ReturnWithWork({
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
-  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
-    query.data,
-    refused,
-    query.error !== null,
-  );
+  const [hadLastSave, setHadLastSave] = useState(false);
+  const { found, clash, next, newWorktree, canLeaveIt, fromLastSave, outdated } =
+    computeReturnState(query.data, refused, { unread: query.error !== null, denied, connection });
+  if (query.data?.savedAtMs !== undefined && !hadLastSave) setHadLastSave(true);
+  const readAgain = useEffectEvent(query.refresh);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sandbox stopped answering or answers again, so its files are read again
+  useEffect(() => {
+    if (outdated) readAgain();
+  }, [outdated]);
+  const lost = changes ? 0 : (found?.uncommitted ?? 0);
 
   const bring = async () => {
     const result = await send(
@@ -231,9 +248,10 @@ function ReturnWithWork({
           ...input,
           changes,
           ...(newWorktree ? { newWorktree } : {}),
-          ...(found?.savedAtMs === undefined ? {} : { fromLastSave: true }),
+          ...(fromLastSave ? { fromLastSave } : {}),
         },
       }),
+      (value) => (value.kind === "returned" ? onClose() : setRefused(value)),
     );
     if (result._tag === "Failure") {
       const failed = isAtomCommandInterrupted(result)
@@ -242,10 +260,17 @@ function ReturnWithWork({
       if (failed) setRefused(failed);
       return;
     }
-    if (result.value.kind !== "returned") return setRefused(result.value);
-    onClose();
-    const stayed = computeStayedNotice(result.value, m);
-    if (stayed) Dialog.alert(stayed.title, stayed.detail);
+    const { value } = result;
+    if (value.kind === "clash")
+      tellIfClosed(
+        gt`Nothing was changed. A new worktree keeps both.`,
+        computeReturnClashTitle(value, m),
+      );
+    else if (value.kind === "problems") tellIfClosed(gt`The sandbox’s work can’t come along`);
+    else {
+      const stayed = computeStayedNotice(value, lost, m);
+      if (stayed) Dialog.alert(stayed.title, stayed.detail);
+    }
   };
   const leave = canLeaveIt ? (
     <Button
@@ -255,6 +280,13 @@ function ReturnWithWork({
       onPress={() => void send(unbind({ environmentId, input }), onClose)}
     />
   ) : null;
+  const close = (
+    <Button
+      label={pending ? gt({ context: "button that closes the dialog" })`Close` : gt`Cancel`}
+      fullWidth
+      onPress={onClose}
+    />
+  );
 
   if (next === "see_why" || next === "read_again")
     return (
@@ -283,7 +315,7 @@ function ReturnWithWork({
             />
           )}
           {leave}
-          <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
+          {close}
         </Footer>
       </>
     );
@@ -309,11 +341,21 @@ function ReturnWithWork({
               </Text>
             </View>
           ) : null}
-          {found.savedAtMs === undefined ? null : (
-            <Text className="text-sm text-foreground-muted">
-              {gt`From the last saved files (${{ time: savedAtLabel(found.savedAtMs) }})`}
+          {found.savedAtMs !== undefined ? (
+            <Text
+              className={
+                status.changedSinceSave
+                  ? "text-sm text-warning-foreground"
+                  : "text-sm text-foreground-muted"
+              }
+            >
+              {computeLastSaveLabel(savedAtLabel(found.savedAtMs), status, m)}
             </Text>
-          )}
+          ) : hadLastSave && connection === "ready" ? (
+            <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
+              {m(COMPUTE_NEW_SAVE)}
+            </Text>
+          ) : null}
           <Text className="text-sm text-foreground">
             {computeReturnNote(
               found,
@@ -333,6 +375,11 @@ function ReturnWithWork({
               }}
             />
           ) : null}
+          {lost > 0 ? (
+            <Text className="text-sm text-warning-foreground">
+              {computeUncommittedLostLabel(lost, m)}
+            </Text>
+          ) : null}
           <Text className="text-sm text-foreground-muted">
             <T>
               Files Git ignores, other branches and stashes don’t come along. They are lost when the
@@ -341,12 +388,17 @@ function ReturnWithWork({
           </Text>
           <Withheld page={page} />
           {leftOut ? (
-            <Text className="text-sm text-warning-foreground">
-              <T>These files don’t come along either:</T> {computeLeftOutNames(leftOut, m)}
-            </Text>
+            <LeftOutFiles
+              title={gt`These files don’t come along either:`}
+              leftOut={leftOut}
+              roots={binding.roots}
+            />
           ) : null}
         </>
       )}
+      {denied ? (
+        <Text className="text-sm text-foreground">{m(COMPUTE_RETURN_DENIED)}</Text>
+      ) : null}
       {canLeaveIt ? <ReturnLoss found={found} /> : null}
       <Footer error={error}>
         <Button
@@ -358,7 +410,7 @@ function ReturnWithWork({
           onPress={() => void bring()}
         />
         {leave}
-        <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
+        {close}
       </Footer>
     </>
   );
@@ -376,6 +428,27 @@ function ReturnLoss({ found }: { readonly found: ComputeCommits | null }) {
           {line}
         </Text>
       ))}
+    </View>
+  );
+}
+
+/** Every file the server named: what a person gives up has to have been on the screen. */
+export function LeftOutFiles({
+  title,
+  leftOut,
+  roots,
+}: {
+  readonly title: string;
+  readonly leftOut: ComputeLeftOut;
+  readonly roots: readonly string[];
+}) {
+  const m = useMessages();
+  return (
+    <View className="gap-1">
+      <Text className="text-sm text-warning-foreground">{title}</Text>
+      <Text className="font-mono text-xs text-warning-foreground">
+        {computeLeftOutLines(leftOut, roots, m).join("\n")}
+      </Text>
     </View>
   );
 }

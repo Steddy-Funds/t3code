@@ -11,7 +11,9 @@ import {
   computeErrorMessage,
   computeFailureCopy,
   computeLeftOutLabel,
+  computeLeftOutLines,
   computeLeftOutNames,
+  computeMoveLeavesLabel,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
@@ -250,6 +252,7 @@ function SandboxMove({
   const { move } = status;
   const moving = computeMoving(status);
   const withoutFiles = computeMoveWithout(status);
+  const givesUp = move?.unsaved === "approval" ? withoutFiles : undefined;
   const change = async (to: ComputeMoveTo | null) => {
     setPending(true);
     setError(null);
@@ -278,11 +281,23 @@ function SandboxMove({
         <View className="-ml-5 flex-row flex-wrap">
           {moving ? null : (
             <Button
-              label={move.unsaved === "approval" && withoutFiles ? gt`Move anyway` : gt`Try again`}
+              label={givesUp ? gt`Move anyway` : gt`Try again`}
               tone="text"
               size="compact"
               disabled={pending}
-              onPress={() => void change(move.to)}
+              onPress={() =>
+                void (givesUp
+                  ? Dialog.confirm({
+                      title: gt`Move anyway?`,
+                      message: [
+                        computeMoveLeavesLabel(status, m),
+                        ...computeLeftOutLines(givesUp, binding.roots, m),
+                      ].join("\n"),
+                      confirmText: gt`Move anyway`,
+                      onConfirm: () => void change(move.to),
+                    })
+                  : change(move.to))
+              }
             />
           )}
           <Button
@@ -299,7 +314,7 @@ function SandboxMove({
 }
 
 /** Saves what the last save left out, once a person has said yes to the files it asks for. */
-function SaveToo({
+export function SaveToo({
   threadRef: { environmentId, threadId },
   status: { connection, leftOut, saveProblem },
   binding,

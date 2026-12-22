@@ -29,7 +29,12 @@ import {
   formatMicros,
   sameComputeTarget,
 } from "./compute.ts";
-import { computeNewSandboxLabel, newSandboxes, type NewSandbox } from "./computeStart.ts";
+import {
+  computeNewSandboxLabel,
+  isNewSandbox,
+  newSandboxes,
+  type NewSandbox,
+} from "./computeStart.ts";
 
 type Request<Input> = Omit<Input, "clientRequestId">;
 
@@ -56,7 +61,8 @@ function startingTargets(
 
 /**
  * What a thread may move into, except the sandbox it is in, and which one is chosen. One it
- * reserved comes first, also right after it was reserved.
+ * reserved comes first, also right after it was reserved. Nothing takes the place of one that a
+ * person picked and that is `gone`.
  */
 export function computeSandboxChoice(
   { binding, holds = [] }: Pick<ComputeBindingStatus, "binding" | "holds">,
@@ -77,14 +83,31 @@ export function computeSandboxChoice(
         option !== undefined &&
         sameComputeTarget(target, option.target),
     );
+  const isPicked = ({ targetId }: ComputeTargetRef) => targetId === picked;
   const chosen =
-    options.find(({ target }) => target.targetId === picked) ?? options.find(holdOn) ?? options[0];
+    picked === null
+      ? (options.find(holdOn) ?? options[0])
+      : options.find(({ target }) => isPicked(target));
   const hold = holdOn(chosen);
+  const starting = startingTargets(inventory, created, ready);
+  const missing =
+    picked !== null &&
+    !isNewSandbox(picked) &&
+    targets !== null &&
+    !ready.some(({ target }) => isPicked(target));
+  // The inventory hears of one just made before the list has it.
+  const coming =
+    created !== null &&
+    isPicked(created) &&
+    inventory?.items.some(({ target }) => isPicked(target) && target.status === "running");
   return {
     options,
     chosen,
     hold,
-    starting: startingTargets(inventory, created, ready),
+    starting,
+    gone: missing && !coming && !starting.some(isPicked),
+    /** Whether the list has to be asked for again. */
+    waits: missing || starting.length > 0,
     // Using a metered sandbox spends money, so it starts with a reservation whose price was shown.
     // One made for another thread is paid for already.
     reserveFirst: chosen?.target.cost.kind === "metered" && !chosen.shared && hold === undefined,
@@ -100,7 +123,7 @@ export function computeMoveChoice(
   binding: ComputeBinding,
   status: Pick<ComputeBindingStatus, "connection" | "leftOut" | "move">,
   inventory: ComputeInventory | null,
-  { chosen, hold }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "hold">,
+  { chosen, hold, gone }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "hold" | "gone">,
   picked: string | null,
   accepted: boolean,
 ) {
@@ -134,11 +157,17 @@ export function computeMoveChoice(
     planned,
     fresh,
     existing,
+    gone: gone || (picked !== null && isNewSandbox(picked) && madeNew === undefined),
     value: madeNew?.key ?? existing?.target.targetId,
     move,
     replace,
   };
 }
+
+/** Said when the chosen sandbox is `gone`. */
+export const COMPUTE_CHOICE_GONE = msg(
+  "The sandbox you chose has ended or can’t be used any more. Choose another one.",
+);
 
 /** Said in place of the list. `bound` is a thread that is in a sandbox already. */
 export function computeNoChoiceLabel(bound: boolean, admin: boolean, resolve: M): string {

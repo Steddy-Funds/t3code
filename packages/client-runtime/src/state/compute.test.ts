@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { RpcClientError } from "effect/rpc";
 import { vi } from "vite-plus/test";
 
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
@@ -157,7 +158,7 @@ const connect = Effect.fn(function* (
     }),
   );
   const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
-  return { compute, registry };
+  return { compute, registry, session: supervisor.session };
 });
 
 it.effect("shows a setting this client changed without waiting for the next inventory", () =>
@@ -230,6 +231,39 @@ it.effect.each([
       Stream.runDrain,
     );
     expect(calls).toEqual(asked);
+  }),
+);
+
+it.effect.each([
+  { now: "has left its sandbox", bound: null, sent: ["request", "request"], ends: "returned" },
+  { now: "is still in its sandbox", bound: binding, sent: ["request"], ends: "outcome_unknown" },
+])("sends a return again after a lost line only if the thread $now", ({ bound, sent, ends }) =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const threadId = ThreadId.make("thread");
+    const requests: string[] = [];
+    const lost = new RpcClientError.RpcClientError({
+      reason: new RpcClientError.RpcClientDefect({ message: "lost", cause: "lost" }),
+    });
+    const client = {
+      [WS_METHODS.computeBinding]: () =>
+        Effect.succeed({ threadId, revision: 2, binding: bound }),
+      [WS_METHODS.computeReturn]: (input: { readonly clientRequestId: string }) =>
+        Effect.suspend(() => {
+          requests.push(input.clientRequestId);
+          if (requests.length > 1) return Effect.succeed({ kind: "returned" });
+          const next = Option.some({ client }) as never;
+          return SubscriptionRef.set(session, next).pipe(Effect.andThen(Effect.fail(lost)));
+        }),
+    };
+    const { compute, registry, session } = yield* connect(environmentId, client);
+    const input = { threadId, bindingRevision: binding.revision, changes: true };
+    const ended = yield* compute.returnToMachine.run(registry, { environmentId, input }).pipe(
+      Effect.map(({ kind }): string => kind),
+      Effect.catchTag("ComputeFailure", ({ code }) => Effect.succeed(code)),
+    );
+    expect(ended).toBe(ends);
+    expect(requests).toEqual(sent);
   }),
 );
 

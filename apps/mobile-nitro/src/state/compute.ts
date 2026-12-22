@@ -1,6 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
+  computeErrorMessage,
   type ComputeNewThread,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
@@ -12,6 +13,7 @@ import type {
   OrchestrationV2Run,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
@@ -91,6 +93,18 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
   );
   return status === null ? null : AsyncResult.getOrElse(status, () => null);
+}
+
+/** Why `useThreadCompute` has no status, or null, and a way to ask again. */
+export function useThreadComputeFailure({ environmentId, threadId }: ScopedThreadRef) {
+  const m = useMessages();
+  const atom = computeEnvironment.binding({ environmentId, input: { threadId } });
+  const read = useAtomValue(atom);
+  return {
+    error: read._tag === "Failure" ? computeErrorMessage(Cause.squash(read.cause), m) : null,
+    pending: read.waiting,
+    refresh: useAtomRefresh(atom),
+  };
 }
 
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */

@@ -4,8 +4,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   computeActions,
-  computeLeftOutLabel,
-  computeLeftOutNames,
+  computeMoveLeavesLabel,
   computeOutcomeUnknown,
   computeShortName,
   computeStateLabel,
@@ -14,6 +13,7 @@ import {
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  COMPUTE_CHOICE_GONE,
   computeChoiceRows,
   computeCurrentCommit,
   computeDurationLabel,
@@ -62,13 +62,21 @@ import {
   computeAdminAtom,
   computeEnvironment,
   useSandboxHostName,
-  useThreadCompute,
+  useThreadComputeQuery,
 } from "../../state/compute";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { reviewEnvironment } from "../../state/review";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Footer, SwitchRow, useSandboxRequest, useSandboxSnapshot, Withheld } from "./SandboxSheet";
+import {
+  Footer,
+  LeftOutFiles,
+  SwitchRow,
+  useSandboxRequest,
+  useSandboxSnapshot,
+  Withheld,
+} from "./SandboxSheet";
+import { SaveToo } from "./ThreadSandboxBar";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 
 interface ChoiceProps {
@@ -88,7 +96,8 @@ export function SandboxChoiceSheet({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const request = useSandboxRequest();
-  const current = useThreadCompute(threadRef);
+  const query = useThreadComputeQuery(threadRef);
+  const current = query.data;
   const [status, setStatus] = useState(current);
   const [closing, setClosing] = useState(false);
   // The binding can change before the request that changes it is answered.
@@ -109,7 +118,19 @@ export function SandboxChoiceSheet({
       keyboardShouldPersistTaps="handled"
     >
       {status === null ? (
-        <AppActivityIndicator />
+        query.error === null ? (
+          <AppActivityIndicator />
+        ) : (
+          <Footer error={query.error}>
+            <Button
+              label={gt`Try again`}
+              tone="primary"
+              fullWidth
+              loading={query.isPending}
+              onPress={query.refresh}
+            />
+          </Footer>
+        )
       ) : status.binding ? (
         <MoveSandbox {...props} status={status} binding={status.binding} />
       ) : (
@@ -145,9 +166,9 @@ function useSandboxChoice(
   const inventory = useEnvironmentQuery(admin ? computeEnvironment.inventory(environmentId) : null);
   const [picked, setPicked] = useState<string | null>(null);
   const choice = computeSandboxChoice(status, targets.data, inventory.data, picked);
-  const waits = choice.starting.length > 0 && !targets.isPending;
+  const waits = choice.waits && !targets.isPending;
   const checkAgain = useEffectEvent(targets.refresh);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until a starting sandbox answers, which nothing announces
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until the sandbox that is waited for answers, which nothing announces
   useEffect(() => {
     if (!waits) return;
     const timer = setTimeout(() => checkAgain(), 3000);
@@ -196,6 +217,7 @@ function ChooseSandbox({ threadRef, status, request, onClose }: ChoiceProps) {
         choice={choice}
         value={chosen?.target.targetId}
         existing={chosen}
+        gone={choice.gone}
         bound={false}
       />
       {chosen ? (
@@ -262,7 +284,7 @@ function MoveSandbox({
   const m = useMessages();
   const choice = useSandboxChoice(threadRef, status);
   const [accepted, setAccepted] = useState(false);
-  const { planned, fresh, existing, value, move, replace } = computeMoveChoice(
+  const { planned, fresh, existing, gone, value, move, replace } = computeMoveChoice(
     binding,
     status,
     choice.inventory,
@@ -307,6 +329,7 @@ function MoveSandbox({
         fresh={fresh}
         value={value}
         existing={existing}
+        gone={gone}
         bound
       />
       {planned ? (
@@ -326,9 +349,14 @@ function MoveSandbox({
           </Text>
           <Withheld page={page} />
           {leftOut ? (
-            <Text className="text-sm text-warning-foreground">
-              {computeLeftOutLabel(leftOut, m)}
-            </Text>
+            <View className="gap-1">
+              <LeftOutFiles
+                title={computeMoveLeavesLabel(status, m)}
+                leftOut={leftOut}
+                roots={binding.roots}
+              />
+              <SaveToo threadRef={threadRef} status={status} binding={binding} />
+            </View>
           ) : null}
         </>
       ) : (
@@ -354,9 +382,11 @@ function MoveSandbox({
             </T>
           </Text>
           {leftOut ? (
-            <Text className="text-sm text-warning-foreground">
-              <T>Not in the snapshot, so these are lost too:</T> {computeLeftOutNames(leftOut, m)}
-            </Text>
+            <LeftOutFiles
+              title={gt`Not in the snapshot, so these are lost too:`}
+              leftOut={leftOut}
+              roots={binding.roots}
+            />
           ) : null}
           <SwitchRow
             label={gt`Lose the changes made since that snapshot`}
@@ -397,6 +427,7 @@ function Targets({
   fresh = [],
   value,
   existing,
+  gone,
   bound,
 }: {
   readonly environmentId: EnvironmentId;
@@ -404,6 +435,7 @@ function Targets({
   readonly fresh?: readonly NewSandbox[];
   readonly value: string | undefined;
   readonly existing: ComputeEligibility | undefined;
+  readonly gone: boolean;
   readonly bound: boolean;
 }) {
   const gt = useGT();
@@ -441,6 +473,11 @@ function Targets({
           ) : null}
         </Text>
       )}
+      {gone ? (
+        <Text accessibilityLiveRegion="polite" className="text-sm text-warning-foreground">
+          {m(COMPUTE_CHOICE_GONE)}
+        </Text>
+      ) : null}
       {starting.map((target) => (
         <Text
           key={target.targetId}

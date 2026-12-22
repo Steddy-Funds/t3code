@@ -81,11 +81,15 @@ export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(sandboxes.openSandboxedAtom(threadRef));
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
-export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
+export const useThreadCompute = (threadRef: ScopedThreadRef) =>
+  useThreadComputeQuery(threadRef).data;
+
+/** `useThreadCompute` where a failed read is shown. */
+export function useThreadComputeQuery({ environmentId, threadId }: ScopedThreadRef) {
   const supported = useAtomValue(sandboxes.supportedAtom(environmentId));
   return useEnvironmentQuery(
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
-  ).data;
+  );
 }
 
 const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();

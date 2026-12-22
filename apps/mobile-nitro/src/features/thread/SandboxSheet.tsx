@@ -1,16 +1,19 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   computeErrorMessage,
-  computeLeftOutNames,
+  computeLeftOutLines,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
   COMMIT_PROMPT,
+  COMPUTE_NEW_SAVE,
+  COMPUTE_RETURN_DENIED,
   type ComputeCommitsNotice,
   computeCommitsNotice,
   computeCommitsState,
+  computeLastSaveLabel,
   computeReturnClashTitle,
   computeReturnFailure,
   computeReturnLoss,
@@ -18,6 +21,7 @@ import {
   type ComputeReturnRefusal,
   computeReturnState,
   computeStayedNotice,
+  computeUncommittedLostLabel,
   gitHost,
   pullRequestPrompt,
   shortCommit,
@@ -28,18 +32,20 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ComputeBinding,
-  ComputeBindingStatus,
-  ComputeCommits,
-  ComputeSnapshotPage,
-  EnvironmentId,
-  ScopedThreadRef,
+import {
+  AuthSourceControlWriteScope,
+  type ComputeBinding,
+  type ComputeBindingStatus,
+  type ComputeCommits,
+  type ComputeLeftOut,
+  type ComputeSnapshotPage,
+  type EnvironmentId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
-import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { type ColorValue, Text, TextInput, View } from "nitro-ui-renderer";
 
@@ -50,6 +56,7 @@ import { computeEnvironment, computeReturnAtom, useThreadCompute } from "../../s
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useEnvironmentScopeDenied } from "../../state/server.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -246,7 +253,7 @@ export function Footer({
 /** Offers to take the sandbox's work along, as the web's dialog does. */
 function ReturnWithWork({
   threadRef,
-  status: { leftOut },
+  status,
   binding,
   machine,
   request: { pending, error, send },
@@ -261,9 +268,11 @@ function ReturnWithWork({
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<Navigation>();
+  const { leftOut, connection } = status;
   const ownWorktree =
     useAtomValue(environmentThreadShells.threadShellAtom(threadRef))?.worktreePath != null;
   const allowed = useAtomValue(computeEnvironment.returnToMachine.permissionAtom(environmentId));
+  const denied = useEnvironmentScopeDenied(environmentId, AuthSourceControlWriteScope);
   const input = { threadId, bindingRevision: binding.revision };
   const commitsAtom = computeEnvironment.commits({ environmentId, input });
   const read = useAtomValue(commitsAtom);
@@ -271,16 +280,36 @@ function ReturnWithWork({
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
-  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
-    AsyncResult.getOrElse(read, () => null),
-    refused,
-    read._tag === "Failure",
-  );
+  const [hadLastSave, setHadLastSave] = useState(false);
+  const commits = AsyncResult.getOrElse(read, () => null);
+  const { found, clash, next, newWorktree, canLeaveIt, fromLastSave, outdated } =
+    computeReturnState(commits, refused, {
+      unread: read._tag === "Failure",
+      denied,
+      connection,
+    });
+  if (commits?.savedAtMs !== undefined && !hadLastSave) setHadLastSave(true);
+  const readAgain = useEffectEvent(refresh);
+  // The sandbox stopped answering or answers again.
+  useEffect(() => {
+    if (outdated) readAgain();
+  }, [outdated]);
+  const lost = changes ? 0 : (found?.uncommitted ?? 0);
   const failure =
     found === null && read._tag === "Failure"
       ? computeErrorMessage(Cause.squash(read.cause), m)
       : null;
-  const cancel = <Button label={m(msg("Cancel"))} fullWidth disabled={pending} onPress={onClose} />;
+  const close = (
+    <Button
+      label={
+        pending
+          ? m(msg({ context: "button that closes the dialog" })`Close`)
+          : m(msg("Cancel"))
+      }
+      fullWidth
+      onPress={onClose}
+    />
+  );
 
   const bring = async () => {
     const result = await send(
@@ -293,14 +322,14 @@ function ReturnWithWork({
             ...input,
             changes,
             ...(newWorktree ? { newWorktree } : {}),
-            ...(found?.savedAtMs === undefined ? {} : { fromLastSave: true }),
+            ...(fromLastSave ? { fromLastSave } : {}),
           },
         },
         { reportFailure: false },
       ),
       (value) => {
         if (value.kind !== "returned") return setRefused(value);
-        const stayed = computeStayedNotice(value, m);
+        const stayed = computeStayedNotice(value, lost, m);
         if (stayed) onStayed(stayed);
         else onClose();
       },
@@ -323,7 +352,7 @@ function ReturnWithWork({
     else if (value.kind === "problems")
       alert(mNow(msg("Sandbox")), m(msg("The sandbox’s work can’t come along")));
     else {
-      const stayed = computeStayedNotice(value, m);
+      const stayed = computeStayedNotice(value, lost, m);
       if (stayed) alert(stayed.title, stayed.detail);
     }
   };
@@ -372,7 +401,7 @@ function ReturnWithWork({
             />
           )}
           {leave}
-          {cancel}
+          {close}
         </Footer>
       </>
     );
@@ -401,11 +430,13 @@ function ReturnWithWork({
               </Line>
             </View>
           ) : null}
-          {found.savedAtMs === undefined ? null : (
-            <Line color={theme.muted}>
-              {m(msg`From the last saved files (${{ time: savedAtLabel(found.savedAtMs) }})`)}
+          {found.savedAtMs !== undefined ? (
+            <Line color={status.changedSinceSave ? theme.warningForeground : theme.muted}>
+              {computeLastSaveLabel(savedAtLabel(found.savedAtMs), status, m)}
             </Line>
-          )}
+          ) : hadLastSave && connection === "ready" ? (
+            <Line>{m(COMPUTE_NEW_SAVE)}</Line>
+          ) : null}
           <Line>
             {computeReturnNote(
               found,
@@ -427,6 +458,9 @@ function ReturnWithWork({
               }}
             />
           ) : null}
+          {lost > 0 ? (
+            <Line color={theme.warningForeground}>{computeUncommittedLostLabel(lost, m)}</Line>
+          ) : null}
           <Line color={theme.muted}>
             {m(
               msg(
@@ -436,12 +470,15 @@ function ReturnWithWork({
           </Line>
           <Withheld page={page} />
           {leftOut ? (
-            <Line color={theme.warningForeground}>
-              {`${m(msg("These files don’t come along either:"))} ${computeLeftOutNames(leftOut, m)}`}
-            </Line>
+            <LeftOutFiles
+              title={m(msg("These files don’t come along either:"))}
+              leftOut={leftOut}
+              roots={binding.roots}
+            />
           ) : null}
         </>
       )}
+      {denied ? <Line>{m(COMPUTE_RETURN_DENIED)}</Line> : null}
       {canLeaveIt ? <ReturnLoss found={found} /> : null}
       <Footer error={error}>
         <Button
@@ -452,7 +489,7 @@ function ReturnWithWork({
           onPress={() => void bring()}
         />
         {leave}
-        {cancel}
+        {close}
       </Footer>
     </>
   );
@@ -476,6 +513,28 @@ function ReturnLoss({ found }: { readonly found: ComputeCommits | null }) {
           {line}
         </Line>
       ))}
+    </View>
+  );
+}
+
+/** Every file the server named: what a person gives up has to have been on the screen. */
+export function LeftOutFiles({
+  title,
+  leftOut,
+  roots,
+}: {
+  readonly title: string;
+  readonly leftOut: ComputeLeftOut;
+  readonly roots: readonly string[];
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <View layout={{ gap: 4 }}>
+      <Line color={theme.warningForeground}>{title}</Line>
+      <Line small color={theme.warningForeground}>
+        {computeLeftOutLines(leftOut, roots, m).join("\n")}
+      </Line>
     </View>
   );
 }

@@ -12445,8 +12445,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
-  "8202e76149ada113": "O máximo que uma tarefa ou thread iniciada por um agente pode fazer na máquina.",
-  "f7fea07baea6b0b1": "O máximo que uma tarefa ou thread iniciada por um agente pode fazer em um sandbox.",
+  "69a757cbdbadef6e": "O máximo que uma tarefa ou thread iniciada por um agente, pelo comando t3 thread start ou por outro cliente MCP pode fazer na máquina.",
+  "6f63317c3a73e297": "O máximo que uma tarefa ou thread iniciada por um agente, pelo comando t3 thread start ou por outro cliente MCP pode fazer em um sandbox.",
   "3df28e6504fad0c4": "Use o filtro acima para selecionar um ambiente conectado.",
   "42d09b7c7cb05555": "Arraste para reordenar · ordem dos chips e da prioridade",
   "50928829ebba1966": "Ordem dos chips e da prioridade",

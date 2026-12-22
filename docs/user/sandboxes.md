@@ -159,7 +159,7 @@ Under **Access** you choose what each thread may use and until when, and can rev
 
 When an agent in a sandbox needs something only a machine has, such as a tool, a login or a file, it can ask for that machine. The request appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 
-A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads it starts in **Full access** get the same access.
+A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads it starts in **Full access** get the same access. They get none while **Settings → Threads → Agents’ tasks on the machine** is below **Full access**.
 
 ## Watch use and cost
 

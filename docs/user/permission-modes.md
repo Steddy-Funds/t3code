@@ -11,7 +11,11 @@ Configure the default for new threads in **Settings → Threads → New threads 
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
 | **Full access**       | Runs commands and edits without approval prompts.                                         |
 
-A task or thread that an agent starts never gets a higher mode than its parent. To hold them lower, choose the most they may do under **Settings → Threads → Agents’ tasks**, once for the machine and once for [sandboxes](./sandboxes.md). An agent that asks for more is told about the limit, and the task starts at it. The limit counts when a task starts and doesn't change ones already running. A scheduled task keeps the mode it was saved with, until an agent moves it to a new thread or another place. The limit covers T3 Code's delegated tasks, new threads and scheduled tasks, not an agent's own native subagents or the steps of a workflow. Each environment has its own limits.
+A task or thread that an agent starts never gets a higher mode than its parent. To hold them lower, choose the most they may do under **Settings → Threads → Agents’ tasks**, once for the machine and once for [sandboxes](./sandboxes.md). An agent that asks for more is told about the limit, and the task starts at it. With a limit, a provider's own mode that an agent picks is left out too, since it could skip approvals. While the limit for the machine is below **Full access**, a task in a sandbox gets no access to a machine from the agent that started it.
+
+The limits cover T3 Code's delegated tasks, new threads, forks and scheduled tasks. They also count for threads started with `t3 thread start` or another MCP client, because an agent can use those too. They don't cover an agent's own native subagents, or the steps of a workflow on the same machine. A step on a linked machine is held to that machine's limits.
+
+A limit counts when a task starts and doesn't change ones already running. A scheduled task keeps the mode it was saved with, until an agent gives it another prompt or moves it to a new thread or another place. Each environment has its own limits.
 
 In a [sandbox](./sandboxes.md#what-a-thread-may-do), the modes decide what the agent can do at all, not what it asks about. **Auto** can do everything in its sandbox and reach no machine.
 

@@ -12251,8 +12251,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
-  "8202e76149ada113": "The most a task or thread that an agent starts may do on the machine.",
-  "f7fea07baea6b0b1": "The most a task or thread that an agent starts may do in a sandbox.",
+  "69a757cbdbadef6e": "The most a task or thread may do on the machine when an agent, the t3 thread start command or another MCP client starts it.",
+  "6f63317c3a73e297": "The most a task or thread may do in a sandbox when an agent, the t3 thread start command or another MCP client starts it.",
   "3df28e6504fad0c4": "Use the filter above to select a connected environment.",
   "42d09b7c7cb05555": "Drag to reorder · chip and priority order",
   "50928829ebba1966": "Chip and priority order",

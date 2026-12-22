@@ -13475,8 +13475,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
-  "8202e76149ada113": "Najwięcej, co zadanie lub wątek uruchomiony przez agenta może robić na komputerze.",
-  "f7fea07baea6b0b1": "Najwięcej, co zadanie lub wątek uruchomiony przez agenta może robić w piaskownicy.",
+  "69a757cbdbadef6e": "Najwięcej, co może robić na komputerze zadanie lub wątek uruchomiony przez agenta, polecenie t3 thread start lub innego klienta MCP.",
+  "6f63317c3a73e297": "Najwięcej, co może robić w piaskownicy zadanie lub wątek uruchomiony przez agenta, polecenie t3 thread start lub innego klienta MCP.",
   "3df28e6504fad0c4": "Użyj filtru powyżej, aby wybrać połączone środowisko.",
   "42d09b7c7cb05555": "Przeciągnij, aby zmienić kolejność · kolejność kafelków i priorytetów",
   "50928829ebba1966": "Kolejność kafelków i priorytetów",

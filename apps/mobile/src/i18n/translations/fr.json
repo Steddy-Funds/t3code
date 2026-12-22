@@ -12517,8 +12517,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
-  "8202e76149ada113": "Le maximum que peut faire sur la machine une tâche ou un fil lancé par un agent.",
-  "f7fea07baea6b0b1": "Le maximum que peut faire dans un bac à sable une tâche ou un fil lancé par un agent.",
+  "69a757cbdbadef6e": "Le maximum que peut faire sur la machine une tâche ou un fil lancé par un agent, la commande t3 thread start ou un autre client MCP.",
+  "6f63317c3a73e297": "Le maximum que peut faire dans un bac à sable une tâche ou un fil lancé par un agent, la commande t3 thread start ou un autre client MCP.",
   "3df28e6504fad0c4": "Utilisez le filtre ci-dessus pour sélectionner un environnement connecté.",
   "42d09b7c7cb05555": "Faites glisser pour réordonner · ordre des puces et priorité",
   "50928829ebba1966": "Ordre des puces et priorité",

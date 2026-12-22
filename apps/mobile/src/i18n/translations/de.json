@@ -12487,8 +12487,8 @@
     }
   ],
   "9a37cdfacc43fef7": [["subtitle"], " ", ["reason"]],
-  "8202e76149ada113": "Was eine Aufgabe oder ein Thread, den ein Agent startet, auf dem Rechner höchstens darf.",
-  "f7fea07baea6b0b1": "Was eine Aufgabe oder ein Thread, den ein Agent startet, in einer Sandbox höchstens darf.",
+  "69a757cbdbadef6e": "Was eine Aufgabe oder ein Thread auf dem Rechner höchstens darf, wenn ein Agent, der Befehl t3 thread start oder ein anderer MCP-Client sie startet.",
+  "6f63317c3a73e297": "Was eine Aufgabe oder ein Thread in einer Sandbox höchstens darf, wenn ein Agent, der Befehl t3 thread start oder ein anderer MCP-Client sie startet.",
   "3df28e6504fad0c4": "Verwende den Filter oben, um eine verbundene Umgebung auszuwählen.",
   "42d09b7c7cb05555": "Zum Anordnen ziehen · Reihenfolge von Chips und Priorität",
   "50928829ebba1966": "Reihenfolge von Chips und Priorität",

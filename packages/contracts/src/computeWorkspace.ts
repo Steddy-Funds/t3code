@@ -97,7 +97,7 @@ const Names = Schema.Struct({
 export const ComputeBehind = Schema.Struct({
   /** What Git ignores, at the top of each folder. */
   ignored: Names,
-  /** New files that are withheld because of their names, and that Git does not ignore. */
+  /** Files made or changed there that are withheld for their names, and that Git does not ignore. */
   withheld: Names,
 });
 export type ComputeBehind = typeof ComputeBehind.Type;

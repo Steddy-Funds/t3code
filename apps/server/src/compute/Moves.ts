@@ -59,9 +59,9 @@ const notSaved = (
   changing,
 });
 
-/** New files that no save takes. Nobody was asked about them, so T3 leaves none behind by itself. */
+/** Files made there that no save takes. Nobody was asked about them, so T3 leaves none behind by itself. */
 const withheldIn = ({ behind, withheldCount }: ComputeSnapshotSummary): Failed | null => {
-  // An older worker doesn't say whether they are new.
+  // An older worker doesn't say whether they were made there.
   if (behind ? !behind.withheld.count : !withheldCount) return null;
   return { problem: { reason: "copy" }, withheld: behind?.withheld.names ?? [] };
 };

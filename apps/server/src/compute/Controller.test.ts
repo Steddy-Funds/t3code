@@ -243,6 +243,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     pushed: [] as string[],
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    ownWithheld: [] as string[],
     revision: 1,
     refsLost: 0,
     received: [] as string[],
@@ -512,7 +513,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut]),
+            digest: fingerprint([access.workspaceId, state.leftOut, state.ownWithheld]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
@@ -530,6 +531,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
             ...leftOutFields(state.leftOut),
             withheld: Array.from({ length: 101 }, (_, i) => ({ root: 0, path: `.env.${i}` })),
             withheldCount: 5000,
+            behind: {
+              ignored: { count: 1, names: ["node_modules/"] },
+              withheld: { count: state.ownWithheld.length, names: state.ownWithheld },
+            },
             verifiedAtMs: now,
           },
         ),
@@ -2155,6 +2160,232 @@ it.effect("keeps the sandbox made for a move while a turn holds the move up", ()
         assert.equal(creates(), before + 1);
       }),
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+/** A thread whose turn is about to start in a sandbox that lasts four hours and gets no more time. */
+const leaving = Effect.gen(function* () {
+  const made = yield* roomy;
+  const { service, start, state, store, calls } = made;
+  yield* start(threadId);
+  state.inTurn = new Set([threadId]);
+  const { binding } = yield* service.binding(owner, { threadId });
+  const status = service.binding(owner, { threadId });
+  const passes = Effect.fnUntraced(function* <A, E>(effect: Effect.Effect<A, E>) {
+    const fiber = yield* Effect.forkChild(effect);
+    yield* eventually(Effect.sync(() => fiber.pollUnsafe() !== undefined));
+    return yield* Fiber.join(fiber);
+  });
+  return {
+    ...made,
+    binding: binding!,
+    status,
+    /** Lets time pass until this much of the first sandbox is left. */
+    left: Effect.fnUntraced(function* (minutes: number) {
+      const time = now + (240 - minutes) * 60_000;
+      yield* TestClock.setTime(time);
+      const seen = { ...state.createdSample, sampledAtMs: time, receivedAtMs: time };
+      state.targets = state.targets.map(answeringAt(time, seen));
+      yield* service.inventory(admin);
+    }),
+    another: passes(
+      service.startSandbox({
+        threadId: thirdId,
+        source: { commit: "a".repeat(40) },
+        fresh: true,
+        onProgress: () => Effect.void,
+      }),
+    ),
+    turn: passes(service.relocate(threadId)),
+    passes,
+    creates: () => calls.filter((call) => call === "create").length,
+    works: Effect.map(status, ({ binding }) => binding?.target.targetId),
+    statusOf: (id: string) =>
+      Effect.map(store.targets.get(ComputeTargetId.make(id)), (row) => row?.value.status),
+  };
+});
+
+it.effect("moves a thread to a running sandbox before a turn, and to a new one near the end", () =>
+  Effect.gen(function* () {
+    const { service, left, turn, works, status, creates, another, statusOf } = yield* leaving;
+    yield* left(61);
+    yield* turn;
+    yield* left(45);
+    yield* turn;
+    assert.equal(yield* works, "box 1");
+    assert.notProperty(yield* status, "move");
+    assert.equal(creates(), 1);
+    yield* another;
+    yield* turn;
+    assert.equal(yield* works, "box 2");
+    assert.equal(creates(), 2);
+    assert.equal(yield* statusOf("box 1"), "stopping");
+    const { continued } = (yield* service.session(owner, { threadId }))!;
+    const ignored = { count: 1, names: ["node_modules/"] };
+    assert.deepInclude(continued, { planned: true, why: "ends", ignored });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("makes one sandbox for threads that leave the same one, and keeps what others have", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store, left, turn, passes, works, creates, statusOf } =
+      yield* leaving;
+    assert.equal(yield* start(thirdId), "box 1");
+    state.inTurn = new Set([threadId, thirdId]);
+    yield* left(25);
+    const third = store.bindings.get(thirdId);
+    const before = (yield* third)?.value.binding;
+    yield* turn;
+    assert.equal(yield* works, "box 2");
+    assert.equal(yield* statusOf("box 1"), "running");
+    assert.deepEqual((yield* third)?.value.binding, before);
+    yield* passes(service.relocate(thirdId));
+    assert.equal((yield* third)?.value.binding?.target.targetId, "box 2");
+    assert.equal(creates(), 2);
+    assert.equal(yield* statusOf("box 1"), "stopping");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["no provider", { reason: "no_answer" }, undefined],
+  ["a spent cap", { reason: "spending_cap" }, { why: "ends" }],
+  ["a copy that fails", { reason: "copy" }, undefined],
+  ["a lost stash", { reason: "copy" }, undefined],
+  ["no room for a stash", { reason: "copy" }, { unsaved: "refs" }],
+  ["a file no save takes", { reason: "copy" }, { unsaved: "approval" }],
+  ["a new secret", { reason: "copy" }, { withheld: [".env"] }],
+] as const)("runs the turn where the thread was after %s", ([what, problem, told]) =>
+  Effect.gen(function* () {
+    const { state, store, left, turn, works, status, creates, statusOf } = yield* leaving;
+    yield* left(25);
+    const breaks = (broken: boolean) => {
+      if (what === "no provider")
+        state.providerRefuses = broken ? failure("unavailable", "provider") : null;
+      if (what === "a copy that fails") state.fail = broken;
+      if (what === "a lost stash") state.refsLost = broken ? 1 : 0;
+      if (what === "no room for a stash") state.refsLeft = broken ? 1 : 0;
+      if (what === "a file no save takes")
+        state.leftOut = broken ? [{ root: 0, path: "model.bin", reason: "size" }] : [];
+      if (what === "a new secret") state.ownWithheld = broken ? [".env"] : [];
+    };
+    const budget = (yield* store.budget.get(1))!;
+    breaks(true);
+    if (what === "a spent cap")
+      yield* store.budget.replace(
+        { ...budget.value, committedMicros: budget.value.policy.capMicros },
+        budget.version,
+      );
+    yield* turn;
+    const stayed = yield* status;
+    assert.equal(stayed.binding?.state, "bound");
+    assert.equal(yield* works, "box 1");
+    assert.equal(yield* statusOf("box 1"), "running");
+    if (told) assert.deepInclude(stayed.move, { ...told });
+    else assert.notProperty(stayed, "move");
+    if (told) assert.deepInclude(stayed.move?.problem, { ...problem });
+    const made = creates();
+    if (made > 1) yield* eventually(Effect.map(statusOf("box 2"), (is) => is === "stopping"));
+
+    breaks(false);
+    if (what === "a spent cap") {
+      const { version } = (yield* store.budget.get(1))!;
+      yield* store.budget.replace(budget.value, version);
+    }
+    yield* left(17);
+    yield* turn;
+    assert.equal(creates(), made);
+    yield* left(12);
+    yield* turn;
+    assert.equal(creates(), made + 1);
+    assert.notEqual(yield* works, "box 1");
+    assert.notProperty(yield* status, "move");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a thread where a person wants it, and moves none that has other work", () =>
+  Effect.gen(function* () {
+    const { service, state, store, binding, left, turn, works, status, creates, passes } =
+      yield* leaving;
+    const bindingRevision = binding.revision;
+    const back = (stays?: boolean) =>
+      service.move(admin, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `back ${stays}`,
+        to: null,
+        ...(stays !== undefined && { stays }),
+      });
+    assert.isFalse((yield* status).stays);
+    yield* left(25);
+    const creating = yield* Deferred.make<void>();
+    const { whileCreating } = state;
+    state.whileCreating = Effect.andThen(Deferred.await(creating), whileCreating);
+    const waiting = yield* Effect.forkChild(service.relocate(threadId));
+    yield* eventually(Effect.map(status, ({ move }) => move?.why === "ends"));
+    yield* back();
+    yield* passes(Fiber.join(waiting));
+    yield* Deferred.succeed(creating, undefined);
+    state.whileCreating = whileCreating;
+    assert.isTrue((yield* status).stays);
+    yield* turn;
+    assert.equal(yield* works, "box 1");
+    assert.isFalse((yield* back(false)).stays ?? false);
+
+    const child = ThreadId.make("child");
+    const same = { ...binding, threadId: child };
+    yield* store.bindings.insert({ threadId: child, revision: binding.revision, binding: same });
+    state.tasks.set(child, threadId);
+    state.inTurn = new Set([threadId, child]);
+    assert.equal(yield* service.movesOn(threadId), "held");
+    yield* turn;
+    state.inTurn = new Set([threadId]);
+    const run = { kind: "test", cwd: "/src", command: "vp test", detached: true } as const;
+    yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "tests",
+      operation: run,
+    });
+    yield* turn;
+    assert.equal(yield* works, "box 1");
+    const [job] = yield* store.jobs.forThread(threadId);
+    assert.notEqual(job?.value.state, "failed");
+    yield* recordStatus(store, job!.value.jobId, { state: "completed", exit: terminated });
+    const before = creates();
+    yield* turn;
+    assert.notEqual(yield* works, "box 1");
+    assert.isAtMost(creates(), before + 1);
+    // Done with its task, it goes on from its own save if somebody writes to it.
+    assert.equal((yield* store.bindings.get(child))?.value.binding?.target.targetId, "box 1");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("drops a move with the turn that waits for it, stopped or cut off by a restart", () =>
+  Effect.gen(function* () {
+    const { service, state, store, ports, left, turn, works, status, creates } = yield* leaving;
+    yield* left(25);
+    const creating = yield* Deferred.make<void>();
+    const { whileCreating } = state;
+    state.whileCreating = Effect.andThen(Deferred.await(creating), whileCreating);
+    const waiting = yield* Effect.forkChild(service.relocate(threadId));
+    yield* eventually(Effect.map(status, ({ move }) => move !== undefined));
+    const { move } = yield* status;
+    yield* Fiber.interrupt(waiting);
+    yield* Deferred.succeed(creating, undefined);
+    state.whileCreating = whileCreating;
+    const stopped = yield* status;
+    assert.notProperty(stopped, "move");
+    assert.isFalse(stopped.stays);
+
+    const { value, version } = (yield* store.bindings.get(threadId))!;
+    yield* store.bindings.replace({ ...value, move: move! }, version);
+    yield* Effect.gen(function* () {
+      yield* TestClock.adjust("1 second");
+      assert.notProperty(yield* status, "move");
+    }).pipe(Effect.provide(controllerLayer(Effect.succeed(ports))));
+    yield* turn;
+    assert.notEqual(yield* works, "box 1");
+    assert.isAtMost(creates(), 3);
   }).pipe(Effect.provide(layer)),
 );
 

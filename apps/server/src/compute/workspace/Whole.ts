@@ -6,8 +6,7 @@ import { historyLimit, present } from "./Base.ts";
 import { git, gitRecords, gitText, runTo, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
 import { namePolicy } from "./Policy.ts";
-import { readFiles } from "./Reader.ts";
-import { headEntries, indexEntries, type RootState } from "./Tree.ts";
+import type { RootState } from "./Tree.ts";
 
 /** In `.git`: what a snapshot has, and what Git writes there by itself. */
 const usualFiles =
@@ -18,28 +17,6 @@ const usualSettings =
 const savedRefs = /^refs\/(?:heads\/|stash$)/;
 
 const isWithheld = (path: string) => namePolicy(path) === "withheld";
-
-async function checkFiles(options: GitOptions, { commit, git, withheld }: RootState) {
-  if (!withheld.length) return true;
-  const head = commit ? await headEntries(commit, options) : null;
-  const index = git ? await indexEntries(options) : null;
-  const asCommitted = withheld.every((path) => {
-    const [before, now] = [head?.get(path), index?.get(path)];
-    return now?.skipped && now.object === before?.object && now.mode === before.mode;
-  });
-  let here = 0;
-  if (asCommitted)
-    await readFiles(
-      options.cwd,
-      options.user,
-      // Only whether it is there matters, not what is in it.
-      withheld.map((path) => ({ path, limit: -1 })),
-      async (_request, { kind }) => {
-        if (kind !== "missing") here++;
-      },
-    );
-  return asCommitted && !here;
-}
 
 async function find({ cwd, user }: GitOptions, args: readonly string[]) {
   const chunks: Buffer[] = [];
@@ -120,7 +97,7 @@ export async function checkWhole(
   const whole =
     base &&
     !base.beside?.left &&
-    (await checkFiles(options, state)) &&
+    !state.ownWithheld.length &&
     (await checkPassedOver(options, state)) &&
     (!state.git ||
       ((await gitFiles(options)).every((path) => usualFiles.test(path)) &&

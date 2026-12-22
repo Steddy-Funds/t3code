@@ -110,12 +110,15 @@ export function withheldFields(roots: readonly (readonly string[])[]) {
 const names = (all: readonly string[]) => ({ count: all.length, names: all.slice(0, 20) });
 /** Names what only the sandbox has, if anything. */
 export function behindFields(
-  roots: readonly { readonly ignored: readonly string[]; readonly newWithheld: readonly string[] }[],
+  roots: readonly {
+    readonly ignored: readonly string[];
+    readonly ownWithheld: readonly string[];
+  }[],
 ): { behind: ComputeBehind } {
   return {
     behind: {
       ignored: names(roots.flatMap(({ ignored }) => ignored)),
-      withheld: names(roots.flatMap(({ newWithheld }) => newWithheld)),
+      withheld: names(roots.flatMap(({ ownWithheld }) => ownWithheld)),
     },
   };
 }

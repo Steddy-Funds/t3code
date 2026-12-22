@@ -108,7 +108,9 @@ export class ComputeStore extends Context.Service<
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
+      /** Creates whose sandboxes may still run. */
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      readonly unsettled: () => Rows<ComputeReceipt>;
       /** Creates that came over a link, whose sandboxes may still run. */
       readonly lent: (adapterId: ComputeAdapterId, nowMs: number) => Rows<ComputeReceipt>;
       /** Commands and changes the thread sent since then, and those still on their way. */
@@ -349,12 +351,17 @@ export const make = Effect.gen(function* () {
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
-        AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.quote.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.unsettled') = 1)`),
+      unsettled: () => operations.select(sql`json_extract(record_json, '$.unsettled') = 1`),
       lent: (id, now) =>
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.lentTo.adapterId') = ${id}
-        AND json_extract(record_json, '$.lentTo.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.lentTo.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.createdTarget.targetId') IN (
+            SELECT target_id FROM compute_targets WHERE adapter_id = ${id}
+            AND status IN ('starting', 'running', 'stopping', 'unknown')))`),
       sentSince: (id, sinceMs) =>
         operations.select(sql`
         thread_id = ${id} AND verb IN ('dispatch', 'offload')

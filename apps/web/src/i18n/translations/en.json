@@ -25620,6 +25620,7 @@
   "d8c3e5c650d93e02": "Push them first",
   "f5be9300a44952d7": "Get them first",
   "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Should have stopped at ", ["time"]],
   "04278b7bc6735998": "That sandbox is about to stop.",
   "528118b3d676901f": ["At most ", ["total"], ": ", ["hourly"], " an hour until ", ["until"]],
   "478c57c99bcac1a1": "Sandbox setup",
@@ -25896,6 +25897,8 @@
   "d4e24aeac2602b89": "How to install",
   "c29443cf02d905d6": "Get a key",
   "efaff85d7c31ee42": "Remove without saving",
+  "6834025c038f028b": "Remove anyway",
+  "c9f484bacc8c5dfb": "None runs, remove",
   "a8bace16c3342056": "Stop them and remove",
   "a4581b9283039748": "Where new threads start without a sandbox.",
   "83d8b9f8fb73587d": "Sizes",
@@ -25920,8 +25923,26 @@
   "1715c10ed87db238": "an hour",
   "aeb26bf6fcbadb8b": "Replace key",
   "7a1900b7ac10f58e": ["Open ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code keeps asking ",
+    ["provider"],
+    " to stop. Until it has, this can cost more than your limit."
+  ],
   "993fea416f9d8fb2": ["Run this on ", ["machine"]],
   "65b2bd09ed92bcab": ["Remove ", ["provider"], "?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " still lists ",
+    ["sandboxes"],
+    " as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code couldn’t see that these sandboxes have stopped: ",
+    ["sandboxes"],
+    ". Check at ",
+    ["provider"],
+    " that none of them runs. After this, T3 Code can’t stop them."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -25975,6 +25996,16 @@
   "94bc15c79340d20d": "No size turned on",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox is past its time"],
+        "other": [["overdue"], " sandboxes are past their time"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Key expired or revoked",
   "6ac112d1fd762a45": "Signed out",
   "57a22d22bafcb893": "No answer",

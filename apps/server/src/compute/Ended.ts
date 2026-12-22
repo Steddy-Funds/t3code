@@ -9,11 +9,12 @@ import * as Effect from "effect/Effect";
 import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import { madeByThread, pickedProvider, sameTarget } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
-/** How late the last answer of a sandbox can be that then ran to its end. */
-const answersWithin = 3 * 60_000;
+/** How long before its time the last answer of a sandbox can be that ran until it was stopped. */
+const answersWithin = STOP_AHEAD_MS + 3 * 60_000;
 
 const reasonOf = (
   receipts: ReadonlyArray<ComputeReceipt>,
@@ -24,7 +25,7 @@ const reasonOf = (
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
   const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
-    expiresAtMs <= now &&
+    expiresAtMs - STOP_AHEAD_MS <= now &&
     (lastPingAtMs ?? 0) >= expiresAtMs - answersWithin
     ? { reason: "time", atMs: expiresAtMs }
     : { reason: "gone" };

@@ -47,6 +47,7 @@ import {
   ComputeStartProblem,
   ComputeStrategy,
   ComputeSwitch,
+  ComputeTargetId,
   ComputeTargetRef,
 } from "./compute.ts";
 import {
@@ -267,6 +268,8 @@ export const ComputeRemoveProviderInput = Schema.Struct({
   stopRunning: Schema.Boolean,
   /** As for stopping one sandbox. */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** Those of `overdue` that a person was asked about, and said to go on without. */
+  overdueGone: Schema.optionalKey(Schema.Array(ComputeTargetId)),
 });
 export type ComputeRemoveProviderInput = typeof ComputeRemoveProviderInput.Type;
 

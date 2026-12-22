@@ -15893,6 +15893,7 @@
   "cde0a1933c345337": ["Usage partagé jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "36b9ee9c264e76c4": ["Réservé par un fil jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "29bdcddd899ad270": ["Réservé par un fil jusqu’au ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Aurait dû s’arrêter : ", ["time"]],
   "6556a9510af2abd8": ["S’arrête : ", ["time"]],
   "aa45e138e873a9ef": ["jusqu’au ", ["until"], ", ", ["price"], " au plus"],
   "9ce5b65e946b7361": ["jusqu’au ", ["until"]],
@@ -16082,6 +16083,16 @@
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " bac à sable a dépassé son temps"],
+        "other": [["overdue"], " bacs à sable ont dépassé leur temps"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
   "57a22d22bafcb893": "Pas de réponse",

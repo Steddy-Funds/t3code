@@ -248,13 +248,13 @@ export const computeTools = [
   ),
   tool(
     "release_compute",
-    "Release this thread's unused reservation. The one that came with a sandbox is not refunded and not given again.",
+    "Release this thread's unused reservation. The one that came with a sandbox returns no money and is not given again. A sandbox costs money until it is stopped.",
     ComputeReleaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.release(a, i),
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited.",
+    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
     ComputeStopInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.stop(a, i),
   ),

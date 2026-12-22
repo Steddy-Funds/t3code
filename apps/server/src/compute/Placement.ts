@@ -228,6 +228,10 @@ export const isOverOwnCap = (
   return own?.capMicros !== undefined && own.usedMicros + costMicros > own.capMicros;
 };
 
+/** What so many seconds cost. A part of a micro-dollar counts as a whole one. */
+export const costMicros = (hourlyMicros: number, seconds: number) =>
+  Number((BigInt(hourlyMicros) * BigInt(seconds) + 3599n) / 3600n);
+
 export function budgetQuote(
   budget: ComputeBudget | null,
   request: Pick<
@@ -262,9 +266,7 @@ export function budgetQuote(
   )
     return failure("budget_exceeded", "ttl");
   if (!fits(request.resources, policy.quota)) return failure("budget_exceeded", "quota");
-  const reservedMicros = Number(
-    (BigInt(rate.hourlyMicros) * BigInt(request.ttlSeconds) + 3599n) / 3600n,
-  );
+  const reservedMicros = costMicros(rate.hourlyMicros, request.ttlSeconds);
   const total = budget.reservedMicros + budget.committedMicros + reservedMicros;
   if (
     !Number.isSafeInteger(total) ||

@@ -23,6 +23,7 @@ import {
   type Store,
 } from "./Core.ts";
 import {
+  costMicros,
   dimensions,
   isOverOwnCap,
   placements,
@@ -32,6 +33,9 @@ import {
 } from "./Placement.ts";
 
 const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
+
+/** How long the provider of a sandbox past its time may be silent before its place is free. */
+export const SILENT_MS = 15 * 60_000;
 
 /** What counts against the quota: a create without an answer too, and nothing that has stopped. */
 export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
@@ -44,6 +48,7 @@ export const quotaUse = Effect.fn("ComputeController.quotaUse")(function* (
     const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
     if (!value.quote || (made && ["stopping", "stopped", "deleted"].includes(made.status)))
       continue;
+    if (value.quote.validUntilMs <= now && now - (made?.listedAtMs ?? 0) >= SILENT_MS) continue;
     sandboxes++;
     for (const key of dimensions) inUse[key] += value.quote.resources[key];
   }
@@ -69,20 +74,21 @@ export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
   adapterId: ComputeAdapterId,
   amount: number,
-  action: "reserve" | "release" | "commit",
+  action: "reserve" | "overrun" | "release" | "commit",
 ) {
   if (amount === 0) return;
   const { value, version } = yield* required(yield* store.budget.get(1), "cap");
-  const reservedMicros = value.reservedMicros + (action === "reserve" ? amount : -amount);
+  const change = { reserve: amount, overrun: amount, release: -amount, commit: 0 }[action];
+  const reservedMicros = value.reservedMicros + (action === "commit" ? -amount : change);
   const committedMicros = value.committedMicros + (action === "commit" ? amount : 0);
   if (
     reservedMicros < 0 ||
     !Number.isSafeInteger(reservedMicros + committedMicros) ||
-    reservedMicros + committedMicros > value.policy.capMicros ||
-    (action === "reserve" && isOverOwnCap(value, adapterId, amount))
+    (action === "reserve" &&
+      (reservedMicros + committedMicros > value.policy.capMicros ||
+        isOverOwnCap(value, adapterId, amount)))
   )
     return yield* failure("budget_exceeded", "cap");
-  const change = { reserve: amount, release: -amount, commit: 0 }[action];
   const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) =>
     one.adapterId === adapterId
       ? { ...one, usedMicros: Math.max(0, one.usedMicros + change) }
@@ -94,14 +100,108 @@ export const charge = Effect.fn("ComputeController.charge")(function* (
 });
 
 /** A reservation's money comes from the provider of its sandbox. */
-const chargeHold = Effect.fnUntraced(function* (
+const providerOf = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
+  return (yield* required(yield* store.targets.get(target.targetId), "provider")).value.adapterId;
+});
+
+/**
+ * Counts the time from a request to its end, at most what was reserved for it, and gives back the
+ * rest. Providers bill by the second, and a part of one counts as a whole one here.
+ */
+const settle = Effect.fn("ComputeController.settle")(function* (
   store: Store,
-  { target, reservedMicros }: ComputeHold,
-  action: "release" | "commit",
+  { operationId }: Pick<ComputeReceipt, "operationId">,
+  endedAtMs: number,
+) {
+  const { value, version } = yield* required(yield* store.operations.get(operationId), "lease");
+  const { unsettled, ...settled } = value;
+  const { quote, target, createdAtMs } = settled;
+  if (!unsettled || !quote || !target) return;
+  const { reservedMicros, hourlyMicros } = quote;
+  const seconds = Math.ceil(Math.max(0, endedAtMs - createdAtMs) / 1000);
+  const spent = Math.min(reservedMicros, costMicros(hourlyMicros, seconds));
+  const adapterId = settled.adapterId ?? (yield* providerOf(store, target));
+  yield* charge(store, adapterId, spent, "commit");
+  yield* charge(store, adapterId, reservedMicros - spent, "release");
+  // Not `updateReceipt`: when it was last updated tells a create from the stop that came after it.
+  yield* written(yield* store.operations.replace(settled, version));
+});
+
+/** How a sandbox is known that may still cost money. */
+const COSTS = new Set<string>(["starting", "running", "stopping", "unknown"]);
+/** Reserved ahead for one that runs past its time. The next look comes within it. */
+const NEXT_LOOK_MS = 60_000;
+
+/**
+ * Reserves more for what a listing just showed past its time, over its provider's own limit too, but
+ * never over the total, which the table refuses. Nothing new starts by then. Only a listing does so,
+ * as one that no longer comes says nothing about how long it ran.
+ */
+export const reserveOverrun = Effect.fn("ComputeController.reserveOverrun")(function* (
+  store: Store,
+  adapterId: ComputeAdapterId,
+  now: number,
+) {
+  for (const { value, version } of yield* store.operations.unsettled()) {
+    const { verb, quote, target, createdAtMs } = value;
+    if (verb !== "create" || !quote || !target || quote.validUntilMs > now) continue;
+    const made = (yield* store.targets.get(target.targetId))?.value;
+    if (made?.adapterId !== adapterId || !COSTS.has(made.status)) continue;
+    const seconds = Math.ceil((now + NEXT_LOOK_MS - createdAtMs) / 1000);
+    const { value: budget } = yield* required(yield* store.budget.get(1), "cap");
+    const more = Math.min(
+      costMicros(quote.hourlyMicros, seconds) - quote.reservedMicros,
+      budget.policy.capMicros - budget.reservedMicros - budget.committedMicros,
+    );
+    if (more <= 0) continue;
+    yield* charge(store, adapterId, more, "overrun");
+    const next = { ...value, quote: { ...quote, reservedMicros: quote.reservedMicros + more } };
+    yield* written(yield* store.operations.replace(next, version));
+  }
+});
+
+/** Whether a sandbox was not seen to stop, by a provider that is still asked. */
+const mayStillRun = Effect.fnUntraced(function* (store: Store, { verb, target }: ComputeReceipt) {
+  const made = verb === "create" && target && (yield* store.targets.get(target.targetId))?.value;
+  if (!made || !COSTS.has(made.status)) return false;
+  return (yield* store.adapters.get(made.adapterId))?.value.enabled === true;
+});
+
+/**
+ * Settles what has verifiably ended. Only a listing that shows a sandbox as stopped proves that. The
+ * answer to a stop and a lost line don't, nor does one that is missing: the provider's command may be
+ * signed in to another account by now. Without that proof all of it counts once its time is up,
+ * unless it may still run.
+ */
+export const settleEnded = Effect.fn("ComputeController.settleEnded")(function* (store: Store) {
+  const now = yield* Clock.currentTimeMillis;
+  for (const { value } of yield* store.operations.unsettled()) {
+    const made = value.target && (yield* store.targets.get(value.target.targetId))?.value;
+    const stopped = made?.status === "stopped";
+    const released =
+      value.verb !== "create" &&
+      made?.status === "running" &&
+      made.connection !== "lost" &&
+      (yield* store.holds.get(ComputeHoldId.make(value.operationId)))?.value.state === "released";
+    const hasTime = value.quote && value.quote.validUntilMs > now;
+    if (!stopped && !released && (hasTime || (yield* mayStillRun(store, value)))) continue;
+    yield* store
+      .transaction(settle(store, value, now))
+      .pipe(Effect.catch((error) => Effect.logWarning("Could not count what was used", { error })));
+  }
+});
+
+/** Gives back the money of a reservation that was never used. That of a used one is settled. */
+const endHold = Effect.fnUntraced(function* (
+  store: Store,
+  { target, operationId, reservedMicros }: ComputeHold,
+  used: boolean,
 ) {
   if (reservedMicros === 0) return;
-  const { value } = yield* required(yield* store.targets.get(target.targetId), "provider");
-  yield* charge(store, value.adapterId, reservedMicros, action);
+  if (!used)
+    return yield* charge(store, yield* providerOf(store, target), reservedMicros, "release");
+  const { value, version } = yield* required(yield* store.operations.get(operationId), "lease");
+  yield* written(yield* store.operations.replace({ ...value, unsettled: true }, version));
 });
 
 export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation")(function* (
@@ -111,13 +211,13 @@ export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation"
   const { value: hold, version } = row;
   if (hold.state === "released" || hold.state === "draining") return hold;
   const busy = (yield* store.jobs.forHold(hold.holdId)).length > 0;
-  if (!busy) yield* chargeHold(store, hold, hold.state === "held" ? "release" : "commit");
+  if (!busy) yield* endHold(store, hold, hold.state !== "held");
   const next: ComputeHold = { ...hold, state: busy ? "draining" : "released" };
   yield* written(yield* store.holds.replace(next, version));
   return next;
 });
 
-/** Whether a reservation came with the sandbox itself, which is paid for until its end. */
+/** Whether a reservation came with the sandbox itself, whose create pays for it. */
 const cameWithSandbox = (store: Store, { operationId }: ComputeHold) =>
   Effect.map(store.operations.get(operationId), (row) => row?.value.verb === "create");
 
@@ -156,8 +256,7 @@ export const finishAllocation = Effect.fn("ComputeController.finishAllocation")(
   if (hold.state === "released" || (yield* store.jobs.forHold(hold.holdId)).length > 0) return;
   const now = yield* Clock.currentTimeMillis;
   const keep = hold.kind === "exclusive" && hold.state !== "draining" && hold.expiresAtMs > now;
-  if (job.exit !== null || !keep)
-    yield* chargeHold(store, hold, job.exit !== null ? "commit" : "release");
+  if (job.exit !== null || !keep) yield* endHold(store, hold, job.exit !== null);
   yield* written(
     yield* store.holds.replace(
       {

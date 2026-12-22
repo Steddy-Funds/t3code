@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   COMPUTE_APPROVAL_NOTE,
   COMPUTE_NOT_SAVED,
@@ -36,7 +35,6 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
-  EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -45,11 +43,10 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import { computeEnvironment, useSandboxHostName, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
-import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
 import { confirmAlert } from "../../ui/uikit.ts";
@@ -76,22 +73,6 @@ export function ThreadSandboxBar({
       binding={status.binding}
     />
   ) : null;
-}
-
-/** The machine a sandbox runs on, which this app need not be connected to. */
-function useHostLabel(environmentId: EnvironmentId, host: EnvironmentId): string | undefined {
-  const connected = useAtomValue(environmentPresentations.presentationAtom(host))?.entry.target
-    .label;
-  const offered = offersLinkedEnvironments(
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.serverConfig,
-  );
-  const names = useOptionalAtomValue(
-    connected === undefined && offered
-      ? peerLinkEnvironment.names({ environmentId, input: {} })
-      : null,
-  );
-  const links = names === null ? null : AsyncResult.getOrElse(names, () => null);
-  return connected ?? links?.links.find((link) => link.environmentId === host)?.label;
 }
 
 function BoundSandbox({
@@ -367,7 +348,7 @@ function SandboxDetails({
   const sharer = useOptionalAtomValue(
     other ? environmentThreadShells.threadShellAtom({ environmentId, threadId: other }) : null,
   );
-  const host = useHostLabel(environmentId, binding.environmentId) ?? m(msg("Another machine"));
+  const host = useSandboxHostName(environmentId, binding.environmentId);
   const digest = binding.snapshotDigest;
   const snapshot = useOptionalAtomValue(
     digest === null

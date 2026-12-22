@@ -369,7 +369,9 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
         stopRunning: running,
         ...(withoutSaving && { withoutSaving }),
       }),
-      () => navigation.goBack(),
+      () => {
+        if (navigation.isFocused()) navigation.goBack();
+      },
     );
     if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
   };

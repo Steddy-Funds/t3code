@@ -350,6 +350,10 @@ export type SettingsRoutes = {
   VoiceModels: { readonly environmentId: EnvironmentId };
   CloudVoice: { readonly environmentId: EnvironmentId };
   Providers: undefined;
+  Compute: undefined;
+  /** One provider of sandboxes. */
+  ComputeProvider: { readonly environmentId: EnvironmentId; readonly adapterId: string };
+  ComputeProviderNew: { readonly environmentId: EnvironmentId };
   ServerSettings: { readonly page: ServerSettingsPage };
   SourceControlProvider: {
     readonly environmentId: EnvironmentId;

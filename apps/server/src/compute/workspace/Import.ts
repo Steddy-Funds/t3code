@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- It reads a checkout as Git names it.
-import type { ComputeSnapshotEntry } from "@t3tools/contracts";
+import type { ComputeLeftOut, ComputeSnapshotEntry } from "@t3tools/contracts";
 import * as NodeFSP from "node:fs/promises";
 
 import { failure, fingerprint } from "../Core.ts";
@@ -8,6 +8,7 @@ import type { Blobs } from "./Blobs.ts";
 import { isFailure } from "./Failure.ts";
 import { gitLine, gitRecords, type GitOptions } from "./Git.ts";
 import { checkSize } from "./Manifest.ts";
+import type { LeftReason } from "./Policy.ts";
 import { headEntries, readRoot, saveChanges, withheldPaths, type LeafCache } from "./Tree.ts";
 
 const commitOf = async (options: GitOptions, name: string) => {
@@ -37,7 +38,7 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
 
 /**
  * What a checkout has beside `commit`, which it must be on, as entries of a snapshot's first root.
- * What a person would have to approve stays behind.
+ * What a person would have to approve stays behind, and is named.
  */
 export async function importChanges(folder: string, commit: string | null, blobs: Blobs) {
   const cwd = await NodeFSP.realpath(folder);
@@ -50,7 +51,17 @@ export async function importChanges(folder: string, commit: string | null, blobs
     const listed = new Set((await gitRecords(status, own)).map((record) => record.slice(3)));
     const asked = new Set(state.changes.flatMap((c) => (c.exception ? [c.path] : [])));
     const changes = state.changes.filter(({ path }) => listed.has(path) && !asked.has(path));
-    return { ...state, changes };
+    const stayed = new Map<string, ComputeLeftOut["files"][number]>();
+    const stays = (path: string, reason: LeftReason, sizeBytes?: number) => {
+      // Git lists a repository as a folder.
+      if (listed.has(path) || listed.has(`${path}/`))
+        stayed.set(path, { root: 0, path, reason, ...(sizeBytes && { sizeBytes }) });
+    };
+    for (const path of state.withheld) stays(path, "name");
+    for (const { path, reason, sizeBytes } of state.leftOut) stays(path, reason, sizeBytes);
+    for (const { path, value, exception } of state.changes)
+      if (exception) stays(path, exception, value.kind === "file" ? value.sizeBytes : undefined);
+    return { ...state, changes, stayed: [...stayed.values()] };
   };
   for (let tries = 1; ; tries++)
     try {
@@ -67,7 +78,7 @@ export async function importChanges(folder: string, commit: string | null, blobs
       await saveChanges(cwd, undefined, state, blobs);
       if (fingerprint((await read()).changes) !== fingerprint(state.changes))
         throw failure("busy", "workspace");
-      return entries;
+      return { entries, stayed: state.stayed };
     } catch (error) {
       // Someone is still writing. Only two identical reads are the checkout at one time.
       if (!isFailure(error) || error.code !== "busy" || tries === 3) throw error;

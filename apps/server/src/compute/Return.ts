@@ -3,6 +3,7 @@ import type {
   ComputeFailure,
   ComputeReturnInput,
   ComputeReturnResult,
+  ComputeSnapshotManifest,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
@@ -17,16 +18,31 @@ import { isGone } from "./WorkspaceAccess.ts";
 
 const listed = 50;
 
+const stayedThere = ({ leftOut, withheldCount }: ComputeSnapshotManifest) => ({
+  ...(leftOut && { leftOut }),
+  ...(withheldCount && { withheldCount }),
+});
+
 export const returns = (
-  { store, workspaces }: ControllerPorts,
-  { leave, mayLeave }: Pick<ReturnType<typeof bindings>, "leave" | "mayLeave">,
+  { store, policy, workspaces }: ControllerPorts,
+  { leave, left, mayLeave }: Pick<ReturnType<typeof bindings>, "leave" | "left" | "mayLeave">,
   {
     capture,
     bringCommits,
   }: Pick<ReturnType<typeof commitsOut>, "bringCommits"> &
     Pick<ComputeService["Service"], "capture">,
-) =>
-  Effect.fn("ComputeService.returnToMachine")(function* (
+) => {
+  /** Whether the sandbox took back a change it had started with. No entry says so. */
+  const undid = Effect.fn("ComputeController.undid")(function* ({
+    workspaceId,
+    entries,
+  }: ComputeSnapshotManifest) {
+    const { parentSnapshot } = (yield* store.workspaces.get(workspaceId))?.value ?? {};
+    const first = parentSnapshot && (yield* store.snapshots.get(parentSnapshot))?.value;
+    const now = new Set(entries.map(({ path }) => path));
+    return first ? first.entries.some(({ path }) => !now.has(path)) : false;
+  });
+  return Effect.fn("ComputeService.returnToMachine")(function* (
     actor: ComputeActor,
     input: ComputeReturnInput,
     places: ComputeReturnPlaces,
@@ -35,10 +51,22 @@ export const returns = (
     const { threadId, bindingRevision, clientRequestId, changes, newWorktree, fromLastSave } =
       input;
     const bound = { threadId, bindingRevision };
+    const before = yield* left(actor, { ...bound, clientRequestId });
+    if (before) {
+      const digest = before.cameAlong?.snapshotDigest;
+      const saved = digest && (yield* store.snapshots.get(digest))?.value;
+      return {
+        kind: "returned",
+        status: before,
+        ...(places.own && { worktreePath: places.own }),
+        ...(saved && stayedThere(saved)),
+      };
+    }
     const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
     if (!binding) return yield* failure("stale_binding", "workspace");
     // Said before anything is made on the machine.
     yield* mayLeave(threadId);
+    const attemptId = (yield* store.runs.latest(threadId))?.value.attemptId;
     if (!fromLastSave && !(yield* isGone(store, binding)))
       // Nobody is asked about files a save leaves out: they are still in the sandbox.
       yield* capture({ kind: "t3", threadId }, { ...bound, clientRequestId: operationId() });
@@ -50,17 +78,16 @@ export const returns = (
     );
     // A turn that began meanwhile would go on in the sandbox, after the save.
     yield* mayLeave(threadId);
-    const { leftOut, withheldCount } = snapshot;
+    const arrived = { digest: snapshot.digest, attemptId };
     const done = (
-      left: ComputeBindingStatus,
+      status: ComputeBindingStatus,
       folder?: { path: string; branch: string | null },
     ) => ({
       kind: "returned" as const,
-      status: left,
+      status,
       ...(folder && { worktreePath: folder.path }),
       ...(folder?.branch && { branch: folder.branch }),
-      ...(leftOut && { leftOut }),
-      ...(withheldCount && { withheldCount }),
+      ...stayedThere(snapshot),
     });
     const go = Effect.fnUntraced(function* (
       folder: { path: string; branch: string | null },
@@ -68,37 +95,48 @@ export const returns = (
     ) {
       // First, so that a return that ends here goes on in this folder when it is asked for again.
       yield* places.use(folder);
-      return done(yield* leave(actor, { ...bound, clientRequestId }, { cameAlong }), folder);
+      const { digest: snapshotDigest } = arrived;
+      const options = { arrived, cameAlong: { ...cameAlong, snapshotDigest } };
+      return done(yield* leave(actor, { ...bound, clientRequestId }, options), folder);
     });
 
     if (places.own && !newWorktree) {
-      const arrived = yield* workspaces.arrive(places.own, snapshot, { changes });
-      if (arrived.kind === "problems") return arrived;
-      if (arrived.kind === "clash") {
-        const { files, diverged } = arrived;
+      const other = yield* policy.atWorkIn(threadId, places.own);
+      if (other?.own) return yield* failure("busy", "job");
+      if (other) {
+        const thread = { threadId: other.threadId, title: other.title };
+        return { kind: "clash", files: [], count: 0, thread };
+      }
+      const arrival = yield* workspaces.arrive(places.own, snapshot, {
+        changes,
+        ...(status.work?.named && { brought: status.work.branch }),
+      });
+      if (arrival.kind === "problems") return arrival;
+      if (arrival.kind === "clash") {
+        const { files, diverged, ...why } = arrival;
         return {
-          kind: "clash",
+          ...why,
           files: files.slice(0, listed),
           count: files.length,
           ...(diverged && { diverged }),
         };
       }
-      const { branch, commits, uncommitted } = arrived;
+      const { branch, commits, uncommitted } = arrival;
       return yield* go({ path: places.own, branch }, { commits, uncommitted });
     }
 
     const found = yield* bringCommits(actor, { ...bound, saved: true, push: false });
     if (found.problems.length) return { kind: "problems", commits: found };
     const commits = found.head !== found.base;
-    if (!commits && !(changes && found.uncommitted))
-      return done(yield* leave(actor, { ...bound, clientRequestId }));
+    if (!commits && !(changes && (found.uncommitted || (yield* undid(snapshot)))))
+      return done(yield* leave(actor, { ...bound, clientRequestId }, { arrived }));
     const inTheWay = failure("busy", "workspace");
     const into = (start: Parameters<ComputeReturnPlaces["create"]>[0]) =>
       places.create(start, (folder) =>
         Effect.gen(function* () {
-          const arrived = yield* workspaces.arrive(folder.path, snapshot, { changes });
-          if (arrived.kind !== "arrived") return yield* inTheWay;
-          return yield* go(folder, { commits, uncommitted: arrived.uncommitted });
+          const arrival = yield* workspaces.arrive(folder.path, snapshot, { changes });
+          if (arrival.kind !== "arrived") return yield* inTheWay;
+          return yield* go(folder, { commits, uncommitted: arrival.uncommitted });
         }),
       );
     const intoNewBranch = Effect.flatMap(workspaces.branchName(threadId), (newRefName) =>
@@ -115,3 +153,4 @@ export const returns = (
       ),
     );
   }, publicResult);
+};

@@ -4,6 +4,7 @@ import type {
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
+  ComputeFailure,
   ComputeRunRecord,
   ComputeSkillBundle,
   ComputeSkillSource,
@@ -57,6 +58,7 @@ import {
   importCommits,
   isCheckedOut,
   savedCommits,
+  unfinishedIn,
   type CommitImport,
 } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
@@ -130,6 +132,25 @@ const make = Effect.gen(function* () {
     yield* fetch([...packs, ...entryBlobs(manifest)]);
   });
 
+  const projectFolder = Effect.fn("ComputeWorkspaces.projectFolder")(function* (
+    threadId: ThreadId,
+  ) {
+    const thread = yield* storage(projections.getThread(threadId));
+    if (thread.worktreePath) return thread.worktreePath;
+    const project = Option.getOrNull(yield* storage(projects.get(thread.projectId)));
+    return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
+  });
+
+  /** Where the thread was before its sandbox, also if that is not its first one. */
+  const folderBefore = Effect.fn("ComputeWorkspaces.folderBefore")(function* (threadId: ThreadId) {
+    const bound = (yield* storage(store.bindings.get(threadId)))?.value.binding;
+    const last = bound && (yield* storage(store.workspaces.get(bound.workspaceId)));
+    if (last) return last.value.machineFolder;
+    const path = yield* projectFolder(threadId);
+    const here = yield* attempt(() => checkedOut(path)).pipe(Effect.option);
+    return Option.isSome(here) ? { path, branch: here.value.branch } : undefined;
+  });
+
   const restore = Effect.fn("ComputeWorkspaces.restore")(function* (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
@@ -159,16 +180,11 @@ const make = Effect.gen(function* () {
       ...(changesFrom && { changesFrom }),
     };
     const lost = result.refsLost && { refsLost: result.refsLost };
-    return { workspaceId, target, roots, revision, snapshotDigest, ...origin, ...lost };
-  });
-
-  const projectFolder = Effect.fn("ComputeWorkspaces.projectFolder")(function* (
-    threadId: ThreadId,
-  ) {
-    const thread = yield* storage(projections.getThread(threadId));
-    if (thread.worktreePath) return thread.worktreePath;
-    const project = Option.getOrNull(yield* storage(projects.get(thread.projectId)));
-    return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
+    const machineFolder = yield* folderBefore(access.threadId);
+    return {
+      ...{ workspaceId, target, roots, revision, snapshotDigest, ...origin, ...lost },
+      ...(machineFolder && { machineFolder }),
+    };
   });
 
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
@@ -192,7 +208,10 @@ const make = Effect.gen(function* () {
     const { base, withheld } = yield* attempt(() =>
       importRevision(cwd, source.commit, blobs, source.branch),
     );
-    const entries = uncommitted ? yield* attempt(() => importChanges(cwd, base.commit, blobs)) : [];
+    const { entries, stayed } = uncommitted
+      ? yield* attempt(() => importChanges(cwd, base.commit, blobs))
+      : { entries: [], stayed: [] };
+    const { leftOut } = leftOutFields(stayed);
     const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
     const content: ManifestContent = {
       workspaceId,
@@ -215,6 +234,7 @@ const make = Effect.gen(function* () {
       ...(startCommit && { startCommit }),
       ...(startCommit && startBranch && { startBranch }),
       ...(entries.length && { parentSnapshot: snapshot.digest, changesFrom: "machine" as const }),
+      ...(leftOut && { stayed: leftOut }),
     };
   });
 
@@ -322,19 +342,30 @@ const make = Effect.gen(function* () {
     return first;
   });
 
+  const inFolder = Effect.mapError((error: ComputeFailure) =>
+    error.code === "unavailable" && error.reason === "workspace"
+      ? failure("unavailable", "folder")
+      : error,
+  );
+
   const arriveIn = Effect.fn("ComputeWorkspaces.arrive")(function* (
     folder: string,
     snapshot: ComputeSnapshotManifest,
-    { changes }: { readonly changes: boolean },
+    { changes, brought }: Parameters<ComputeWorkspacePort["arrive"]>[2],
   ): Effect.fn.Return<ComputeArrival, ReturnType<typeof failure>> {
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(snapshot.workspaceId)),
       "workspace",
     );
-    const { startCommit: start, parentSnapshot } = workspace;
+    const { startCommit: start, parentSnapshot, machineFolder } = workspace;
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const { head, ...saved } = yield* attempt(() => savedCommits(snapshot, blobs));
-    const here = yield* attempt(() => checkedOut(folder));
+    const here = yield* inFolder(attempt(() => checkedOut(folder)));
+    const clash = { kind: "clash" as const, files: [], diverged: false };
+    const unfinished = yield* inFolder(attempt(() => unfinishedIn(folder)));
+    if (unfinished) return { ...clash, unfinished };
+    if (machineFolder?.path === folder && machineFolder.branch !== here.branch)
+      return { ...clash, branch: { now: here.branch, before: machineFolder.branch } };
     if (!head || !here.commit) return yield* failure("not_found", "workspace");
     const tip = here.commit;
     if (!(yield* attempt(() => descends(tip, head, { cwd: folder })))) {
@@ -345,18 +376,20 @@ const make = Effect.gen(function* () {
         tip,
         apply: true,
         forCheckout: true,
+        brought: brought && (yield* attempt(() => branchTip({ cwd: folder }, brought))),
         received: { ...saved, head, changes: [] },
       });
-      if (found.problems[0]?.rule === "diverged")
-        return { kind: "clash", files: [], diverged: true };
+      if (found.problems[0]?.rule === "diverged") return { ...clash, diverged: true };
       if (found.problems.length) return { kind: "problems", commits: found };
     }
     const first = parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)));
     const entries = changes ? snapshot.entries : [];
     const started = first ? first.value.entries : [];
-    const files = yield* attempt(() => arrive({ folder, head, entries, started }, blobs));
-    if (files === null) return { kind: "clash", files: [], diverged: true };
-    if (files.length) return { kind: "clash", files, diverged: false };
+    const files = yield* inFolder(
+      attempt(() => arrive({ folder, head, entries, started }, blobs)),
+    );
+    if (files === null) return { ...clash, diverged: true };
+    if (files.length) return { ...clash, files };
     const uncommitted = new Set(entries.map((entry) => entry.path)).size;
     return { kind: "arrived", branch: here.branch, commits: head !== start, uncommitted };
   });

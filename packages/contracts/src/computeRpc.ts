@@ -136,6 +136,19 @@ export const ComputeReturnResult = Schema.Union([
     count: NonNegativeInt,
     /** The worktree has commits the sandbox doesn't have. */
     diverged: Schema.optionalKey(Schema.Boolean),
+    /** It is not on the branch it had when the thread went into its sandbox. Null for no branch. */
+    branch: Schema.optionalKey(
+      Schema.Struct({
+        now: Schema.NullOr(Schema.String),
+        before: Schema.NullOr(Schema.String),
+      }),
+    ),
+    /** The Git command that isn't finished there. */
+    unfinished: Schema.optionalKey(
+      Schema.Literals(["merge", "rebase", "cherry-pick", "revert", "bisect"]),
+    ),
+    /** Another thread that is in a turn there. */
+    thread: Schema.optionalKey(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
   }),
   Schema.Struct({ kind: Schema.Literal("problems"), commits: ComputeCommits }),
 ]);

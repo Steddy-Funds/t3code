@@ -264,6 +264,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     targets,
     inTurn: false,
     children: [] as string[],
+    atWork: null as Effect.Success<ReturnType<ControllerPorts["policy"]["atWorkIn"]>>,
     committed: true,
     uncommitted: 0,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
@@ -448,6 +449,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
       childrenAtWork: () => Effect.sync(() => state.children),
+      atWorkIn: () => Effect.sync(() => state.atWork),
       thisMachine: Effect.succeed("Workshop"),
       machines: ({ runtimeMode }) =>
         Effect.succeed({ mayAsk: runtimeMode === "full-access", machines: [] }),
@@ -2795,8 +2797,33 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
     assert.deepEqual([...used, ...made], []);
 
-    // The branch has newer commits in one of those files, so a new branch takes the work.
+    state.arrival = { kind: "arrived", branch: "t3/own", commits: true, uncommitted: 2 };
+    state.atWork = { threadId: otherId, title: "Fork", own: false };
+    assert.deepEqual(yield* service.returnToMachine(admin, input, places), {
+      kind: "clash",
+      files: [],
+      count: 0,
+      thread: { threadId: otherId, title: "Fork" },
+    });
+    state.atWork = { ...state.atWork, own: true };
+    const child = yield* service.returnToMachine(admin, input, places).pipe(Effect.flip);
+    assert.deepInclude(child, { code: "busy", reason: "job" });
+    state.atWork = null;
+    assert.deepEqual(used, []);
+
+    // A turn that begins while the files arrive.
     const beside = { ...input, newWorktree: true } as const;
+    const late: ComputeReturnPlaces = {
+      ...places,
+      use: () => Effect.sync(() => void (state.inTurn = true)),
+    };
+    const begun = yield* service.returnToMachine(admin, input, late).pipe(Effect.flip);
+    assert.deepInclude(begun, { code: "busy", reason: "job" });
+    assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
+    state.inTurn = false;
+    state.arrival = { kind: "clash", files, diverged: false };
+
+    // The branch has newer commits in one of those files, so a new branch takes the work.
     const returned = yield* service.returnToMachine(admin, beside, places);
     assert.deepInclude(returned, {
       kind: "returned",
@@ -2808,6 +2835,12 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     assert.deepInclude(yield* service.returned(threadId), {
       cameAlong: { commits: true, uncommitted: 2 },
     });
+    // Asked again after an answer that got lost.
+    assert.deepInclude(yield* service.returnToMachine(admin, beside, places), {
+      kind: "returned",
+      withheldCount: 5000,
+    });
+    assert.lengthOf(used, 1);
   }).pipe(Effect.provide(layer)),
 );
 

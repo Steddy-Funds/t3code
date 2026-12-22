@@ -425,7 +425,9 @@ export const computeUncommittedDetail = (
     : []),
   resolve(
     offered
-      ? msg("New files over 32 MB and files named like ones with logins stay here.")
+      ? msg(
+          "These stay here: new files over 32 MB, files named like ones with logins, hard links, links out of the project and Git repositories inside it.",
+        )
       : msg("Commit them to bring them along."),
   ),
 ];
@@ -691,6 +693,10 @@ export function computeLeftOutNames(
 
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+
+/** What the machine kept of the changes that went into the sandbox with the thread. */
+export const computeStayedLabel = (stayed: ComputeLeftOut, machine: string, resolve: M) =>
+  resolve(msg`Stayed on ${{ machine }}: ${{ files: computeLeftOutNames(stayed, resolve) }}`);
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
@@ -1048,7 +1054,13 @@ export function computeFailureCopy(
           return resolve(msg("No running sandbox has room."));
       }
     case "unavailable":
-      return resolve(msg("The sandbox can’t be reached."));
+      return reason === "folder"
+        ? resolve(
+            msg(
+              "Git couldn’t change the thread’s worktree. Some of the work may be in it already.",
+            ),
+          )
+        : resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
       return reason === "native_tools" || reason === "startup_reads"

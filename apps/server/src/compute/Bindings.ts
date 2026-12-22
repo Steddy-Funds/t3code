@@ -12,6 +12,7 @@ import type {
   ComputeThreadInput,
   ComputeUnbindInput,
   ComputeWorkspace,
+  RunAttemptId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -265,6 +266,8 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
+    const workspace =
+      status.binding && (yield* store.workspaces.get(status.binding.workspaceId))?.value;
     const { continued: _, saveProblem, ...current } = status;
     const lasts =
       saveProblem &&
@@ -279,6 +282,7 @@ export function bindings(
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && { leftOut: saved.leftOut }),
+      ...(workspace?.stayed && { stayed: workspace.stayed }),
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
@@ -340,6 +344,7 @@ export function bindings(
             ? ("parent" as const)
             : (workspace.changesFrom ?? ("run" as const)),
         }),
+      ...(workspace?.stayed && { stayed: workspace.stayed }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
       ...(yield* switchNews(store, status)),
@@ -647,6 +652,7 @@ export function bindings(
     {
       switched,
       cameAlong,
+      arrived,
     }: {
       /** For a switch, unless that was taken back meanwhile. */
       readonly switched?: {
@@ -654,6 +660,11 @@ export function bindings(
         readonly record: Omit<ComputeOnMachine, "snapshotDigest" | "workspaceId" | "savedAtMs">;
       };
       readonly cameAlong?: ComputeBindingStatus["cameAlong"];
+      /** Fails if the thread has worked on since that save and that run. */
+      readonly arrived?: {
+        readonly digest: ComputeDigest;
+        readonly attemptId: RunAttemptId | undefined;
+      };
     } = {},
   ) {
     const { threadId, bindingRevision } = input;
@@ -669,6 +680,12 @@ export function bindings(
           if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
           if (switched && status.switching?.clientRequestId !== switched.id)
             return yield* failure("stale_binding", "workspace");
+          if (arrived) {
+            if (yield* policy.inTurn(threadId)) return yield* failure("busy", "job");
+            const last = (yield* store.runs.latest(threadId))?.value.attemptId;
+            if (status.binding.snapshotDigest !== arrived.digest || last !== arrived.attemptId)
+              return yield* failure("busy", "workspace");
+          }
           yield* checkIdle(threadId, over);
           yield* releaseThread(store, threadId);
           const { snapshotDigest, workspaceId } = status.binding;
@@ -700,6 +717,16 @@ export function bindings(
       .pipe(announce(threadId));
   }, publicResult);
 
+  /** What an earlier `leave` with the same request answered. */
+  const left = Effect.fn("ComputeController.left")(function* (
+    actor: ComputeActor,
+    input: ComputeUnbindInput,
+  ) {
+    const { namespace } = yield* policy.resolve(actor, input.threadId);
+    const receipt = yield* newReceipt(namespace, "unbind", input);
+    return (yield* replay(store, receipt))?.binding ?? null;
+  });
+
   const unbind = (actor: ComputeActor, input: ComputeUnbindInput) =>
     actor.kind === "client" ? leave(actor, input) : Effect.fail(failure("denied", "permission"));
 
@@ -718,6 +745,7 @@ export function bindings(
     replace: bindOrReplace,
     moveTo: bindOrReplace,
     leave,
+    left,
     mayLeave,
     unbind,
   };

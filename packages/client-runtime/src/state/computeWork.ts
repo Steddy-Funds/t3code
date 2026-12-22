@@ -6,7 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
-import { computeLeftOutFile } from "./compute.ts";
+import { computeFailureOf, computeLeftOutFile } from "./compute.ts";
 
 export const shortCommit = (id: string) => id.slice(0, 7);
 
@@ -91,24 +91,112 @@ export function computeCommitsState(
   };
 }
 
-export type ComputeReturnRefusal = Exclude<ComputeReturnResult, { readonly kind: "returned" }>;
+export type ComputeReturnRefusal =
+  | Exclude<ComputeReturnResult, { readonly kind: "returned" }>
+  /** `inFolder` if the thread's own worktree was the trouble. */
+  | { readonly kind: "failed"; readonly inFolder: boolean };
 type ComputeReturnClash = Extract<ComputeReturnResult, { readonly kind: "clash" }>;
 
-/** Where a return with the sandbox's work stands, after the refusal of the last try. */
+/** A failure that can come again each time, or null for one that a person can wait out. */
+export function computeReturnFailure(error: unknown): ComputeReturnRefusal | null {
+  const failure = computeFailureOf(error);
+  switch (failure?.code) {
+    case undefined:
+    case "busy":
+    case "denied":
+    case "stale_binding":
+    case "request_conflict":
+      return null;
+    default:
+      return { kind: "failed", inFolder: failure?.reason === "folder" };
+  }
+}
+
+/**
+ * Where a return with the sandbox's work stands, after the refusal of the last try. `unread` if the
+ * commits could not be read.
+ */
 export function computeReturnState(
   read: ComputeCommits | null,
   refused: ComputeReturnRefusal | null,
+  unread: boolean,
 ) {
   const found = refused?.kind === "problems" ? refused.commits : read;
+  const clash = refused?.kind === "clash" ? refused : null;
+  const failed = refused?.kind === "failed" ? refused : null;
+  const stuck = found !== null && found.problems.length > 0;
+  const next: "see_why" | "read_again" | "try_again" | "return" = stuck
+    ? "see_why"
+    : found === null && unread
+      ? "read_again"
+      : failed && !failed.inFolder
+        ? "try_again"
+        : "return";
   return {
     found,
-    clash: refused?.kind === "clash" ? refused : null,
-    /** The commits can't leave the sandbox as they are. */
-    stuck: found !== null && found.problems.length > 0,
+    clash,
+    /** The way on, for the main button. It never loses work. */
+    next,
+    /** A new worktree is the way around what is in the thread's own. */
+    newWorktree: clash !== null || failed?.inFolder === true,
+    /** Offer to return without the work, with `computeReturnLoss`. Nobody has to stay. */
+    canLeaveIt: next !== "return" || failed !== null,
   };
 }
 
-export function computeReturnClashTitle({ diverged, count }: ComputeReturnClash, resolve: M) {
+/** What a return without the sandbox's work loses. */
+export function computeReturnLoss(
+  found: ComputeCommits | null,
+  resolve: M,
+): { readonly title: string; readonly lines: readonly string[] } {
+  if (found === null)
+    return {
+      title: resolve(msg("If you return without the sandbox’s work, it is lost")),
+      lines: [resolve(msg("How much that is isn’t known."))],
+    };
+  const { commits, problems, uncommitted } = found;
+  const counted = problems.find((problem) => problem.count !== undefined)?.count;
+  const count = counted ?? commits.length;
+  const unknown = count === 0 && problems.length > 0;
+  if (!unknown && count === 0 && uncommitted === 0)
+    return { title: resolve(msg("The sandbox has no commits or changed files to lose")), lines: [] };
+  return {
+    title: resolve(msg("If you return without them, these are lost when the sandbox stops")),
+    lines: [
+      ...(unknown ? [resolve(msg("Its commits. How many isn’t known."))] : []),
+      ...(count > 0
+        ? [
+            resolve(
+              msg`${plural({ count }, { one: part`${{ count }} commit`, other: part`${{ count }} commits` })}`,
+            ),
+          ]
+        : []),
+      ...(uncommitted > 0
+        ? [
+            resolve(
+              msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`,
+            ),
+          ]
+        : []),
+    ],
+  };
+}
+
+export function computeReturnClashTitle(
+  { diverged, count, branch, unfinished, thread }: ComputeReturnClash,
+  resolve: M,
+) {
+  if (thread) return resolve(msg`“${{ title: thread.title }}” is working in the thread’s worktree`);
+  if (unfinished)
+    return resolve(msg`git ${{ command: unfinished }} isn’t finished in the thread’s worktree`);
+  if (branch) {
+    const { now, before } = branch;
+    if (now === null)
+      return resolve(msg`The thread’s worktree is on no branch now. It was on ${{ before }}.`);
+    return before === null
+      ? resolve(msg`The thread’s worktree is on ${{ now }} now. It was on no branch.`)
+      : resolve(msg`The thread’s worktree is on ${{ now }} now. It was on ${{ before }}.`);
+  }
   return diverged
     ? resolve(msg("The thread’s worktree has commits the sandbox doesn’t have"))
     : resolve(

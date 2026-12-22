@@ -206,7 +206,7 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
         status: { state: "unknown" },
       });
       // This peer has not said that it takes files, as an older version doesn't.
-      const deliver = { kind: "deliver" as const, digest: fingerprint(["app"]), folder: "/work" };
+      const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
       const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
       assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));

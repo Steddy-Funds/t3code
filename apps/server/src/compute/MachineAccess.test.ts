@@ -174,8 +174,14 @@ const setup = Effect.gen(function* () {
       expiresAt: DateTime.add(issuedAt, { days: 1 }),
     });
   const { ports, threadId: worker } = yield* makeWorkers;
-  /** Runs before the files of a deploy are sent. */
-  const sending = { first: Effect.void as Effect.Effect<void, ComputeFailure> };
+  /** Runs before the files of a deploy are sent, and when the machine has unpacked them. */
+  const sending = {
+    first: Effect.void as Effect.Effect<void, ComputeFailure>,
+    unpacked: Effect.void as Effect.Effect<void, ComputeFailure>,
+  };
+  const own = ownMachine(
+    rawHost(true, supervisor.channel, deployHost(NodePath.join(home, "deploys"), home)),
+  );
   const archive = NodePath.join(home, "built.tar");
   const service = makeController({
     ...ports,
@@ -195,9 +201,20 @@ const setup = Effect.gen(function* () {
         sending.first.pipe(Effect.andThen(send(to, packed.digest, archive, packed.sizeBytes))),
     },
     policy: yield* Policy.ComputePolicy,
-    machine: ownMachine(
-      rawHost(true, supervisor.channel, deployHost(NodePath.join(home, "deploys"))),
-    ),
+    machine: (...input) =>
+      Effect.map(own(...input), (channel) => ({
+        ...channel,
+        request: (request) =>
+          channel
+            .request(request)
+            .pipe(
+              Effect.tap(() =>
+                request.command.kind === "deliver" && request.command.step === "unpack"
+                  ? sending.unpacked
+                  : Effect.void,
+              ),
+            ),
+      })),
     verifyClient: Policy.verifyClient(sessions),
   });
   yield* threads.dispatch({
@@ -505,32 +522,45 @@ it.live("deploys for the user's own thread while it has full access, and for no 
     const read = () =>
       Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "app.js"), "utf8"));
     assert.equal(yield* read(), "built");
-    const both = yield* Effect.all([deploy(), deploy()], { concurrency: 2 });
+    const both = yield* Effect.all([deploy(), deploy("workshop", "~/apps/notes")], {
+      concurrency: 2,
+    });
     assert.deepEqual(
-      both.map(({ files }) => files),
-      [1, 1],
+      both.map(({ files, folder: at }) => [files, at]),
+      [
+        [1, folder],
+        [1, folder],
+      ],
     );
     assert.deepEqual(yield* cards, []);
     assert.lengthOf(yield* live, rights);
     assert.equal(yield* refusal("elsewhere"), "not_found link");
-    assert.equal(yield* refusal("workshop", `${home}/.ssh/keys`), "invalid_request roots");
+    for (const to of [`${home}/.ssh/keys`, "~/.config/autostart", "~/Library/LaunchAgents"])
+      assert.equal(yield* refusal("workshop", to), "invalid_request roots");
 
     // The user turns full access off while the files are on their way.
-    const mode = (runtimeMode: "auto" | "full-access") =>
+    const mode = (runtimeMode: "auto" | "full-access", time = "once") =>
       threads
         .dispatch({
           type: "thread.runtime-mode.set",
-          commandId: CommandId.make(`mode ${runtimeMode}`),
+          commandId: CommandId.make(`mode ${runtimeMode} ${time}`),
           threadId,
           runtimeMode,
         })
         .pipe(Effect.orDie, Effect.asVoid);
+    yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(folder, "app.js"), "the last"));
+    sending.unpacked = mode("auto");
+    assert.match(yield* refusal(), /^denied /);
+    assert.equal(yield* read(), "the last");
+    assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+    sending.unpacked = Effect.void;
+    yield* mode("full-access", "again");
     yield* Effect.promise(() => NodeFSP.rm(folder, { recursive: true }));
-    sending.first = mode("auto");
+    sending.first = mode("auto", "again");
     assert.match(yield* refusal(), /^denied /);
     assert.isFalse(NodeFS.existsSync(folder));
     sending.first = Effect.void;
-    yield* mode("full-access");
+    yield* mode("full-access", "at last");
 
     yield* store.delegations.insert({
       threadId,

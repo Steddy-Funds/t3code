@@ -3,7 +3,7 @@ import type {
   ComputeDeployment,
   ComputeFailure,
   ComputeGrant,
-  ComputeWorkerRequest,
+  ComputeWorkerCommand,
   ComputeWorkspaceId,
 } from "@t3tools/contracts";
 import { ComputeGrantId } from "@t3tools/contracts";
@@ -14,7 +14,7 @@ import * as Semaphore from "effect/Semaphore";
 import type { ComputeActor } from "./ComputePorts.ts";
 import { failure, fingerprint, openThread, operationId, publicResult, ref } from "./Core.ts";
 import { machineNamed } from "./MachineAccess.ts";
-import { validGrantRoot } from "./Policy.ts";
+import { inHome, validDeployFolder } from "./Policy.ts";
 import { rawChannel, type ControllerPorts } from "./Routing.ts";
 import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
 import { inside } from "./worker/Files.ts";
@@ -47,7 +47,8 @@ export function deployments(
 
   /**
    * The right to fill this one folder on that machine, and no more. It comes from access a person
-   * gave, or for the user's own thread with full access from its mode. It is never stored.
+   * gave, or for the user's own thread with full access from its mode. It is never stored. A folder
+   * that starts with `~/` can only be looked up with it.
    */
   const rightTo = Effect.fn("ComputeController.rightToDeploy")(function* (
     actor: ComputeActor,
@@ -57,7 +58,7 @@ export function deployments(
     if (authority.runtimeMode !== "full-access" || authority.interactionMode !== "default")
       return yield* failure("denied", "grant");
     yield* openThread(store, threadId);
-    const { mayAsk, machines } = yield* policy.machines(authority);
+    const { mayAsk, machines, projectId } = yield* policy.machines(authority);
     const named = machineNamed(machines, machine);
     if (!named) return yield* failure("not_found", "link");
     const target = yield* policy.machineTarget(named.environmentId);
@@ -67,7 +68,7 @@ export function deployments(
         scope.kind === "raw" &&
         scope.target.targetId === target.targetId &&
         scope.operations.includes("exec") &&
-        scope.roots.some((root) => inside(root, folder)),
+        (inHome(folder) || scope.roots.some((root) => inside(root, folder))),
     );
     if (!given && !mayAsk) return yield* failure("denied", "policy");
     const now = yield* Clock.currentTimeMillis;
@@ -76,38 +77,33 @@ export function deployments(
       issuer: "mode",
       revision: 1,
       grantId: ComputeGrantId.make(`deploy:${target.targetId}`),
-      expiresAtMs: now + HOUR,
+      // Not the grant's own name: it can end during a copy that goes on by the mode.
+      expiresAtMs: given?.expiresAtMs ?? now + HOUR,
       revokedAtMs: null,
-      ...given,
       scope: { kind: "raw", target, roots: [folder], operations: ["exec"] },
     };
     const only = { ...authority, grants: [grant] };
-    return { channel: yield* rawChannel(ports, only, target), authority, target, atMs: now };
+    const channel = yield* rawChannel(ports, only, target);
+    return { channel, authority, target, projectId, atMs: now };
   });
 
-  const copy = Effect.fn("ComputeController.deliver")(function* (
+  const deploy = Effect.fn("ComputeService.deploy")(function* (
     actor: ComputeActor,
     input: ComputeDeployInput,
   ) {
-    const { threadId, bindingRevision, path, folder } = input;
+    const { threadId, bindingRevision, path } = input;
+    if (!validDeployFolder(inHome(input.folder) ? input.folder.slice(1) : input.folder))
+      return yield* failure("invalid_request", "roots");
     const authority = yield* policy.resolve(actor, threadId);
-    const binding = yield* checkBound(ports, authority, bindingRevision);
-    let right = yield* rightTo(actor, input);
-    const { workspaceId } = binding;
-    const sandbox = workspaceAccess(ports, actor, authority, binding, "exec");
-    // A capture clears the worker's store, so none may begin before the archive is here.
-    const packed = yield* lockOf(workspaceId)
-      .withPermit(workspaces.pack(sandbox, path))
-      .pipe(Effect.mapError(inSandbox));
+    const { workspaceId } = yield* checkBound(ports, authority, bindingRevision);
 
-    const request = Effect.fn("ComputeController.toMachine")(function* (
-      command: ComputeWorkerRequest["command"],
-    ) {
-      // A copy can be thousands of requests. Putting the files in place always checks again.
-      if (command.kind === "deliver" || (yield* Clock.currentTimeMillis) - right.atMs >= 1000)
-        right = yield* rightTo(actor, input);
-      const { channel, target } = right;
-      return yield* channel
+    /** Asks the machine with the right as it was read last. */
+    const tell = (
+      { channel, target, authority }: Effect.Success<ReturnType<typeof rightTo>>,
+      folder: string,
+      command: ComputeWorkerCommand,
+    ) =>
+      channel
         .request({
           version: 1,
           operationId: operationId(),
@@ -121,30 +117,67 @@ export function deployments(
             roots: [folder],
           },
         })
-        .pipe(Effect.mapError((error) => onMachine(error, command.kind === "deliver")));
-    }, publicResult);
-    yield* workspaces.send({ request }, packed);
-    const result = yield* request({ kind: "deliver", digest: packed.digest, folder });
-    if (result.kind !== "delivered") return yield* failure("unavailable", "protocol");
-    const { files, kept } = result;
-    return {
-      machine: right.target.name,
-      folder,
-      files,
-      sizeBytes: packed.sizeBytes,
-      ...(kept && { kept }),
-    } satisfies ComputeDeployment;
-  });
+        .pipe(
+          Effect.mapError((error) =>
+            onMachine(error, command.kind === "deliver" && command.step === "swap"),
+          ),
+          publicResult,
+        );
 
-  const deploy = Effect.fn("ComputeService.deploy")(function* (
-    actor: ComputeActor,
-    input: ComputeDeployInput,
-  ) {
-    const { threadId, folder } = input;
-    if (!validGrantRoot(folder)) return yield* failure("invalid_request", "roots");
-    const { target } = yield* rightTo(actor, input);
-    const turn = turnOf(fingerprint([threadId, target.targetId, folder]));
-    return yield* turn.withPermit(copy(actor, input));
+    // Before the sandbox packs anything: most refusals come from here.
+    const asked = yield* rightTo(actor, input);
+    const place = yield* tell(asked, input.folder, {
+      kind: "deliver",
+      step: "check",
+      folder: input.folder,
+    });
+    if (place.kind !== "folder") return yield* failure("unavailable", "protocol");
+    const folder = place.path;
+
+    const copy = Effect.fn("ComputeController.deliver")(function* () {
+      const binding = yield* checkBound(ports, authority, bindingRevision);
+      let right = yield* rightTo(actor, { ...input, folder });
+      const sandbox = workspaceAccess(ports, actor, authority, binding, "exec");
+      // A capture clears the worker's store, so none may begin before the archive is here.
+      const packed = yield* lockOf(workspaceId)
+        .withPermit(workspaces.pack(sandbox, path))
+        .pipe(Effect.mapError(inSandbox));
+
+      const request = Effect.fn("ComputeController.toMachine")(function* (
+        command: ComputeWorkerCommand,
+      ) {
+        // A copy can be thousands of requests. Each step of the delivery always checks again.
+        if (command.kind === "deliver" || (yield* Clock.currentTimeMillis) - right.atMs >= 1000)
+          right = yield* rightTo(actor, { ...input, folder });
+        return yield* tell(right, folder, command);
+      }, publicResult);
+      // It only takes away, so it goes out by the last right even if that has ended since.
+      const discard = (named: readonly string[]) =>
+        tell(right, folder, { kind: "deliver", step: "discard", folder, named }).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.ignore,
+          Effect.interruptible,
+        );
+      return yield* Effect.gen(function* () {
+        const { digest } = packed;
+        const { projectId } = right;
+        yield* workspaces.send({ request }, packed);
+        yield* request({ kind: "deliver", step: "unpack", folder, digest, projectId });
+        const result = yield* request({ kind: "deliver", step: "swap", folder });
+        if (result.kind !== "delivered") return yield* failure("unavailable", "protocol");
+        const { files, kept } = result;
+        if (kept) yield* discard(kept);
+        return {
+          machine: right.target.name,
+          folder,
+          files,
+          sizeBytes: packed.sizeBytes,
+          ...(kept && { kept }),
+        } satisfies ComputeDeployment;
+      }).pipe(Effect.onError(() => discard([])));
+    });
+    const turn = turnOf(fingerprint([threadId, asked.target.targetId, folder]));
+    return yield* turn.withPermit(copy());
   }, publicResult);
   return { deploy };
 }

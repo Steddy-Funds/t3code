@@ -319,7 +319,16 @@ const make = Effect.gen(function* () {
     return { digest, sizeBytes };
   });
   const sendArchive: ComputeWorkspacePort["send"] = (to, { digest, sizeBytes }) =>
-    send(to, digest, blobs.path(digest), sizeBytes);
+    send(to, digest, blobs.path(digest), sizeBytes).pipe(
+      // A slow line takes longer than unused content is kept.
+      Effect.raceFirst(
+        attempt(() => blobs.renew(digest)).pipe(
+          Effect.ignore,
+          Effect.repeat(Schedule.spaced("10 minutes")),
+          Effect.andThen(Effect.never),
+        ),
+      ),
+    );
 
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
     threadId: ThreadId,

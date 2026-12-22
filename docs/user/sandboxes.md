@@ -89,7 +89,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 T3 Code saves a snapshot of the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. A snapshot is what lets a thread go on in another sandbox after its own has ended. If one can't be saved, the thread keeps its last good one.
 
-Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Code lists the ones that stay behind. Files Git ignores aren't saved either.
+Snapshots and commits leave out files that hold credentials, such as `.env`, and T3 Code lists them. Files Git ignores aren't saved either.
 
 Some files are left out, and everything else is saved without them. The thread details list them under the time of the last save:
 
@@ -123,10 +123,10 @@ If the sandbox has ended, you can still bring the commits from its last snapshot
 
 ## Put what an agent built on a machine
 
-Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on my-mac". It builds in the sandbox, and T3 Code copies the result to that folder on the machine T3 Code runs on or a [linked one](./remote-access.md). Nothing is started there. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
+Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on my-mac". It builds in the sandbox, and T3 Code copies the result to that folder on the machine T3 Code runs on or a [linked one](./remote-access.md). Everything in the folder goes along, `.env`, keys and `.git` too, so have the agent send only the finished build. Nothing is started there. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
 
-- The folder ends up with exactly what was sent, so an app should save its own data somewhere else. If anything in it changed since the last time, the old folder stays beside it with `.before-` and the time in its name, and the agent tells you. T3 Code doesn't delete those.
-- T3 Code never replaces a folder that already has other files in it. If the copy breaks off or the disk is full, the version you had stays. The machine needs room for both versions at once.
+- The folder ends up with exactly what was sent, so an app should save its own data somewhere else. If anything in it changed since the last time, or it came from another project, the old folder stays beside it with `.before-` and the time in its name, and the agent tells you. T3 Code doesn't delete those.
+- T3 Code never replaces a folder that already has other files in it, and never fills hidden folders that hold logins or settings, such as `.ssh` and `.config`, or those whose programs start by themselves. If the copy breaks off or the disk is full, the version you had stays. The machine needs room for both versions at once.
 - At most 2 GB go at once, and symbolic links may only lead to files inside the folder. Windows machines can't receive files yet.
 - Both machines need a version of T3 Code that can do this.
 

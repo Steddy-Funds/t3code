@@ -434,7 +434,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      machines: () =>
+        Effect.succeed({ mayAsk: false, machines: [], projectId: ProjectId.make("project") }),
       machineTarget: () => Effect.succeed(null),
     },
     workspaces: {

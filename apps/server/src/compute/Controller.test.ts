@@ -3008,12 +3008,17 @@ it.effect("uses every included start before one that costs money, and says what 
     );
     const next = Effect.map(service.advise(owner, { threadId }), (advice) => advice.new);
     assert.deepInclude(yield* next, { provider: "sbx" });
+    assert.equal((yield* start).provider, "sbx");
     added.used.set("machine", now + 60_000);
     assert.deepInclude(yield* next, { provider: "boat", startUsd: 0.03, maxCostMicros: 30_001 });
-    state.silent = "sbx";
-    const reserved = Effect.map(store.budget.get(1), (row) => row?.value.reservedMicros ?? 0);
-    assert.equal((yield* start).provider, "boat");
-    assert.isAtLeast(yield* reserved, 30_000);
+    Object.assign(state, { silent: "sbx", createdName: "paid" });
+    const { provider } = yield* service.startSandbox({
+      threadId: thirdId,
+      source: { commit: "a".repeat(40) },
+      onProgress: () => Effect.void,
+    });
+    assert.equal(provider, "boat");
+    assert.isAtLeast((yield* store.budget.get(1))!.value.reservedMicros, 30_000);
   }).pipe(Effect.provide(layer)),
 );
 

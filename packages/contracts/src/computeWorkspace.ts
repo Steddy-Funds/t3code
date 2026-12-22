@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   CheckpointId,
@@ -14,6 +15,8 @@ import {
   ComputeDigest,
   ComputeFailureCode,
   ComputeGrantId,
+  ComputeGrantScope,
+  ComputeJob,
   ComputeJobId,
   ComputePath,
   ComputeProvider,
@@ -258,3 +261,53 @@ export const ComputeRunRecord = Schema.Struct({
   failureCode: Schema.optionalKey(ComputeFailureCode),
 });
 export type ComputeRunRecord = typeof ComputeRunRecord.Type;
+
+/** What was kept of an ended run, until its time or the disk limit is up. */
+export const ComputeRunKept = Schema.Union([
+  Schema.Struct({ sizeBytes: NonNegativeInt }),
+  Schema.Literal("removed"),
+]);
+export type ComputeRunKept = typeof ComputeRunKept.Type;
+
+/** One attempt of a run, with names for what its record holds by reference. */
+export const ComputeRunAttempt = Schema.Struct({
+  ...ComputeRunRecord.fields,
+  sandboxName: Schema.optionalKey(TrimmedNonEmptyString),
+  machineName: Schema.optionalKey(TrimmedNonEmptyString),
+  /** What it started from. Null when it never got that far. */
+  files: Schema.NullOr(
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("commit"), commit: ComputeCommit }),
+      Schema.Struct({
+        kind: Schema.Literal("saved"),
+        savedAtMs: NonNegativeInt,
+        /** Changed and in no commit when they were saved. */
+        changed: NonNegativeInt,
+        /** Left out because of their names. The count is the total when the list is cut. */
+        withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
+        withheldCount: NonNegativeInt,
+        contents: ComputeRunKept,
+      }),
+    ]),
+  ),
+  grants: Schema.Array(ComputeGrantScope),
+  jobs: Schema.Array(
+    Schema.Struct({
+      ...Struct.pick(ComputeJob.fields, ["jobId", "kind", "state", "startedAtMs"]),
+      endedAtMs: Schema.NullOr(NonNegativeInt),
+    }),
+  ),
+  /** Absent when it had none. */
+  instructions: Schema.optionalKey(ComputeRunKept),
+  /** The harness' own transcript. Absent when it never reached the agent. */
+  log: Schema.optionalKey(ComputeRunKept),
+});
+export type ComputeRunAttempt = typeof ComputeRunAttempt.Type;
+
+/** A run's attempts, newest first. */
+export const ComputeRun = Schema.Struct({
+  threadId: ThreadId,
+  runId: RunId,
+  attempts: Schema.Array(ComputeRunAttempt),
+});
+export type ComputeRun = typeof ComputeRun.Type;

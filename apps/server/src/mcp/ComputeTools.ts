@@ -223,7 +223,9 @@ export const registrations = Effect.fnUntraced(function* ({
               const mode = yield* service
                 .authority(actor, { threadId })
                 .pipe(Effect.orElseSucceed(() => undefined));
-              return refusal(name, error, mode && { ...mode, elsewhere });
+              // Some only name the machine, and still need the sandbox.
+              const named = Predicate.hasProperty(payload, "machine");
+              return refusal(name, error, mode && { ...mode, elsewhere: elsewhere || named });
             });
             return invoke(service, actor, payload, {
               next: queue(threadId),

@@ -37,6 +37,7 @@ import { childrenAtWork, effectiveAuthority, inTurn, ownPrimary, readThread } fr
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, isFailure, publicResult, sameTarget } from "./Core.ts";
+import { sensitiveName } from "./worker/Files.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
@@ -142,6 +143,18 @@ export const validGrantRoot = (root: string) =>
           part.toLowerCase(),
         ),
     );
+
+/** For comparing names: a disk can take another case, or a letter like the long s, for the same. */
+export const foldedPath = (path: string) => path.normalize("NFKC").toLowerCase();
+/** A machine runs or reads some folders by itself, so files that land there act without a yes. */
+export const validDeployFolder = (folder: string) =>
+  validGrantRoot(folder) &&
+  !foldedPath(folder)
+    .split("/")
+    .some((part) => sensitiveName(part)) &&
+  !/\/library\/launchagents(?:\/|$)/.test(foldedPath(folder));
+/** Only the machine knows where that is. */
+export const inHome = (folder: string) => folder.startsWith("~/");
 
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
@@ -277,7 +290,12 @@ const make = Effect.gen(function* () {
         Effect.map(({ agentTaskMachineMode }) => agentTaskMachineMode !== "full-access"),
         Effect.orElseSucceed(() => true),
       ));
-    return { mayAsk, maySwitch: mayAsk && !held, machines: found };
+    return {
+      mayAsk,
+      maySwitch: mayAsk && !held,
+      machines: found,
+      projectId: thread.projectId,
+    };
   });
 
   const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
@@ -310,6 +328,7 @@ const make = Effect.gen(function* () {
     if (!target) return yield* failure("denied", "link");
     return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
   });
+  const machineTarget = (environmentId: EnvironmentId) => currentRaw(own, links, environmentId);
   const thisMachine = Effect.map(own.getDescriptor, ({ label }) => label);
   return ComputePolicy.of({
     thisMachine,
@@ -324,6 +343,7 @@ const make = Effect.gen(function* () {
     projectOf,
     isSideChat,
     machines,
+    machineTarget,
   });
 });
 

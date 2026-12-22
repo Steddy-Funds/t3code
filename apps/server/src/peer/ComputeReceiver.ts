@@ -33,7 +33,7 @@ import {
   written,
   type Store,
 } from "../compute/Core.ts";
-import { rawTarget, validGrantRoot } from "../compute/Policy.ts";
+import { inHome, rawTarget, validGrantRoot } from "../compute/Policy.ts";
 import { takesNew } from "../compute/Routing.ts";
 
 export interface Receiver {
@@ -115,11 +115,13 @@ export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
 ) {
   if ("scope" in message) {
     const { scope, request, expiresAtMs } = message;
+    const { command } = request;
+    const checks = command.kind === "deliver" && command.step === "check";
     const actual = rawTarget(receiver.environmentId, scope.target.linkId, scope.target.name);
     if (
       scope.target.environmentId !== receiver.environmentId ||
       !sameTarget(actual, request.target) ||
-      !scope.roots.every(validGrantRoot) ||
+      !scope.roots.every((root) => validGrantRoot(checks && inHome(root) ? root.slice(1) : root)) ||
       expiresAtMs <= (yield* Clock.currentTimeMillis)
     )
       return yield* failure("denied", "grant");

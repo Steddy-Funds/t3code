@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
+  ProjectId,
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
@@ -270,7 +271,14 @@ export const makeWorkers = Effect.gen(function* () {
       projectOf: () => Effect.succeed(null),
       isSideChat: () => Effect.succeed(false),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, maySwitch: false, machines: [] }),
+      machines: () =>
+        Effect.succeed({
+          mayAsk: false,
+          maySwitch: false,
+          machines: [],
+          projectId: ProjectId.make("project"),
+        }),
+      machineTarget: () => Effect.succeed(null),
       childrenAtWork: () => Effect.succeed([]),
     },
     workspaces: {
@@ -279,6 +287,8 @@ export const makeWorkers = Effect.gen(function* () {
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       receive: () => Effect.succeed(null),
       machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
+      pack: denied,
+      send: denied,
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       copyBytes: () => Effect.succeed(0),

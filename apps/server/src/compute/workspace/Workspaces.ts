@@ -434,6 +434,30 @@ const make = Effect.gen(function* () {
     return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
   });
 
+  const pack = Effect.fn("ComputeWorkspaces.pack")(function* (
+    access: ComputeWorkspaceAccess,
+    path: string,
+  ) {
+    const result = yield* access.request({ kind: "pack", path });
+    if (result.kind !== "packed") return yield* failure("snapshot_mismatch", "protocol");
+    const { digest, sizeBytes } = result;
+    yield* download(access, [digest]);
+    if ((yield* attempt(() => blobs.size(digest))) !== sizeBytes)
+      return yield* failure("snapshot_mismatch", "digest");
+    return { digest, sizeBytes };
+  });
+  const sendArchive: ComputeWorkspacePort["send"] = (to, { digest, sizeBytes }) =>
+    send(to, digest, blobs.path(digest), sizeBytes).pipe(
+      // A slow line takes longer than unused content is kept.
+      Effect.raceFirst(
+        attempt(() => blobs.renew(digest)).pipe(
+          Effect.ignore,
+          Effect.repeat(Schedule.spaced("10 minutes")),
+          Effect.andThen(Effect.never),
+        ),
+      ),
+    );
+
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
     threadId: ThreadId,
     name?: string,
@@ -733,6 +757,8 @@ const make = Effect.gen(function* () {
     copyBytes: projectBytes,
     receive,
     machineCommits,
+    pack,
+    send: sendArchive,
     branchName,
     branch,
     push,

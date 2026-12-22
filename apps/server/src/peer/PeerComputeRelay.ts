@@ -95,6 +95,13 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   } satisfies ComputeRawPeerRequest;
 });
 
+/** What a server from before deliveries does not know. */
+const isDelivery = (message: ComputePeerMessage) => {
+  if ("scope" in message)
+    return ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind);
+  return message.command.kind === "worker" && message.command.request.command.kind === "pack";
+};
+
 const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   "operationId" in frame &&
   request.operationId === frame.operationId &&
@@ -126,6 +133,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   ) {
     const { environmentId } = "scope" in message ? message.scope.target : message;
     const peer = yield* resolve(environmentId, linkId);
+    if (isDelivery(message) && !peer.capabilities.computeDeployV1)
+      return yield* failure("unsupported_surface", "protocol");
     const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
     );

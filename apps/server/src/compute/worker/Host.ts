@@ -224,7 +224,7 @@ export const sendData = Effect.fn("ComputeWorker.sendData")(function* (
 ) {
   let sequence = 0;
   yield* bytes.pipe(
-    Stream.flatMap((chunk) => Stream.fromIterable(dataFrames(chunk))),
+    Stream.flatMap((chunk) => Stream.fromIterable(dataFrames(chunk, message.command.kind))),
     Stream.runForEach((base64) =>
       credit
         .take(1)

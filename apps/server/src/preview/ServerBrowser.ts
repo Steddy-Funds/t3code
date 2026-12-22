@@ -1497,14 +1497,17 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const outdatedSandboxes = new WeakMap<BrowserContext, () => boolean>();
+
   /** The context a sandboxed thread's tab must use: it reaches the sandbox, and nothing here. */
   const sandboxContext = async (threadId: string) => {
     const scope = await runPromise(Scope.make());
     const release = () => runPromise(Scope.close(scope, Exit.void));
     try {
       const proxy = tunnel.sandboxProxy(ThreadId.make(threadId));
-      const { port } = await runPromise(proxy.pipe(Scope.provide(scope)));
+      const { port, outdated } = await runPromise(proxy.pipe(Scope.provide(scope)));
       const context = await contexts.proxiedContext(port);
+      outdatedSandboxes.set(context, outdated);
       context.once("close", () => void release());
       return context;
     } catch (cause) {
@@ -1831,8 +1834,17 @@ const make = Effect.gen(function* () {
         return;
       }
       tab.loading = false;
-      const { code, description } = ServerBrowserPage.parseNetError(errorText);
       const url = ServerBrowserPage.withoutDataPayload(request.url()).slice(0, 2048);
+      // Chromium has one name for every refusal by a proxy.
+      const unreached =
+        sandboxed && errorText.includes("ERR_SOCKS") && PreviewManager.loopbackUrl(url) === null;
+      const { code, description } = ServerBrowserPage.parseNetError(
+        !unreached
+          ? errorText
+          : outdatedSandboxes.get(context)?.()
+            ? "ERR_LINKED_MACHINE_OUTDATED"
+            : "ERR_SANDBOX_CONNECTION_FAILED",
+      );
       tab.loadError = { url, code, description };
       report(tab, { _tag: "LoadFailed", url, title: "", code, description });
     });

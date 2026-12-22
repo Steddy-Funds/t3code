@@ -315,9 +315,7 @@ describe("ComputeWorkspaces", () => {
         yield* clean(endedAtMs + 13 * day);
         assert.isAbove((yield* workspaces.keptBytes(later)) ?? 0, 0);
         assert.strictEqual((yield* workspaces.runFile(run, "log"))?.sizeBytes, 3);
-        const opened = NodePath.basename(
-          yield* workspaces.attachRunFile(first.access, run, "log"),
-        );
+        const opened = NodePath.basename(yield* workspaces.attachRunFile(first.access, run, "log"));
         assert.strictEqual(text(first.stateDir, `attachments/${opened}`), "{}\n");
         NodeFS.truncateSync(log, 5 * 1024 ** 3);
         yield* clean(endedAtMs + 13 * day);

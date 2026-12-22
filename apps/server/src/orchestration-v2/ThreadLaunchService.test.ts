@@ -1055,8 +1055,7 @@ it.effect("starts a thread with what a run started with, or says before it that 
       return Effect.succeed({ adapterName: "Docker Sandboxes" });
     },
     undefined,
-    () =>
-      Effect.succeed(kept ? { snapshotDigest: digest } : { removedFrom: "b".repeat(40) }),
+    () => Effect.succeed(kept ? { snapshotDigest: digest } : { removedFrom: "b".repeat(40) }),
   );
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],

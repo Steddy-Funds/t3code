@@ -65,6 +65,8 @@ const computeRpcScopes = {
   [WS_METHODS.computeSubscribeProviders]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeTestProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeSaveProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeSetUpProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeCancelSetUp]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeRemoveProvider]: [
     AuthComputeAdminScope,
     AuthSettingsWriteScope,
@@ -89,6 +91,9 @@ const computeRpcScopes = {
     AuthFilesystemReadScope,
   ],
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeFile]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeRun]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
   [WS_METHODS.computeMove]: computeOperationScopes.replace,

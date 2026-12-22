@@ -7,10 +7,13 @@ import type {
   ComputeBinding,
   ComputeBringCommitsInput,
   ComputeCaptureExceptions,
+  ComputeChanges,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -47,6 +50,7 @@ import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
 import type { ComputeSavedValue } from "./SavedValues.ts";
+import type { UndoneChanges } from "./workspace/Commits.ts";
 import type { JobUser } from "./workspace/Git.ts";
 
 type Result<A> = Effect.Effect<A, ComputeFailure>;
@@ -215,7 +219,7 @@ export interface ComputeWorkspaceAccess {
 
 export type ComputeCaptureRequest = Pick<
   Extract<ComputeWorkspaceCommand, { kind: "capture" }>,
-  "exceptions" | "approved" | "leaveOut"
+  "exceptions" | "approved" | "leaveOut" | "unreplaced" | "unmerged"
 >;
 
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
@@ -233,6 +237,8 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly uncommitted?: boolean;
   /** Adds the checked commits as a pack. */
   readonly packed?: boolean;
+  /** The commit its work began at, where that is not the one its sandbox started from. */
+  readonly start?: string;
 }
 
 export interface ComputeBringRequest
@@ -257,9 +263,15 @@ export interface ComputeChildWork {
   /** Changed files that are not on the branch. */
   readonly uncommitted?: number;
   readonly problem?: string;
-  /** Says how old the work is where the sandbox itself could not be asked. */
+  /**
+   * Says how old the work is where the sandbox itself could not be asked, and what a branch can't
+   * bring.
+   */
   readonly note?: string;
 }
+
+/** What an offloaded job changed. Without a branch it changed nothing. */
+export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem" | "note">;
 
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
@@ -286,7 +298,19 @@ export interface ComputeWorkspacePort {
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
-  ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
+  ) => Result<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }>;
+  /** A folder of the thread's, a file or all changes, from its sandbox or from what that had saved. */
+  readonly files: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    path: string,
+  ) => Result<ComputeFiles>;
+  readonly file: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    path: string,
+  ) => Result<ComputeFile>;
+  readonly changes: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+  ) => Result<ComputeChanges>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** About what a copy of the project takes in a sandbox: its files, and their packed commit. */

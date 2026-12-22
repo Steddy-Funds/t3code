@@ -99,6 +99,12 @@ export const testProviders = (environmentId: EnvironmentId) => {
     check: (id) => checkOf(accounts.get(id) ?? "machine"),
     test: (_, account) => checkOf(named(account)),
     closeBrowser: () => Effect.undefined,
+    setup: {
+      look: Effect.succeed({ installer: null, state: null }),
+      changes: Stream.empty,
+      start: Effect.ignore,
+      cancel: Effect.void,
+    },
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
     noStarts: (id, keepStarts) =>
       Effect.gen(function* () {
@@ -294,6 +300,9 @@ export const makeWorkers = Effect.gen(function* () {
       receive: () => Effect.succeed(null),
       machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      files: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      file: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      changes: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       copyBytes: () => Effect.succeed(0),
       branchName: () => Effect.succeed("t3/thread"),

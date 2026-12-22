@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
@@ -59,7 +60,10 @@ import {
 import {
   ComputeCaptureExceptions,
   ComputeCaptureResult,
+  ComputeChanges,
   ComputeCommits,
+  ComputeFile,
+  ComputeFiles,
   ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
@@ -272,6 +276,16 @@ export const ComputeSaveProviderInput = Schema.Struct({
 });
 export type ComputeSaveProviderInput = typeof ComputeSaveProviderInput.Type;
 
+/** Installs Docker Sandboxes on the server's machine, signs in and saves the provider. */
+export const ComputeSetUpProviderInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  /** Absent: goes on with what was asked for before. */
+  save: Schema.optionalKey(
+    Schema.Struct(Struct.omit(ComputeSaveProviderInput.fields, ["clientRequestId"])),
+  ),
+});
+export type ComputeSetUpProviderInput = typeof ComputeSetUpProviderInput.Type;
+
 export const ComputeRemoveProviderInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   adapterId: ComputeAdapterId,
@@ -390,6 +404,25 @@ export const ComputeCommitsInput = Schema.Struct({
 });
 export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
 
+/** The thread's own files: from its sandbox, or from the last save when that can't be asked. */
+export const ComputeChangesInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+});
+export type ComputeChangesInput = typeof ComputeChangesInput.Type;
+export const ComputeChangesRequest = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** The `digest` of the answer the caller still has. */
+  known: Schema.optionalKey(ComputeDigest),
+});
+export type ComputeChangesRequest = typeof ComputeChangesRequest.Type;
+export const ComputeFilesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** In the thread's folder. Empty for that folder. */
+  path: Schema.String.check(Schema.isMaxLength(4096)),
+});
+export type ComputeFilesInput = typeof ComputeFilesInput.Type;
+
 /** A repeated call only pushes: commits that already came out stay as they are. */
 export const ComputeBringCommitsInput = Schema.Struct({
   ...BoundRequest,
@@ -425,6 +458,8 @@ export const COMPUTE_WS_METHODS = {
   computeSubscribeProviders: "compute.subscribeProviders",
   computeTestProvider: "compute.testProvider",
   computeSaveProvider: "compute.saveProvider",
+  computeSetUpProvider: "compute.setUpProvider",
+  computeCancelSetUp: "compute.cancelSetUp",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
@@ -438,6 +473,9 @@ export const COMPUTE_WS_METHODS = {
   computeCommits: "compute.commits",
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
+  computeFiles: "compute.files",
+  computeFile: "compute.file",
+  computeChanges: "compute.changes",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
@@ -502,6 +540,12 @@ export const WsComputeRpcs = [
     success: ComputeProviders,
     error,
   }),
+  Rpc.make(M.computeSetUpProvider, {
+    payload: ComputeSetUpProviderInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeCancelSetUp, { payload: Empty, success: ComputeProviders, error }),
   Rpc.make(M.computeRemoveProvider, {
     payload: ComputeRemoveProviderInput,
     success: ComputeProviders,
@@ -548,6 +592,9 @@ export const WsComputeRpcs = [
     success: ComputeSnapshotPage,
     error,
   }),
+  Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
+  Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
+  Rpc.make(M.computeChanges, { payload: ComputeChangesRequest, success: ComputeChanges, error }),
   Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),
   Rpc.make(M.computeReplace, {
     payload: ComputeReplaceInput,

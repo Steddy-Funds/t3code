@@ -156,6 +156,7 @@ export type SandboxDialogStep =
   | "new"
   | "move"
   | "return"
+  | "saved"
   | "commits"
   | "access"
   | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }

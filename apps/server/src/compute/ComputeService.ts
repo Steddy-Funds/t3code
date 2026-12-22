@@ -7,6 +7,8 @@ import type {
   ComputeBudget,
   ComputeCaptureInput,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeChangesRequest,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
@@ -16,6 +18,9 @@ import type {
   ComputeEligibility,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
+  ComputeFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -46,6 +51,7 @@ import type {
   ComputeRunRecord,
   ComputeSandboxStart,
   ComputeSaveProviderInput,
+  ComputeSetUpProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -76,6 +82,7 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeOffloadWork,
   ComputeRunRequest,
   ProjectSandbox,
 } from "./ComputePorts.ts";
@@ -159,6 +166,9 @@ export class ComputeService extends Context.Service<
     ) => Stream.Stream<ComputeProviders, ComputeFailure>;
     readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
     readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    /** Goes on by itself. `subscribeProviders` says how far it is and what it needs. */
+    readonly setUpProvider: Call<ComputeSetUpProviderInput, ComputeProviders>;
+    readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
@@ -217,6 +227,12 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
+    readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
+    /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
+    readonly files: Call<ComputeFilesInput, ComputeFiles>;
+    readonly file: Call<ComputeFilesInput, ComputeFile>;
+    readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;

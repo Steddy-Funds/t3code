@@ -38,6 +38,7 @@ import {
 } from "./Core.ts";
 import { latestEnd } from "./Extension.ts";
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { fits, unreserved } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
 import { addRunJob } from "./records/RunRecords.ts";
@@ -66,6 +67,7 @@ export function dispatches(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
+  files: ReturnType<typeof jobFiles>,
 ) {
   const { store, policy } = ports;
   const authorize = Effect.fn("ComputeController.authorize")(function* (
@@ -146,7 +148,17 @@ export function dispatches(
     const { authority, raw, target, grant, roots } = initial;
     const { operation, threadId, bindingRevision } = input;
     const offload = "snapshotDigest" in input;
-    const receipt = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
+    const made = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
+    const before = offload ? yield* store.operations.byRequest(made) : null;
+    // It was refused over something that ends, and nothing was sent.
+    const retried =
+      before?.value.state === "failed" &&
+      ["busy", "unavailable", "no_capacity"].includes(before.value.failure?.code ?? "") &&
+      before.value.jobId === undefined &&
+      before.value.requestDigest === made.requestDigest
+        ? before
+        : null;
+    const receipt = retried ? { ...made, operationId: retried.value.operationId } : made;
     const { operationId } = receipt;
     // Threads in one sandbox share the installed skills, also those one of them has turned off.
     if (
@@ -175,7 +187,7 @@ export function dispatches(
     yield* environmentOf(authority);
     const shown = (result: ComputeDispatchResult) =>
       hideSavedValues(values).result(result, operation);
-    const old = yield* replay(store, receipt);
+    const old = retried ? null : yield* replay(store, receipt);
     if (old?.jobId)
       return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
     if (old?.changedPaths) return shown({ kind: "changed", paths: old.changedPaths });
@@ -190,21 +202,26 @@ export function dispatches(
       offload
         ? updateReceipt(store, operationId, { state: "failed", failure: error })
         : Effect.void;
+    const abortInterrupted = Effect.gen(function* () {
+      const reached = yield* store.operations.get(operationId);
+      if (reached?.value.state === "reserved")
+        yield* abortPreparation(failure("unavailable", "workspace"));
+    }).pipe(Effect.ignore);
     if (offload) {
       if (raw) return yield* failure("denied", "grant");
+      const prepared: ComputeReceipt = {
+        ...receipt,
+        target,
+        grantId: grant.grantId,
+        snapshotDigest: input.snapshotDigest,
+      };
       yield* written(
-        yield* store.operations.insert({
-          ...receipt,
-          target,
-          grantId: grant.grantId,
-          snapshotDigest: input.snapshotDigest,
-        }),
-      );
-      yield* restoreOffload(ports, actor, authority, input, selected).pipe(
-        Effect.tapError(abortPreparation),
+        retried
+          ? yield* store.operations.replace(prepared, retried.version)
+          : yield* store.operations.insert(prepared),
       );
     }
-    const command: ComputeWorkerCommand = yield* store
+    const admit = store
       .transaction(
         Effect.gen(function* (): Effect.fn.Return<
           ComputeWorkerCommand,
@@ -270,7 +287,7 @@ export function dispatches(
           };
           yield* written(
             offload
-              ? yield* store.operations.replace(dispatched, 1)
+              ? yield* store.operations.replace(dispatched, retried ? retried.version + 1 : 1)
               : yield* store.operations.insert(dispatched),
           );
           return {
@@ -283,7 +300,18 @@ export function dispatches(
           };
         }),
       )
-      .pipe(publicResult, Effect.tapError(abortPreparation));
+      .pipe(publicResult);
+    const command = yield* (
+      offload
+        ? restoreOffload(ports, actor, authority, input, selected, files.keep).pipe(
+            Effect.andThen(admit),
+            files.alone({ threadId, target }),
+          )
+        : admit
+    ).pipe(
+      Effect.tapError(abortPreparation),
+      Effect.onInterrupt(() => abortInterrupted),
+    );
     const request: ComputeWorkerRequest = {
       version: 1,
       operationId,

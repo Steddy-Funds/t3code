@@ -2,7 +2,7 @@
 
 Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Once you let T3 Code [create sandboxes without asking](#start-new-threads-in-a-sandbox), new threads start in one. Until then, you choose it thread by thread.
 
-Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed on the machine that runs T3 Code. Codex must be version 0.179.0 or later, and Claude Code 2.1.290 or later. A sandbox thread calls the same model endpoint as the provider's other threads, and it follows your own `AGENTS.md` or `CLAUDE.md` for every project as well as the project's. The MCP servers and hooks in your Codex and Claude settings don't apply to it.
+Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat. T3 Code can install Docker Sandboxes for you. For Boat, its CLI must be installed on the machine that runs T3 Code. Codex must be version 0.179.0 or later, and Claude Code 2.1.290 or later. A sandbox thread calls the same model endpoint as the provider's other threads, and it follows your own `AGENTS.md` or `CLAUDE.md` for every project as well as the project's. The MCP servers and hooks in your Codex and Claude settings don't apply to it.
 
 ## Set up a sandbox
 
@@ -17,7 +17,7 @@ Links from `t3 pair` or **Settings → Sharing & access** don't give administrat
 
 With administrator access:
 
-1. In **Settings → Compute**, choose **Turn on** if the page says that Docker Sandboxes is installed. It is free and needs no account. New threads then [start in a sandbox](#start-new-threads-in-a-sandbox). For anything else choose **Add provider**. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
+1. In **Settings → Compute**, choose **Install and turn on**, or **Turn on** if Docker Sandboxes is already installed. It is free and needs a [Docker account](#install-docker-sandboxes). New threads then [start in a sandbox](#start-new-threads-in-a-sandbox). For anything else choose **Add provider**. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
 2. To put a thread you already have into a sandbox, right-click it and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in a folder of its own there until its access to create sandboxes ends. One billed by the hour is reserved for that thread until it ends. Its whole time limit is set aside from your spending limit at the start. Once it has stopped, only the time it ran counts, and the rest is free again. T3 Code stops it shortly before its time limit ends. If it still runs after that, the extra time counts too, until your spending limit is full. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Folders must then be below `/home/t3-job`, where threads aren't [kept apart](#threads-that-share-a-sandbox).
 
@@ -30,6 +30,20 @@ A Boat key is kept on the machine that runs T3 Code and isn't shown again. When 
 A Boat plan includes a number of starts a day and hours a month. The provider's row shows what is left, and when the hours will be used up if you go on as in the last 24 hours. An hour of a small sandbox counts as half an hour of the plan, and an hour of a large one as two.
 
 When 100 starts of the day are left, T3 Code keeps them for threads you start yourself, also when the agent goes on or creates a sandbox there. Agents' tasks, threads that agents or schedules start and threads of linked machines use the next provider in your list. If none has a start, they fail with the reason, and with the time of the next start where the provider tells. Write in such a thread and it starts again, with one of the kept starts. On a plan with fewer than 200 starts a day, half of them are kept.
+### Install Docker Sandboxes
+
+T3 Code installs Docker Sandboxes on the machine it runs on, with Docker's own packages. That works on Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, and Windows 11 on an Intel or AMD processor. The page says what it installs and what runs with administrator rights before you start, and the installation goes on if you leave it.
+
+Some steps only you can do. T3 Code then stops, names the step, and goes on from there when you choose **Check again**:
+
+- **Sign in to Docker.** Open the sign-in page and compare the code. You can do this in any browser, also when T3 Code runs on another machine. Docker may open the page on that machine too. Signing in accepts Docker's Subscription Service Agreement.
+- **Enter an administrator's password** on Ubuntu, unless your user there can run `sudo` without one. T3 Code shows the command to run in a terminal on that machine.
+- **Finish another installation** on Ubuntu, if one was cut short. T3 Code shows the command.
+- **Correct Docker's package source** on Ubuntu, if you have one that doesn't offer `docker-sbx`. T3 Code names the file. A source that offers it is used as it is.
+- **Install Homebrew** on a Mac, or **winget** on Windows, if it is missing.
+- **Turn on virtualization**, if the machine has it off. Each sandbox is a virtual machine.
+
+If a download is cut off, choose **Try again**. After an installation that failed or was cancelled, T3 Code removes a package source it added. Docker Sandboxes is added as a provider only when everything works.
 
 Turning on Docker Sandboxes also stops sandboxes from opening pages in the browser of that machine, including those you make yourself. If you allow it again later, T3 Code creates nothing. Run this on that machine, then choose **Check again**:
 
@@ -37,7 +51,7 @@ Turning on Docker Sandboxes also stops sandboxes from opening pages in the brows
 sbx settings set browser.enabled false
 ```
 
-What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
+What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. If you have none yet, T3 Code sets Docker's `balanced` policy when it turns Docker Sandboxes on. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
 
 ## Start new threads in a sandbox
 
@@ -155,7 +169,7 @@ When a thread goes on to a linked machine, only its commits come along. If its s
 
 ## What is different in a sandbox
 
-- **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
+- **Your machine's copy stays as it was.** The **Files** and **Changes** panels show the thread's own files instead, read-only: those in the sandbox while it runs, and those of the last save once it has ended or doesn't answer, with the time. **Changes** compares them with the commit the thread began at. Files that are left out of the last save can't be compared then, and **Changes** says so. Files that hold credentials are never shown. Both panels also open your machine's copy. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo`, so install tools inside the project or your home folder there. Docker works only in a [sandbox that was made with it](#docker-and-larger-sandboxes).
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
@@ -178,7 +192,7 @@ T3 Code shows an agent `***` in place of the value, also after you replaced or r
 
 T3 Code saves the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. **Save now** in the sandbox's card saves them at once. The saved files are what lets a thread go on in another sandbox after its own has ended. If a save fails, the thread keeps the last good one.
 
-Files that hold credentials, such as `.env`, never leave the sandbox. Point at **Files saved** to see which stay behind. Files Git ignores aren't saved either.
+Files that hold credentials, such as `.env`, never leave the sandbox. Select **Files saved** in the card, or **Saved files** in the mobile apps, to see what the last save has and which files stay behind. Files Git ignores aren't saved either.
 
 Some files are left out, and everything else is saved without them. The card lists them under the time of the last save:
 

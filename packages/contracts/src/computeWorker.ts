@@ -38,7 +38,7 @@ import {
   computeRawPermission,
 } from "./computeOperation.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
-import { ComputeCaptureExceptions } from "./computeWorkspace.ts";
+import { ComputeCaptureExceptions, ComputeChanges } from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
 export const COMPUTE_CHUNK_MAX_BASE64 = 256 * 1024;
@@ -67,6 +67,10 @@ export const ComputeWorkspaceCommand = Schema.Union([
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */
     twoPacks: Schema.optionalKey(Schema.Literal(true)),
+    /** Fails as `not_found` once the folders hold other files than this workspace was restored to. */
+    unreplaced: Schema.optionalKey(Schema.Literal(true)),
+    /** Takes the files of an unfinished merge as they are. Otherwise it fails as `merge`. */
+    unmerged: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("restore"),
@@ -83,6 +87,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Commits of this one are left out too, if it is known there. */
     tip: Schema.NullOr(ComputeCommit),
   }),
+  // Only reads. Without a start it compares with `HEAD`.
+  Schema.Struct({ kind: Schema.Literal("changes"), start: Schema.optionalKey(ComputeCommit) }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
     kind: Schema.Literal("receive"),
@@ -203,6 +209,7 @@ export const ComputeWorkerResult = Schema.Union([
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
+  Schema.Struct({ kind: Schema.Literal("changes"), changes: ComputeChanges }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

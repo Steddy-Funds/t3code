@@ -1161,6 +1161,69 @@ export const ComputeProviderKind = Schema.Struct({
 });
 export type ComputeProviderKind = typeof ComputeProviderKind.Type;
 
+/** Getting Docker Sandboxes ready on the server's machine, up to where only a person can go on. */
+export const ComputeSetupState = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("running"),
+    step: Schema.Literals(["checking", "installing", "allowing", "signing_in", "turning_on"]),
+    /** Docker's page for this sign-in, which any browser can open, and the code it shows. */
+    signIn: Schema.optionalKey(
+      Schema.Struct({ url: Schema.String, code: Schema.optionalKey(Schema.String) }),
+    ),
+    /** A person cancelled it, and a step that can't be cut short still ends. */
+    stopping: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("needs"),
+    need: Schema.Literals([
+      /** Docker doesn't support this system. */
+      "system",
+      /**
+       * `command` needs an administrator's password. With `file`, that is a source of Docker's
+       * packages which may not have this one.
+       */
+      "password",
+      /** Installations that something else left unfinished, which `command` ends. */
+      "packages",
+      /** The source of Docker's packages in `file` doesn't have this one, or is turned off. */
+      "source",
+      "homebrew",
+      "winget",
+      /** The machine has no virtualization, or it is off. */
+      "virtualization",
+      /** The same on Windows, where `command` turns it on. */
+      "hypervisor",
+      /** The right to run virtual machines only counts after a new login. */
+      "new_login",
+      /** The sign-in ran out or was refused. */
+      "sign_in",
+    ]),
+    command: Schema.optionalKey(Schema.String),
+    file: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("failed"),
+    step: Schema.Literals(["checking", "installing", "signing_in", "turning_on"]),
+    /** The last thing the program that failed said. */
+    detail: Schema.optionalKey(Schema.String),
+    failure: Schema.optionalKey(ComputeFailure),
+  }),
+]);
+export type ComputeSetupState = typeof ComputeSetupState.Type;
+
+export const ComputeSetup = Schema.Struct({
+  /** What Docker tells people to install it with there. Null where Docker doesn't support it. */
+  installer: Schema.NullOr(Schema.Literals(["apt", "homebrew", "winget"])).pipe(
+    Schema.catchDecoding(() => Effect.succeedSome(null)),
+  ),
+  /** Null while nobody asked for it. */
+  state: Schema.NullOr(ComputeSetupState).pipe(
+    // An app that doesn't know a later state still shows the page.
+    Schema.catchDecoding(() => Effect.succeedSome(null)),
+  ),
+});
+export type ComputeSetup = typeof ComputeSetup.Type;
+
 export const ComputeProviders = Schema.Struct({
   observedAtMs: NonNegativeInt,
   strategy: ComputeStrategy,
@@ -1173,6 +1236,8 @@ export const ComputeProviders = Schema.Struct({
       budget: Schema.NullOr(ComputeBudget),
       inUse: ComputeResources,
       kinds: Schema.Array(ComputeProviderKind),
+      /** Absent on servers that can't set up Docker Sandboxes. */
+      docker: Schema.optionalKey(ComputeSetup),
     }),
   ),
 });

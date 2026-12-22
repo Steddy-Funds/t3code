@@ -151,7 +151,7 @@ Stop anything still running in the sandbox before you return.
 
 ## What a thread may do
 
-Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
+Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. Only what the command of a deploy [has left running](#put-what-an-agent-built-on-a-machine) goes on. A job counts as running until the sandbox confirms that it ended.
 
 When an agent in a sandbox needs something only a machine has, such as a tool, a login or a file, it can ask for that machine. The request appears in the thread with the reason, the time, and whether it wants to read folders, run commands or only [put files in one folder](#put-what-an-agent-built-on-a-machine). An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 

@@ -227,10 +227,11 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
     const { targetId, cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
-    const bound = (yield* store.bindings.forTarget(targetId)).length > 0;
+    const threads = (yield* store.bindings.forTarget(targetId)).map(({ value }) => value.threadId);
+    const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
-    const done = started && (!bound || (yield* taskParent(store, creator)) !== null);
-    const after = done ? doneIdleAfter : idleAfter;
+    const parents = yield* Effect.forEach(threads, (id) => taskParent(store, id));
+    const after = started && !parents.includes(null) ? doneIdleAfter : idleAfter;
     const settled = yield* settledSince(store, target, creator);
     const unused = yield* quietSince(target, now, after);
     // A thread that was idle for long before it left can still come back.

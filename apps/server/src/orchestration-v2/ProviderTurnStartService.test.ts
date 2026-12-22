@@ -1,4 +1,4 @@
-import { layerEmptyStore, layerStub } from "../compute/ComputeService.testkit.ts";
+import { layerEmptyStore, layerStub, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure } from "../compute/Core.ts";
@@ -10,12 +10,8 @@ import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
   ComposerContextId,
-  type ComputeBinding,
   type ComputeBindingStatus,
-  ComputeTargetId,
-  ComputeWorkspaceId,
   ContextHandoffId,
-  EnvironmentId,
   ContextTransferId,
   MessageId,
   NodeId,
@@ -1277,20 +1273,6 @@ effectIt.effect.each([
       expect(harness.projection().messages.at(-1)?.text).toBe(text);
     }),
 );
-
-const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
-  threadId,
-  workspaceId: ComputeWorkspaceId.make("workspace"),
-  target: { targetId: ComputeTargetId.make("target"), generation: 1 },
-  roots: ["/work"],
-  revision: 1,
-  state: "bound",
-  provider: "sbx",
-  environmentId: EnvironmentId.make("main"),
-  policyRevision: 1,
-  skillDigest: null,
-  snapshotDigest: null,
-});
 
 effectIt.effect.each([
   { live: "the same session", handoffs: 0 },

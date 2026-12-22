@@ -1155,7 +1155,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["hourly", "free", "started", "task", "left"] as const)(
+it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)(
   "stops an unused %s sandbox",
   (price) =>
     Effect.gen(function* () {
@@ -1213,7 +1213,7 @@ it.effect.each(["hourly", "free", "started", "task", "left"] as const)(
         return calls.includes("stop");
       });
 
-      if (price === "task") {
+      if (price === "task" || price === "joined") {
         yield* store.delegations.insert({
           threadId,
           parentThreadId: otherId,
@@ -1225,6 +1225,15 @@ it.effect.each(["hourly", "free", "started", "task", "left"] as const)(
         const run = runOf(threadId, { endedAtMs: now + 10 * minute, outcome: "succeeded" });
         yield* store.runs.insert({ ...run, target: ref(created) });
         assert.isFalse(yield* at(4));
+        if (price === "joined") {
+          const { binding } = yield* service.binding(owner, { threadId });
+          if (!binding) return assert.fail("the task must have its sandbox");
+          const joined = { ...binding, threadId: otherId };
+          yield* store.bindings.insert({ threadId: otherId, revision: 1, binding: joined });
+          assert.isFalse(yield* at(68));
+          assert.isTrue(yield* at(72));
+          return;
+        }
         assert.isTrue(yield* at(16));
         return;
       }

@@ -3509,7 +3509,7 @@
   "123bea1f28ffe878": "Die Sandbox des Threads hat sich inzwischen geändert. Prüfe sie und versuche es erneut.",
   "80c3eab4c1637b56": "Jemand anderes hat das inzwischen geändert. Prüfe es und versuche es erneut.",
   "bbcb70710a36b731": "Für diese Art von Sandbox ist kein Preis festgelegt.",
-  "ed17268281dc2762": "Das ist länger, als das Budget erlaubt.",
+  "3b8f31674c562c9d": "Die Ausgabenlimits decken diesen Zeitraum nicht ab.",
   "e20d76dd95c5c7f2": "Das ist mehr CPU, Arbeitsspeicher oder Speicherplatz, als das Budget erlaubt.",
   "094d4e8848e3f625": "Damit würde das Ausgabenlimit überschritten.",
   "a97d8f2a6739ce19": "Es kam keine Antwort, es kann also geklappt haben. Ein neuer Versuch prüft die erste Anfrage.",

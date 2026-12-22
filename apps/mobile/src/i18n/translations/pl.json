@@ -8956,6 +8956,7 @@
       }
     ]
   ],
+  "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
   "c47c56aa549bbc9f": "Powiązanie z tym komputerem się zmieniło. Powiąż go ponownie w sekcji Ustawienia, Połączenia.",
   "3f89b1f80a043a55": "Dostęp wygasł. Administrator może przyznać go ponownie.",
@@ -8971,14 +8972,13 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
-  "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
   "123bea1f28ffe878": "Piaskownica wątku zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
   "80c3eab4c1637b56": "Ktoś inny zmienił to w międzyczasie. Sprawdź i spróbuj ponownie.",
   "bbcb70710a36b731": "Nie ustawiono ceny dla tego rodzaju piaskownicy.",
-  "ed17268281dc2762": "To dłużej, niż pozwala budżet.",
+  "3b8f31674c562c9d": "Limity wydatków nie obejmują tego okresu.",
   "e20d76dd95c5c7f2": "To więcej CPU, pamięci lub dysku, niż pozwala budżet.",
   "094d4e8848e3f625": "To przekroczyłoby limit wydatków.",
   "a97d8f2a6739ce19": "Nie nadeszła odpowiedź, więc mogło się udać. Ponowna próba sprawdzi pierwsze żądanie.",

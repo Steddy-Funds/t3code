@@ -8211,6 +8211,7 @@
       }
     ]
   ],
+  "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "c47c56aa549bbc9f": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes, Conexiones.",
   "3f89b1f80a043a55": "El acceso caducó. Un administrador puede volver a concederlo.",
@@ -8226,14 +8227,13 @@
   "7d88f241238273b2": "A ese sandbox le queda muy poca CPU, memoria o disco.",
   "8eb23ae337df4f44": "Ese sandbox se detiene antes. Elige un tiempo más corto.",
   "e9126b5898ae73a6": "Ningún sandbox en ejecución tiene espacio.",
-  "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "14ed568fe04bc717": "No se puede acceder al sandbox.",
   "4ebc9c1e94089f19": "Este agente no puede ejecutarse en un sandbox. Cambia el hilo a Codex o Claude.",
   "98fb5afec156ce31": "Eso no funciona en un sandbox.",
   "123bea1f28ffe878": "El sandbox del hilo cambió mientras tanto. Compruébalo e inténtalo de nuevo.",
   "80c3eab4c1637b56": "Otra persona cambió esto mientras tanto. Compruébalo e inténtalo de nuevo.",
   "bbcb70710a36b731": "No hay precio definido para este tipo de sandbox.",
-  "ed17268281dc2762": "Eso dura más de lo que permite el presupuesto.",
+  "3b8f31674c562c9d": "Los límites de gasto no cubren ese período.",
   "e20d76dd95c5c7f2": "Eso es más CPU, memoria o disco de lo que permite el presupuesto.",
   "094d4e8848e3f625": "Eso superaría el límite de gasto.",
   "a97d8f2a6739ce19": "No llegó respuesta, así que puede que haya funcionado. Al reintentar se comprueba la primera solicitud.",

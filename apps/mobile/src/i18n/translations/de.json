@@ -8215,6 +8215,7 @@
       }
     ]
   ],
+  "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
   "c47c56aa549bbc9f": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen, Verbindungen neu.",
   "3f89b1f80a043a55": "Der Zugriff ist abgelaufen. Ein Admin kann ihn erneut gewähren.",
@@ -8230,14 +8231,13 @@
   "7d88f241238273b2": "In dieser Sandbox ist zu wenig CPU, Arbeitsspeicher oder Speicherplatz frei.",
   "8eb23ae337df4f44": "Diese Sandbox endet vorher. Wähle eine kürzere Zeit.",
   "e9126b5898ae73a6": "In keiner laufenden Sandbox ist Platz.",
-  "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "14ed568fe04bc717": "Die Sandbox ist nicht erreichbar.",
   "4ebc9c1e94089f19": "Dieser Agent kann nicht in einer Sandbox laufen. Wechsle im Thread zu Codex oder Claude.",
   "98fb5afec156ce31": "Das funktioniert in einer Sandbox nicht.",
   "123bea1f28ffe878": "Die Sandbox des Threads hat sich inzwischen geändert. Prüfe sie und versuche es erneut.",
   "80c3eab4c1637b56": "Jemand anderes hat das inzwischen geändert. Prüfe es und versuche es erneut.",
   "bbcb70710a36b731": "Für diese Art von Sandbox ist kein Preis festgelegt.",
-  "ed17268281dc2762": "Das ist länger, als das Budget erlaubt.",
+  "3b8f31674c562c9d": "Die Ausgabenlimits decken diesen Zeitraum nicht ab.",
   "e20d76dd95c5c7f2": "Das ist mehr CPU, Arbeitsspeicher oder Speicherplatz, als das Budget erlaubt.",
   "094d4e8848e3f625": "Damit würde das Ausgabenlimit überschritten.",
   "a97d8f2a6739ce19": "Es kam keine Antwort, es kann also geklappt haben. Ein neuer Versuch prüft die erste Anfrage.",

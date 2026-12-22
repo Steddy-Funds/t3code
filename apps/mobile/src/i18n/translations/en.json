@@ -8059,6 +8059,7 @@
       }
     ]
   ],
+  "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",
   "c47c56aa549bbc9f": "The link to that machine changed. Link it again in Settings, Connections.",
   "3f89b1f80a043a55": "The access expired. An admin can grant it again.",
@@ -8074,14 +8075,13 @@
   "7d88f241238273b2": "That sandbox has too little CPU, memory or disk free.",
   "8eb23ae337df4f44": "That sandbox stops before then. Pick a shorter time.",
   "e9126b5898ae73a6": "No running sandbox has room.",
-  "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "14ed568fe04bc717": "The sandbox can’t be reached.",
   "4ebc9c1e94089f19": "This agent can’t run in a sandbox. Switch the thread to Codex or Claude.",
   "98fb5afec156ce31": "That doesn’t work in a sandbox.",
   "123bea1f28ffe878": "The thread’s sandbox changed meanwhile. Check it and try again.",
   "80c3eab4c1637b56": "Someone else changed this meanwhile. Check it and try again.",
   "bbcb70710a36b731": "No price is set for this kind of sandbox.",
-  "ed17268281dc2762": "That is longer than the budget allows.",
+  "3b8f31674c562c9d": "The spending limits don't cover that time.",
   "e20d76dd95c5c7f2": "That is more CPU, memory or disk than the budget allows.",
   "094d4e8848e3f625": "That would pass the spending cap.",
   "a97d8f2a6739ce19": "No answer came back, so it may have worked. Trying again checks the first request.",

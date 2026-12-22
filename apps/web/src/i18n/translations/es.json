@@ -3479,7 +3479,7 @@
   "123bea1f28ffe878": "El sandbox del hilo cambió mientras tanto. Compruébalo e inténtalo de nuevo.",
   "80c3eab4c1637b56": "Otra persona cambió esto mientras tanto. Compruébalo e inténtalo de nuevo.",
   "bbcb70710a36b731": "No hay precio definido para este tipo de sandbox.",
-  "ed17268281dc2762": "Eso dura más de lo que permite el presupuesto.",
+  "3b8f31674c562c9d": "Los límites de gasto no cubren ese período.",
   "e20d76dd95c5c7f2": "Eso es más CPU, memoria o disco de lo que permite el presupuesto.",
   "094d4e8848e3f625": "Eso superaría el límite de gasto.",
   "a97d8f2a6739ce19": "No llegó respuesta, así que puede que haya funcionado. Al reintentar se comprueba la primera solicitud.",

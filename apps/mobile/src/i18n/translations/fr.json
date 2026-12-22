@@ -8258,6 +8258,7 @@
       }
     ]
   ],
+  "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
   "c47c56aa549bbc9f": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres, Connexions.",
   "3f89b1f80a043a55": "L’accès a expiré. Un administrateur peut l’accorder de nouveau.",
@@ -8273,14 +8274,13 @@
   "7d88f241238273b2": "Ce bac à sable n’a plus assez de CPU, de mémoire ou de disque libres.",
   "8eb23ae337df4f44": "Ce bac à sable s’arrête avant. Choisissez une durée plus courte.",
   "e9126b5898ae73a6": "Aucun bac à sable actif n’a de place.",
-  "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "14ed568fe04bc717": "Le bac à sable est injoignable.",
   "4ebc9c1e94089f19": "Cet agent ne peut pas tourner dans un bac à sable. Passez le fil à Codex ou Claude.",
   "98fb5afec156ce31": "Cela ne fonctionne pas dans un bac à sable.",
   "123bea1f28ffe878": "Le bac à sable du fil a changé entre-temps. Vérifiez-le et réessayez.",
   "80c3eab4c1637b56": "Quelqu’un d’autre a modifié ceci entre-temps. Vérifiez et réessayez.",
   "bbcb70710a36b731": "Aucun prix n’est défini pour ce type de bac à sable.",
-  "ed17268281dc2762": "C’est plus long que ce que permet le budget.",
+  "3b8f31674c562c9d": "Les limites de dépenses ne couvrent pas cette période.",
   "e20d76dd95c5c7f2": "C’est plus de CPU, de mémoire ou de disque que ce que permet le budget.",
   "094d4e8848e3f625": "Cela dépasserait le plafond de dépenses.",
   "a97d8f2a6739ce19": "Aucune réponse n’est arrivée, l’opération a donc peut-être réussi. Réessayer vérifie la première demande.",

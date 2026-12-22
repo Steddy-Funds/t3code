@@ -3395,7 +3395,7 @@
   "123bea1f28ffe878": "The thread’s sandbox changed meanwhile. Check it and try again.",
   "80c3eab4c1637b56": "Someone else changed this meanwhile. Check it and try again.",
   "bbcb70710a36b731": "No price is set for this kind of sandbox.",
-  "ed17268281dc2762": "That is longer than the budget allows.",
+  "3b8f31674c562c9d": "The spending limits don't cover that time.",
   "e20d76dd95c5c7f2": "That is more CPU, memory or disk than the budget allows.",
   "094d4e8848e3f625": "That would pass the spending cap.",
   "a97d8f2a6739ce19": "No answer came back, so it may have worked. Trying again checks the first request.",

@@ -8122,6 +8122,7 @@
       }
     ]
   ],
+  "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",
   "3f89b1f80a043a55": "Åtkomsten har gått ut. En administratör kan ge den igen.",
@@ -8137,14 +8138,13 @@
   "7d88f241238273b2": "Den sandlådan har för lite ledig CPU, minne eller disk.",
   "8eb23ae337df4f44": "Den sandlådan stoppas före dess. Välj en kortare tid.",
   "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
-  "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "14ed568fe04bc717": "Sandlådan går inte att nå.",
   "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
   "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
   "123bea1f28ffe878": "Trådens sandlåda har ändrats under tiden. Kontrollera den och försök igen.",
   "80c3eab4c1637b56": "Någon annan ändrade det här under tiden. Kontrollera det och försök igen.",
   "bbcb70710a36b731": "Inget pris är angivet för den här typen av sandlåda.",
-  "ed17268281dc2762": "Det är längre än budgeten tillåter.",
+  "3b8f31674c562c9d": "Utgiftsgränserna täcker inte den tiden.",
   "e20d76dd95c5c7f2": "Det är mer CPU, minne eller disk än budgeten tillåter.",
   "094d4e8848e3f625": "Det skulle överskrida utgiftstaket.",
   "a97d8f2a6739ce19": "Inget svar kom, så det kan ha fungerat. Ett nytt försök kontrollerar den första begäran.",

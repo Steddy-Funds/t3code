@@ -3464,7 +3464,7 @@
   "123bea1f28ffe878": "O sandbox do thread mudou nesse meio-tempo. Verifique e tente novamente.",
   "80c3eab4c1637b56": "Outra pessoa mudou isto nesse meio-tempo. Verifique e tente novamente.",
   "bbcb70710a36b731": "Nenhum preço foi definido para este tipo de sandbox.",
-  "ed17268281dc2762": "Isso é mais tempo do que o orçamento permite.",
+  "3b8f31674c562c9d": "Os limites de gastos não cobrem esse período.",
   "e20d76dd95c5c7f2": "Isso é mais CPU, memória ou disco do que o orçamento permite.",
   "094d4e8848e3f625": "Isso ultrapassaria o limite de gastos.",
   "a97d8f2a6739ce19": "Nenhuma resposta chegou, então pode ter funcionado. Tentar novamente verifica a primeira solicitação.",

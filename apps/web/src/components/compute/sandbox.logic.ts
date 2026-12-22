@@ -115,7 +115,8 @@ export function budgetPolicy(
     new Set(rates.map((rate) => `${rate.adapterId}\n${rate.product}`)).size < rates.length
   )
     return null;
-  // A new period starts when the old one ended, and none starts in the future. On the hour, so a retry sends the same request.
+  // A new period starts when the old one ended, and none starts in the future.
+  // On the hour, so a retry sends the same request.
   const hourMs = HOUR_SECONDS * 1000;
   const hour = Math.floor(nowMs / hourMs) * hourMs;
   return {

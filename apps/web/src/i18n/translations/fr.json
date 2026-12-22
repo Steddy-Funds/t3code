@@ -3508,7 +3508,7 @@
   "123bea1f28ffe878": "Le bac à sable du fil a changé entre-temps. Vérifiez-le et réessayez.",
   "80c3eab4c1637b56": "Quelqu’un d’autre a modifié ceci entre-temps. Vérifiez et réessayez.",
   "bbcb70710a36b731": "Aucun prix n’est défini pour ce type de bac à sable.",
-  "ed17268281dc2762": "C’est plus long que ce que permet le budget.",
+  "3b8f31674c562c9d": "Les limites de dépenses ne couvrent pas cette période.",
   "e20d76dd95c5c7f2": "C’est plus de CPU, de mémoire ou de disque que ce que permet le budget.",
   "094d4e8848e3f625": "Cela dépasserait le plafond de dépenses.",
   "a97d8f2a6739ce19": "Aucune réponse n’est arrivée, l’opération a donc peut-être réussi. Réessayer vérifie la première demande.",

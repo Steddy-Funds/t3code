@@ -491,7 +491,7 @@ it.effect("below Full access a child with a sandbox of its own can't use its par
     const { create, resolve, store, threads } = yield* family;
     const here = ref(target);
     const [own, second] = ["own", "second"].map((id) =>
-      ref(rawTarget(environmentId, "incarnation", id)),
+      ref(rawTarget(environmentId, id, "Peer")),
     ) as [typeof here, typeof here];
     const right = (threadId: ThreadId, name: string, of: typeof here): ComputeGrant => ({
       ...grant,

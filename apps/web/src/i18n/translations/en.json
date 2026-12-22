@@ -12755,6 +12755,7 @@
   "5bc2d24a95a4f0ca": "Give access…",
   "0f94bc680024ab17": "No sandboxes and no other machines.",
   "2978d4520f6f6087": "Revoke",
+  "963a6b09890c0169": "Threads in the same sandbox can change each other's files and running commands.",
   "eb213dee3b48a2b3": "Read files",
   "50ec331e2d73329a": "Read and change files",
   "2a5527fa01dcbda7": "Run commands",

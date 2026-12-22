@@ -12959,6 +12959,7 @@
   "5bc2d24a95a4f0ca": "Dar acceso…",
   "0f94bc680024ab17": "No hay sandboxes ni otras máquinas.",
   "2978d4520f6f6087": "Revocar",
+  "963a6b09890c0169": "Los hilos del mismo sandbox pueden cambiar los archivos y los comandos en ejecución de los demás.",
   "eb213dee3b48a2b3": "Leer archivos",
   "50ec331e2d73329a": "Leer y cambiar archivos",
   "2a5527fa01dcbda7": "Ejecutar comandos",

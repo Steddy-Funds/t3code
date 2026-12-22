@@ -194,6 +194,8 @@ export interface ComputeWorkspacePort {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
   ) => Result<ComputeCommits>;
+  /** Where the thread works on this machine. */
+  readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** A free branch name from `name` or the thread's title. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (

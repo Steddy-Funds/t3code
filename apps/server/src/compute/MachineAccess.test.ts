@@ -171,6 +171,7 @@ const setup = Effect.gen(function* () {
     ...ports,
     environmentId,
     store,
+    workspaces: { ...ports.workspaces, projectFolder: () => Effect.succeed(home) },
     policy: yield* Policy.ComputePolicy,
     machine: ownMachine(rawHost(true, supervisor.channel)),
     verifyClient: Policy.verifyClient(sessions),
@@ -270,7 +271,6 @@ const setup = Effect.gen(function* () {
       clientRequestId,
       reason: "Bring up the pod",
       access: "run",
-      folders: [home],
       ...more,
     });
   const cards = Effect.gen(function* () {
@@ -298,7 +298,19 @@ const setup = Effect.gen(function* () {
   const told = projections
     .getThreadProjection(threadId)
     .pipe(Effect.map(({ messages }) => messages.filter((m) => m.notification).map((m) => m.text)));
-  return { answer, ask, cards, home, live, projections, service, store, threads, told, waitsOn };
+  return {
+    answer,
+    ask,
+    cards,
+    home,
+    live,
+    projections,
+    service,
+    store,
+    threads,
+    told,
+    waitsOn,
+  };
 });
 
 it.live(
@@ -313,6 +325,7 @@ it.live(
       assert.isDefined(card);
       assert.isUndefined(second);
       assert.equal(card.request.machineName, "Workshop");
+      assert.deepEqual(card.request.folders, [home]);
       assert.equal<string | null>(yield* waitsOn, card.id);
 
       assert.equal((yield* answer(member, card.id, "allow").pipe(Effect.flip)).code, "denied");
@@ -371,14 +384,14 @@ it.live(
 
 it.live("gives nothing for a card that was declined, or that closed while it was allowed", () =>
   Effect.gen(function* () {
-    const { answer, ask, cards, live, service, told } = yield* setup;
+    const { answer, ask, cards, home, live, service, told } = yield* setup;
     yield* ask("no");
     const declined = (yield* cards)[0]!;
     yield* answer(member, declined.id, "decline");
     assert.equal((yield* cards)[0]?.machineStatus, "declined");
     assert.include((yield* told)[0], "did not give you Workshop");
 
-    yield* ask("late", { access: "read" });
+    yield* ask("late", { access: "read", folders: [home] });
     const late = (yield* cards)[1]!;
     // Another device declines between this one's grant and its record.
     const overtaken = {

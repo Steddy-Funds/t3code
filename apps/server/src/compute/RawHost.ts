@@ -13,6 +13,7 @@ import type { ComputePeerPort, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { failure, fingerprint, sameTarget } from "./Core.ts";
 import type { DeployHost } from "./DeployHost.ts";
 import { files } from "./worker/Files.ts";
+import type { CommandHold } from "./worker/Supervisor.ts";
 
 /** The machine this server runs on, held to the grant that a linked one would check. */
 export const ownMachine =
@@ -37,7 +38,7 @@ const raw = Schema.is(ComputeRawPeerRequest);
 // A file-only grant never reaches a process adapter, including for search and patch.
 export function rawHost(
   enabled: boolean,
-  processes: (principal: string) => ComputeWorkerChannel,
+  processes: (principal: string, hold?: CommandHold) => ComputeWorkerChannel,
   deploy?: DeployHost,
 ): Receiver["raw"] {
   return Effect.fn("RawHost.open")(function* (session, message) {
@@ -71,7 +72,7 @@ export function rawHost(
             command.kind === "deliver")
         )
           return (
-            deploy?.(
+            deploy?.request(
               { principal, server: fingerprint([session]), threadId: context.threadId },
               folder,
               command,
@@ -82,7 +83,7 @@ export function rawHost(
         if (!exec || approved === undefined || folder === undefined)
           return Effect.fail(failure("denied", "grant"));
         const { jobId, expiresAtMs } = command;
-        return exec.request({
+        return processes(principal, deploy?.hold(folder, jobId)).request({
           ...request,
           command: {
             kind: "dispatch",

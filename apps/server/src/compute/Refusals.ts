@@ -198,8 +198,12 @@ function explainAsk(failure: Refused) {
 }
 
 /** Two places take part in a delivery, so these say which one it was. */
-function explainDeploy({ code, reason }: Refused) {
+function explainDeploy({ code, reason, operationId }: Refused) {
   switch (`${code} ${reason}`) {
+    case "busy job":
+      return forAgent(
+        `Nothing was changed. The command of an earlier deploy still runs in that folder. Wait until it has ended, or end it with compute_cancel${operationId ? ` and jobId ${operationId}` : ""}. Then call again. If another thread started it, tell the user.`,
+      );
     case "approval_required grant":
       return forAgent(
         "In this thread's mode the user has to allow each folder first, and nothing was changed. Call request_machine_access with this machine, the folder in `folders`, access `run` and `deploy`. If a program has to be started or restarted after each copy, name that command in `deploy`. Call compute_deploy again once the user has said yes.",
@@ -207,7 +211,7 @@ function explainDeploy({ code, reason }: Refused) {
     case "outcome_unknown undefined":
     case "outcome_unknown idempotency":
       return forAgent(
-        "The files are there, but no answer came back from the command, so it may have run. Call again with the same clientRequestId: that copies nothing, and says what became of it.",
+        "The files are there, but no answer came back from the command, so it may have run. Call again with the same clientRequestId: that copies nothing, and says what became of it. If it gives this answer again, T3 lost track of the command and it may still run there: tell the user, who can look on that machine.",
       );
     case "unsupported_surface protocol":
       return forUser(

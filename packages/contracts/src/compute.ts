@@ -443,11 +443,15 @@ export const ComputeCreateGrant = Schema.Struct({
   products: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 
-/** A person approves the command by reading it, so nothing in it may be invisible or reorder it. */
+const UNSEEN = /(?! )[\p{Cc}\p{Cf}\p{Cs}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** Whether a person who reads it sees all of it: nothing is invisible, reorders it or only looks like a space. */
+export const isReadable = (text: string) => !UNSEEN.test(text);
+
+/** A person approves the command by reading it. */
 const ReadableCommand = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4096),
   // Not a pattern: agents get those as JSON Schema, where `\p` has another meaning.
-  Schema.makeFilter((command: string) => !/(?![\t\n])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(command), {
+  Schema.makeFilter((command: string) => isReadable(command.replace(/[\t\n]/g, "")), {
     expected: "a command without invisible characters",
   }),
 );

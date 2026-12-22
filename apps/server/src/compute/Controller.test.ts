@@ -390,6 +390,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     peers: {
       ...transport,
       raw: () => Effect.die("no machine is linked"),
+      packs: () => Effect.void,
     },
     machine: (authority, target) => {
       namespaces.add(authority.namespace);

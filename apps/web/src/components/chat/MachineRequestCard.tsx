@@ -116,6 +116,7 @@ function PendingMachineRequest({
             {runs.command}
           </pre>
         )}
+        {runs?.after === undefined ? null : <p>{runs.after}</p>}
       </div>
       {error !== null ? (
         <p role="alert" className="text-xs text-destructive">

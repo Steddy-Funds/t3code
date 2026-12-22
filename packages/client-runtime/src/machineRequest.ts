@@ -50,11 +50,14 @@ export function machineRequestCopy(
 ): {
   readonly title: string;
   readonly reach: string;
-  readonly runs?: { readonly note: string; readonly command?: string };
+  readonly runs?: { readonly note: string; readonly command?: string; readonly after?: string };
 } {
   if (deploy)
     return {
-      title: resolve(msg`${{ agent }} asks to put files on ${{ machine }}`),
+      title:
+        deploy.command === undefined
+          ? resolve(msg`${{ agent }} asks to put files on ${{ machine }}`)
+          : resolve(msg`${{ agent }} asks to put files on ${{ machine }} and run a command there`),
       reach: resolve(msg("It can replace what is in this folder, as often as it needs:")),
       runs:
         deploy.command === undefined
@@ -64,6 +67,11 @@ export function machineRequestCopy(
                 msg`Each time, this command then runs in that folder. It runs as the user T3 Code runs as on ${{ machine }}, and it and what it starts reach everything that user can:`,
               ),
               command: deploy.command,
+              after: resolve(
+                msg(
+                  "The agent can change what it does through the files it puts there, and reads its output. What it starts keeps running until you stop it.",
+                ),
+              ),
             },
     };
   return access === "run"

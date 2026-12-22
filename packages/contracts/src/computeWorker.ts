@@ -235,8 +235,12 @@ export const ComputeWorkerResult = Schema.Union([
     /** Where earlier content went that nobody else has: changed since, or another project's. */
     kept: Schema.optionalKey(Schema.Array(ComputePath)),
   }),
-  /** Where a folder is that can be filled. */
-  Schema.Struct({ kind: Schema.Literal("folder"), path: ComputePath }),
+  /** Where a folder is that can be filled, once the approved command in `running` has ended. */
+  Schema.Struct({
+    kind: Schema.Literal("folder"),
+    path: ComputePath,
+    running: Schema.optionalKey(ComputeJobId),
+  }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
   Schema.Struct({
     kind: Schema.Literal("commits"),

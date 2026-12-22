@@ -67,6 +67,13 @@ describe("RPC authorization scopes", () => {
       AuthFilesystemReadScope,
       AuthTerminalOperateScope,
     ]);
+    const deploys = { ...raw.scope, operations: ["read"], deploy: { command: "make" } };
+    expect(clientRpcRequiredScopes(WS_METHODS.computeGrant, { ...raw, scope: deploys })).toEqual([
+      AuthComputeAdminScope,
+      AuthAccessWriteScope,
+      AuthFilesystemWriteScope,
+      AuthTerminalOperateScope,
+    ]);
     expect(
       clientRpcRequiredScopes(WS_METHODS.computeDispatch, {
         clientRequestId: "op",

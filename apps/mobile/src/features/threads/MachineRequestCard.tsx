@@ -103,6 +103,9 @@ function PendingMachineRequest({
             {runs.command}
           </Text>
         )}
+        {runs?.after === undefined ? null : (
+          <Text className="font-sans text-xs text-foreground-muted">{runs.after}</Text>
+        )}
       </View>
       {error !== null ? (
         <Text accessibilityRole="alert" className="font-sans text-sm text-danger-foreground">

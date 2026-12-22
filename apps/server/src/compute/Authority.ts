@@ -181,10 +181,10 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   for (const { thread, edge } of chain.reverse()) {
     if (edge) {
       const inherited = new Set(edge.inheritedGrantIds);
-      // `runtimeMode` is still that of the threads above. Below full access, only they deploy.
-      const all = runtimeMode === "full-access";
+      // A person gave the right to deploy to the one thread that asked.
       grants = grants.filter(
-        ({ grantId, scope }) => inherited.has(grantId) && (all || scope.kind !== "raw"),
+        ({ grantId, scope }) =>
+          inherited.has(grantId) && !(scope.kind === "raw" && scope.deploy !== undefined),
       );
       runtimeMode = narrower(runtimeMode, edge.runtimeMode);
       if (edge.interactionMode === "plan") interactionMode = "plan";

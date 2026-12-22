@@ -19,6 +19,7 @@ import {
   ThreadId,
   type ComputeAskMachineInput,
   type ComputeFailure,
+  type ComputeGrantId,
   type TurnItemId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -639,6 +640,10 @@ it.live("deploys in Auto to the one folder and with the one command an administr
       yield* refusal(ask("hidden", { folders: ["~/.config/app"], deploy: {} })),
       "invalid_request roots",
     );
+    assert.equal(
+      yield* refusal(ask("unseen", { folders: ["~/apps/no\u3164tes"], deploy: {} })),
+      "invalid_request roots",
+    );
     yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(home, "own")));
     yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(home, "own", "file"), "mine"));
     assert.equal(yield* refusal(ask("taken", { folders: ["~/own"], deploy: {} })), "busy roots");
@@ -679,19 +684,43 @@ it.live("deploys in Auto to the one folder and with the one command an administr
     assert.equal(yield* refusal(deploy("supervised")), "denied grant");
     yield* mode("auto", "back");
 
-    // Another command for the same folder takes the place of the first, and ends with its grant.
-    const { grantId } = yield* allow("long", "exec sleep 600 > ../ends");
+    const revoke = (grantId: ComputeGrantId) =>
+      service.revoke(administrator, {
+        threadId,
+        clientRequestId: `revoke ${grantId}`,
+        grantId,
+        expectedRevision: 1,
+      });
+    // Another command for the same folder takes the place of the first. What it wrote is no change
+    // of the user's, and what it left running outlasts it, the next deploy and the grant.
+    const app = yield* allow("app", "echo made > log; sleep 600 & echo $! > ../pid");
+    assert.lengthOf(
+      (yield* live).filter(({ scope }) => scope.kind === "raw" && scope.deploy),
+      1,
+    );
+    const pids: number[] = [];
+    yield* Effect.addFinalizer(() => Effect.sync(() => pids.forEach((pid) => process.kill(pid))));
+    for (const id of ["app one", "app two"]) {
+      const deployed = yield* deploy(id);
+      pids.push(Number(NodeFS.readFileSync(NodePath.join(home, "apps", "pid"), "utf8")));
+      assert.equal(deployed.job?.state, "exited");
+      assert.isUndefined(deployed.kept);
+    }
+    yield* revoke(app.grantId);
+    for (const pid of pids) assert.isTrue(process.kill(pid, 0));
+
+    // One that still runs keeps its folder, and ends with its grant.
+    const { grantId } = yield* allow("long", "echo busy > log; exec sleep 600 > ../ends");
     const running = yield* deploy("three").pipe(Effect.forkScoped);
     const ended = yield* Effect.promise(() => {
       const ends = NodePath.join(home, "apps", "ends");
-      return NodeFSP.open(ends, "r").then((file) => ({ closed: file.readFile("utf8") }));
+      return NodeFSP.open(ends, "r").then((file) => ({
+        closed: file.readFile("utf8").finally(() => file.close()),
+      }));
     });
-    yield* service.revoke(administrator, {
-      threadId,
-      clientRequestId: "revoke",
-      grantId,
-      expectedRevision: 1,
-    });
+    assert.equal(yield* refusal(deploy("four")), "busy job");
+    assert.equal(NodeFS.readFileSync(NodePath.join(folder, "log"), "utf8"), "busy\n");
+    yield* revoke(grantId);
     assert.equal(yield* Effect.promise(() => ended.closed), "");
     const { job } = yield* Fiber.join(running);
     assert.notEqual(job?.state, "running");

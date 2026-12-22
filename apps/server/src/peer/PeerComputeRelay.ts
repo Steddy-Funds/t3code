@@ -12,6 +12,7 @@ import {
   type ComputeWorkerRequest,
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -100,13 +101,20 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   } satisfies ComputeRawPeerRequest;
 });
 
+/** Below full access, a sandbox's machine packs its files only since threads there may deploy. */
+const canPack = (capabilities: ExecutionEnvironmentCapabilities, mode: RuntimeMode) =>
+  mode === "full-access" ? capabilities.computeDeployV1 : capabilities.computeDeployGrantV1;
+
 /** Whether a server is from before what a message asks for. */
 const isTooOld = (capabilities: ExecutionEnvironmentCapabilities, message: ComputePeerMessage) => {
-  if ("scope" in message && message.scope.deploy) return !capabilities.computeDeployGrantV1;
-  const delivery =
-    "scope" in message
-      ? ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind)
-      : message.command.kind === "worker" && message.command.request.command.kind === "pack";
+  if (!("scope" in message))
+    return (
+      message.command.kind === "worker" &&
+      message.command.request.command.kind === "pack" &&
+      !canPack(capabilities, message.runtimeMode)
+    );
+  if (message.scope.deploy) return !capabilities.computeDeployGrantV1;
+  const delivery = ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind);
   return delivery && !capabilities.computeDeployV1;
 };
 
@@ -218,6 +226,10 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     );
 
   const port: ComputePeerPort = {
+    packs: Effect.fn("PeerComputeRelay.packs")(function* (environmentId, mode) {
+      if (!canPack((yield* resolve(environmentId)).capabilities, mode))
+        return yield* failure("unsupported_surface", "protocol");
+    }),
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
       const peer = yield* resolve(environmentId);
       const result = yield* call(

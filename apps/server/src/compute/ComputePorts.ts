@@ -136,6 +136,8 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
+  /** Fails if that server is too old to pack a sandbox's files for a thread in this mode. */
+  readonly packs: (environmentId: EnvironmentId, mode: RuntimeMode) => Result<void>;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,

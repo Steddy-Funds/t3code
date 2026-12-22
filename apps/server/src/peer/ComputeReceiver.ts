@@ -89,6 +89,7 @@ const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequ
     case "fetchBlob":
       return true;
     case "capture":
+    case "pack":
       return edits;
     case "dispatch":
       return (

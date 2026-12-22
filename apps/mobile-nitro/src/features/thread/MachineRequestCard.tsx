@@ -104,6 +104,7 @@ function PendingMachineRequest({
           {runs.command}
         </Text>
       )}
+      {runs?.after === undefined ? null : <RequestNote>{runs.after}</RequestNote>}
       <RequestError message={error} />
       {error === null && !mayAllow ? (
         <RequestNote>{machineRequestAdministratorLabel(server, m)}</RequestNote>

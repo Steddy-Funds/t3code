@@ -146,7 +146,9 @@ function GrantRow({
             : gt`Reads files, runs nothing`;
   const confirmRevoke = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Revoke access to ${{ name }}?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed.`,
+      scope.kind === "raw" && scope.deploy?.command !== undefined
+        ? gt`Revoke access to ${{ name }}?\nThe command ends if it still runs. A program it has left running goes on until you stop it on that machine.`
+        : gt`Revoke access to ${{ name }}?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed.`,
       { variant: "destructive" },
     );
     if (!confirmed) return;

@@ -201,6 +201,7 @@ describe("compute worker protocol", () => {
       deploys({ kind: "terminal", jobId: "job", input: "" }, restart),
       deploys(start, {}),
       deploys(start, { command: "make \u202erestart" }),
+      deploys(start, { command: "make \u3164restart" }),
       deploys(check, {}, { operations: ["exec"] }),
       deploys(check, {}, { roots: ["/project", "/other"] }),
     ])

@@ -130,18 +130,38 @@ it.effect(
         // The peer answers at once and sends the result later, however long the provider takes.
         const { url, token } = yield* links.resolve(environmentId);
         const { adapter: _, ...rest } = stop;
-        const early = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
-          HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
-          HttpClientRequest.bodyJsonUnsafe({
-            ...rest,
-            version: 1,
-            environmentId,
-            adapterId: adapter.adapterId,
-            command: { kind: "stop", target },
-          }),
-          HttpClient.execute,
-          Effect.provide(FetchHttpClient.layer),
-        );
+        const post = (command: object, more = {}) =>
+          HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+            HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+            HttpClientRequest.bodyJsonUnsafe({
+              ...rest,
+              version: 1,
+              environmentId,
+              adapterId: adapter.adapterId,
+              command,
+              ...more,
+            }),
+            HttpClient.execute,
+            Effect.provide(FetchHttpClient.layer),
+          );
+        // A thread that may edit may have its sandbox packed. This adapter just has no worker.
+        const context = {
+          threadId: "thread",
+          bindingRevision: 1,
+          policyRevision: 1,
+          workspaceId: "workspace",
+          roots: ["/work"],
+        };
+        const command = { kind: "pack", path: "/work" };
+        const request = { version: 1, operationId: operationId(), target, context, command };
+        for (const [runtimeMode, refusal] of [
+          ["auto", "unsupported_surface"],
+          ["approval-required", "denied"],
+        ]) {
+          const packed = yield* post({ kind: "worker", request }, { runtimeMode });
+          assert.include(yield* packed.text, refusal);
+        }
+        const early = yield* post({ kind: "stop", target });
         assert.equal(early.status, 200);
         yield* Deferred.succeed(finished, undefined);
         assert.deepInclude(yield* early.json, { kind: "result", result: { kind: "stopping" } });
@@ -227,6 +247,8 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
       const filling = yield* relay.raw(deploys, target);
       const refused = yield* filling.request(request).pipe(Effect.flip);
       assert.equal(`${refused.code} ${refused.reason}`, "unsupported_surface protocol");
+      const packs = yield* relay.packs(environmentId, "auto").pipe(Effect.flip);
+      assert.equal(`${packs.code} ${packs.reason}`, "unsupported_surface protocol");
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
       const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
         HttpClientRequest.setHeader("authorization", `Bearer ${token}`),

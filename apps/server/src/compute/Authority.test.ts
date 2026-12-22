@@ -587,11 +587,13 @@ it.effect("keeps the right to deploy to a thread that may edit, and from what it
     assert.isTrue(yield* deploys("auto", { runtimeMode: "auto" }));
     assert.isFalse(yield* deploys("supervised", { runtimeMode: "approval-required" }));
     assert.isFalse(yield* deploys("plan", { interactionMode: "plan" }));
-    const task = ThreadId.make("task");
-    yield* create(task, ThreadId.make("auto"), false);
-    assert.deepEqual((yield* resolve(task)).grants, []);
-    // It never needed a machine, so it keeps its other tools.
-    assert.isUndefined(yield* access(task));
+    for (const parent of ["full", "auto"]) {
+      const task = ThreadId.make(`task of ${parent}`);
+      yield* create(task, ThreadId.make(parent), parent === "full");
+      assert.deepEqual((yield* resolve(task)).grants, []);
+      // It never needed a machine, so it keeps its other tools.
+      assert.isUndefined(yield* access(task));
+    }
   }).pipe(Effect.provide(layer)),
 );
 

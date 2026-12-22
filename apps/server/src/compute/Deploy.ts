@@ -1,13 +1,12 @@
 import type {
   ComputeDeployInput,
   ComputeDeployment,
-  ComputeFailure,
   ComputeGrant,
   ComputeRawTarget,
   ComputeWorkerCommand,
   ComputeWorkspaceId,
 } from "@t3tools/contracts";
-import { computeRawPermissions } from "@t3tools/contracts";
+import { ComputeFailure, ComputeOperationId, computeRawPermissions } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -115,6 +114,7 @@ export function deployments(
     const tell = yield* machineFolder(ports, authority, {
       target,
       folder,
+      byCard: approved !== undefined,
       expiresAtMs: (approved ?? given)?.expiresAtMs ?? atMs + HOUR,
       workspaceId,
       bindingRevision,
@@ -132,7 +132,7 @@ export function deployments(
     const { workspaceId } = yield* checkBound(ports, authority, bindingRevision);
     // Before the sandbox packs anything: most refusals come from here.
     const asked = yield* rightTo(actor, input, workspaceId);
-    const folder = yield* fillable(asked.tell, input.folder);
+    const { path: folder, running } = yield* fillable(asked.tell, input.folder);
     const machine = asked.target.name;
     const there = { ...input, folder };
     const { target, approved } = yield* rightTo(actor, there, workspaceId);
@@ -181,15 +181,28 @@ export function deployments(
       }).pipe(Effect.onError(() => discard([])));
     });
 
+    /** What this call already did. Newer files without another run would leave the two apart. */
+    const repeated = Effect.gen(function* () {
+      if (!start) return null;
+      const earlier = yield* orNotStarted(
+        Effect.map(started(actor, start), (job) => job && { job }),
+      );
+      return earlier && ({ machine, folder, ...earlier } satisfies ComputeDeployment);
+    });
+    const before = yield* repeated;
+    if (before) return before;
+    if (running !== undefined)
+      return yield* new ComputeFailure({
+        code: "busy",
+        reason: "job",
+        operationId: ComputeOperationId.make(running),
+      });
     const turn = turnOf(fingerprint([threadId, target.targetId, folder]));
     return yield* turn.withPermit(
       Effect.gen(function* () {
         if (!start) return yield* copy();
-        // Newer files without another run of the command would leave the two apart.
-        const earlier = yield* orNotStarted(
-          Effect.map(started(actor, start), (job) => job && { job }),
-        );
-        if (earlier) return { machine, folder, ...earlier } satisfies ComputeDeployment;
+        const meanwhile = yield* repeated;
+        if (meanwhile) return meanwhile;
         const copied = yield* copy();
         const ran = yield* orNotStarted(
           Effect.flatMap(dispatch(actor, start), (result) =>

@@ -6,6 +6,7 @@ import {
   computeRawPermission,
   computeRawPermissions,
   computeSandboxPermission,
+  isReadable,
   type ComputeFailure,
   type ComputeGrant,
   type ComputeGrantInput,
@@ -148,6 +149,7 @@ export const foldedPath = (path: string) => path.normalize("NFKC").toLowerCase()
 /** A machine runs or reads some folders by itself, so files that land there act without a yes. */
 export const validDeployFolder = (folder: string) =>
   validGrantRoot(folder) &&
+  isReadable(folder) &&
   !foldedPath(folder)
     .split("/")
     .some((part) => sensitiveName(part)) &&

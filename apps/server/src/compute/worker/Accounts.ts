@@ -10,7 +10,13 @@ import { ChildProcessSpawner } from "effect/process";
 
 import { failure } from "../Core.ts";
 import { makeFileHelper } from "./FileHelper.ts";
-import { asAccount, MOUNTS, prepareJobGroups, type JobAccount } from "./Processes.ts";
+import {
+  asAccount,
+  MOUNTS,
+  prepareAccountGroup,
+  prepareJobGroups,
+  type JobAccount,
+} from "./Processes.ts";
 import type { JobHome } from "./Supervisor.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -56,6 +62,7 @@ async function prepare(name: string, path: string, docker?: number): Promise<Job
   const groups = docker === undefined ? gid : `${gid} ${docker}`;
   if ((await exec(file, args)).stdout !== `${uid}\n${groups}\n`)
     throw failure("denied", "permission");
+  await prepareAccountGroup(name);
   return account;
 }
 

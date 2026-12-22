@@ -13,7 +13,7 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SANDBOX_DURATIONS } from "./sandbox.logic";
+import { SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
 
 /** A sandbox in a list: its short name, and the full one on hover. */
 export function SandboxName({ name }: { readonly name: string }) {
@@ -86,16 +86,18 @@ export function DurationField({
   value,
   onChange,
   maxSeconds = Number.POSITIVE_INFINITY,
+  durations = SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds),
 }: {
   readonly value: number;
   readonly onChange: (seconds: number) => void;
   readonly maxSeconds?: number;
+  readonly durations?: readonly number[];
 }) {
   const gt = useGT();
   const label = useDurationLabel();
-  const items = SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds).map((seconds) => ({
+  const items = durations.map((seconds) => ({
     value: seconds,
-    label: label(seconds),
+    label: seconds === UNTIL_STOP ? gt`Until it stops` : label(seconds),
   }));
   return (
     <label className="flex items-center justify-between gap-3">

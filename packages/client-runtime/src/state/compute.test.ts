@@ -28,6 +28,7 @@ import {
   computeActions,
   computeCostMicros,
   computeErrorCopy,
+  computeLeaseSeconds,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   formatMicros,
@@ -163,6 +164,21 @@ it("never shows a small price as free, and rounds a stay up as the server charge
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("reserves a sandbox until it stops, also when the server answers late", () => {
+  const minute = 60_000;
+  const expiresAtMs = 42 * minute;
+  const cost = {
+    kind: "metered" as const,
+    rateRevision: 1,
+    hourlyMicros: 500_000,
+    validUntilMs: expiresAtMs,
+  };
+  const { max, untilStop } = computeLeaseSeconds({ expiresAtMs, cost }, undefined, 0);
+  expect(max).toBe(untilStop);
+  expect(15_000 + max * 1000).toBeLessThanOrEqual(expiresAtMs);
+  expect(max * 1000).toBeGreaterThan(expiresAtMs - minute / 2);
 });
 
 it("explains a sandbox reason under a service's own error, and leaves other errors alone", () => {

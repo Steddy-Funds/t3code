@@ -1,4 +1,5 @@
 import {
+  type ComputeAdapterId,
   ComputeHoldId,
   type ComputeHold,
   type ComputeJob,
@@ -21,7 +22,14 @@ import {
   written,
   type Store,
 } from "./Core.ts";
-import { dimensions, placements, type Observation, type Placement } from "./Placement.ts";
+import {
+  dimensions,
+  isOverOwnCap,
+  placements,
+  providerBudgets,
+  type Observation,
+  type Placement,
+} from "./Placement.ts";
 
 const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
 
@@ -59,6 +67,7 @@ export const observe = Effect.fn("ComputeController.observe")(function* (store: 
 
 export const charge = Effect.fn("ComputeController.charge")(function* (
   store: Store,
+  adapterId: ComputeAdapterId,
   amount: number,
   action: "reserve" | "release" | "commit" | "refund",
 ) {
@@ -72,12 +81,30 @@ export const charge = Effect.fn("ComputeController.charge")(function* (
     reservedMicros < 0 ||
     committedMicros < 0 ||
     !Number.isSafeInteger(reservedMicros + committedMicros) ||
-    reservedMicros + committedMicros > value.policy.capMicros
+    reservedMicros + committedMicros > value.policy.capMicros ||
+    (action === "reserve" && isOverOwnCap(value, adapterId, amount))
   )
     return yield* failure("budget_exceeded", "cap");
-  yield* written(
-    yield* store.budget.replace({ ...value, reservedMicros, committedMicros }, version),
+  const change = { reserve: amount, release: -amount, commit: 0, refund: -amount }[action];
+  const providers = providerBudgets(value, values(yield* store.adapters.all())).map((one) =>
+    one.adapterId === adapterId
+      ? { ...one, usedMicros: Math.max(0, one.usedMicros + change) }
+      : one,
   );
+  yield* written(
+    yield* store.budget.replace({ ...value, reservedMicros, committedMicros, providers }, version),
+  );
+});
+
+/** A reservation's money comes from the provider of its sandbox. */
+const chargeHold = Effect.fnUntraced(function* (
+  store: Store,
+  { target, reservedMicros }: ComputeHold,
+  action: "release" | "commit",
+) {
+  if (reservedMicros === 0) return;
+  const { value } = yield* required(yield* store.targets.get(target.targetId), "provider");
+  yield* charge(store, value.adapterId, reservedMicros, action);
 });
 
 export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation")(function* (
@@ -87,8 +114,7 @@ export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation"
   const { value: hold, version } = row;
   if (hold.state === "released" || hold.state === "draining") return hold;
   const busy = (yield* store.jobs.forHold(hold.holdId)).length > 0;
-  if (!busy)
-    yield* charge(store, hold.reservedMicros, hold.state === "held" ? "release" : "commit");
+  if (!busy) yield* chargeHold(store, hold, hold.state === "held" ? "release" : "commit");
   const next: ComputeHold = { ...hold, state: busy ? "draining" : "released" };
   yield* written(yield* store.holds.replace(next, version));
   return next;
@@ -134,7 +160,7 @@ export const finishAllocation = Effect.fn("ComputeController.finishAllocation")(
   const now = yield* Clock.currentTimeMillis;
   const keep = hold.kind === "exclusive" && hold.state !== "draining" && hold.expiresAtMs > now;
   if (job.exit !== null || !keep)
-    yield* charge(store, hold.reservedMicros, job.exit !== null ? "commit" : "release");
+    yield* chargeHold(store, hold, job.exit !== null ? "commit" : "release");
   yield* written(
     yield* store.holds.replace(
       {
@@ -168,9 +194,9 @@ export const reserve = Effect.fn("ComputeController.reserve")(function* (
   });
   const choice = candidates[0];
   if (!choice) return yield* rejection;
-  const { targetId, generation } = choice.eligibility.target;
+  const { targetId, generation, adapterId } = choice.eligibility.target;
   const { quote } = choice;
-  yield* charge(store, quote.reservedMicros, "reserve");
+  yield* charge(store, adapterId, quote.reservedMicros, "reserve");
   const hold: ComputeHold = {
     holdId: ComputeHoldId.make(receipt.operationId),
     threadId: request.authority.threadId,

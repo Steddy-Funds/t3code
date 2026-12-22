@@ -383,9 +383,13 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
         {problem ? (
           <span className="text-warning-foreground">{problem}</span>
         ) : connection === "ready" && savedAtMs !== undefined ? (
-          <span className="text-muted-foreground">
+          <button
+            type="button"
+            className="self-start text-muted-foreground hover:text-foreground hover:underline"
+            onClick={() => openSandboxDialog(threadRef, "saved")}
+          >
             {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
-          </span>
+          </button>
         ) : null}
         {connection === "ready" && leftOut ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

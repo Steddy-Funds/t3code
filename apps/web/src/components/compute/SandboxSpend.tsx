@@ -5,6 +5,7 @@ import {
   computeOutcomeUnknown,
   computeProviderName,
   computeShortName,
+  formatHourly,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -128,7 +129,7 @@ export function ReserveSandboxForm({
       {cost.kind !== "metered" || choice === undefined ? null : choice === UNTIL_STOP &&
         expiresAtMs !== null ? (
         <p className="tabular-nums">
-          {gt`At most ${{ total: formatMicros(price) }}: ${{ hourly: formatMicros(cost.hourlyMicros) }} an hour until ${{ until: formatDateTimeTimestamp(new Date(expiresAtMs).toISOString(), format) }}`}
+          {gt`At most ${{ total: formatMicros(price) }}: ${{ hourly: formatHourly(cost.hourlyMicros) }} an hour until ${{ until: formatDateTimeTimestamp(new Date(expiresAtMs).toISOString(), format) }}`}
         </p>
       ) : (
         <Price hourlyMicros={cost.hourlyMicros} duration={duration(seconds)} total={price} />
@@ -149,7 +150,7 @@ function Price({
   const gt = useGT();
   return (
     <p className="tabular-nums">
-      {gt`At most ${{ total: formatMicros(total) }}: ${{ hourly: formatMicros(hourlyMicros) }} an hour for ${{ duration }}`}
+      {gt`At most ${{ total: formatMicros(total) }}: ${{ hourly: formatHourly(hourlyMicros) }} an hour for ${{ duration }}`}
     </p>
   );
 }
@@ -333,7 +334,7 @@ export function CreateSandboxForm({
   );
 }
 
-export function Amount({
+function Amount({
   label,
   value,
   allowZero = false,

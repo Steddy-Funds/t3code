@@ -7,6 +7,8 @@ import type {
   ComputeBudget,
   ComputeCaptureInput,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeChangesRequest,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
@@ -16,6 +18,9 @@ import type {
   ComputeEligibility,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
+  ComputeFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -31,8 +36,12 @@ import type {
   ComputeMachine,
   ComputeMachineRequest,
   ComputeOffloadInput,
+  ComputeOrderProvidersInput,
   ComputePlaceInput,
+  ComputeProviderCheck,
+  ComputeProviders,
   ComputeReleaseInput,
+  ComputeRemoveProviderInput,
   ComputeMoveInput,
   ComputeReplaceInput,
   ComputeRevokeInput,
@@ -40,6 +49,7 @@ import type {
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
+  ComputeSaveProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -49,6 +59,7 @@ import type {
   ComputeStopInput,
   ComputeStopSandboxInput,
   ComputeTerminalInput,
+  ComputeTestProviderInput,
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
@@ -66,6 +77,7 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeOffloadWork,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -116,6 +128,14 @@ export class ComputeService extends Context.Service<
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
     readonly setBudget: Call<ComputeSetBudgetInput, ComputeBudget>;
     readonly configureAdapter: Call<ComputeConfigureAdapterInput, ComputeAdapter>;
+    /** Money and accounts only for administrators. */
+    readonly subscribeProviders: (
+      actor: ComputeActor,
+    ) => Stream.Stream<ComputeProviders, ComputeFailure>;
+    readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
+    readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
+    readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,
@@ -172,6 +192,12 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
+    readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
+    /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
+    readonly files: Call<ComputeFilesInput, ComputeFiles>;
+    readonly file: Call<ComputeFilesInput, ComputeFile>;
+    readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;

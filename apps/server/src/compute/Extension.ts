@@ -108,10 +108,10 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     if (untilMs > quote.validUntilMs) {
       const next = quoteUntil(quote, createdAtMs, untilMs);
       const added = next.reservedMicros - quote.reservedMicros;
-      const problem = capProblem(budget, added);
+      const problem = capProblem(budget, target.adapterId, added);
       if (problem) return { problem };
-      yield* charge(store, added, "reserve");
-      yield* charge(store, added, "commit");
+      yield* charge(store, target.adapterId, added, "reserve");
+      yield* charge(store, target.adapterId, added, "commit");
       yield* written(yield* store.operations.replace({ ...receipt, quote: next }, version));
     }
     const adapter = yield* getAdapter(store, target.adapterId, "create");
@@ -129,9 +129,9 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     before: ComputeQuote,
   ) {
     const { value: receipt, version } = yield* required(yield* store.operations.get(operationId));
-    const { quote } = receipt;
-    if (!quote || quote.validUntilMs <= before.validUntilMs) return;
-    yield* charge(store, quote.reservedMicros - before.reservedMicros, "refund");
+    const { quote, adapterId } = receipt;
+    if (!quote || !adapterId || quote.validUntilMs <= before.validUntilMs) return;
+    yield* charge(store, adapterId, quote.reservedMicros - before.reservedMicros, "refund");
     yield* written(yield* store.operations.replace({ ...receipt, quote: before }, version));
   });
 

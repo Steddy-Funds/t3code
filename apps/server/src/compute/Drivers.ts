@@ -3,17 +3,14 @@
 // a restart or a dropped connection. Nothing here starts or wakes a sandbox that stopped.
 import {
   ComputeAdapterId,
-  ComputeProviderInstanceId,
   ComputeReuseCost,
   ComputeTargetId,
   type ComputeAdapter,
   type ComputeFailure,
-  type ComputeProvider,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ComputeWorkerRequest,
   ComputeWorkspaceId,
-  type EnvironmentId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -38,11 +35,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
-import { makeBoat } from "./boat/BoatDriver.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
-import { endingAt, failure, fingerprint, newAdapterId, operationId, sameTarget } from "./Core.ts";
-import type { SandboxProvider, SandboxRow } from "./SandboxProvider.ts";
-import { makeSbx } from "./sbx/SbxDriver.ts";
+import { ComputeStore } from "./ComputeStore.ts";
+import { endingAt, failure, fingerprint, operationId, sameTarget } from "./Core.ts";
+import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
+import type { SandboxRow } from "./SandboxProvider.ts";
 import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
 import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
@@ -126,17 +123,20 @@ const isLost = (error: { readonly _tag: string; readonly reason?: unknown }) =>
 const isBusy = (error: { readonly _tag: string; readonly code?: unknown }) =>
   error._tag === "ComputeFailure" && error.code === "busy";
 
-export interface DriverOptions {
-  readonly environmentId: EnvironmentId;
-  readonly sbx: string;
-  readonly boat: string;
+export interface DriverOptions extends InstanceOptions {
   readonly worker: WorkerBundle | null;
   readonly node: NodeCopy;
 }
 
-export class ComputeDrivers extends Context.Service<ComputeDrivers, ComputeTransport>()(
-  "t3/compute/Drivers/ComputeDrivers",
-) {}
+/** The providers of this machine, and the accounts they work with. */
+export interface ComputeLocalProviders extends Omit<ComputeInstances, "get"> {
+  readonly capabilities: ComputeAdapter["capabilities"];
+}
+
+export class ComputeDrivers extends Context.Service<
+  ComputeDrivers,
+  ComputeTransport & ComputeLocalProviders
+>()("t3/compute/Drivers/ComputeDrivers") {}
 
 export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverOptions) {
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -146,20 +146,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const scope = yield* Effect.scope;
   const hostBuild = NODE_BUILDS[(yield* Architecture) === "arm64" ? "aarch64" : "x86_64"];
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const instances = new Map<
-    ComputeAdapterId,
-    Pick<ComputeAdapter, "provider" | "instanceId"> & { readonly driver: SandboxProvider }
-  >();
-  const add = (provider: ComputeProvider, driver: SandboxProvider) => {
-    const instanceId = ComputeProviderInstanceId.make(provider);
-    instances.set(newAdapterId(instanceId, options.environmentId), {
-      provider,
-      instanceId,
-      driver,
-    });
-  };
-  add("sbx", yield* makeSbx(options.sbx));
-  add("boat", yield* makeBoat(options.boat));
+  const { get, ...instances } = yield* makeInstances(options);
   const sessions = new Map<string, Session>();
   const filePath = path.join(stateDir, "compute-sandboxes.json");
   const saving = yield* Semaphore.make(1);
@@ -205,11 +192,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     Effect.mapError(() => failure("outcome_unknown", "storage")),
   );
 
-  const instanceOf = Effect.fnUntraced(function* ({ adapterId }: Pick<Managed, "adapterId">) {
-    const instance = instances.get(adapterId);
-    if (!instance) return yield* failure("unsupported_surface", "provider");
-    return instance;
-  });
+  const instanceOf = ({ adapterId }: Pick<Managed, "adapterId">) => get(adapterId);
   const find = (sandbox: Managed) =>
     instanceOf(sandbox).pipe(
       Effect.flatMap(({ driver }) => driver.list),
@@ -319,9 +302,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     if (row.status === "starting") return yield* failure("busy", "provider");
     if (row.status !== "running") return yield* failure("unavailable", "provider");
     const { driver } = yield* instanceOf(sandbox);
-    const { command, args } = driver.shell(row, BOOT_GUARD + script);
+    const { command, args, env } = driver.shell(row, BOOT_GUARD + script);
     const child = yield* spawner.spawn(
-      ChildProcess.make(command, args, { forceKillAfter: "2 seconds" }),
+      ChildProcess.make(command, args, {
+        forceKillAfter: "2 seconds",
+        ...(env && { env, extendEnv: true }),
+      }),
     );
     const booted = yield* Deferred.make<Guest, ComputeFailure>();
     const answered = yield* Deferred.make<Stream.Stream<Uint8Array, unknown>>();
@@ -656,7 +642,15 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     for (const sandbox of managed.values())
       if (sandbox.expiresAtMs > startedAt) yield* open(sandbox, options.worker, null);
 
+  const capabilities: ComputeAdapter["capabilities"] = [
+    "inventory",
+    ...(options.worker ? (["channel", "create", "stop"] as const) : []),
+  ];
+
   return ComputeDrivers.of({
+    ...instances,
+    capabilities,
+
     enrolled: Effect.fn("ComputeDrivers.enrolled")(function* (environmentId, adapterId) {
       const { provider, instanceId, driver } = yield* instanceOf({ adapterId });
       if (!(yield* driver.available)) return yield* failure("unsupported_surface", "provider");
@@ -669,10 +663,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         revision: 1,
         name: driver.label,
         enabled: true,
-        capabilities: [
-          "inventory",
-          ...(options.worker ? (["channel", "create", "stop"] as const) : []),
-        ],
+        capabilities,
       } satisfies ComputeAdapter;
     }),
 
@@ -869,6 +860,12 @@ export const layer = Layer.effect(
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       sbx: "sbx",
       boat: "boat",
+      added: yield* (yield* ComputeStore).adapters.all().pipe(
+        Effect.map((rows) => rows.map((row) => row.value)),
+        Effect.catch(() =>
+          Effect.logError("The compute providers can't be read").pipe(Effect.as([])),
+        ),
+      ),
       worker: yield* workerBundle,
       node: yield* makeNodeCopy,
     });

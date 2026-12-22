@@ -14,6 +14,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSavedFiles,
   computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
@@ -34,6 +35,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeSnapshotPage,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -334,7 +336,7 @@ function SandboxDetails({
       ? null
       : computeEnvironment.snapshot({
           environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
+          input: { threadId, digest, offset: 0, limit: SAVED_FILES_SHOWN },
         }),
   );
   return (
@@ -379,6 +381,7 @@ function SandboxDetails({
           {computeFailureCopy(binding.failure, m)}
         </Text>
       ) : null}
+      {page && page.entries.length > 0 ? <SavedFiles page={page} /> : null}
       {page && page.snapshot.withheldCount > 0 ? (
         <Text className="text-xs text-warning-foreground">
           {computeWithheldLabel(
@@ -391,6 +394,47 @@ function SandboxDetails({
       <Text className="text-xs text-foreground-muted">
         <T>Change this in T3 Code on the web or desktop.</T>
       </Text>
+    </View>
+  );
+}
+
+const SAVED_FILES_SHOWN = 20;
+
+/** What the thread had changed at its last save. The web and desktop list all of a long one. */
+function SavedFiles({ page: { entries, snapshot } }: { readonly page: ComputeSnapshotPage }) {
+  const gt = useGT();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const files = computeSavedFiles(entries, m);
+  const rest = snapshot.pathCount - entries.length;
+  return (
+    <View className="gap-1">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        hitSlop={8}
+        onPress={() => setOpen(!open)}
+        className="flex-row items-center gap-1 self-start"
+      >
+        <Text className="text-xs text-foreground-muted">
+          <T>Saved files</T>
+        </Text>
+        <SymbolView
+          name={open ? "chevron.up" : "chevron.down"}
+          size={10}
+          tintColorClassName="accent-foreground-muted"
+        />
+      </Pressable>
+      {open
+        ? files.map(({ key, label }) => (
+            <Text key={key} className="font-mono text-xs text-foreground-muted">
+              {label}
+            </Text>
+          ))
+        : null}
+      {open && rest > 0 ? (
+        <Text className="text-xs text-foreground-muted">{gt`and ${{ rest }} more`}</Text>
+      ) : null}
     </View>
   );
 }

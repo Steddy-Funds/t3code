@@ -18,6 +18,7 @@ import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
   computeGiB,
   computeLeftOutNames,
+  computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
   type ComputeSandboxItem,
@@ -115,6 +116,8 @@ export function computePlaceReason(
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
         : resolve(msg`Spending limits ended ${{ day: lastDay(problem.limitsEndAtMs) }}`);
+    case "no_starts":
+      return computeNoStartsLabel(null, problem.startsAgainAtMs, resolve);
     default:
       return resolve(msg("Not available for this thread"));
   }
@@ -284,6 +287,8 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
+    case "no_starts":
+      return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
     case "not_running":
       return copy(resolve(msg`${{ provider }} isn’t running`), {
         line: resolve(msg`Start it on ${{ machine }}.`),

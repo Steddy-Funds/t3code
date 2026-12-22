@@ -15,7 +15,9 @@ import type { Refusals } from "./Extension.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
+import { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
+import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
@@ -23,6 +25,7 @@ import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { threadFiles } from "./ThreadFiles.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(
@@ -34,12 +37,14 @@ function makeAll(
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const arrivals: Arrivals = new Map();
+  const files = jobFiles(ports, running.settle);
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
-  const saved = snapshots(ports);
+  const saved = snapshots(ports, access, files);
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
   const { leave, startFromParent, moveTo, ...bound } = bindings(
     ports,
     notRunning,
+    files,
     emptyLater,
     refusals,
   );
@@ -62,8 +67,10 @@ function makeAll(
     saved.capture,
     emptyLater,
   );
+  const administered = administration(ports, deliverCancel, saved.capture);
   const controller = ComputeService.of({
-    ...administration(ports, deliverCancel, saved.capture),
+    ...administered,
+    ...providers(ports, administered.stopSandbox, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
@@ -74,6 +81,7 @@ function makeAll(
     settled,
     turnStopped,
     ...saved,
+    ...threadFiles(ports),
     ...runs(ports),
     job,
     cancel,
@@ -87,7 +95,7 @@ function makeAll(
       ),
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel),
+    ...dispatches(ports, access, deliverCancel, files),
   });
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }

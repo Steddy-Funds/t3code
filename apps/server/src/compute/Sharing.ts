@@ -71,7 +71,8 @@ const shortage = (
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
 /** Finds the sandbox a new thread shares with others of its project, each in an account of its own. */
-export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals: Arrivals) {
+export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
+  const { store, policy, workspaces } = ports;
   const choosing = Semaphore.makeUnsafe(1);
   const opening = new Map<
     ThreadId,
@@ -251,7 +252,7 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
             other.expected++;
             return { wait: other };
           }
-          const next = yield* nextSandbox(store);
+          const next = yield* nextSandbox(ports);
           const room =
             next && "plan" in next
               ? roomFor(next.plan.resources, next.adapter.provider)

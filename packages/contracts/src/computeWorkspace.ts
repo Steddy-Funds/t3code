@@ -52,6 +52,12 @@ export const ComputeWorkspace = Schema.Struct({
   parentSnapshot: Schema.optionalKey(ComputeDigest),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
+  /** The branch that an offloaded job's files last came as. */
+  brought: Schema.optionalKey(Schema.String),
+  /** An offloaded job had changed nothing when it was asked for its files. */
+  unchanged: Schema.optionalKey(Schema.Literal(true)),
+  /** Its last save is of an unfinished merge, with the conflict marks. */
+  unmerged: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeWorkspace = typeof ComputeWorkspace.Type;
 
@@ -193,6 +199,62 @@ export const ComputeCommits = Schema.Struct({
   problems: Schema.Array(ComputeCommitProblem),
 });
 export type ComputeCommits = typeof ComputeCommits.Type;
+
+/** A listing or a file of a sandbox. */
+const Seen = {
+  /** Only when it comes from the last save, because the sandbox ended or does not answer. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+};
+
+/** One folder. Names that can hold credentials are never in it. */
+export const ComputeFiles = Schema.Struct({
+  entries: Schema.Array(
+    Schema.Struct({ name: Schema.String, kind: Schema.Literals(["file", "directory", "symlink"]) }),
+  ),
+  truncated: Schema.Boolean,
+  ...Seen,
+});
+export type ComputeFiles = typeof ComputeFiles.Type;
+
+export const ComputeFile = Schema.Struct({
+  /** Text, up to its first megabyte. */
+  content: Schema.String,
+  digest: ComputeDigest,
+  truncated: Schema.Boolean,
+  ...Seen,
+});
+export type ComputeFile = typeof ComputeFile.Type;
+
+export const ComputeChangedFile = Schema.Struct({
+  path: Schema.String,
+  previousPath: Schema.optionalKey(Schema.String),
+  change: Schema.Literals(["added", "modified", "deleted", "renamed"]),
+  /** Null for a binary file. */
+  additions: Schema.NullOr(NonNegativeInt),
+  deletions: Schema.NullOr(NonNegativeInt),
+});
+export type ComputeChangedFile = typeof ComputeChangedFile.Type;
+
+/** All that differs from the commit a sandbox started from, committed or not. */
+export const ComputeChanges = Schema.Struct({
+  files: Schema.Array(ComputeChangedFile),
+  /** Lacks files whose part is too large, and ends early when all of them are. */
+  patch: Schema.String,
+  /** `files` or `patch` is not all. */
+  truncated: Schema.Boolean,
+  /** Changed files whose names can hold credentials. They stay in the sandbox. */
+  withheld: NonNegativeInt,
+  /** Files the last save lacks. Whether they changed is not known. */
+  leftOut: Schema.optionalKey(NonNegativeInt),
+  /** The last save has none of the files whose names can hold credentials, and `withheld` is 0. */
+  withheldUnknown: Schema.optionalKey(Schema.Literal(true)),
+  /** Of everything but `savedAtMs`. */
+  digest: Schema.optionalKey(ComputeDigest),
+  /** The caller has these already: `files` and `patch` are left empty. */
+  unchanged: Schema.optionalKey(Schema.Literal(true)),
+  ...Seen,
+});
+export type ComputeChanges = typeof ComputeChanges.Type;
 
 export const ComputeSkillBundle = Schema.Struct({
   ...ComputeSkillSource.fields,

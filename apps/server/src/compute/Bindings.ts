@@ -41,6 +41,7 @@ import {
 import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
@@ -182,6 +183,7 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
 export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  files: ReturnType<typeof jobFiles>,
   emptyLater: (left: ComputeBinding, unused: true) => Effect.Effect<void>,
   refusals: Refusals = new Map(),
 ) {
@@ -539,6 +541,12 @@ export function bindings(
         // The worker hears of the new revision only once it is published. It refuses older ones
         // from then on, and after a failed move the thread is still at the old one.
         const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
+        // Binding to the files that are there replaces none of them. A job sent later is refused
+        // while the thread moves.
+        if (!("source" in input && input.source.kind === "worker"))
+          yield* files
+            .keep(actor, authority, { ...next, revision }, "bind")
+            .pipe(files.alone(next));
         const workspace =
           "source" in input
             ? yield* ports.workspaces.prepare(access, input.source)

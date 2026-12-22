@@ -38,7 +38,6 @@ import {
   type openSandboxDialog,
   sandboxDialog,
   useSandboxHostName,
-  useSandboxSettingsId,
 } from "~/state/compute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -53,6 +52,7 @@ import { Dialog, DialogPopup } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCommits } from "./SandboxCommits";
+import { SandboxSaved } from "./SandboxSaved";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { newSandboxes, takesNew } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
@@ -82,6 +82,7 @@ type Step =
     }
   | { readonly kind: "move" }
   | { readonly kind: "return" }
+  | { readonly kind: "saved" }
   | { readonly kind: "commits" };
 
 interface StepProps {
@@ -223,6 +224,16 @@ function SandboxStep({
       );
     case "move":
       return <MoveSandbox {...props} binding={binding} created={created} />;
+    case "saved":
+      return (
+        <SandboxSaved
+          threadRef={threadRef}
+          binding={binding}
+          savedAtMs={status.savedAtMs}
+          onBack={back}
+          onClose={props.onClose}
+        />
+      );
     case "return":
       return <LeaveSandbox {...props} binding={binding} />;
     case "commits":
@@ -565,13 +576,12 @@ function SetUpFirst({
   readonly onClose: () => void;
 }) {
   const view = useOwnerWindow();
-  const hash = useSandboxSettingsId(environmentId);
   return (
     <p>
-      <T>To create one, first turn on a provider and save spending limits.</T>{" "}
+      <T>To create one, first add a compute provider.</T>{" "}
       <Link
-        to="/settings/connections"
-        hash={hash}
+        to="/settings/compute"
+        search={{ machine: environmentId }}
         className="underline"
         onClick={() => {
           if (view !== window) void window.desktopBridge?.revealWindow();
@@ -749,6 +759,11 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         </Fact>
         <Fact term={<T>Last snapshot</T>}>
           <LastSnapshot threadRef={threadRef} digest={binding.snapshotDigest} />
+          {binding.snapshotDigest === null ? null : (
+            <Button size="xs" variant="outline" onClick={() => go({ kind: "saved" })}>
+              <T>Show files</T>
+            </Button>
+          )}
         </Fact>
         {status.leftOut ? (
           <Fact

@@ -30,6 +30,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import type { ComputeLocalProviders } from "./Drivers.ts";
 import { averageFree, connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
@@ -40,6 +41,7 @@ export interface ControllerPorts {
   /** The machine this server runs on, as `peers.raw` is a linked one. */
   readonly machine: ComputePeerPort["raw"];
   readonly drivers: ComputeTransport;
+  readonly providers: ComputeLocalProviders;
   readonly workspaces: ComputeWorkspacePort;
   readonly verifyClient: (
     actor: Extract<ComputeActor, { kind: "client" }>,
@@ -67,8 +69,8 @@ export const route = (
 ): ComputeRoute => ({ adapter, namespace, runtimeMode, interactionMode, operationId: id });
 
 /** Whether new sandboxes may be made there. */
-export const takesNew = ({ enabled, draining, capabilities }: ComputeAdapter) =>
-  enabled && !draining && capabilities.includes("create");
+export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
+  enabled && !draining && !off && capabilities.includes("create");
 
 export const getAdapter = Effect.fn("ComputeController.getAdapter")(function* (
   store: Store,
@@ -171,7 +173,8 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   );
 });
 
-const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
+/** Answers whether the provider said what it runs. */
+export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   ports: ControllerPorts,
   adapter: ComputeAdapter,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
@@ -185,10 +188,10 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
       Effect.orElseSucceed(() => null),
     );
   const receivedAtMs = yield* Clock.currentTimeMillis;
-  yield* store.transaction(
+  return yield* store.transaction(
     Effect.gen(function* () {
       const current = (yield* store.adapters.get(adapter.adapterId))?.value;
-      if (!current?.enabled || current.revision !== adapter.revision) return;
+      if (!current?.enabled || current.revision !== adapter.revision) return false;
       const found = new Set<string>();
       for (const target of incoming ?? []) {
         if (found.has(target.targetId)) return yield* failure("unavailable", "protocol");
@@ -213,6 +216,7 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
             };
         if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
+      return incoming !== null;
     }),
   );
 });

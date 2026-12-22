@@ -13,6 +13,7 @@ import {
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
+  type ComputeProviderCheck,
   type ComputeSandboxTarget,
   type ComputeWorkerFrame,
 } from "@t3tools/contracts";
@@ -32,7 +33,9 @@ import type {
 } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController } from "./Controller.ts";
-import { failure, fingerprint, ref, sameTarget } from "./Core.ts";
+import type { ComputeLocalProviders } from "./Drivers.ts";
+import type { ComputeAccountInput } from "./Instances.ts";
+import { failure, fingerprint, newAdapterId, ref, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { encodeFrame } from "./worker/Frames.ts";
 import { serveWorker } from "./worker/Guest.ts";
@@ -53,6 +56,54 @@ const adapter: ComputeAdapter = {
   environmentId,
   linkId: null,
   capabilities: ["inventory", "channel"],
+};
+
+/** Providers whose accounts are named after their keys. The key `wrong` is refused. */
+export const testProviders = (environmentId: EnvironmentId) => {
+  const accounts = new Map<string, string>();
+  const room = new Map<string, number>();
+  /** Accounts whose plan has no more starts, and until when. */
+  const used = new Map<string, number>();
+  const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
+  const kinds = [
+    { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
+    {
+      provider: "boat",
+      accounts: true,
+      sizes: [
+        { product: "small", size, hourlyMicros: 60 },
+        { product: "large", hourlyMicros: null },
+      ],
+    },
+  ];
+  const checkOf = (account: string, sizes: ComputeProviderCheck["sizes"] = []) =>
+    account === "wrong"
+      ? Effect.fail(failure("unavailable", "signed_out"))
+      : Effect.sync(() => {
+          const startsAgainAtMs = used.get(account);
+          const left =
+            startsAgainAtMs === undefined ? { canStart: 3 } : { canStart: 0, startsAgainAtMs };
+          return { account, ...left, hoursLeft: null, sizes };
+        });
+  const named = (account: ComputeAccountInput) => (account.by === "key" ? account.key : "machine");
+  const providers: ComputeLocalProviders = {
+    capabilities: ["inventory", "channel", "create", "stop"],
+    kinds: Effect.succeed(
+      kinds.map((kind) => ({ ...kind, label: kind.provider, installed: true })),
+    ),
+    check: (id) => checkOf(accounts.get(id) ?? "machine"),
+    test: (_, account) => checkOf(named(account)),
+    room: (id) => Effect.sync(() => room.get(id) ?? 0),
+    use: (id, _, account) =>
+      Effect.sync(() => {
+        accounts.set(newAdapterId(id, environmentId), named(account));
+      }),
+    forget: (id) =>
+      Effect.sync(() => {
+        accounts.delete(newAdapterId(id, environmentId));
+      }),
+  };
+  return { providers, accounts, room, used };
 };
 
 const pipe = Effect.gen(function* () {
@@ -190,6 +241,7 @@ export const makeWorkers = Effect.gen(function* () {
     environmentId,
     store,
     drivers: transport,
+    providers: testProviders(environmentId).providers,
     peers: { ...transport, raw: denied },
     machine: denied,
     verifyClient: () => Effect.void,
@@ -218,6 +270,9 @@ export const makeWorkers = Effect.gen(function* () {
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       receive: () => Effect.succeed(null),
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      files: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      file: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      changes: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       copyBytes: () => Effect.succeed(0),
       branchName: () => Effect.succeed("t3/thread"),

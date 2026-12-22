@@ -76,13 +76,14 @@ export interface ComputeAdvice {
 
 /** What T3 would choose for a thread, best first, and what a new sandbox would cost it. */
 export function advice(
-  { store, policy }: ControllerPorts,
+  ports: ControllerPorts,
   list: (
     actor: ComputeActor,
     input: ComputeListInput,
   ) => Effect.Effect<ReadonlyArray<ComputeEligibility>, ComputeFailure>,
   { full: fullOnes }: Pick<ReturnType<typeof sharing>, "full">,
 ) {
+  const { store, policy } = ports;
   const advise = Effect.fn("ComputeService.advise")(function* (
     actor: ComputeActor,
     input: ComputeListInput,
@@ -132,7 +133,7 @@ export function advice(
       scope.kind === "create" ? [scope] : [],
     );
     // Only those T3 starts by itself are joined, so it needs no room for others.
-    const next = yield* nextSandbox(store, OWN_SIZE, rights);
+    const next = yield* nextSandbox(ports, OWN_SIZE, rights);
     const running = { sandboxes, ...(full.length && { full }) };
     if (!next) return running;
     if ("problem" in next)

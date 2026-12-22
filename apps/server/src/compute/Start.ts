@@ -15,6 +15,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -44,6 +45,7 @@ import { SHARED_SIZE } from "./Limits.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 import type { sharing } from "./Sharing.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
@@ -73,12 +75,18 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
+  no_starts: "The sandbox provider's plan has no starts left for now.",
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   needs_setting: "The sandbox provider needs a setting.",
   copy: "The project couldn't be copied to the sandbox.",
   other: "The sandbox wasn't created.",
 };
+
+export const noStartsText = (againAtMs?: number) =>
+  againAtMs === undefined
+    ? TEXT.no_starts
+    : `The sandbox provider's plan has no starts left until ${DateTime.formatIso(DateTime.makeUnsafe(againAtMs))}.`;
 
 export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>()(
   "ComputeStartFailure",
@@ -94,7 +102,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
         .map((key) => `${AMOUNT[key](inUse[key])} of ${AMOUNT[key](limit[key])} ${UNIT[key]}`);
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
-    return TEXT[this.start.problem?.reason ?? "other"];
+    const { reason = "other", startsAgainAtMs } = this.start.problem ?? {};
+    return reason === "no_starts" ? noStartsText(startsAgainAtMs) : TEXT[reason];
   }
 }
 
@@ -193,19 +202,20 @@ const logged =
 
 const createProblem = (
   error: ComputeFailure,
-  { provider }: ComputeAdapter,
+  { provider, adapterId }: ComputeAdapter,
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
-  const { code, reason, quota } = error;
+  const { code, reason, quota, startsAgainAtMs } = error;
   if (quota) return { reason: "no_room", quota };
-  // The provider also answers `cap`, for a start that it would charge for itself.
-  const overCap = reason === "cap" ? capProblem(budget, costMicros) : null;
+  const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
   if (code === "denied" && reason === "provider")
-    return { reason: "needs_setting", command: "sbx settings set browser.enabled false" };
+    return { reason: "needs_setting", command: CLOSE_BROWSER };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
   if (reason === "signed_out") return { reason: "signed_out" };
+  if (code === "busy" && reason === "rate")
+    return { reason: "no_starts", ...(startsAgainAtMs !== undefined && { startsAgainAtMs }) };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
   return { reason: refused(error) && code !== "not_found" ? "other" : "no_answer" };
@@ -237,7 +247,7 @@ export function starts(
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
 
   const startPlace = Effect.fn("ComputeService.startPlace")(function* () {
-    const found = yield* readChoices(store);
+    const found = yield* readChoices(ports);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -331,7 +341,7 @@ export function starts(
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const found = yield* readChoices(store).pipe(
+    const found = yield* readChoices(ports).pipe(
       publicResult,
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );

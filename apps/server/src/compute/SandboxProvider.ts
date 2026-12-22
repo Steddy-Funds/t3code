@@ -3,15 +3,24 @@
 import type {
   ComputeFailure,
   ComputeOperationId,
+  ComputeProviderCheck,
   ComputeProvision,
   ComputeReuseCost,
   ComputeSandboxTarget,
+  ComputeSize,
 } from "@t3tools/contracts";
+import { CommandResolutionCache, isCommandAvailable } from "@t3tools/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
 import type * as ProcessRunner from "../processRunner.ts";
 import { failure, fingerprint } from "./Core.ts";
+
+/** Looks each time, since a person installs the command and then asks again. */
+export const isInstalled = (command: string) =>
+  Effect.suspend(() =>
+    isCommandAvailable(command).pipe(Effect.provideService(CommandResolutionCache, new Map())),
+  );
 
 /** What a person sees in the provider's own listing, on every provider alike. */
 export const sandboxName = (operationId: ComputeOperationId) =>
@@ -36,6 +45,12 @@ export interface SandboxProvider {
   readonly ownMemoryBytes: number;
   /** Whether its client is on the host. The provider is not contacted. */
   readonly available: Effect.Effect<boolean>;
+  /** What it offers, as far as that is known without asking. */
+  readonly sizes: ReadonlyArray<ComputeSize>;
+  /** Asks who is signed in and what may still be made. Fails if nothing can be made at all. */
+  readonly check: Effect.Effect<ComputeProviderCheck, ComputeFailure>;
+  /** How many more sandboxes fit, after the last check. */
+  readonly room: (check: ComputeProviderCheck | null) => number;
   /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */
   readonly list: Effect.Effect<ReadonlyArray<SandboxRow>, ComputeFailure>;
   /** Checks product, size and price before anything is sent. */
@@ -67,7 +82,11 @@ export interface SandboxProvider {
   readonly shell: (
     row: SandboxRow,
     script: string,
-  ) => { readonly command: string; readonly args: ReadonlyArray<string> };
+  ) => {
+    readonly command: string;
+    readonly args: ReadonlyArray<string>;
+    readonly env?: NodeJS.ProcessEnv;
+  };
 }
 
 /** Runs a provider CLI. Its output can hold credentials, so an error keeps only that it failed. */

@@ -1,6 +1,7 @@
 // Docker Sandboxes on this host, through the documented `sbx` CLI (0.48 or later).
+import * as NodeOS from "node:os";
+
 import type { ComputeSandboxTarget } from "@t3tools/contracts";
-import { isCommandAvailable } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -9,10 +10,21 @@ import * as Schema from "effect/Schema";
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
 import { DOCKERS_OWN_MEMORY } from "../Limits.ts";
-import { runCli, sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import {
+  isInstalled,
+  runCli,
+  sandboxName,
+  type SandboxProvider,
+  type SandboxRow,
+} from "../SandboxProvider.ts";
 
 const MIB = 1024 * 1024;
 const PRODUCT = "shell";
+/** The machine is the user's own, and a sandbox gets the size that is asked for. */
+const SIZES = [{ product: PRODUCT, hourlyMicros: 0 }];
+
+/** What a person runs once, so that nothing in a sandbox opens pages in their browser. */
+export const CLOSE_BROWSER = "sbx settings set browser.enabled false";
 
 const Daemon = Schema.fromJsonString(Schema.Struct({ socket: Schema.NonEmptyString }));
 const Listing = Schema.fromJsonString(
@@ -66,11 +78,27 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
     }));
   });
 
+  // Any process inside could open pages in the user's own browser. Only this host setting stops it.
+  const closedBrowser = Effect.gen(function* () {
+    const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);
+    if ((yield* decode(readHostBrowser, browser)).value)
+      return yield* failure("denied", "provider");
+  });
+
   const provider: SandboxProvider = {
     label: "Docker Sandboxes",
     local: true,
     ownMemoryBytes: DOCKERS_OWN_MEMORY,
-    available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
+    available: isInstalled(command).pipe(Effect.provideContext(services)),
+    sizes: SIZES,
+    check: list.pipe(
+      Effect.andThen(closedBrowser),
+      Effect.as({ canStart: null, hoursLeft: null, sizes: SIZES }),
+    ),
+    room: () => {
+      const cores = NodeOS.availableParallelism() - (NodeOS.loadavg()[0] ?? 0);
+      return Math.max(0, Math.floor(Math.min(cores / 2, NodeOS.freemem() / (4 * 1024 * MIB))));
+    },
     list,
     quote: Effect.fn("SbxDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, policyRevision, ttlSeconds } = input;
@@ -87,10 +115,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
     }),
     mark: sandboxName,
     create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }, _ttl, claim) {
-      // Any process inside could open pages in the user's own browser. Only this host setting stops it.
-      const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);
-      if ((yield* decode(readHostBrowser, browser)).value)
-        return yield* failure("denied", "provider");
+      yield* closedBrowser;
       const name = sandboxName(operationId);
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");

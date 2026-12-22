@@ -15,6 +15,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSavedFiles,
   computeSaveProblemLabel,
   computeSharedLabel,
   computeShortName,
@@ -36,6 +37,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeSnapshotPage,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -369,7 +371,7 @@ function SandboxDetails({
       ? null
       : computeEnvironment.snapshot({
           environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
+          input: { threadId, digest, offset: 0, limit: SAVED_FILES_SHOWN },
         }),
   );
   const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
@@ -415,6 +417,7 @@ function SandboxDetails({
       {binding.failure ? (
         <Detail color={theme.danger}>{computeFailureCopy(binding.failure, m)}</Detail>
       ) : null}
+      {page && page.entries.length > 0 ? <SavedFiles page={page} /> : null}
       {page && page.snapshot.withheldCount > 0 ? (
         <Detail color={theme.warningForeground}>
           {computeWithheldLabel(
@@ -425,6 +428,38 @@ function SandboxDetails({
         </Detail>
       ) : null}
       <Detail color={theme.muted}>{m(msg("Change this in T3 Code on the web or desktop."))}</Detail>
+    </View>
+  );
+}
+
+const SAVED_FILES_SHOWN = 20;
+
+/** What the thread had changed at its last save. The web and desktop list all of a long one. */
+function SavedFiles({ page: { entries, snapshot } }: { readonly page: ComputeSnapshotPage }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const files = computeSavedFiles(entries, m);
+  const rest = snapshot.pathCount - entries.length;
+  return (
+    <View layout={{ gap: 4 }}>
+      <Pressable
+        onPress={() => setOpen(!open)}
+        layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+      >
+        <Detail color={theme.muted}>{m(msg("Saved files"))}</Detail>
+        <Icon name={open ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
+      </Pressable>
+      {open
+        ? files.map(({ key, label }) => (
+            <Detail key={key} color={theme.muted}>
+              {label}
+            </Detail>
+          ))
+        : null}
+      {open && rest > 0 ? (
+        <Detail color={theme.muted}>{m(msg`and ${{ rest }} more`)}</Detail>
+      ) : null}
     </View>
   );
 }

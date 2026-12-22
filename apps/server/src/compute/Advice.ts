@@ -60,12 +60,13 @@ export interface ComputeAdvice {
 
 /** What T3 would choose for a thread, best first, and what a new sandbox would cost it. */
 export function advice(
-  { store, policy }: ControllerPorts,
+  ports: ControllerPorts,
   list: (
     actor: ComputeActor,
     input: ComputeListInput,
   ) => Effect.Effect<ReadonlyArray<ComputeEligibility>, ComputeFailure>,
 ) {
+  const { store, policy } = ports;
   const advise = Effect.fn("ComputeService.advise")(function* (
     actor: ComputeActor,
     input: ComputeListInput,
@@ -103,7 +104,7 @@ export function advice(
     });
     const { grants } = yield* policy.resolve(actor, threadId);
     const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
-    const next = yield* nextSandbox(store, threadId, rights);
+    const next = yield* nextSandbox(ports, threadId, rights);
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };

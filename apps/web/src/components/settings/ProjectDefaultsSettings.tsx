@@ -15,6 +15,7 @@ import {
   getCustomModelOptionsByInstance,
 } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
+import { useStartsInSandbox } from "../../state/computeProviders";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
@@ -125,6 +126,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       : [{ ...candidate, projectId: candidate.projectId }],
   );
   const unavailable = connectedEnvironments.length === 0;
+  const startsInSandbox = useStartsInSandbox(representative?.environmentId ?? null);
   const effective = target
     ? resolveProjectSettings(target.settings, null, null, null).settings
     : null;
@@ -239,9 +241,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       id={searchableSetting("new-threads").id}
       title={gt`Workspace`}
       description={
-        isProjectScope
-          ? gt`Where new threads in this project start.`
-          : gt`Where new threads start. Projects and their t3.json can override it.`
+        startsInSandbox
+          ? gt`Where new threads start without a sandbox.`
+          : isProjectScope
+            ? gt`Where new threads in this project start.`
+            : gt`Where new threads start. Projects and their t3.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.defaultThreadEnvMode !== null ? (

@@ -33,6 +33,9 @@ export const ComputeReceiptKey = Schema.Struct({
     "revoke",
     "setBudget",
     "configureAdapter",
+    "saveProvider",
+    "removeProvider",
+    "orderProviders",
     "create",
     "lease",
     "release",
@@ -68,6 +71,14 @@ export const ComputeReceipt = Schema.Struct({
   quote: Schema.optionalKey(ComputeQuote),
   peerSession: Schema.optionalKey(ComputeDigest),
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
+  /** Of a create that came over a link. */
+  lentTo: Schema.optionalKey(
+    Schema.Struct({
+      machine: Schema.String,
+      adapterId: ComputeAdapterId,
+      validUntilMs: NonNegativeInt,
+    }),
+  ),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   product: Schema.optionalKey(TrimmedNonEmptyString),
   target: Schema.optionalKey(ComputeTargetRef),

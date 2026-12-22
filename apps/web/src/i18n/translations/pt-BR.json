@@ -25173,6 +25173,10 @@
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
+  "40b2764462ccfde8": "O plano do provedor não tem mais inicializações por enquanto",
+  "6e943b057aa27f4a": ["O plano do ", ["provider"], " não tem mais inicializações por enquanto"],
+  "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
+  "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25313,36 +25317,7 @@
   "8e052dbae6bb304d": "Por quanto tempo",
   "a58f34fd5523a6b8": "Voltar",
   "98c4241702fd8c7f": "Durante",
-  "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
-  "e6ff6b53d52bd4dd": "Requer acesso de administrador",
   "b02f9542743cf457": [["provider"], " em ", ["machine"]],
-  "a774aa2c6c2279af": "Preço por hora em dólares",
-  "750281e013db36cf": ["Remover o preço de ", ["product"]],
-  "b9de7d14f4f74836": ["Preço de ", ["sandbox"]],
-  "5254691684294cc0": "Os limites de gastos expiraram. Salve primeiro uma data posterior.",
-  "71934d243cc4a326": "Salve primeiro um preço.",
-  "b25fcb75ef8734b7": [
-    "Você precisa de acesso de administrador para alterar isto. Use o app para desktop em ",
-    {
-      "i": 1,
-      "k": "machine",
-      "v": "v"
-    },
-    " ou pare o T3 Code lá, execute ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3 serve"
-    },
-    " em um terminal e abra o link de pareamento exibido."
-  ],
-  "5f02563057861e1e": "Gastar no máximo, $",
-  "0106f75485fdfd2b": "Até",
-  "f7ee9e475078ca3b": "Preços de novos sandboxes, $ por hora",
-  "44d7289e095e99dd": "Salvar limites",
-  "5f97429c78186aba": "Criar sem perguntar",
-  "eac9f4d410183ab7": "Threads com acesso total, e os threads que eles iniciam, podem criar sandboxes e trabalhar neles por conta própria, dentro dos limites acima.",
-  "dd244731761249f2": "sandbox computação docker boat orçamento gastos limite preço tarifas limites",
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "O que este thread pode usar",
   "1ccaa54d7ccba326": ["Novos sandboxes: ", ["products"]],
@@ -25421,7 +25396,6 @@
   "cd0b6f6d8b609d22": "Reservar…",
   "6449dae5aecc19fd": "Parar…",
   "27b769c70e767413": "Criar um sandbox…",
-  "7b5c76d217b7e4da": "Para criar um, primeiro ative um provedor e salve os limites de gastos.",
   "0d77317043269532": "Abrir configurações",
   "fbef88b9aac20aa4": "Pastas",
   "9e3146a978674bd9": "Liberar",
@@ -25803,29 +25777,6 @@
   "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
   "b640ef8bf9d50222": "Escolher um sandbox…",
   "c64ef5b624fb8d22": "Até parar",
-  "78393691b472db8e": ["Em uso agora: ", ["resources"], "."],
-  "e3444d767a4de36f": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "Há espaço para mais ",
-          ["room"],
-          " de 2 CPU e 4 GB, o tamanho que uma nova thread recebe."
-        ],
-        "other": [
-          "Há espaço para mais ",
-          ["room"],
-          " de 2 CPU e 4 GB, o tamanho que uma nova thread recebe."
-        ]
-      }
-    ]
-  ],
-  "7905ca568b9f699d": "Cada thread que você inicia recebe o seu, e você pode escolher outro workspace para ela.",
-  "2604cda6c76d03e0": "Primeiro ative um provedor acima.",
-  "89ea6e2e71785f09": "Todos os sandboxes juntos",
-  "3745af77e98ed10f": "Iniciar novas threads em um sandbox",
   "19df0160cfbbce63": "Iniciando",
   "a21501dbf35f2d7b": "Em execução",
   "4231d44ca8366ed8": "Parando",
@@ -25850,16 +25801,6 @@
   "16d131ad0de999e7": "Parar sandbox",
   "ecbe1d22c00cc6cf": "Não com vários repositórios",
   "655716f840c37b98": "Não há espaço no momento. O T3 Code tenta liberar espaço quando você envia uma mensagem.",
-  "77a11d7649e0ac84": "Ele não aceita novos sandboxes enquanto você o esvazia.",
-  "ce2a43e717404483": "Ele não aceita novos sandboxes nem threads. Sandboxes sem atividade são salvos e parados assim que seus threads puderem continuar em outro provedor.",
-  "971bd450daa3c22e": [
-    "Esvaziar ",
-    {
-      "i": 1,
-      "k": "provider",
-      "v": "v"
-    }
-  ],
   "facb8dffcc1c485d": "Movido para outro sandbox",
   "99b09728cd0f4bc6": "Os arquivos foram junto. Os comandos e terminais do anterior foram encerrados.",
   "fec2c48214bc50ec": "O thread não foi movido",
@@ -25880,7 +25821,6 @@
   "1d943aa083cb9b14": "O provedor está sendo esvaziado",
   "4f8dcb3b829c667c": [["provider"], ": esvaziamento em andamento"],
   "40850512b9d574cf": "Ele não aceita novos sandboxes.",
-  "bb4d0c3327ec1af6": "Novas threads começam na máquina enquanto você esvazia o provedor acima.",
   "b2ad7ce8c6cf5aab": "Não foi parado: parte do trabalho desse sandbox não pôde ser salva.",
   "31510330c09c50fd": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, o que pode levar 10 minutos em um projeto grande. Se algo não puder ser salvo, o sandbox não é parado e você decide.",
   "940d60ca8f6eb023": "tudo o que ele fez lá",
@@ -26019,5 +25959,158 @@
   "a64356a7bd1f1a4d": "Não salvos, então estes também não vão junto:",
   "9ebdff3b117e9934": "Não estão no snapshot, então estes também se perdem:",
   "48d0946c736b25b0": "Salvar também…",
-  "75d13466f5e7b20b": "Mover mesmo assim"
+  "75d13466f5e7b20b": "Mover mesmo assim",
+  "25ac437b1efccbf7": ["Reconecte ", ["label"], " para configurar a computação."],
+  "f8846cf90974c5de": "Conecte um ambiente para configurar a computação.",
+  "1385dbf1d12edecf": "Médio",
+  "fd5b7317e3d19217": "Qualquer tamanho dentro dos limites",
+  "41b4630ecbf9b06d": "Configurar",
+  "151e72ceefa8aa93": [["provider"], " foi adicionado."],
+  "f7efa7d50fb2de34": ["Não instalado em ", ["machine"]],
+  "20fb9b2fa519d081": "Já adicionado",
+  "38ee56480b59a7aa": "Pago por hora",
+  "848b0328bfb7edd9": ["Grátis, roda em ", ["machine"]],
+  "b164d69984171c0a": [
+    "Adicione um lugar onde as threads em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " possam obter um sandbox."
+  ],
+  "bb17337ea2e3faf6": "Cole a chave",
+  "57625397fb49833e": ["Chave de API do ", ["provider"]],
+  "7bf4c70d50dee034": "Funciona",
+  "69a884e0636c4ba8": ["Conectado como ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Mais ", ["canStart"], " sandbox pode iniciar"],
+        "other": ["Mais ", ["canStart"], " sandboxes podem iniciar"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " inicialização restante hoje"],
+        "other": [["startsLeft"], " inicializações restantes hoje"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora restante"],
+        "other": [["hours"], " horas restantes"]
+      }
+    ]
+  ],
+  "b28af8797e3e77da": ["Preço de ", ["size"], " por hora em dólares"],
+  "d4e24aeac2602b89": "Como instalar",
+  "c29443cf02d905d6": "Obter uma chave",
+  "efaff85d7c31ee42": "Remover sem salvar",
+  "a8bace16c3342056": "Pará-los e remover",
+  "a4581b9283039748": "Onde novas threads começam sem um sandbox.",
+  "83d8b9f8fb73587d": "Tamanhos",
+  "d0494b4567492de6": "Criar sem perguntar",
+  "c19d1699db180a09": "Qualquer thread com acesso total pode criar esses tamanhos, dentro dos limites.",
+  "a7d19562b84fd978": "Gastar no máximo",
+  "d457710f6f112a21": "Por 30 dias",
+  "9f3e919446555b1d": "Gastar no máximo, em dólares",
+  "e3896bae7f8c267a": "Digite um valor",
+  "4a85326f9631445e": "Testando a conta…",
+  "9842e2fb725a4e46": "Computação",
+  "383416192e8b9061": "Não foi possível carregar as configurações de computação",
+  "7227fa8bd55c5c1e": "Novas threads",
+  "7702859da7df6d12": "Usar",
+  "6b58011d2ff3e275": "Nenhuma computação ainda",
+  "d82c3596fbd06735": "GB de memória",
+  "56ecc0b266ef892a": "GB de disco",
+  "39aa464fa7a9225f": "até",
+  "258f6af841a8ba4b": "Login desta máquina",
+  "356b0e7ee6589a78": "Não incluído no plano desta conta",
+  "1715c10ed87db238": "por hora",
+  "aeb26bf6fcbadb8b": "Substituir chave",
+  "7a1900b7ac10f58e": ["Abrir ", ["label"]],
+  "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
+  "65b2bd09ed92bcab": ["Remover ", ["provider"], "?"],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sandbox ainda roda lá."],
+        "other": [["count"], " sandboxes ainda rodam lá."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["A chave de API é excluída de ", ["machine"], "."],
+  "d89380afe4ef3998": "Você pode adicioná-lo novamente a qualquer momento.",
+  "5df1ea09c83e12e6": "sandbox compute computação docker boat chave de api api key conta login orçamento gastos teto preço limites",
+  "820c3ac983ea2d1f": "Chave de API salva",
+  "43298722f2bdead2": "Login desta máquina",
+  "ecea0195303bda42": "Testando…",
+  "25399d867af4b902": "Testar",
+  "44b35526644a4fe0": "Substituir",
+  "d253b9898166cedc": "Alterar",
+  "f7d14c96c5d91e13": "Salvar",
+  "b9c3a5637be6f951": "Remover…",
+  "7a9fa34d83e55726": "Salvar",
+  "9afcb96d75abe0b7": ["Atualize o T3 Code em ", ["machine"], " para usar sandboxes"],
+  "8c3ded6b0f8a0bd9": "Carregando provedores",
+  "9cf75e036e699e58": ["Somente um administrador de ", ["machine"], " pode alterar isto."],
+  "d578d82dac66005c": [
+    "Use o app para desktop em ",
+    ["machine"],
+    " ou pare o T3 Code lá, execute ",
+    ["command"],
+    " em um terminal e abra o link de pareamento exibido."
+  ],
+  "43727ec155766b43": "Iniciar novas threads em um sandbox",
+  "cc8f36aa90eb7829": "Ative primeiro “Criar sem perguntar” em um provedor.",
+  "ba98f6a574e9b161": "Qual provedor usar",
+  "9f474e86422d0d00": ["As threads rodam em ", ["machine"], "."],
+  "fce902e315d66dac": "O Docker Sandboxes está instalado.",
+  "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
+  "29acba70a10f0d09": "Digite um número maior que 0",
+  "58f46a36b3d8d908": "Em uso no total",
+  "794c049bf3ac60c1": "Memória, GB",
+  "13b22287749dc4a5": "Disco, GB",
+  "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
+  "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
+  "671f522bdabba151": "Último dia",
+  "5c8aaae994c7aaa6": "Escolha hoje ou um dia posterior",
+  "f302dd6801b4f249": "Execução mais longa",
+  "54ec02b457afd686": "Para criar um, primeiro adicione um provedor de computação.",
+  "9543493432101abc": "Grátis",
+  "94bc15c79340d20d": "Nenhum tamanho ativado",
+  "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "7e0ed517909cb10c": "Chave expirada ou revogada",
+  "6ac112d1fd762a45": "Desconectado",
+  "57a22d22bafcb893": "Sem resposta",
+  "8721281582dcfc14": "Não está em execução",
+  "dbc0086c962f29f7": "Não instalado",
+  "bcf5d2b8ea0f4f9f": "Precisa de uma configuração",
+  "c39cf12adbdb25a9": ["um ainda em criação (", ["machine"], ")"],
+  "989bb7fc96132d63": ["Primeiro pare estes na máquina que os criou: ", ["sandboxes"]],
+  "5c28b49792e6fb96": [["provider"], " não aceitou esta chave."],
+  "67dcd19023516c74": [["provider"], " não aceitou este login."],
+  "750a5e2194c6d8f4": [["provider"], " já usa esta conta."],
+  "e2ef5a4ac97fbcd5": "Outro provedor já usa esta conta.",
+  "3d41d78981c9996d": "Ainda há sandboxes em execução lá.",
+  "2c251a5b230cc4b9": "Nesta ordem",
+  "32e74876a2aadd64": "Mais barato primeiro",
+  "873ccdd1042ae1dd": "Mais espaço primeiro",
+  "c41559fcf7726518": "Machines ociosas primeiro",
+  "fbaa14665a8dfcca": ["Define o limite para tudo como ", ["cap"], ", até ", ["day"]],
+  "9a82e35c026be23f": ["Até ", ["day"], ", dentro dos ", ["cap"], " para tudo"]
 }

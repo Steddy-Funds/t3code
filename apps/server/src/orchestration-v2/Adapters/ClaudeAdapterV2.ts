@@ -18189,9 +18189,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   options: ClaudeAdapterV2Options,
 ) {
   const adapter = yield* makeHostClaudeAdapterV2(options);
-  const services = yield* Effect.context<
-    McpProviderSessions.McpProviderSessions | ChildProcessSpawner.ChildProcessSpawner
-  >();
+  // Only these two: the whole context would bring the adapter's Scope over the session's.
+  const services = Context.pick(
+    McpProviderSessions.McpProviderSessions,
+    ChildProcessSpawner.ChildProcessSpawner,
+  )(
+    yield* Effect.context<
+      McpProviderSessions.McpProviderSessions | ChildProcessSpawner.ChildProcessSpawner
+    >(),
+  );
   const { settings, environment, fileSystem, path } = options;
   const readSignIn = Effect.fn("ClaudeAdapterV2.readSignIn")(function* () {
     const home = yield* resolveClaudeHomePath(settings, environment);

@@ -80,6 +80,7 @@ it.effect(
       const params = ComputeCodex.startParams("fixture", []);
       assert.isTrue(params.ephemeral);
       assert.isTrue(params.isolatedDynamicTools);
+      assert.isTrue(params.experimentalRawEvents);
       assert.deepEqual(params.environments, []);
       assert.isFalse("cwd" in params);
       assert.isFalse("selectedCapabilityRoots" in params);
@@ -349,6 +350,18 @@ args = ["${homePath}/started"]
     yield* client.request("initialize", buildCodexInitializeParams());
     yield* client.notify("initialized", undefined);
     const bridge = { tools: [], call: () => Effect.die("unused"), refused: undefined as never };
+    const logged = yield* Deferred.make<string>();
+    yield* Effect.forkScoped(
+      ComputeCodex.keepLog(client, {
+        begin: () => Effect.void,
+        append: (entries) => {
+          const text = JSON.stringify(entries);
+          return text.includes("hello")
+            ? Effect.asVoid(Deferred.succeed(logged, text))
+            : Effect.void;
+        },
+      }),
+    );
     const { thread, modelProvider } = yield* ComputeCodex.start(client, bridge, "gpt-5.5");
     assert.equal(modelProvider, "gateway");
     yield* client.request("turn/start", {
@@ -357,6 +370,7 @@ args = ["${homePath}/started"]
     });
     const request = yield* Deferred.await(called).pipe(Effect.timeout("20 seconds"));
     assert.equal(request.url, "/v1/responses");
+    assert.include(yield* Deferred.await(logged).pipe(Effect.timeout("5 seconds")), thread.id);
     assert.equal(request.headers.authorization, "Bearer route-token");
     assert.isEmpty(tunnels.filter((to) => to.startsWith("api.openai.com")));
     assert.isFalse(yield* fs.exists(`${homePath}/started`));

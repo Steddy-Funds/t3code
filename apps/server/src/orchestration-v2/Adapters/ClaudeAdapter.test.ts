@@ -108,6 +108,7 @@ import * as ProviderInstallationGate from "../../provider/ProviderInstallationGa
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
+import { runLogName, runLogs } from "../../compute/workspace/RunLogs.ts";
 import * as ComputeClaude from "./ComputeClaude.ts";
 import {
   ClaudeSdkFrames,
@@ -258,6 +259,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     settings: options.settings ?? DEFAULT_CLAUDE_SETTINGS,
     environment: options.environment ?? {},
     attachmentsDir,
+    stateDir: attachmentsDir,
     fileSystem,
     path,
     random,
@@ -662,6 +664,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         extraRoots: ["/repos/api"],
       },
       attachmentsDir: "/attachments",
+      stateDir: "/attachments",
       settings: {
         ...AUTO_COMPACT_CLAUDE_SETTINGS,
         launchArgs:
@@ -11226,6 +11229,7 @@ describe("ClaudeAdapter sandbox threads", () => {
       },
       environment: { UNRELATED_SECRET: "host-secret" },
       attachmentsDir: home,
+      stateDir: home,
       fileSystem,
       path: yield* Path.Path,
       random: yield* SecureRandom.SecureRandom,
@@ -11316,7 +11320,11 @@ describe("ClaudeAdapter sandbox threads", () => {
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       runtimePolicy,
     };
-    return { runtime, input, session, sessionScope, opened, offered, closed: () => closed };
+    const stateDir = home;
+    return {
+      ...{ runtime, input, session, sessionScope, opened, offered, stateDir },
+      closed: () => closed,
+    };
   });
 
   it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
@@ -11350,6 +11358,32 @@ describe("ClaudeAdapter sandbox threads", () => {
       const sent = JSON.stringify(offered[0]?.message.content);
       assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);
       assert.include(sent, "saved at: /opt/t3-compute/attachments/thread-claude-sandbox-data.csv]");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("logs each attempt of a sandbox run in a file of its own", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { runtime, input, opened, stateDir } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const store = opened[0]!.sessionStore!;
+      const key = { projectKey: "project", sessionId: "session" };
+      const line = { type: "user", uuid: "1" };
+      yield* Effect.promise(() => store.append(key, [line, { ...line, uuid: "2" }]));
+      yield* Effect.promise(() => store.append(key, [{ ...line, uuid: "3" }]));
+      const log = `${runLogs(stateDir)}/${runLogName(input.attemptId)}`;
+      const lines = (yield* fileSystem.readFileString(log)).trim().split("\n");
+      assert.deepEqual(
+        lines.map((text) => JSON.parse(text).uuid),
+        ["1", "2", "3"],
+      );
+      assert.isNull(yield* Effect.promise(() => store.load(key)));
+      // A log that can't be written costs the run nothing.
+      yield* fileSystem.remove(runLogs(stateDir), { recursive: true });
+      yield* Effect.promise(() => store.append(key, [line]));
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

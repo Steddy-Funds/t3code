@@ -57,7 +57,13 @@ import { follow } from "../orchestration-v2/SandboxTurnStop.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { effectiveAuthority } from "./Authority.ts";
-import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
+import type {
+  ComputeActor,
+  ComputeArrival,
+  ComputeReturnPlaces,
+  ComputeTransport,
+  ComputeWorkerChannel,
+} from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import {
@@ -231,6 +237,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     pushed: [] as string[],
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    arrival: { kind: "clash", files: [], diverged: true } as ComputeArrival,
     revision: 1,
     refsLost: 0,
     received: [] as string[],
@@ -481,6 +488,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
           },
         ),
       projectFolder: () => Effect.succeed("/src"),
+      arrive: () => Effect.sync(() => state.arrival),
+      isCheckedOut: () => Effect.succeed(false),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
         Effect.succeed({
@@ -2340,6 +2349,43 @@ it.effect("keeps the first name a thread's commits came out under, whoever gave 
     yield* service.unbind(admin, { ...bound, clientRequestId: "leave" });
     assert.deepInclude(yield* work, { branch: "topic/mine", newCommits: 0 });
     assert.deepEqual(yield* service.returned(threadId), { machine });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("returns with the work, or stays in the sandbox while anything is in its way", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const used: string[] = [];
+    const made: string[] = [];
+    const places: ComputeReturnPlaces = {
+      own: "/own",
+      use: ({ path }) => Effect.sync(() => void used.push(path)),
+      create: ({ refName }, fill) => {
+        made.push(refName);
+        return fill({ path: "/new", branch: refName });
+      },
+    };
+    const input = { threadId, bindingRevision, clientRequestId: "return", changes: true };
+    const agent = yield* service.returnToMachine(owner, input, places).pipe(Effect.flip);
+    assert.equal(agent.code, "denied");
+
+    const files = Array.from({ length: 60 }, (_, at) => `file-${at}`);
+    state.arrival = { kind: "clash", files, diverged: false };
+    const clash = yield* service.returnToMachine(admin, input, places);
+    assert.deepEqual(clash, { kind: "clash", files: files.slice(0, 50), count: 60 });
+    assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
+    assert.deepEqual([...used, ...made], []);
+
+    state.arrival = { kind: "arrived", branch: "t3/thread", commits: true, uncommitted: 2 };
+    const beside = { ...input, newWorktree: true } as const;
+    const returned = yield* service.returnToMachine(admin, beside, places);
+    assert.deepInclude(returned, { kind: "returned", worktreePath: "/new", branch: "t3/thread" });
+    assert.deepEqual([made, used], [["t3/thread"], ["/new"]]);
+    assert.isNull((yield* service.binding(owner, { threadId })).binding);
+    assert.deepInclude(yield* service.returned(threadId), {
+      cameAlong: { commits: true, uncommitted: 2 },
+    });
   }).pipe(Effect.provide(layer)),
 );
 

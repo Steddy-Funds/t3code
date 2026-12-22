@@ -45,10 +45,11 @@ export const make = Effect.gen(function* () {
     const { thread, project } = yield* contextOf(threadId);
     const cwd = project.workspaceRoot;
     let made: string | null = null;
+    let used: string | null = null;
     const result = yield* compute.returnToMachine(actor, input, {
       own: thread.worktreePath,
       use: ({ path, branch }: ComputeReturnFolder) =>
-        path === thread.worktreePath && branch === thread.branch
+        (path === thread.worktreePath && branch === thread.branch
           ? Effect.void
           : threads
               .dispatch({
@@ -65,7 +66,8 @@ export const make = Effect.gen(function* () {
                 // The one thing that keeps a thread from another folder is a turn at work.
                 Effect.mapError(() => failure("busy", "job")),
                 Effect.asVoid,
-              ),
+              )
+        ).pipe(Effect.tap(() => Effect.sync(() => (used = path)))),
       create: <A>(
         { refName, newRefName }: { readonly refName: string; readonly newRefName?: string },
         fill: (folder: ComputeReturnFolder) => Effect.Effect<A, ComputeFailure>,
@@ -77,14 +79,17 @@ export const make = Effect.gen(function* () {
           const { path } = worktree;
           const filled = yield* fill({ path, branch: worktree.refName }).pipe(
             Effect.onError(() =>
-              git.removeWorktree({ cwd, path, force: true }).pipe(
-                Effect.andThen(
-                  newRefName
-                    ? git.deleteLocalBranch({ cwd, refName: newRefName, force: true })
-                    : Effect.void,
-                ),
-                Effect.ignoreCause({ log: true }),
-              ),
+              // Once the thread is in the folder, asking again goes on there.
+              used === path
+                ? Effect.void
+                : git.removeWorktree({ cwd, path, force: true }).pipe(
+                    Effect.andThen(
+                      newRefName
+                        ? git.deleteLocalBranch({ cwd, refName: newRefName, force: true })
+                        : Effect.void,
+                    ),
+                    Effect.ignoreCause({ log: true }),
+                  ),
             ),
           );
           made = path;

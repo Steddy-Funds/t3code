@@ -1549,13 +1549,14 @@ const make = Effect.gen(function* () {
     (operation: "read-secret" | "write-secret" | "remove-secret") => (cause: unknown) =>
       new ServerSettingsError({ settingsPath, operation, cause });
 
-  const retiredSavedValues = Effect.fn("serverSettings.retiredSavedValues")(function* (
-    projectId: string,
-  ) {
-    const stored = yield* secretStore.get(retiredSecretNameOf(projectId));
-    if (Option.isNone(stored)) return [];
-    return yield* decodeRetiredSavedValues(textDecoder.decode(stored.value));
-  }, Effect.mapError(secretFailure("read-secret")));
+  const retiredSavedValues = Effect.fn("serverSettings.retiredSavedValues")(
+    function* (projectId: string) {
+      const stored = yield* secretStore.get(retiredSecretNameOf(projectId));
+      if (Option.isNone(stored)) return [];
+      return yield* decodeRetiredSavedValues(textDecoder.decode(stored.value));
+    },
+    Effect.mapError(secretFailure("read-secret")),
+  );
 
   const forgetSavedValues = Effect.fn("serverSettings.forgetSavedValues")(
     function* (projectId: string, beforeMs: number) {

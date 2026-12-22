@@ -236,30 +236,33 @@ const make = Effect.gen(function* () {
   });
 
   /** What the files of a sandbox had when it started. Nothing where that can't be read. */
-  const countAtStart = Effect.fn("ComputeWorkspaces.countAtStart")(function* (
-    threadId: ThreadId,
-    { workspaceId }: ManifestContent,
-    paths: ReadonlySet<string>,
-    values: ReadonlyArray<ComputeSavedValue>,
-  ) {
-    const start = (yield* storage(store.workspaces.get(workspaceId)))?.value.startCommit;
-    const byPath = new Map<string, SavedValueCounts>();
-    if (!start) return byPath;
-    const cwd = yield* projectFolder(threadId);
-    yield* attempt(async () => {
-      const entries = await headEntries(start, { cwd });
-      const at = [...paths].flatMap((path) => {
-        const object = entries.get(path)?.object;
-        return object ? [{ path, object }] : [];
+  const countAtStart = Effect.fn("ComputeWorkspaces.countAtStart")(
+    function* (
+      threadId: ThreadId,
+      { workspaceId }: ManifestContent,
+      paths: ReadonlySet<string>,
+      values: ReadonlyArray<ComputeSavedValue>,
+    ) {
+      const start = (yield* storage(store.workspaces.get(workspaceId)))?.value.startCommit;
+      const byPath = new Map<string, SavedValueCounts>();
+      if (!start) return byPath;
+      const cwd = yield* projectFolder(threadId);
+      yield* attempt(async () => {
+        const entries = await headEntries(start, { cwd });
+        const at = [...paths].flatMap((path) => {
+          const object = entries.get(path)?.object;
+          return object ? [{ path, object }] : [];
+        });
+        const counts = await countInBlobs(new Set(at.map(({ object }) => object)), { cwd }, values);
+        for (const { path, object } of at) {
+          const found = counts.get(object);
+          if (found) byPath.set(path, found);
+        }
       });
-      const counts = await countInBlobs(new Set(at.map(({ object }) => object)), { cwd }, values);
-      for (const { path, object } of at) {
-        const found = counts.get(object);
-        if (found) byPath.set(path, found);
-      }
-    });
-    return byPath;
-  }, Effect.orElseSucceed(() => new Map<string, SavedValueCounts>()));
+      return byPath;
+    },
+    Effect.orElseSucceed(() => new Map<string, SavedValueCounts>()),
+  );
 
   /** For each thread, the files of its last save that held none of these values. */
   const searched = new Map<ThreadId, { readonly values: string; readonly files: Set<string> }>();

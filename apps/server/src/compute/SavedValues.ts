@@ -134,7 +134,10 @@ export function hideSavedValues(values: Values) {
     const cut = { start: truncated };
     return { stdout: hide(stdout, cut), stderr: hide(stderr, cut), truncated };
   };
-  const inPath = <A extends { readonly path: string }>(at: A): A => ({ ...at, path: hide(at.path) });
+  const inPath = <A extends { readonly path: string }>(at: A): A => ({
+    ...at,
+    path: hide(at.path),
+  });
 
   const result = (
     found: ComputeDispatchResult,

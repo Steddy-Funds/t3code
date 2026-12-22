@@ -22,8 +22,7 @@ export const RetiredSavedValues = Schema.Array(
 );
 export type RetiredSavedValues = typeof RetiredSavedValues.Type;
 
-export const retiredSecretNameOf = (projectId: string) =>
-  `saved-values-retired-${hash(projectId)}`;
+export const retiredSecretNameOf = (projectId: string) => `saved-values-retired-${hash(projectId)}`;
 
 function* savedValuesOf(settings: ServerSettings) {
   for (const [projectId, { savedValues }] of Object.entries(settings.projectSettingsOverrides))

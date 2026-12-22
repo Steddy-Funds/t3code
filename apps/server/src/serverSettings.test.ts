@@ -1599,53 +1599,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
-  it.effect("changes a project's saved values only by name, and keeps them in the secret store", () =>
-    Effect.gen(function* () {
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const { settingsPath, secretsDir } = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const projectId = ProjectId.make("project-values");
-      const change = (
-        values: NonNullable<ServerSettingsPatch["projectSavedValues"]>[ProjectId],
-      ) => serverSettings.updateSettings({ projectSavedValues: { [projectId]: values } });
-      const override = (entry: ProjectSettingsOverrides | null) =>
-        serverSettings.updateSettings({ projectSettingsOverrides: { [projectId]: entry } });
-      const valuesOf = (settings: ServerSettings) =>
-        settings.projectSettingsOverrides[projectId]?.savedValues;
-      const secretFiles = fileSystem
-        .readDirectory(secretsDir)
-        .pipe(Effect.map((names) => names.filter((name) => name.startsWith("saved-value"))));
+  it.effect(
+    "changes a project's saved values only by name, and keeps them in the secret store",
+    () =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const { settingsPath, secretsDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const projectId = ProjectId.make("project-values");
+        const change = (
+          values: NonNullable<ServerSettingsPatch["projectSavedValues"]>[ProjectId],
+        ) => serverSettings.updateSettings({ projectSavedValues: { [projectId]: values } });
+        const override = (entry: ProjectSettingsOverrides | null) =>
+          serverSettings.updateSettings({ projectSettingsOverrides: { [projectId]: entry } });
+        const valuesOf = (settings: ServerSettings) =>
+          settings.projectSettingsOverrides[projectId]?.savedValues;
+        const secretFiles = fileSystem
+          .readDirectory(secretsDir)
+          .pipe(Effect.map((names) => names.filter((name) => name.startsWith("saved-value"))));
 
-      // The name of the secret still has to fit in a file name.
-      const long = `NPM_${"X".repeat(120)}`;
-      const saved = yield* change({
-        [long]: { value: "npm-token-value" },
-        DEPLOY_KEY: { value: "deploy-key-value" },
-      });
-      assert.deepEqual(valuesOf(saved)?.[long], { enabled: true, value: "npm-token-value", valueRedacted: true });
-      assert.notInclude(yield* fileSystem.readFileString(settingsPath), "npm-token-value");
-      const stale = valuesOf(
-        ServerSettingsModule.redactServerSettingsForClient(saved, { secretReferences: true }),
-      )!;
-      assert.deepEqual(stale[long], { enabled: true, value: "", valueRedacted: true });
+        // The name of the secret still has to fit in a file name.
+        const long = `NPM_${"X".repeat(120)}`;
+        const saved = yield* change({
+          [long]: { value: "npm-token-value" },
+          DEPLOY_KEY: { value: "deploy-key-value" },
+        });
+        assert.deepEqual(valuesOf(saved)?.[long], {
+          enabled: true,
+          value: "npm-token-value",
+          valueRedacted: true,
+        });
+        assert.notInclude(yield* fileSystem.readFileString(settingsPath), "npm-token-value");
+        const stale = valuesOf(
+          ServerSettingsModule.redactServerSettingsForClient(saved, { secretReferences: true }),
+        )!;
+        assert.deepEqual(stale[long], { enabled: true, value: "", valueRedacted: true });
 
-      yield* change({ [long]: { enabled: false } });
-      yield* change({ DEPLOY_KEY: null });
-      // What an open window last read, then an app that knows no saved values: its next change of
-      // the project, and its reset of the last setting it knows.
-      yield* override({ savedValues: stale, defaultAutoPull: true });
-      yield* override({ defaultAutoPull: false });
-      yield* override(null);
-      yield* override({ savedValues: {} });
-      const kept = yield* serverSettings.getSettings;
-      assert.deepEqual(Object.entries(kept.projectSettingsOverrides[projectId]!), [
-        ["savedValues", { [long]: { enabled: false, value: "npm-token-value", valueRedacted: true } }],
-      ]);
+        yield* change({ [long]: { enabled: false } });
+        yield* change({ DEPLOY_KEY: null });
+        // What an open window last read, then an app that knows no saved values: its next change of
+        // the project, and its reset of the last setting it knows.
+        yield* override({ savedValues: stale, defaultAutoPull: true });
+        yield* override({ defaultAutoPull: false });
+        yield* override(null);
+        yield* override({ savedValues: {} });
+        const kept = yield* serverSettings.getSettings;
+        assert.deepEqual(Object.entries(kept.projectSettingsOverrides[projectId]!), [
+          [
+            "savedValues",
+            { [long]: { enabled: false, value: "npm-token-value", valueRedacted: true } },
+          ],
+        ]);
 
-      yield* change(null);
-      assert.isUndefined((yield* serverSettings.getSettings).projectSettingsOverrides[projectId]);
-      assert.deepEqual(yield* secretFiles, []);
-    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+        yield* change(null);
+        assert.isUndefined((yield* serverSettings.getSettings).projectSettingsOverrides[projectId]);
+        assert.deepEqual(yield* secretFiles, []);
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
   it.effect("keeps a replaced or removed saved value until it is told to forget it", () =>

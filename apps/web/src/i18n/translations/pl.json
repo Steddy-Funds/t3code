@@ -27108,7 +27108,6 @@
   "349a0ac3761b5717": "Uruchamiane piaskownice",
   "ee4780e75f6d2869": ["Zarezerwowano do ", ["until"], " za najwyżej ", ["price"]],
   "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
-  "33ce349b220ef384": "Jeszcze żadnej. Przeniesienie jej wymaga.",
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -27585,5 +27584,34 @@
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "0a4b085e95686882": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, jeśli to możliwe, co może potrwać dwie minuty.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
-  "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami"
+  "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
+  "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
+  "a96f70d6f48b4cd3": "Opróżnianie",
+  "77a11d7649e0ac84": "Nie przyjmuje nowych piaskownic, gdy go opróżniasz.",
+  "ce2a43e717404483": "Nie przyjmuje nowych piaskownic ani wątków. Nieużywane piaskownice są zapisywane i zatrzymywane, gdy ich wątki mogą działać dalej u innego dostawcy.",
+  "971bd450daa3c22e": [
+    "Opróżnij ",
+    {
+      "i": 1,
+      "k": "provider",
+      "v": "v"
+    }
+  ],
+  "facb8dffcc1c485d": "Przeniesiono do innej piaskownicy",
+  "99b09728cd0f4bc6": "Pliki też zostały przeniesione. Polecenia i terminale w poprzedniej zostały zakończone.",
+  "fec2c48214bc50ec": "Wątek nie został przeniesiony",
+  "745909c736991d53": "Przenoszenie do innej piaskownicy",
+  "bc96be4ed92771e4": "Pliki zostaną zapisane, gdy żadna tura nie będzie działać.",
+  "56069298ddf2c497": "Tworzenie nowej piaskownicy.",
+  "53ad9a085c8e76d1": "Kopiowanie plików.",
+  "e90200d38df2e8ae": "Niektóre pliki wymagają najpierw Twojej zgody. Utwórz migawkę, aby je zobaczyć.",
+  "2dd31b0924611fc5": "Pozostałe gałęzie i stashe nie mieszczą się w całości w migawce.",
+  "d94913d1e4836ce3": "Nie udało się skopiować plików.",
+  "5786ad7efb5cfbb9": "Piaskownica nie odpowiedziała.",
+  "36431974d70e16ab": "Działa dalej w tej piaskownicy.",
+  "5395401266fef9a5": "Jeszcze żadnej",
+  "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
+  "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "af52d5611c054c96": "Utwórz migawkę…"
 }

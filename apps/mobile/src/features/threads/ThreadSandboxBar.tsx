@@ -1,7 +1,10 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   computeConnectionNote,
   computeEndReason,
+  computeErrorMessage,
   computeFailureCopy,
+  computeMoving,
   computeNeedsAttention,
   computeProviderName,
   computeSharedLabel,
@@ -12,17 +15,30 @@ import {
   NO_SANDBOX_SKILLS,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
-import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
+import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeMoveTo,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { useNowMinuteMs } from "../../lib/clock";
 import { computeEnvironment, useSandboxHostName, useThreadCompute } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
+import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
 
 /** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
 export function ThreadSandboxBar({
@@ -88,7 +104,12 @@ function BoundSandbox({
           tintColorClassName="accent-icon-subtle"
         />
       </Pressable>
-      {startShown ? null : <SandboxNote status={status} binding={binding} />}
+      {startShown ? null : (
+        <>
+          <SandboxNote status={status} binding={binding} />
+          <SandboxMove threadRef={threadRef} status={status} binding={binding} />
+        </>
+      )}
       {expanded ? (
         <SandboxDetails
           threadRef={threadRef}
@@ -125,6 +146,74 @@ function SandboxNote({
       ) : null}
     </View>
   ) : null;
+}
+
+/** How a move to another sandbox goes. It is started on the web or desktop. */
+function SandboxMove({
+  threadRef: { environmentId, threadId },
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const machine =
+    useAtomValue(environmentIdentitiesAtom).find((known) => known.environmentId === environmentId)
+      ?.label ?? gt`This machine`;
+  const send = useAtomCommand(computeEnvironment.move, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const note = computeMoveNote(status, machine, m);
+  if (note === null) return null;
+  const { move } = status;
+  const moving = computeMoving(status);
+  const change = async (to: ComputeMoveTo | null) => {
+    setPending(true);
+    setError(null);
+    const result = await send({
+      environmentId,
+      input: { threadId, bindingRevision: binding.revision, to },
+    });
+    setPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+  };
+  return (
+    <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
+      <Text className="text-xs text-foreground">{note.title}</Text>
+      <Text className="text-xs text-foreground-muted">{note.detail}</Text>
+      {move?.unsaved === "approval" ? (
+        <Text className="text-xs text-foreground-muted">
+          <T>Change this in T3 Code on the web or desktop.</T>
+        </Text>
+      ) : null}
+      {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
+      {move && allowed && binding.state === "bound" ? (
+        <View className="-ml-5 flex-row flex-wrap">
+          {moving ? null : (
+            <Button
+              label={gt`Try again`}
+              tone="text"
+              size="compact"
+              disabled={pending}
+              onPress={() => void change(move.to)}
+            />
+          )}
+          <Button
+            label={moving ? gt`Cancel` : gt`Dismiss`}
+            tone="text"
+            size="compact"
+            disabled={pending}
+            onPress={() => void change(null)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 function SandboxDetails({

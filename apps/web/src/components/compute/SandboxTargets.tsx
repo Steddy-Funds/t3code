@@ -3,54 +3,95 @@ import {
   computeProviderName,
   computeResourcesLabel,
 } from "@t3tools/client-runtime/state/compute";
-import type { ComputeEligibility } from "@t3tools/contracts";
+import { computeNewSandboxLabel } from "@t3tools/client-runtime/state/compute-start";
+import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import type { NewSandbox } from "./sandbox.logic";
 import { SandboxName } from "./SandboxView";
 
-/** The sandboxes a thread may use now, each with what decides between them. */
+/** The sandboxes a thread may use now or have made, each with what decides between them. */
 export function SandboxTargets({
   options,
+  fresh = [],
   value,
   onChange,
   hostName,
 }: {
   readonly options: readonly ComputeEligibility[];
-  readonly value: ComputeEligibility | undefined;
-  readonly onChange: (targetId: string) => void;
-  readonly hostName: (environmentId: ComputeEligibility["target"]["environmentId"]) => string;
+  readonly fresh?: readonly NewSandbox[];
+  /** A target's id or a new sandbox's key. */
+  readonly value: string | undefined;
+  readonly onChange: (value: string) => void;
+  readonly hostName: (environmentId: EnvironmentId) => string;
 }) {
   const gt = useGT();
   const m = useMessages();
   return (
     <RadioGroup
       aria-label={gt`Sandbox`}
-      value={value?.target.targetId ?? ""}
+      value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {options.map(({ target, available }) => (
-        <label key={target.targetId} className="flex items-start gap-2.5">
-          <Radio className="mt-0.5" value={target.targetId} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="flex min-w-0 font-medium">
-                <SandboxName name={target.name} />
-              </span>
-              <Badge variant={target.cost.kind === "included" ? "secondary" : "warning"} size="sm">
-                {computeCostLabel(target.cost, m)}
-              </Badge>
-            </span>
-            <span className="text-muted-foreground text-xs wrap-anywhere">
-              {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
-            </span>
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
-            </span>
+      {fresh.map(({ key, adapter, hourlyMicros }) => (
+        <Choice
+          key={key}
+          value={key}
+          name={computeNewSandboxLabel(m)}
+          cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
+        >
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
+            {hostName(adapter.environmentId)}
           </span>
-        </label>
+        </Choice>
+      ))}
+      {options.map(({ target, available }) => (
+        <Choice
+          key={target.targetId}
+          value={target.targetId}
+          name={<SandboxName name={target.name} />}
+          cost={target.cost}
+        >
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+          </span>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
+          </span>
+        </Choice>
       ))}
     </RadioGroup>
+  );
+}
+
+function Choice({
+  value,
+  name,
+  cost,
+  children,
+}: {
+  readonly value: string;
+  readonly name: ReactNode;
+  readonly cost: Parameters<typeof computeCostLabel>[0];
+  readonly children: ReactNode;
+}) {
+  const m = useMessages();
+  return (
+    <label className="flex items-start gap-2.5">
+      <Radio className="mt-0.5" value={value} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="flex min-w-0 font-medium">{name}</span>
+          <Badge variant={cost.kind === "included" ? "secondary" : "warning"} size="sm">
+            {computeCostLabel(cost, m)}
+          </Badge>
+        </span>
+        {children}
+      </span>
+    </label>
   );
 }

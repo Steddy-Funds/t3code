@@ -15536,5 +15536,18 @@
   "0a4b085e95686882": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos si es posible, lo que puede tardar dos minutos.",
   "16d131ad0de999e7": "Detener sandbox",
   "2de369b3318ad385": ["¿Detener ", ["sandbox"], "?"],
-  "ecbe1d22c00cc6cf": "No con varios repositorios"
+  "ecbe1d22c00cc6cf": "No con varios repositorios",
+  "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
+  "facb8dffcc1c485d": "Movido a otro sandbox",
+  "99b09728cd0f4bc6": "Sus archivos se trasladaron. Los comandos y terminales del anterior terminaron.",
+  "fec2c48214bc50ec": "El hilo no se movió",
+  "745909c736991d53": "Moviendo a otro sandbox",
+  "bc96be4ed92771e4": "Guarda los archivos en cuanto no haya ningún turno en curso.",
+  "56069298ddf2c497": "Creando el nuevo sandbox.",
+  "53ad9a085c8e76d1": "Copiando los archivos.",
+  "e90200d38df2e8ae": "Algunos archivos necesitan antes tu aprobación. Crea una instantánea para verlos.",
+  "2dd31b0924611fc5": "Sus otras ramas y stashes no caben todos en una instantánea.",
+  "d94913d1e4836ce3": "No se pudieron copiar sus archivos.",
+  "5786ad7efb5cfbb9": "Un sandbox no respondió.",
+  "36431974d70e16ab": "Sigue en este sandbox."
 }

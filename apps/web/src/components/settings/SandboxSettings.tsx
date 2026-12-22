@@ -9,6 +9,7 @@ import {
   type ComputeAdapter,
   type ComputeBudget,
   type ComputeBudgetPolicy,
+  type ComputeConfigureAdapterInput,
   type ComputeInventory,
   type ComputeProvider,
   ComputeProviderInstanceId,
@@ -32,7 +33,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Amount } from "../compute/SandboxSpend";
 import { DurationField } from "../compute/SandboxView";
-import { budgetDraft, budgetPolicy } from "../compute/sandbox.logic";
+import { budgetDraft, budgetPolicy, takesNew } from "../compute/sandbox.logic";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -166,6 +167,24 @@ function SandboxHosts({
     ...linked.keys(),
     ...adapters.map((adapter) => adapter.environmentId),
   ]);
+  const change = (
+    host: EnvironmentId,
+    provider: ComputeProvider,
+    revision: number,
+    next: Pick<ComputeConfigureAdapterInput, "enabled" | "draining">,
+  ) =>
+    void send(
+      configure({
+        environmentId,
+        input: {
+          expectedRevision: revision,
+          environmentId: host,
+          provider,
+          instanceId: ComputeProviderInstanceId.make(provider),
+          ...next,
+        },
+      }),
+    );
   return (
     <div className="flex flex-col gap-3 px-3 py-3 text-sm sm:px-4">
       {[...hosts].map((host) => (
@@ -185,23 +204,40 @@ function SandboxHosts({
                   checked={adapter?.enabled ?? false}
                   disabled={pending}
                   onCheckedChange={(enabled) =>
-                    void send(
-                      configure({
-                        environmentId,
-                        input: {
-                          expectedRevision: adapter?.revision ?? 0,
-                          environmentId: host,
-                          provider,
-                          instanceId: ComputeProviderInstanceId.make(provider),
-                          enabled,
-                        },
-                      }),
-                    )
+                    change(host, provider, adapter?.revision ?? 0, { enabled })
                   }
                 />
               </label>
             );
           })}
+          {adapters
+            .filter(({ enabled, environmentId: on }) => enabled && on === host)
+            .map(({ adapterId, provider, revision, draining = false }) => (
+              <label key={adapterId} className="flex basis-full items-center gap-4">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <T context="verb, get every sandbox off this provider">
+                    Empty <Var name="provider">{computeProviderName(provider, m)}</Var>
+                  </T>
+                  <span className="text-muted-foreground text-xs">
+                    <T>
+                      It takes no new sandboxes or threads. Quiet sandboxes are saved and stopped
+                      once their threads can go on at another provider.
+                    </T>
+                  </span>
+                </span>
+                <Switch
+                  size="sm"
+                  checked={draining}
+                  disabled={pending}
+                  onCheckedChange={(next) =>
+                    change(host, provider, revision, {
+                      enabled: true,
+                      ...(next && { draining: true }),
+                    })
+                  }
+                />
+              </label>
+            ))}
         </div>
       ))}
       {error ? (
@@ -425,8 +461,10 @@ function CreateWithoutAsking({
   const covered =
     !ended &&
     creating.some(
-      ({ adapterId }) =>
-        allowed.includes(adapterId) && policy?.rates.some((rate) => rate.adapterId === adapterId),
+      (adapter) =>
+        takesNew(adapter) &&
+        allowed.includes(adapter.adapterId) &&
+        policy?.rates.some((rate) => rate.adapterId === adapter.adapterId),
     );
   const change = (next: Pick<ComputeBudgetPolicy, "createWithoutAsking" | "startInSandbox">) => {
     if (policy === null) return;
@@ -451,7 +489,7 @@ function CreateWithoutAsking({
           them on their own, within the limits above.
         </T>
       </p>
-      {creating.map(({ adapterId, provider, environmentId: host }) => {
+      {creating.map(({ adapterId, provider, environmentId: host, draining }) => {
         const on = allowed.includes(adapterId);
         const priced = policy?.rates.some((rate) => rate.adapterId === adapterId) ?? false;
         return (
@@ -460,11 +498,13 @@ function CreateWithoutAsking({
               <span className="truncate">
                 {`${computeProviderName(provider, m)} · ${hostName(host)}`}
               </span>
-              {ended || !priced ? (
+              {ended || !priced || draining ? (
                 <span className="text-muted-foreground text-xs">
                   {ended
                     ? gt`The spending limits have ended. Save a later date first.`
-                    : gt`Save a price for it first.`}
+                    : priced
+                      ? gt`It takes no new sandboxes while you empty it.`
+                      : gt`Save a price for it first.`}
                 </span>
               ) : null}
             </span>

@@ -15382,5 +15382,18 @@
   "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
   "16d131ad0de999e7": "Stoppa sandlådan",
   "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"],
-  "ecbe1d22c00cc6cf": "Inte med flera repon"
+  "ecbe1d22c00cc6cf": "Inte med flera repon",
+  "655716f840c37b98": "Det finns ingen plats just nu. T3 Code försöker skapa plats när du skickar ett meddelande.",
+  "facb8dffcc1c485d": "Flyttad till en annan sandlåda",
+  "99b09728cd0f4bc6": "Filerna följde med. Kommandon och terminaler i den gamla avslutades.",
+  "fec2c48214bc50ec": "Tråden flyttades inte",
+  "745909c736991d53": "Flyttar till en annan sandlåda",
+  "bc96be4ed92771e4": "Filerna sparas när ingen omgång körs.",
+  "56069298ddf2c497": "Skapar den nya sandlådan.",
+  "53ad9a085c8e76d1": "Kopierar filerna.",
+  "e90200d38df2e8ae": "Vissa filer behöver ditt godkännande först. Ta en ögonblicksbild för att se dem.",
+  "2dd31b0924611fc5": "De andra grenarna och stasharna får inte alla plats i en ögonblicksbild.",
+  "d94913d1e4836ce3": "Filerna kunde inte kopieras.",
+  "5786ad7efb5cfbb9": "En sandlåda svarade inte.",
+  "36431974d70e16ab": "Den fortsätter i den här sandlådan."
 }

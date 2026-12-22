@@ -29,7 +29,13 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { isActiveGrant, parseAmount, SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
+import {
+  isActiveGrant,
+  parseAmount,
+  SANDBOX_DURATIONS,
+  takesNew,
+  UNTIL_STOP,
+} from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -190,8 +196,7 @@ export function CreateSandboxForm({
   const policy = inventory?.budget?.policy;
   const options = (policy?.rates ?? []).flatMap((rate) => {
     const adapter = inventory?.adapters.find(
-      ({ adapterId, enabled, capabilities }) =>
-        adapterId === rate.adapterId && enabled && capabilities.includes("create"),
+      (candidate) => candidate.adapterId === rate.adapterId && takesNew(candidate),
     );
     return adapter
       ? [

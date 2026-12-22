@@ -25219,8 +25219,8 @@
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
-  "40b2764462ccfde8": "Al plan del proveedor no le quedan inicios por ahora",
-  "6e943b057aa27f4a": ["Al plan de ", ["provider"], " no le quedan inicios por ahora"],
+  "6b8b195eb78e5a12": "El plan del proveedor no permite ningún inicio ahora",
+  "6e08f19e9577bcc0": ["El plan de ", ["provider"], " no permite ningún inicio ahora"],
   "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
   "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
   "2d2c2ccfd714000a": [
@@ -25753,6 +25753,17 @@
   "fa579b66cc044a65": ["Terminaron el ", ["day"], "."],
   "54cb42617a374258": [["provider"], " no tiene la sesión iniciada"],
   "ccf58550e32a948e": ["Inicia sesión en ", ["provider"], " en ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Los últimos inicios de hoy de ",
+    ["provider"],
+    " se guardan para tus propios hilos"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " no indica cuándo habrá más."],
+  "9871e7e2c4466030": [
+    "Las tareas, también las programadas, pueden volver a iniciarse a las ",
+    ["time"],
+    " como muy tarde."
+  ],
   "025a19ff3bac49c1": [["provider"], " no está en marcha"],
   "7c9f325323cb5878": ["Inícialo en ", ["machine"], "."],
   "c279957cf44f0ac5": "El nuevo sandbox no respondió",
@@ -26246,6 +26257,8 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["se agotan hacia el ", ["day"], " al ritmo del último día"],
+  "86d4ed6b56d243be": ["suficientes hasta que lleguen nuevas el ", ["day"]],
   "b28af8797e3e77da": ["Precio de ", ["size"], " por hora en dólares"],
   "ed52ac5bed34be83": "cada mes",
   "75c7cc46f3532676": "Cuánto dura el límite",

@@ -12,7 +12,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox, productSize } from "./Allowance.ts";
+import { nextSandbox, productSize, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { pickedProvider, publicResult, readBinding, ref, sameTarget, type Store } from "./Core.ts";
@@ -142,7 +142,15 @@ export function advice(
       const problem = `No sandbox you may create has ${cpus} CPUs, ${memory} GB of memory and ${disk} GB of disk.`;
       return { sandboxes, new: { problem } };
     }
-    const next = yield* nextSandbox(ports, threadId, able, undefined, needed);
+    const next = yield* nextSandbox(
+      ports,
+      threadId,
+      able,
+      null,
+      (adapter) =>
+        startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
+      needed,
+    );
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };

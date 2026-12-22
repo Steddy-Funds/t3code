@@ -33,7 +33,7 @@ import {
   releaseAllocation,
   reserve,
 } from "./Accounting.ts";
-import { productSize } from "./Allowance.ts";
+import { keptStarts, productSize } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import {
   askedForDocker,
@@ -476,6 +476,7 @@ export function capacity(
           }),
         );
         const { operationId } = receipt;
+        const keepStarts = yield* keptStarts(policy, threadId);
         const provision: ComputeProvision = {
           operationId,
           adapterId,
@@ -486,6 +487,7 @@ export function capacity(
           maxCostMicros: quote.reservedMicros,
           validUntilMs: quote.validUntilMs,
           policyRevision: quote.policyRevision,
+          ...(keepStarts > 0 && { keepStarts }),
         };
         return { route: route(adapter, authority, operationId), provision } as const;
       }),

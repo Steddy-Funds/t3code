@@ -240,6 +240,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
   yield* TestClock.setTime(now);
   const store = yield* ComputeStore.ComputeStore;
   for (const provider of ["sbx", "boat"] as const) yield* store.adapters.insert(adapter(provider));
+  const added = testProviders(environmentId);
   const calls: string[] = [];
   const requests: ComputeWorkerRequest[] = [];
   const state = {
@@ -268,6 +269,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     fail: false,
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
+    persons: true as boolean | ThreadId,
     allowCreate: true,
     own: false,
     hourlyMicros: null as number | null,
@@ -356,7 +358,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unknown || state.silent === provider)
           return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
-        const { validUntilMs, policyRevision } = input;
+        const { validUntilMs, policyRevision, keepStarts } = input;
+        if (keepStarts && added.kept.has(adapter(provider).adapterId))
+          return yield* new ComputeFailure({ code: "busy", reason: "rate", startsKept: true });
         const { hourlyMicros } = state;
         const made = target(state.createdName, provider);
         const created: ComputeSandboxTarget = {
@@ -432,7 +436,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
   yield* store.grants.insert(
     grant("new", { kind: "create", adapterId: docker.adapterId, products: ["small"] }),
   );
-  const added = testProviders(environmentId);
   const ports: ControllerPorts = {
     environmentId,
     store,
@@ -498,6 +501,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       childrenAtWork: () => Effect.sync(() => state.children),
       projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
       isSideChat: (id) => Effect.sync(() => state.sideChat === id),
+      isPersons: (id) => Effect.sync(() => state.persons === true || state.persons === id),
       thisMachine: Effect.succeed("Workshop"),
       machines: ({ runtimeMode }) =>
         Effect.succeed({
@@ -1439,21 +1443,40 @@ it.effect.each(["made", "made, but ended", "made, but given up", "never made"] a
     }).pipe(Effect.provide(layer)),
 );
 
+const byBoth = Effect.fn("compute.byBoth")(function* () {
+  const made = yield* bySetting();
+  const { policy } = budget;
+  yield* made.service.setBudget(admin, {
+    ...nextBudget,
+    policy: {
+      ...nextBudget.policy,
+      capMicros: 10,
+      endsAtMs: now + 600_000,
+      quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
+      rates: [...policy.rates, { ...policy.rates[0]!, adapterId: boat.adapterId }],
+      createWithoutAsking: [docker.adapterId, boat.adapterId],
+    },
+  });
+  return made;
+});
+
+it.effect.each([
+  ["a person's thread", "sbx"],
+  ["a task", "boat"],
+] as const)("%s starts at %s when only a plan's kept starts are left", ([whose, provider]) =>
+  Effect.gen(function* () {
+    const { service, start, state, added } = yield* byBoth();
+    state.persons = whose !== "a task";
+    added.kept.add(docker.adapterId);
+    const advised = yield* service.advise(owner, { threadId });
+    assert.deepInclude(advised.new, { provider });
+    assert.equal((yield* start).provider, provider);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starts with the next provider when the first doesn't answer", () =>
   Effect.gen(function* () {
-    const { service, start, state, store, ports, calls } = yield* bySetting();
-    const { policy } = budget;
-    yield* service.setBudget(admin, {
-      ...nextBudget,
-      policy: {
-        ...nextBudget.policy,
-        capMicros: 10,
-        endsAtMs: now + 600_000,
-        quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
-        rates: [...policy.rates, { ...policy.rates[0]!, adapterId: boat.adapterId }],
-        createWithoutAsking: [docker.adapterId, boat.adapterId],
-      },
-    });
+    const { start, state, store, ports, calls, service } = yield* byBoth();
     const startsAgainAtMs = now + 60_000;
     state.providerRefuses = new ComputeFailure({ code: "busy", reason: "rate", startsAgainAtMs });
     const none = yield* start.pipe(Effect.flip);
@@ -2690,6 +2713,22 @@ it.effect("makes room for a new thread by stopping one that has been quiet for a
         assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "spending_cap");
         assert.equal(yield* old, "running");
         yield* store.budget.replace(value, version + 1);
+        for (const { adapterId } of [docker, boat]) made.added.kept.add(adapterId);
+        made.state.persons = false;
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
+        // The other thread would get no new one.
+        made.state.persons = thirdId;
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
+        made.state.persons = true;
+        const { silent } = made.added;
+        for (const { adapterId } of [docker, boat])
+          silent.set(adapterId, failure("unavailable", "signed_out"));
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
+        // Only asking for a start tells whether there is one.
+        silent.set(boat.adapterId, failure("unavailable", "provider"));
         assert.equal((yield* start).targetName, "next");
         assert.equal(yield* old, "stopping");
         assert.equal(yield* next, "running");

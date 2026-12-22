@@ -7679,8 +7679,8 @@
   "aa6264e104264833": "Ingen extra kostnad",
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
-  "40b2764462ccfde8": "Leverantörens plan har inga starter kvar just nu",
-  "6e943b057aa27f4a": [["provider"], "s plan har inga starter kvar just nu"],
+  "6b8b195eb78e5a12": "Leverantörens plan tillåter ingen start just nu",
+  "6e08f19e9577bcc0": [["provider"], "s plan tillåter ingen start just nu"],
   "6d4b9f13541464a6": ["Leverantörens plan har inga starter kvar förrän ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "s plan har inga starter kvar förrän ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
@@ -15487,6 +15487,9 @@
   "fa579b66cc044a65": ["De gick ut ", ["day"], "."],
   "54cb42617a374258": [["provider"], " är utloggad"],
   "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
+  "18df38bcaa1e2e2a": ["Dagens sista starter hos ", ["provider"], " sparas till dina egna trådar"],
+  "ace73a1bb8e254aa": [["provider"], " anger inte när det finns fler."],
+  "9871e7e2c4466030": ["Uppgifter, även schemalagda, kan starta igen senast ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " körs inte"],
   "7c9f325323cb5878": ["Starta det på ", ["machine"], "."],
   "c279957cf44f0ac5": "Den nya sandlådan svarade inte",
@@ -15871,6 +15874,28 @@
   "94bc15c79340d20d": "Ingen storlek är på",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start kvar i dag"],
+        "other": [["startsLeft"], " starter kvar i dag"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme kvar"],
+        "other": [["hours"], " timmar kvar"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["slut omkring ", ["day"], " i det senaste dygnets takt"],
+  "86d4ed6b56d243be": ["räcker tills nya kommer ", ["day"]],
   "8b5b465a07d7cc99": [
     [
       "overdue",

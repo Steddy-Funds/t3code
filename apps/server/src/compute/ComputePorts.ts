@@ -124,6 +124,11 @@ export interface ComputePolicyPort {
   /** Null for a thread that is not known here. */
   readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
   readonly isSideChat: (threadId: ThreadId) => Result<boolean>;
+  /**
+   * Whether a person started the thread or waits for an answer in it. Its agent and T3 act for them
+   * there. A task, a thread an agent or a schedule started and a linked machine's are nobody's own.
+   */
+  readonly isPersons: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (authority: ComputeAuthority) => Result<{
     readonly mayAsk: boolean;

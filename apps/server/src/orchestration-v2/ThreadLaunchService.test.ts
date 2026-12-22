@@ -1199,6 +1199,7 @@ it.effect.each([
     settled: () => Effect.void,
     applySwitch: () => Effect.succeed(null),
     returning: () => Effect.succeed(false),
+    returned: () => Effect.succeed({ machine: "Laptop" }),
     parentFiles: () => Effect.succeed(null),
     startSandbox: () =>
       Effect.suspend(() => {

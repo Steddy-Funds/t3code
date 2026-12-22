@@ -138,7 +138,7 @@ export function switches(
   /** A turn that ends later would leave its changes where the thread no longer works. */
   const heldBy = Effect.fn("ComputeSwitch.heldBy")(function* (
     threadId: ThreadId,
-    { withChildren }: Pick<ComputeSwitch, "withChildren">,
+    { withChildren }: Pick<ComputeSwitchInput, "withChildren">,
   ): Effect.fn.Return<ComputeSwitchProblem | null, ComputeFailure> {
     const children = withChildren ? [] : yield* policy.childrenAtWork(threadId);
     if (children.length === 0) return null;

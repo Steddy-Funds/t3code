@@ -267,8 +267,10 @@ const make = Effect.gen(function* () {
     thisMachine,
     resolve,
     grantScope,
-    inTurn: (threadId) => inTurn(threads, threadId),
-    childrenAtWork: (threadId) => childrenAtWork(store, threads, threadId),
+    inTurn: Effect.fn("ComputePolicy.inTurn")((threadId) => inTurn(threads, threadId)),
+    childrenAtWork: Effect.fn("ComputePolicy.childrenAtWork")((threadId) =>
+      childrenAtWork(store, threads, threadId),
+    ),
     machines,
   });
 });

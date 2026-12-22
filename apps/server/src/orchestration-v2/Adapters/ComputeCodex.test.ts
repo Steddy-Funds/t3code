@@ -188,6 +188,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         getDescriptor: Effect.die("unused"),
       }),
     );
+    const unused = () => Effect.die("unused");
     const reads: unknown[] = [];
     const sent: unknown[] = [];
     const server = McpHttpServer.layerMcpTransport(
@@ -234,7 +235,17 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(Layer.mock(ThreadHandoff)({})),
+      Layer.provide(
+        Layer.succeed(ThreadHandoff, {
+          options: unused,
+          propose: unused,
+          start: unused,
+          cancel: unused,
+          adopt: unused,
+          start_: unused,
+          settle: unused,
+        }),
+      ),
       Layer.provide(
         McpToolAccessTestkit.liveThreads({
           dispatch: (command) =>

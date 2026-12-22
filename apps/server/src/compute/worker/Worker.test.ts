@@ -238,7 +238,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       const search = yield* channel.request(
         message({
           kind: "dispatch",
-          operation: { kind: "search", path: `${root}/s`, query: "find me", regex: false },
+          operation: { kind: "search", path: `${root}/s`, query: "find me" },
         }),
       );
       assert(search.kind === "matches");
@@ -650,7 +650,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       for (const operation of [
         { kind: "read", path: `${unused.fresh}/a.txt`, offset: 0 },
         { kind: "list", path: unused.fresh },
-        { kind: "search", path: unused.fresh, query: "x", regex: false },
+        { kind: "search", path: unused.fresh, query: "x" },
       ] as const)
         assert.deepInclude(yield* Effect.flip(file(operation, [unused.fresh])), {
           code: "not_found",

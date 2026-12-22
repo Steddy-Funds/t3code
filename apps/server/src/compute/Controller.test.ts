@@ -2311,13 +2311,12 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
     });
     if (result.kind !== "job") return assert.fail("service must have a tracked job");
     const { jobId } = result.job;
-    const preview = {
-      threadId,
-      bindingRevision: status.revision,
-      clientRequestId: "preview",
-      operation: { kind: "preview" as const, serviceJobId: jobId, port: 9001 },
-    };
-    assert.equal((yield* service.dispatch(owner, preview).pipe(Effect.flip)).reason, "job");
+    const wrongPort = { threadId, serviceJobId: jobId, port: 9001 };
+    assert.equal(
+      (yield* service.tunnel(owner, wrongPort, Stream.never).pipe(Stream.runDrain, Effect.flip))
+        .reason,
+      "job",
+    );
     state.revoked = true;
     assert.equal(
       (yield* service.job(owner, { threadId, jobId }).pipe(Effect.flip)).reason,

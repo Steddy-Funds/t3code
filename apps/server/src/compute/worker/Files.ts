@@ -202,7 +202,6 @@ async function search(
   op: Extract<ComputeFileOperation, { kind: "search" }>,
   jobRights: boolean,
 ): Promise<ComputeFileResult> {
-  if (op.regex) throw failure("unsupported_surface", "protocol");
   const start = await rootDirectory(roots, op.path);
   const stack = [start];
   const matches: Array<{ path: string; line: number; text: string }> = [];

@@ -45,6 +45,27 @@ export const COMPUTE_INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
 const HOUR_SECONDS = 3600;
 export const COMPUTE_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
 
+/** The longest a run may take, in whole hours or days. */
+export function computeDurationLabel(seconds: number, resolve: M): string {
+  const days = seconds / (24 * HOUR_SECONDS);
+  if (Number.isInteger(days))
+    return resolve(
+      msg`${plural({ days }, { one: part`${{ days }} day`, other: part`${{ days }} days` })}`,
+    );
+  const hours = Math.round((seconds / HOUR_SECONDS) * 10) / 10;
+  return resolve(
+    msg`${plural({ hours }, { one: part`${{ hours }} hour`, other: part`${{ hours }} hours` })}`,
+  );
+}
+
+/** When the day a person picked as the last one is over, in their time zone. */
+export const computeEndOfDay = (day: Date): number =>
+  new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+
+/** The day before an end, such as "Dec 27". */
+export const computeLastDay = (endsAtMs: number, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(endsAtMs - 1);
+
 /** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
 export function computeAmount(text: string, unit: number, min: 0 | 1 = 1): number | null {
   const value = Number(text.trim().replace(",", "."));
@@ -390,6 +411,37 @@ export function computeProviderCost(
   return capMicros === undefined
     ? resolve(msg`${{ price }} · ${{ spent }} spent`)
     : resolve(msg`${{ price }} · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
+}
+
+/** One line under a provider's name. Without `setup` it says only what state the provider is in. */
+export function computeProviderLine(entry: ComputeProviderEntry, resolve: M): string {
+  const { enabled, running, setup } = entry;
+  const trouble = computeProviderTrouble(entry, resolve);
+  if (trouble !== null) return trouble;
+  const facts = [
+    setup
+      ? computeProviderCost(setup, resolve)
+      : enabled
+        ? null
+        : resolve(msg({ context: "a provider of sandboxes that is not used" })`Off`),
+    running > 0 ? resolve(msg`${{ count: running }} running`) : null,
+  ].filter((fact) => fact !== null);
+  return facts.length > 0
+    ? facts.join(" · ")
+    : resolve(msg({ context: "a provider of sandboxes that works" })`Ready`);
+}
+
+/** The providers' ids with one moved to where another is. */
+export function computeMoveProvider(
+  providers: ComputeProviders["providers"],
+  adapterId: string,
+  toAdapterId: string,
+) {
+  const ids = providers.map((entry) => entry.adapterId);
+  const from = ids.findIndex((id) => id === adapterId);
+  const to = ids.findIndex((id) => id === toAdapterId);
+  if (from !== -1 && to !== -1) ids.splice(to, 0, ...ids.splice(from, 1));
+  return ids;
 }
 
 /** Whether a provider may give new threads a sandbox unasked, which starting them in one needs. */

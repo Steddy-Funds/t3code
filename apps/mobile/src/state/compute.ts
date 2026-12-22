@@ -1,11 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  computeErrorMessage,
   type ComputeNewThread,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
 import { runsWithDetails } from "@t3tools/client-runtime/state/compute-run";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import {
+  type AtomCommandResult,
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   type ComputeThreadStart,
@@ -15,7 +21,8 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { uuidv4 } from "../lib/uuid";
@@ -27,6 +34,7 @@ import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
 import { useEnvironmentScope } from "./session";
 import { environmentThreadDetails } from "./threads";
+import { useAtomCommand } from "./use-atom-command";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
   newId: uuidv4,
@@ -47,6 +55,61 @@ const sandboxes = createThreadSandboxAtoms({
 export const computeAdminAtom = sandboxes.adminAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const confirmThreadSandboxed = sandboxes.confirm;
+
+/** Whether a machine can keep its threads in sandboxes, as far as this app has heard. */
+export const useComputeSupported = (environmentId: EnvironmentId) =>
+  useAtomValue(sandboxes.supportedAtom(environmentId));
+
+/** The providers of one machine, and their settings for an administrator of it. */
+export function useComputeProviders(environmentId: EnvironmentId) {
+  const supported = useComputeSupported(environmentId);
+  return useEnvironmentQuery(supported ? computeEnvironment.providers(environmentId) : null);
+}
+
+const quiet = { reportFailure: false } as const;
+
+/** What the compute settings ask of one machine. The page that asks shows why a request failed. */
+export function useComputeProviderRequests(environmentId: EnvironmentId) {
+  const test = useAtomCommand(computeEnvironment.testProvider, quiet);
+  const save = useAtomCommand(computeEnvironment.saveProvider, quiet);
+  const remove = useAtomCommand(computeEnvironment.removeProvider, quiet);
+  const order = useAtomCommand(computeEnvironment.orderProviders, quiet);
+  const setBudget = useAtomCommand(computeEnvironment.setBudget, quiet);
+  type Input<Send extends (target: never) => unknown> = Parameters<Send>[0]["input"];
+  return {
+    testProvider: (input: Input<typeof test>) => test({ environmentId, input }),
+    saveProvider: (input: Input<typeof save>) => save({ environmentId, input }),
+    removeProvider: (input: Input<typeof remove>) => remove({ environmentId, input }),
+    orderProviders: (input: Input<typeof order>) => order({ environmentId, input }),
+    setBudget: (input: Input<typeof setBudget>) => setBudget({ environmentId, input }),
+  };
+}
+
+/**
+ * One request at a time, with the reason the last one failed. `copy` words the reasons the page
+ * knows more about.
+ */
+export function useComputeRequest(copy?: (error: unknown) => string | null) {
+  const m = useMessages();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async <A, E>(
+    request: Promise<AtomCommandResult<A, E>>,
+    onDone?: (value: A) => void,
+  ) => {
+    setPending(true);
+    setError(null);
+    const result = await request;
+    setPending(false);
+    if (result._tag === "Success") onDone?.(result.value);
+    else if (!isAtomCommandInterrupted(result)) {
+      const failure = squashAtomCommandFailure(result);
+      setError(copy?.(failure) ?? computeErrorMessage(failure, m));
+    }
+    return result;
+  };
+  return { pending, error, send, clear: () => setError(null) };
+}
 
 /** Names the machine a sandbox runs on, which this app need not be connected to. */
 export function useSandboxHostName(environmentId: EnvironmentId, host: EnvironmentId) {

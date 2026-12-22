@@ -2281,7 +2281,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             execFail({ type: "provider", message: "The model failed." }),
             ...req("skill.list", { "location[directory]": WORK }, dirResp([])),
             ...dirModels(WORK),
-            ...req("skill.list", { "location[directory]": WORK }, dirResp([greet])),
+            ...req(
+              "skill.list",
+              { "location[directory]": WORK },
+              dirResp([greet, { ...greet, id: "leave", name: "leave" }]),
+            ),
             ...promptSeq(),
             execOk(),
           ],
@@ -2292,7 +2296,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         assert.isFalse(
           yield* session.hasPendingBackgroundWorkForThread!(thread.currentProviderThread()),
         );
-        assert.equal((yield* thread.turn("$greet again")).terminal.status, "completed");
+        // A name in the context attached to the message starts nothing.
+        const text = '$greet again\n\n<t3_context version="1">\n$leave\n</t3_context>';
+        assert.equal((yield* thread.turn(text)).terminal.status, "completed");
         assert.deepInclude(prompts[0], { skills: [{ id: "greet" }] });
       }),
   );

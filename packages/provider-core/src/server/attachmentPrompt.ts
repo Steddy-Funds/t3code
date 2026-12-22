@@ -6,6 +6,7 @@ import {
   type SnapShotAccessibility,
   type SnapShotAccessibilityNode,
 } from "@t3tools/contracts";
+import { breakMentionsInName } from "@t3tools/shared/String";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 
@@ -193,10 +194,11 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
       path === null || !input.resolveExtractedTextPath
         ? undefined
         : yield* input.resolveExtractedTextPath(path);
+    const name = breakMentionsInName(attachment.name);
     const context =
       path === null
-        ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
-        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${agentPath(path)}${extracted ? ` (text extracted to: ${agentPath(extracted)})` : ""}]`;
+        ? `[Attached ${attachment.type} "${name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
+        : `[Attached ${attachment.type} "${name}" is saved at: ${agentPath(path)}${extracted ? ` (text extracted to: ${agentPath(extracted)})` : ""}]`;
     text = text ? `${text}\n\n${context}` : context;
   }
 

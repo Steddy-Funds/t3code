@@ -210,7 +210,11 @@ function Row({
           onClose={onClose}
         />
       ))}
-      {row.warning ? <span className="block text-warning-foreground">{row.warning}</span> : null}
+      {row.warnings?.map((warning) => (
+        <span key={warning} className="block text-warning-foreground">
+          {warning}
+        </span>
+      ))}
     </>
   );
 }

@@ -30,6 +30,7 @@ import {
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
+  ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
   ComputeProvider,
@@ -332,6 +333,8 @@ export const ComputeMoveInput = Schema.Struct({
   ...BoundRequest,
   /** Null takes a move back, until its files are being copied. */
   to: Schema.NullOr(ComputeMoveTo),
+  /** The `leftOut` a person was shown and gives up. The move fails if a save leaves out more. */
+  withoutFiles: Schema.optionalKey(ComputeLeftOut),
 });
 export type ComputeMoveInput = typeof ComputeMoveInput.Type;
 

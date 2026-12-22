@@ -19,6 +19,7 @@ import {
   ComputeGrantId,
   ComputeJobId,
   ComputeOperationId,
+  ComputePath,
   ComputeRawGrant,
   ComputeResourceRequest,
   ComputeRoots,
@@ -51,6 +52,17 @@ export const ComputeWorkspaceCommand = Schema.Union([
     kind: Schema.Literal("capture"),
     revision: PositiveInt,
     exceptions: Schema.optionalKey(ComputeCaptureExceptions),
+    /** What a person approved for an earlier snapshot. A file's size stays approved for its path. */
+    approved: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({ root: NonNegativeInt, path: ComputePath, digest: ComputeDigest }),
+      ),
+    ),
+    /**
+     * The caller reads `leftOut`. `unsavable` leaves out what nobody can approve, and `unapproved`
+     * also what nobody has, for which the worker asks otherwise.
+     */
+    leaveOut: Schema.optionalKey(Schema.Literals(["unsavable", "unapproved"])),
     /** Branches that end at or before it have nothing of the sandbox's own. */
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */

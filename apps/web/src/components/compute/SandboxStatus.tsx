@@ -1,21 +1,26 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  COMPUTE_NOT_SAVED,
   computeActions,
+  computeCanSaveToo,
   computeConnectionNote,
   computeEndReason,
   computeFailureCopy,
+  computeLeftOutLabel,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSaveProblemLabel,
   computeSharedLabel,
   computeStateLabel,
   computeTimeLeft,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeCaptureExceptions,
   ComputeMoveTo,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -41,7 +46,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SandboxWork } from "./SandboxCommits";
 import { SandboxName } from "./SandboxView";
-import { useSandboxRequest } from "./useSandboxRequest";
+import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 interface BoundProps {
   readonly threadRef: ScopedThreadRef;
@@ -85,6 +90,53 @@ export function useSandboxTime() {
     formatDayAwareTimestamp(new Date(atMs).toISOString(), format, undefined, undefined, m);
 }
 
+/** Why nothing in a running sandbox is saved, or null while it is. */
+export function useSaveProblem({ connection, saveProblem, savedAtMs }: ComputeBindingStatus) {
+  const m = useMessages();
+  const formatTime = useSandboxTime();
+  return connection === "ready" && saveProblem
+    ? computeSaveProblemLabel(saveProblem, savedAtMs, formatTime, m)
+    : null;
+}
+
+/** Saves what the last save left out, once a person has said yes to the files it asks for. */
+export function SaveToo({
+  threadRef,
+  status: { connection, leftOut, saveProblem },
+  binding,
+  onApproval,
+}: BoundProps & { readonly onApproval?: (exceptions: ComputeCaptureExceptions) => void }) {
+  const allowed = useAtomValue(computeEnvironment.capture.permissionAtom(threadRef.environmentId));
+  const { pending, error, save } = useSandboxCapture({
+    threadRef,
+    binding,
+    onApproval: (exceptions) =>
+      onApproval
+        ? onApproval(exceptions)
+        : openSandboxDialog(threadRef, { kind: "approve", exceptions }),
+  });
+  if (
+    !allowed ||
+    saveProblem ||
+    leftOut === undefined ||
+    !computeCanSaveToo(leftOut) ||
+    !computeActions(binding, connection).has("capture")
+  )
+    return null;
+  return (
+    <>
+      <Button size="xs" variant="outline" disabled={pending} onClick={() => void save()}>
+        <T context="button that opens a confirmation, about files that were not saved">Save too…</T>
+      </Button>
+      {error ? (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 export function SandboxNote({ status, binding }: Pick<BoundProps, "status" | "binding">) {
   const m = useMessages();
@@ -94,7 +146,7 @@ export function SandboxNote({ status, binding }: Pick<BoundProps, "status" | "bi
   return note ? (
     <div role="status" className="flex flex-col gap-0.5">
       <span className="font-medium">{note.title}</span>
-      <span className="text-muted-foreground">{note.detail}</span>
+      <span className="text-muted-foreground wrap-anywhere">{note.detail}</span>
       {reason ? <span className="text-muted-foreground">{reason}</span> : null}
     </div>
   ) : binding.failure ? (
@@ -118,7 +170,9 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
   const attention = computeNeedsAttention(binding, status);
-  const state = computeStateLabel(binding, connection, m);
+  const problem = useSaveProblem(status);
+  const state =
+    problem && !attention ? m(COMPUTE_NOT_SAVED) : computeStateLabel(binding, connection, m);
   const note = computeConnectionNote(binding, status, useSandboxTime(), m);
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
   const place = gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m, status.adapterName) }} on ${{ host }}`;
@@ -126,7 +180,7 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
     <SharedTooltipTrigger
       render={
         <Badge
-          variant={attention || left?.soon ? "warning" : note ? "secondary" : "info"}
+          variant={attention || problem || left?.soon ? "warning" : note ? "secondary" : "info"}
           size="sm"
           data-sandbox-badge
           render={
@@ -143,15 +197,13 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
           ? note.title
           : binding.failure
             ? computeFailureCopy(binding.failure, m)
-            : name
-              ? `${place} · ${name}`
-              : place
+            : (problem ?? (name ? `${place} · ${name}` : place))
       }
     >
       <BoxIcon aria-hidden className="size-3" />
       {/* The row at the composer says the rest. */}
-      {note === null && (attention || left?.soon) ? (
-        <span className="max-sm:hidden">{attention ? state : left?.label}</span>
+      {note === null && (attention || problem || left?.soon) ? (
+        <span className="max-sm:hidden">{attention || problem ? state : left?.label}</span>
       ) : null}
     </SharedTooltipTrigger>
   );
@@ -204,9 +256,7 @@ export function useSandboxBannerItem(
           actions: (
             <>
               {status.move?.unsaved === "approval" ? (
-                <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef)}>
-                  <T context="button that opens the sandbox dialog">Take snapshot…</T>
-                </Button>
+                <SaveToo threadRef={threadRef} status={status} binding={binding} />
               ) : null}
               <SandboxMoveActions threadRef={threadRef} status={status} binding={binding} />
             </>
@@ -223,13 +273,19 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
   const { pending, error, send } = useSandboxRequest();
   // Once the thread changes over, the server takes nothing back.
   if (!allowed || status.move === undefined || binding.state !== "bound") return null;
-  const { to } = status.move;
+  const { to, unsaved } = status.move;
   const moving = computeMoving(status);
+  const withoutFiles = computeMoveWithout(status);
   const change = (next: ComputeMoveTo | null) =>
     void send(
       move({
         environmentId,
-        input: { threadId, bindingRevision: binding.revision, to: next },
+        input: {
+          threadId,
+          bindingRevision: binding.revision,
+          to: next,
+          ...(next && withoutFiles ? { withoutFiles } : {}),
+        },
       }),
     );
   return (
@@ -241,7 +297,7 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
       ) : null}
       {moving ? null : (
         <Button size="xs" variant="ghost" disabled={pending} onClick={() => change(to)}>
-          <T>Try again</T>
+          {unsaved === "approval" && withoutFiles ? <T>Move anyway</T> : <T>Try again</T>}
         </Button>
       )}
       <Button size="xs" variant="ghost" disabled={pending} onClick={() => change(null)}>
@@ -280,11 +336,12 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
 }
 
 function SandboxSection({ threadRef, status, binding }: BoundProps) {
-  const { targetName: name, connection, savedAtMs, sharedWith = [] } = status;
+  const { targetName: name, connection, savedAtMs, leftOut, sharedWith = [] } = status;
   const gt = useGT();
   const m = useMessages();
   const formatTime = useSandboxTime();
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
+  const problem = useSaveProblem(status);
   const { environmentId } = threadRef;
   const [other] = sharedWith;
   const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
@@ -320,9 +377,19 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
         {binding.state === "bound" && binding.skillDigest === null ? (
           <span className="text-muted-foreground">{m(NO_SANDBOX_SKILLS)}</span>
         ) : null}
-        {connection === "ready" && savedAtMs !== undefined ? (
+        {problem ? (
+          <span className="text-warning-foreground">{problem}</span>
+        ) : connection === "ready" && savedAtMs !== undefined ? (
           <span className="text-muted-foreground">
             {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
+          </span>
+        ) : null}
+        {connection === "ready" && leftOut ? (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-warning-foreground wrap-anywhere">
+              {computeLeftOutLabel(leftOut, m)}
+            </span>
+            <SaveToo threadRef={threadRef} status={status} binding={binding} />
           </span>
         ) : null}
         {other ? (

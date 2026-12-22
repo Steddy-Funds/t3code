@@ -539,9 +539,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           if (apply) state.brought.push(branch);
           return {
             ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
-            ...(packed &&
-              !state.unchanged &&
-              !state.problems.length && { pack: "c".repeat(64) }),
+            ...(packed && !state.unchanged && !state.problems.length && { pack: "c".repeat(64) }),
             branch,
             base: "a".repeat(40),
             head: "b".repeat(40),

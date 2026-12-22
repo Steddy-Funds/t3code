@@ -1007,7 +1007,10 @@ it.effect.each([
           packed: true,
           uncommitted: true,
         };
-        const { problems, head, pack } = yield* workspaces.commits(left, { ...wanted, start: from });
+        const { problems, head, pack } = yield* workspaces.commits(left, {
+          ...wanted,
+          start: from,
+        });
         assert.deepEqual(problems, []);
         if (!pack) return assert.fail("expected commits");
         const sent = { branch: "t3-offload/thread", head, pack };

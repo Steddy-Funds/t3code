@@ -38,6 +38,7 @@ import { publicRoute } from "../../htmlRender/publicProxy.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { inFolder } from "../workspace/Git.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
+import { makeListeners } from "./Listeners.ts";
 import {
   asAccount,
   JOB_MARKER,
@@ -211,6 +212,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const ptys = yield* PtyAdapter.PtyAdapter;
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
+  const listeners = makeListeners();
   const bindings = new Map<ThreadId, number>();
   const environment = Object.fromEntries(
     Object.entries(options.environment).filter(
@@ -641,6 +643,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         case "events":
         case "tunnel":
         case "connect":
+        case "listen":
+        case "accept":
+        case "machinePort":
           return yield* failure("invalid_request", "protocol");
         default:
           if (!options.workspace) return yield* failure("unsupported_surface", "workspace");
@@ -683,8 +688,16 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       Stream.unwrap(
         Effect.gen(function* () {
           const home = yield* admit(message);
-          if (message.command.kind === "connect" && home)
-            return home.helper.tunnel(message, outgoing);
+          const { command } = message;
+          if (command.kind === "connect" && home) return home.helper.tunnel(message, outgoing);
+          if (command.kind === "listen" || command.kind === "accept") {
+            // Nobody could be told apart there.
+            if (!home) return yield* failure("unsupported_surface", "workspace");
+            const { uid } = home.account;
+            return command.kind === "listen"
+              ? listeners.listen(command.port, uid)
+              : listeners.accept(command.port, uid, outgoing);
+          }
           const socket = yield* reach(message);
           yield* outgoing.pipe(
             Stream.runForEach((chunk) => socket.writer.write(chunk)),

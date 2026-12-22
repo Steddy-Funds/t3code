@@ -15597,6 +15597,15 @@
   ],
   "aa0af369f138a1dc": ["Partagé avec ", ["title"]],
   "e542a04199695cda": ["Partagé avec ", ["title"], " et ", ["more"], " de plus"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " mène au port ",
+    ["port"],
+    " de ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Les programmes qui font confiance à cette machine sans connexion font aussi confiance à ce fil.",
   "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "94eb25cf803e7007": "Pas depuis un bac à sable",
   "14c421ee1606635d": "Cela utiliserait les fichiers de la machine du fil, pas ceux de son bac à sable. Pour continuer, ramenez d’abord le fil sur cette machine. Les fichiers modifiés dans le bac à sable y restent.",
@@ -16035,6 +16044,7 @@
   "185a4b1a24eabbac": "Inclure ces fichiers dans l’instantané ?",
   "cd2411a45dc80342": "Inclure et prendre un instantané",
   "f725a831ce861155": "Enregistrer aussi…",
+  "9677e52982f26306": "Fermer",
   "be85f674c63b8fd6": ["Perdu : ", ["files"]],
   "aeb62cf21902c7d7": ["Ses fichiers sont enregistrés jusqu’au ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (lien physique)"],
@@ -16111,5 +16121,6 @@
   "1385dbf1d12edecf": "Moyen",
   "29d01a21b68f3db0": "Grand",
   "fe5152e353840f46": "Très grand",
-  "fd5b7317e3d19217": "Toute taille dans les limites"
+  "fd5b7317e3d19217": "Toute taille dans les limites",
+  "748b89edc1789a3e": ["Fermer localhost:", ["port"]]
 }

@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   NonBlankString,
   NonNegativeInt,
+  PortSchema,
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -829,6 +830,14 @@ export const ComputeOnMachine = Schema.Struct({
 });
 export type ComputeOnMachine = typeof ComputeOnMachine.Type;
 
+/** A port of a machine that the thread's sandbox reaches at `localhost:<localPort>`. */
+export const ComputeOpenPort = Schema.Struct({
+  localPort: PortSchema,
+  machine: TrimmedNonEmptyString,
+  port: PortSchema,
+});
+export type ComputeOpenPort = typeof ComputeOpenPort.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
@@ -892,6 +901,8 @@ export const ComputeBindingStatus = Schema.Struct({
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
   /** T3 may not make a sandbox without asking, so one that switches can't go back by itself. */
   oneWay: Schema.optionalKey(Schema.Literal(true)),
+  /** Ports of machines that its sandbox reaches now. */
+  ports: Schema.optionalKey(Schema.Array(ComputeOpenPort)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
 }).check(

@@ -4,6 +4,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import {
   EnvironmentId,
   NonNegativeInt,
+  PortSchema,
   PositiveInt,
   ProjectId,
   RunId,
@@ -189,6 +190,20 @@ export interface ComputeDeployment {
   /** Where earlier content is that was changed since, or came from another project. */
   readonly kept?: ReadonlyArray<string>;
 }
+
+export const ComputeOpenPortInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+  /** Its name or environment ID. */
+  machine: TrimmedNonEmptyString,
+  port: PortSchema,
+  /** The port on the sandbox's `localhost`. Without it, the same number. */
+  localPort: Schema.optionalKey(PortSchema.check(Schema.isGreaterThanOrEqualTo(1024))),
+});
+export type ComputeOpenPortInput = typeof ComputeOpenPortInput.Type;
+
+export const ComputeClosePortInput = Schema.Struct({ threadId: ThreadId, localPort: PortSchema });
+export type ComputeClosePortInput = typeof ComputeClosePortInput.Type;
 
 /** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
 export const ComputeAnswerMachineInput = Schema.Struct({
@@ -450,6 +465,7 @@ export const COMPUTE_WS_METHODS = {
   computeReplace: "compute.replace",
   computeMove: "compute.move",
   computeSwitch: "compute.switch",
+  computeClosePort: "compute.closePort",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -564,4 +580,5 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeSwitch, { payload: ComputeSwitchInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeClosePort, { payload: ComputeClosePortInput, success: Schema.Void, error }),
 ] as const;

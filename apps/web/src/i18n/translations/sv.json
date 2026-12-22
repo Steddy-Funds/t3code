@@ -25466,6 +25466,15 @@
   ],
   "aa0af369f138a1dc": ["Delas med ", ["title"]],
   "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " leder till port ",
+    ["port"],
+    " på ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Program som litar på den datorn utan inloggning litar också på den här tråden.",
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",
   "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
@@ -26170,5 +26179,7 @@
     "Sandlådor på ",
     ["machine"],
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
-  ]
+  ],
+  "748b89edc1789a3e": ["Stäng localhost:", ["port"]],
+  "f4bd25c694dabbbd": "Stäng"
 }

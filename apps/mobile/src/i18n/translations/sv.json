@@ -15384,6 +15384,15 @@
   ],
   "aa0af369f138a1dc": ["Delas med ", ["title"]],
   "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " leder till port ",
+    ["port"],
+    " på ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Program som litar på den datorn utan inloggning litar också på den här tråden.",
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",
   "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
@@ -15822,6 +15831,7 @@
   "185a4b1a24eabbac": "Ta med filerna i ögonblicksbilden?",
   "cd2411a45dc80342": "Ta med och ta ögonblicksbild",
   "f725a831ce861155": "Spara också…",
+  "9677e52982f26306": "Stäng",
   "be85f674c63b8fd6": ["Förlorat: ", ["files"]],
   "aeb62cf21902c7d7": ["Dess filer är sparade fram till ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hård länk)"],
@@ -15898,5 +15908,6 @@
   "1385dbf1d12edecf": "Medel",
   "29d01a21b68f3db0": "Stor",
   "fe5152e353840f46": "Extra stor",
-  "fd5b7317e3d19217": "Valfri storlek inom gränserna"
+  "fd5b7317e3d19217": "Valfri storlek inom gränserna",
+  "748b89edc1789a3e": ["Stäng localhost:", ["port"]]
 }

@@ -1,3 +1,4 @@
+import type { ComputeThreadInput } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,11 +9,13 @@ import { administration } from "./Administration.ts";
 import { advice } from "./Advice.ts";
 import { abandon, bindings } from "./Bindings.ts";
 import { capacity, notStopping } from "./Capacity.ts";
+import type { ComputeActor } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
+import { machinePorts } from "./MachinePorts.ts";
 import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
@@ -55,6 +58,15 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   );
   const administered = administration(ports, deliverCancel, saved.capture);
   const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
+  const { openPorts, ...machinePort } = machinePorts(ports);
+  const binding = Effect.fn("ComputeController.binding")(function* (
+    actor: ComputeActor,
+    input: ComputeThreadInput,
+  ) {
+    const status = yield* bound.binding(actor, input);
+    const open = openPorts(input.threadId);
+    return status.binding && open.length ? { ...status, ports: open } : status;
+  });
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture),
@@ -62,6 +74,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...advice(ports, sandboxes.list),
     ...bound,
     thisMachine: ports.policy.thisMachine,
+    binding,
     startPlace,
     startSandbox,
     dropSandbox,
@@ -84,6 +97,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     connect,
     service,
     ...machineAccess(ports),
+    ...machinePort,
     ...dispatches(ports, access, deliverCancel),
   });
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };

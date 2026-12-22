@@ -15274,6 +15274,15 @@
   ],
   "aa0af369f138a1dc": ["Shared with ", ["title"]],
   "e542a04199695cda": ["Shared with ", ["title"], " and ", ["more"], " more"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " leads to port ",
+    ["port"],
+    " on ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Programs that trust that machine without a login trust this thread too.",
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
   "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
@@ -15697,6 +15706,7 @@
   "185a4b1a24eabbac": "Include these files in the snapshot?",
   "cd2411a45dc80342": "Include and take snapshot",
   "f725a831ce861155": "Save too…",
+  "9677e52982f26306": "Close",
   "be85f674c63b8fd6": ["Lost: ", ["files"]],
   "aeb62cf21902c7d7": ["Its files are saved up to ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (hard link)"],
@@ -15773,5 +15783,6 @@
   "1385dbf1d12edecf": "Medium",
   "29d01a21b68f3db0": "Large",
   "fe5152e353840f46": "Extra large",
-  "fd5b7317e3d19217": "Any size inside the limits"
+  "fd5b7317e3d19217": "Any size inside the limits",
+  "748b89edc1789a3e": ["Close localhost:", ["port"]]
 }

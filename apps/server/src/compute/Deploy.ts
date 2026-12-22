@@ -2,20 +2,18 @@ import type {
   ComputeDeployInput,
   ComputeDeployment,
   ComputeFailure,
-  ComputeGrant,
   ComputeWorkerCommand,
   ComputeWorkspaceId,
 } from "@t3tools/contracts";
-import { ComputeGrantId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor } from "./ComputePorts.ts";
-import { failure, fingerprint, openThread, operationId, publicResult, ref } from "./Core.ts";
-import { machineNamed } from "./MachineAccess.ts";
+import { failure, fingerprint, operationId, publicResult, ref } from "./Core.ts";
+import { machineRight } from "./MachineRight.ts";
 import { inHome, validDeployFolder } from "./Policy.ts";
-import { rawChannel, type ControllerPorts } from "./Routing.ts";
+import type { ControllerPorts } from "./Routing.ts";
 import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
 import { inside } from "./worker/Files.ts";
 
@@ -36,7 +34,7 @@ export function deployments(
   ports: ControllerPorts,
   lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore,
 ) {
-  const { store, policy, workspaces } = ports;
+  const { policy, workspaces } = ports;
   const turns = new Map<string, Semaphore.Semaphore>();
   /** Two at once to one folder: the later call packs after the first is there, so it wins. */
   const turnOf = (key: string) => {
@@ -45,47 +43,14 @@ export function deployments(
     return turn;
   };
 
-  /**
-   * The right to fill this one folder on that machine, and no more. It comes from access a person
-   * gave, or for the user's own thread with full access from its mode. It is never stored. A folder
-   * that starts with `~/` can only be looked up with it.
-   */
-  const rightTo = Effect.fn("ComputeController.rightToDeploy")(function* (
-    actor: ComputeActor,
-    { threadId, machine, folder }: ComputeDeployInput,
-  ) {
-    const authority = yield* policy.resolve(actor, threadId);
-    if (authority.runtimeMode !== "full-access" || authority.interactionMode !== "default")
-      return yield* failure("denied", "grant");
-    yield* openThread(store, threadId);
-    const { mayAsk, machines, projectId } = yield* policy.machines(authority);
-    const named = machineNamed(machines, machine);
-    if (!named) return yield* failure("not_found", "link");
-    const target = yield* policy.machineTarget(named.environmentId);
-    if (!target) return yield* failure("not_found", "link");
-    const given = authority.grants.find(
-      ({ scope }) =>
-        scope.kind === "raw" &&
-        scope.target.targetId === target.targetId &&
-        scope.operations.includes("exec") &&
-        (inHome(folder) || scope.roots.some((root) => inside(root, folder))),
-    );
-    if (!given && !mayAsk) return yield* failure("denied", "policy");
-    const now = yield* Clock.currentTimeMillis;
-    const grant: ComputeGrant = {
-      threadId,
-      issuer: "mode",
-      revision: 1,
-      grantId: ComputeGrantId.make(`deploy:${target.targetId}`),
-      // Not the grant's own name: it can end during a copy that goes on by the mode.
-      expiresAtMs: given?.expiresAtMs ?? now + HOUR,
-      revokedAtMs: null,
-      scope: { kind: "raw", target, roots: [folder], operations: ["exec"] },
-    };
-    const only = { ...authority, grants: [grant] };
-    const channel = yield* rawChannel(ports, only, target);
-    return { channel, authority, target, projectId, atMs: now };
-  });
+  /** A folder that starts with `~/` can only be looked up with it. */
+  const rightTo = (actor: ComputeActor, input: ComputeDeployInput) =>
+    machineRight(ports, actor, input, {
+      name: "deploy",
+      roots: [input.folder],
+      covers: (roots) => inHome(input.folder) || roots.some((root) => inside(root, input.folder)),
+      lastsMs: HOUR,
+    });
 
   const deploy = Effect.fn("ComputeService.deploy")(function* (
     actor: ComputeActor,

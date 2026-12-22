@@ -25653,6 +25653,15 @@
   ],
   "aa0af369f138a1dc": ["Compartido con ", ["title"]],
   "e542a04199695cda": ["Compartido con ", ["title"], " y ", ["more"], " más"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " lleva al puerto ",
+    ["port"],
+    " de ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Los programas que confían en esa máquina sin pedir inicio de sesión también confían en este hilo.",
   "e953b05bfec4827f": "No hay skills en este sandbox",
   "94eb25cf803e7007": "No desde un sandbox",
   "14c421ee1606635d": "Esto usaría los archivos del equipo del hilo, no los de su sandbox. Para continuar, devuelve primero el hilo a ese equipo. Los archivos modificados en el sandbox se quedan en el sandbox.",
@@ -26353,5 +26362,7 @@
     "Los sandboxes en ",
     ["machine"],
     " ya no podrán abrir páginas en su navegador, incluidos los que crees tú."
-  ]
+  ],
+  "748b89edc1789a3e": ["Cerrar localhost:", ["port"]],
+  "f4bd25c694dabbbd": "Cerrar"
 }

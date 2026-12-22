@@ -53,6 +53,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeSwitch]: (input) => switchAs(threads, compute, computeActor, input),
+    [WS_METHODS.computeClosePort]: (input) => compute.closePort(computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
   });
 });

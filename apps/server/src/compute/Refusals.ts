@@ -282,6 +282,64 @@ function explainDeploy({ code, reason }: Refused) {
   }
 }
 
+function explainPort({ code, reason }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "unsupported_surface protocol":
+      return forUser(
+        "T3 Code on that machine, or on the one that runs the sandbox, is too old for this. The user has to update it.",
+      );
+    case "unsupported_surface policy":
+      return forUser("T3 can't open ports of a Windows machine yet.");
+    case "unsupported_surface workspace":
+      return forUser(
+        "The threads in this sandbox don't have accounts of their own, so T3 can't keep the port to this thread.",
+      );
+    case "denied policy":
+      return forUser(
+        "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
+      );
+    case "denied workspace":
+      return forUser(
+        "Another thread works in the same folder here, so it would reach the port too, and it may not use that machine.",
+      );
+    case "denied permission":
+      return forAgent(
+        "The user closed this port. It stays closed until they write to this thread again. Go on without it, and tell them if you still need it.",
+      );
+    case "busy workspace":
+      return forAgent(
+        "Threads can't be kept apart in this sandbox, because of Docker, and another one works here too. The port opens once this thread is the only one.",
+      );
+    case "busy quota":
+      return forAgent(
+        "This thread has used 8 numbers on `localhost`, the most it can have. A closed port keeps its number. Pass the `localPort` of one it closed, or close one it no longer needs with compute_close_port first.",
+      );
+    case "busy job":
+      return forAgent(
+        "Something in the sandbox already has that number, or it is open to another place. Pass another `localPort`, or close it first with compute_close_port.",
+      );
+    case "unavailable job":
+      return forAgent(
+        "Nothing answers at that port of the machine, or it is T3 Code itself, which stays closed. Check the number, and whether the program runs.",
+      );
+    case "invalid_request job":
+      return forAgent("Numbers below 1024 can't be used in the sandbox. Pass another `localPort`.");
+    case "not_found link":
+      return forAgent(
+        "No machine of that name is linked here with full access. get_compute_binding lists those there are.",
+      );
+    case "unavailable link":
+      return forUser("That machine did not answer. Trying once more is fine.");
+    default:
+      return null;
+  }
+}
+
+const explainFor: Readonly<Record<string, typeof explainPort>> = {
+  compute_deploy: explainDeploy,
+  compute_open_port: explainPort,
+};
+
 type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own"> & {
   /** The call named a machine or a sandbox other than the thread's own. */
   readonly elsewhere?: boolean;
@@ -316,7 +374,7 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
-  const own = tool === "compute_deploy" ? explainDeploy(failure) : null;
+  const own = explainFor[tool]?.(failure) ?? null;
   const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   if (!stop) return what;
   if (outside.has(tool))

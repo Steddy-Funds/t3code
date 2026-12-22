@@ -3,6 +3,7 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   COMPUTE_APPROVAL_NOTE,
   COMPUTE_NOT_SAVED,
+  COMPUTE_PORTS_NOTE,
   computeActions,
   computeApprovalFiles,
   computeCanSaveToo,
@@ -14,6 +15,7 @@ import {
   computeLeftOutNames,
   computeMoving,
   computeNeedsAttention,
+  computePortLabel,
   computeProviderName,
   computeSavedWayOn,
   computeSaveProblemLabel,
@@ -43,6 +45,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeOpenPort,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -361,6 +364,56 @@ function SaveToo({
   );
 }
 
+/** The machines' ports that the thread's sandbox reaches, each with a way to close it. */
+function OpenPorts({
+  threadRef: { environmentId, threadId },
+  ports,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly ports: ReadonlyArray<ComputeOpenPort>;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.closePort.permissionAtom(environmentId));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const close = async (localPort: number) => {
+    setPending(true);
+    setError(null);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      computeEnvironment.closePort,
+      { environmentId, input: { threadId, localPort } },
+      { reportFailure: false },
+    );
+    setPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+  };
+  return (
+    <View>
+      {ports.map((port) => (
+        <View key={port.localPort} layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View layout={{ flex: 1, minWidth: 0 }}>
+            <Detail color={theme.foreground}>{computePortLabel(port, m)}</Detail>
+          </View>
+          {allowed ? (
+            <Button
+              label={m(msg({ context: "verb, close an open network port" })`Close`)}
+              tone="text"
+              compact
+              disabled={pending}
+              onPress={() => void close(port.localPort)}
+            />
+          ) : null}
+        </View>
+      ))}
+      <Detail color={theme.muted}>{m(COMPUTE_PORTS_NOTE)}</Detail>
+      {error ? <Detail color={theme.danger}>{error}</Detail> : null}
+    </View>
+  );
+}
+
 function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
@@ -381,6 +434,7 @@ function SandboxDetails({
     leftOut,
     saveProblem,
     savedAtMs,
+    ports,
     sharedWith = [],
   } = status;
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
@@ -433,6 +487,7 @@ function SandboxDetails({
           {computeSharedLabel(sharedWith.length, sharer?.title, m)}
         </Detail>
       ) : null}
+      {ports ? <OpenPorts threadRef={{ environmentId, threadId }} ports={ports} /> : null}
       {reason ? <Detail color={theme.muted}>{reason}</Detail> : null}
       {binding.state === "bound" && binding.skillDigest === null ? (
         <Detail color={theme.muted}>{m(NO_SANDBOX_SKILLS)}</Detail>

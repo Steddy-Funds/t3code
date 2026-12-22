@@ -13,6 +13,7 @@ import { deployHost } from "./DeployHost.ts";
 import * as Drivers from "./Drivers.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
+import { connectFrom } from "./worker/Sockets.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import * as Workspaces from "./workspace/Workspaces.ts";
 
@@ -20,6 +21,7 @@ import * as Workspaces from "./workspace/Workspaces.ts";
 export const layer = Controller.layer(
   Effect.gen(function* () {
     const environment = yield* ServerEnvironment;
+    const { port, stateDir } = yield* ServerConfig;
     const supervisor = yield* makeSupervisor({
       target: null,
       environment: yield* HostProcess.Environment,
@@ -35,7 +37,8 @@ export const layer = Controller.layer(
         rawHost(
           (yield* HostProcess.Platform) !== "win32",
           supervisor.channel,
-          deployHost((yield* ServerConfig).stateDir),
+          deployHost(stateDir),
+          connectFrom(port),
         ),
       ),
       drivers,

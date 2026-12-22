@@ -153,7 +153,7 @@ function allowedText({ request }: Card, { scope, expiresAtMs }: ComputeGrant) {
     request.access === "run"
       ? `run commands on ${request.machineName} until ${until}. They run as the user, with the user's own tools and logins, and start in ${request.folders[0]} unless you give another cwd`
       : `read ${request.folders.join(", ")} on ${request.machineName} until ${until}`;
-  return `The user lets you ${what}. Pass target ${JSON.stringify({ targetId, generation })} with each compute tool call meant for that machine. Without it, a call goes to the sandbox as before. The sandbox's files are not on that machine: compute_deploy puts them there.`;
+  return `The user lets you ${what}. Pass target ${JSON.stringify({ targetId, generation })} with each compute tool call meant for that machine. Without it, a call goes to the sandbox as before. The sandbox's files are not on that machine: compute_deploy puts them there. To reach one of its ports from the sandbox, call compute_open_port.`;
 }
 
 /**

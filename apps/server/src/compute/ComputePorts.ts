@@ -35,6 +35,7 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  MessageId,
   ModelSelection,
   ProjectId,
   ProviderInteractionMode,
@@ -124,6 +125,8 @@ export interface ComputePolicyPort {
   /** Null for a thread that is not known here. */
   readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
   readonly isSideChat: (threadId: ThreadId) => Result<boolean>;
+  /** The last message that a person wrote there. */
+  readonly lastWritten: (threadId: ThreadId) => Result<MessageId | null>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (authority: ComputeAuthority) => Result<{
     readonly mayAsk: boolean;

@@ -16682,6 +16682,15 @@
   ],
   "aa0af369f138a1dc": ["Wspólna z: ", ["title"]],
   "e542a04199695cda": ["Wspólna z: ", ["title"], " i ", ["more"], " innymi"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " prowadzi do portu ",
+    ["port"],
+    " na ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Programy, które ufają temu komputerowi bez logowania, ufają też temu wątkowi.",
   "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
   "94eb25cf803e7007": "Nie z piaskownicy",
   "14c421ee1606635d": "Użyte zostałyby pliki z komputera wątku, a nie te z jego piaskownicy. Aby kontynuować, najpierw przywróć wątek na ten komputer. Pliki zmienione w piaskownicy zostają w piaskownicy.",
@@ -17139,6 +17148,7 @@
   "185a4b1a24eabbac": "Dołączyć te pliki do migawki?",
   "cd2411a45dc80342": "Dołącz i utwórz migawkę",
   "f725a831ce861155": "Zapisz też…",
+  "9677e52982f26306": "Zamknij",
   "be85f674c63b8fd6": ["Utracono: ", ["files"]],
   "aeb62cf21902c7d7": ["Jej pliki są zapisane do: ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (twarde dowiązanie)"],
@@ -17225,5 +17235,6 @@
   "1385dbf1d12edecf": "Średni",
   "29d01a21b68f3db0": "Duży",
   "fe5152e353840f46": "Bardzo duży",
-  "fd5b7317e3d19217": "Dowolny rozmiar w ramach limitów"
+  "fd5b7317e3d19217": "Dowolny rozmiar w ramach limitów",
+  "748b89edc1789a3e": ["Zamknij localhost:", ["port"]]
 }

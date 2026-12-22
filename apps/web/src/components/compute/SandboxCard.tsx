@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMPUTE_NOT_SAVED,
+  COMPUTE_PORTS_NOTE,
   computeActions,
   computeCostLabel,
   computeConnectionNote,
@@ -9,6 +10,7 @@ import {
   computeLeftOutLabel,
   computeMoving,
   computeNeedsAttention,
+  computePortLabel,
   computeProviderName,
   computeSharedLabel,
   computeShortName,
@@ -26,6 +28,7 @@ import {
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeOpenPort,
   EnvironmentId,
   ScopedThreadRef,
   ThreadId,
@@ -316,6 +319,48 @@ export function SandboxStanding({ status, binding }: Pick<BoundProps, "status" |
   );
 }
 
+/** The machines' ports that the thread's sandbox reaches, each with a way to close it. */
+function OpenPorts({
+  threadRef: { environmentId, threadId },
+  ports,
+}: Pick<BoundProps, "threadRef"> & { readonly ports: ReadonlyArray<ComputeOpenPort> }) {
+  const gt = useGT();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.closePort.permissionAtom(environmentId));
+  const closePort = useAtomCommand(computeEnvironment.closePort, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  return (
+    <div className="flex flex-col gap-1">
+      {ports.map((port) => (
+        <span key={port.localPort} className="flex items-center justify-between gap-2">
+          <span className="min-w-0 wrap-anywhere">{computePortLabel(port, m)}</span>
+          {allowed ? (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={gt`Close localhost:${{ port: port.localPort }}`}
+              disabled={pending}
+              onClick={() =>
+                void send(
+                  closePort({ environmentId, input: { threadId, localPort: port.localPort } }),
+                )
+              }
+            >
+              <T context="verb, close an open network port">Close</T>
+            </Button>
+          ) : null}
+        </span>
+      ))}
+      <span className="text-muted-foreground">{m(COMPUTE_PORTS_NOTE)}</span>
+      {error ? (
+        <span role="alert" className="text-destructive">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** Where the thread runs, what is saved of it, and the ways on. */
 export function SandboxCard({
   threadRef,
@@ -327,7 +372,7 @@ export function SandboxCard({
   readonly onShow: (step: SandboxDialogStep) => void;
   readonly onLeave?: () => void;
 }) {
-  const { connection, targetName, hourlyMicros, leftOut, sharedWith = [] } = status;
+  const { connection, targetName, hourlyMicros, leftOut, ports, sharedWith = [] } = status;
   const { environmentId } = threadRef;
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
@@ -389,6 +434,7 @@ export function SandboxCard({
         {sharedWith[0] ? (
           <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
         ) : null}
+        {ports ? <OpenPorts threadRef={threadRef} ports={ports} /> : null}
         <Reservations threadRef={threadRef} status={status} />
         <NotReserved
           threadRef={threadRef}

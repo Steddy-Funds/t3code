@@ -14,8 +14,16 @@ import * as Stream from "effect/Stream";
 
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, sameTarget } from "../Core.ts";
-import { correlation, decodeData, decodeFrames, WINDOW, type FrameSink } from "./Frames.ts";
-import { sendData } from "./Host.ts";
+import {
+  correlation,
+  decodeData,
+  decodeFrames,
+  isTunnel,
+  makePortLane,
+  sendData,
+  WINDOW,
+  type FrameSink,
+} from "./Frames.ts";
 
 interface Call {
   readonly fiber: Fiber.Fiber<void>;
@@ -32,6 +40,7 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
 }) {
   const { send, target, channel } = pipe;
   const calls = new Map<string, Call>();
+  const lane = yield* makePortLane(send);
 
   const answer = Effect.fnUntraced(function* (
     request: ComputeWorkerRequest,
@@ -48,9 +57,9 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
         );
       return yield* send({ kind: "end", ...id });
     }
-    if (request.command.kind === "tunnel" || request.command.kind === "connect")
+    if (isTunnel(request))
       return yield* sendData(
-        send,
+        { send, lane },
         request,
         channel.tunnel(
           request,
@@ -66,6 +75,8 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
   const receive = Effect.fnUntraced(function* (frame: ComputeWorkerFrame) {
     if (!sameTarget(frame.target, target)) return yield* failure("denied", "generation");
     if (frame.kind === "ready") return yield* failure("invalid_request", "protocol");
+    if (frame.kind === "received") return yield* lane.received(frame);
+    if (frame.kind === "data" && frame.awaited) yield* lane.answer(frame);
     const call = calls.get(frame.operationId);
     if (frame.kind === "request") {
       if (call) return yield* failure("invalid_request", "protocol");

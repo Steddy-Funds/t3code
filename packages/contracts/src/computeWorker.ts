@@ -143,6 +143,14 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  // A port of a machine on a sandbox's `localhost`. Each of the three answers with one byte first:
+  // 1 once it is open, 0 when it can't be. Before that, `accept` sends 2 while it waits.
+  /** Holds the port for the account of the roots, until the call ends. */
+  Schema.Struct({ kind: Schema.Literal("listen"), port: PortSchema }),
+  /** Carries the next connection to a port that `listen` holds. */
+  Schema.Struct({ kind: Schema.Literal("accept"), port: PortSchema }),
+  /** Only for a machine itself: carries a connection to a port on its own `localhost`. */
+  Schema.Struct({ kind: Schema.Literal("machinePort"), port: PortSchema }),
   // Only for a machine itself: makes a staged archive the whole content of `folder`.
   /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
   Schema.Struct({
@@ -281,6 +289,13 @@ export const ComputeWorkerFrame = Schema.Union([
     ...Correlation,
     sequence: NonNegativeInt,
     base64: Chunk,
+    /** Asks for `received` once it is there, also when nobody reads it yet. */
+    awaited: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("received"),
+    ...Correlation,
+    sequence: NonNegativeInt,
   }),
   Schema.Struct({ kind: Schema.Literal("end"), ...Correlation }),
   Schema.Struct({ kind: Schema.Literal("failure"), ...Correlation, failure: ComputeFailure }),
@@ -385,6 +400,7 @@ export const ComputeRawPeerRequest = Schema.Struct({
         case "terminal":
         case "cancel":
         case "inspect":
+        case "machinePort":
           return scope.operations.includes("exec");
         // Files go to one folder, named from the first piece on.
         case "fetchBlob":

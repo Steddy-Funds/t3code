@@ -27379,6 +27379,15 @@
   ],
   "aa0af369f138a1dc": ["Wspólna z: ", ["title"]],
   "e542a04199695cda": ["Wspólna z: ", ["title"], " i ", ["more"], " innymi"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " prowadzi do portu ",
+    ["port"],
+    " na ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Programy, które ufają temu komputerowi bez logowania, ufają też temu wątkowi.",
   "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
   "94eb25cf803e7007": "Nie z piaskownicy",
   "14c421ee1606635d": "Użyte zostałyby pliki z komputera wątku, a nie te z jego piaskownicy. Aby kontynuować, najpierw przywróć wątek na ten komputer. Pliki zmienione w piaskownicy zostają w piaskownicy.",
@@ -28120,5 +28129,7 @@
     "Piaskownice na ",
     ["machine"],
     " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
-  ]
+  ],
+  "748b89edc1789a3e": ["Zamknij localhost:", ["port"]],
+  "f4bd25c694dabbbd": "Zamknij"
 }

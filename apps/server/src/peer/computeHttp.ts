@@ -1,6 +1,6 @@
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   ComputePeerMessage,
-  ComputePeerRequest,
   managedCapabilityDenial,
   type ComputePeerResponse,
   type ComputeWorkerFrame,
@@ -24,9 +24,12 @@ import { failure, fingerprint } from "../compute/Core.ts";
 import { deployHost } from "../compute/DeployHost.ts";
 import { ComputeDrivers } from "../compute/Drivers.ts";
 import { rawHost } from "../compute/RawHost.ts";
+import { isTunnel } from "../compute/worker/Frames.ts";
+import { connectFrom } from "../compute/worker/Sockets.ts";
 import { makeSupervisor } from "../compute/worker/Supervisor.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { allowLongUpload } from "../httpResponseErrorGuard.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { receive, receiveWorker, type Receiver } from "./ComputeReceiver.ts";
@@ -34,8 +37,7 @@ import { CORRELATION_HEADER, PEER_COMPUTE_PATH, TUNNEL_HEADER } from "./PeerComp
 import { LINK_CLIENT_NAME_PREFIX } from "./PeerLinks.ts";
 
 const decode = Schema.decodeUnknownEffect(ComputePeerMessage);
-// Raw access has no tunnels.
-const decodeTunnel = Schema.decodeUnknownEffect(Schema.fromJsonString(ComputePeerRequest));
+const decodeTunnel = Schema.decodeUnknownEffect(Schema.fromJsonString(ComputePeerMessage));
 const headers = { "cache-control": "no-store, no-transform" };
 const refuse = (status: number) => HttpServerResponse.empty({ status, headers });
 const encode = (frame: ComputeWorkerFrame) =>
@@ -87,9 +89,9 @@ const layerRoutes = (receiver: Receiver) =>
           : message.command.kind === "worker"
             ? message.command.request
             : null;
-      const tunnels = worker?.command.kind === "tunnel" || worker?.command.kind === "connect";
-      if (tunnels !== (tunnel !== undefined)) return refuse(400);
-      if (worker && (tunnels || worker.command.kind === "events")) {
+      const carries = worker !== null && isTunnel(worker);
+      if (carries !== (tunnel !== undefined)) return refuse(400);
+      if (worker && (carries || worker.command.kind === "events")) {
         const { channel } = yield* receiveWorker(receiver, caller.sessionId, message);
         const revoked = Effect.gen(function* () {
           const current = yield* verify;
@@ -102,25 +104,25 @@ const layerRoutes = (receiver: Receiver) =>
             return yield* failure("denied", "link");
         }).pipe(Effect.repeat(Schedule.spaced("5 seconds")));
         const { target, operationId } = worker;
-        const stream =
-          tunnel !== undefined
-            ? channel.tunnel(
-                worker,
-                request.stream.pipe(Stream.mapError(() => failure("unavailable", "channel"))),
-              )
-            : channel.events(worker).pipe(
-                Stream.map((event) =>
-                  encode({ version: 1, kind: "event", target, operationId, event }),
+        if (carries) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+        const stream = carries
+          ? channel.tunnel(
+              worker,
+              request.stream.pipe(Stream.mapError(() => failure("unavailable", "channel"))),
+            )
+          : channel.events(worker).pipe(
+              Stream.map((event) =>
+                encode({ version: 1, kind: "event", target, operationId, event }),
+              ),
+              Stream.catch((error) =>
+                Stream.make(
+                  encode({ version: 1, kind: "failure", target, operationId, failure: error }),
                 ),
-                Stream.catch((error) =>
-                  Stream.make(
-                    encode({ version: 1, kind: "failure", target, operationId, failure: error }),
-                  ),
-                ),
-              );
+              ),
+            );
         return HttpServerResponse.stream(stream.pipe(Stream.interruptWhen(revoked)), {
           headers: outgoingHeaders,
-          contentType: tunnel !== undefined ? "application/octet-stream" : "application/x-ndjson",
+          contentType: carries ? "application/octet-stream" : "application/x-ndjson",
         });
       }
       // A create can take minutes. Blank lines before the reply carry the headers at once and
@@ -160,11 +162,12 @@ export const layer = routes(
       environment: yield* HostProcess.Environment,
     });
     const processJobs = (yield* HostProcess.Platform) !== "win32";
+    const { port, stateDir } = yield* ServerConfig;
     return {
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       store: yield* ComputeStore,
       drivers: yield* ComputeDrivers,
-      raw: rawHost(processJobs, supervisor.channel, deployHost((yield* ServerConfig).stateDir)),
+      raw: rawHost(processJobs, supervisor.channel, deployHost(stateDir), connectFrom(port)),
     };
   }),
 );

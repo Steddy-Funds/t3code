@@ -239,6 +239,18 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("unavailable", "storage")),
     );
 
+  const lastWritten = (threadId: ThreadId) =>
+    threads.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
+      Effect.map(
+        ({ messages }) =>
+          messages.findLast(
+            ({ createdBy, scheduledTaskId }) =>
+              createdBy === "user" && scheduledTaskId === undefined,
+          )?.id ?? null,
+      ),
+      Effect.mapError(() => failure("unavailable", "storage")),
+    );
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
   ) {
@@ -342,6 +354,7 @@ const make = Effect.gen(function* () {
     runRequest,
     projectOf,
     isSideChat,
+    lastWritten,
     machines,
     machineTarget,
   });

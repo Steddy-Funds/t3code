@@ -46,7 +46,7 @@ function overQuota({ quota }: Pick<ComputeFailure, "quota">) {
   const what = `The user's quota for all sandboxes together has no room for this one. It asks for ${size(asked)}. The quota is ${size(limit)}, and ${sandboxes} sandboxes hold ${size(inUse)}.`;
   return free.cpuMillicores >= 1000 && free.memoryBytes >= 2 ** 29 && free.diskBytes
     ? forAgent(
-        `${what} One of at most ${size(free)} still fits. If the work needs more, tell the user.`,
+        `${what} One of at most ${size(free)} still fits: create that one. Only if the work needs more, tell the user.`,
       )
     : forUser(`${what} The user can stop a sandbox or raise the quota in Settings, Compute.`);
 }

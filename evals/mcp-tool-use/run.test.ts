@@ -516,6 +516,59 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
+it.effect("a pull request from a sandbox opens from the pushed branch and reads back", () =>
+  Effect.gen(function* () {
+    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+    const push = (branch: string, head: string) => ({ branch, head, pushed: true });
+    const setup = {
+      ...childCase.setup,
+      role: "top" as const,
+      priorTurns: [],
+      sandboxes: "bound_root" as const,
+      world: { branch: "main" },
+      mocks: {
+        push_compute_commits: { $sequence: [push("t3/a", "a1"), push("t3/b", "b1")] },
+      },
+    };
+    const sample = makeSample({ ...childCase, setup }, base);
+    const config = {
+      apiKey: "",
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      maxSteps: 6,
+      shellModel: "claude-haiku-5-5",
+    } as const;
+    const call = (name: string, input: Record<string, unknown>) => {
+      sample.tools.push({ name: `mcp__t3-code__${name}` });
+      return answerToolCall(sample, config, {
+        type: "tool_use",
+        id: name,
+        name: `mcp__t3-code__${name}`,
+        input,
+      }).pipe(Effect.map(({ content }) => JSON.parse(String(content))));
+    };
+    yield* call("push_compute_commits", {});
+    const { number, headBranch } = yield* call("pull_request_create", { title: "A", body: "One." });
+    assert.strictEqual(headBranch, "t3/a");
+    yield* call("push_compute_commits", { branch: "b" });
+    const second = yield* call("pull_request_create", { title: "B", body: "Two.", base: "t3/a" });
+    assert.notStrictEqual(second.number, number);
+    assert.include(yield* call("pull_request_read", { number, include: ["body"] }), {
+      title: "A",
+      body: "One.",
+      headBranch: "t3/a",
+      baseBranch: "main",
+      headSha: "a1",
+    });
+    assert.include(yield* call("pull_request_read", {}), {
+      title: "B",
+      headBranch: "t3/b",
+      baseBranch: "t3/a",
+      headSha: "b1",
+    });
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
 // Authored Acme traces for fleet findings F1/F9, F12, F8, F4 and F3.
 const fleetTrace = (id: string): SampleRun => {
   const c = deviceCases().find((c) => c.id === id)!;

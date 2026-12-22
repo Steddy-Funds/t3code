@@ -1,3 +1,10 @@
+import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
+import {
+  MOBILE_DEFAULT_STORED_LAYOUT,
+  resolveSidebarRowLayout,
+  storedSidebarRowLayout,
+  withoutSidebarRowItem,
+} from "@t3tools/client-runtime/thread-row-layout";
 import { ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -42,11 +49,34 @@ import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
 
+// The row layout replaced these card switches. An item switched off moves to its hidden line.
+const SWITCHED_ROW_ITEMS = { branch: "branch", model: "agents", machine: "environment" } as const;
+
+function moveSwitchedOffRowItems(preferences: {
+  threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
+  threadCardDetails?: Readonly<Record<string, boolean>>;
+}): void {
+  if (preferences.threadCardDetails === undefined) return;
+  const { branch, model, machine, ...details } = preferences.threadCardDetails;
+  const switched = { branch, model, machine };
+  const hidden = (["branch", "model", "machine"] as const).filter((id) => switched[id] === false);
+  if (hidden.length > 0) {
+    preferences.threadRowLayout = storedSidebarRowLayout(
+      hidden.reduce(
+        (layout, id) => withoutSidebarRowItem(layout, SWITCHED_ROW_ITEMS[id]),
+        resolveSidebarRowLayout(preferences.threadRowLayout ?? {}, MOBILE_DEFAULT_STORED_LAYOUT),
+      ),
+    );
+  }
+  preferences.threadCardDetails = details;
+}
+
 const PREFERENCES_KEY = "t3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "t3code.preferences.fallback";
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export { PullRequestListControls, PullRequestSavedView };
+const isThreadSwipePreferences = Schema.is(ThreadSwipePreferences);
 const isPullRequestSavedView = Schema.is(PullRequestSavedView);
 
 export const IssueSavedView = Schema.Struct({
@@ -146,6 +176,10 @@ export interface Preferences {
   readonly pullRequestActivityVisibility?: PullRequestActivityVisibility;
   readonly pullRequestMergeMethod?: PullRequestMergeMethod;
   readonly liveActivitiesEnabled?: boolean;
+  /** Push only approvals, questions and failures; finished turns stay quiet. */
+  readonly notificationsOnlyWhenNeeded?: boolean;
+  /** Pinned threads play their class's sound while the app is open. Unset means off. */
+  readonly pinSoundsEnabled?: boolean;
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
@@ -176,20 +210,32 @@ export interface Preferences {
   readonly reviewDefaultSection?: ReviewDefaultSection;
   /** Unset means off: haptic ticks stay silent until opted in. */
   readonly streamingHapticsEnabled?: boolean;
+  /** Unset means on: attached images scale down to 2000px on the longest edge unless turned off. */
+  readonly resizeImageAttachments?: boolean;
   /** The client `language` setting: a locale code or "system". Unset means English. */
   readonly language?: string;
   readonly microphones?: ReadonlyArray<MicrophoneEntry>;
+  readonly dictationEnabled?: boolean;
+  readonly rawAudioEnabled?: boolean;
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly toolCallVisibility?: ToolCallVisibility;
+  /** Unset means off; on, a thread opens at its last user message instead of its end. */
+  readonly openThreadsAtLastUserMessage?: boolean;
+  readonly threadSwipes?: ThreadSwipePreferences;
   /** Thread list card layout, stored like the web client's `sidebarRowLayout`. */
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
+  /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
+  readonly threadRowLayoutSetAt?: string;
+  readonly sidebarThreadGroupTint?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly backgroundedShelfEnabled?: boolean;
   readonly reviewShelfEnabled?: boolean;
   readonly threadCardDetails?: Readonly<Record<string, boolean>>;
   readonly snoozeReasonPromptEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
+  /** Set once the Labs page's unstable-features warning is accepted. */
+  readonly labsWarningAccepted?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -212,6 +258,8 @@ export interface Preferences {
   /** Each chip's entry keys when the user last picked, so auto-add opens only on news. */
   readonly pinChipSeen?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly threadListCollapsedProjectFolders?: readonly string[];
+  /** Thread groups collapsed or expanded away from how their section starts. */
+  readonly threadListToggledGroups?: readonly string[];
   readonly threadListFilters?: ThreadListFilters;
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
@@ -274,6 +322,8 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestActivityVisibility?: PullRequestActivityVisibility;
     pullRequestMergeMethod?: PullRequestMergeMethod;
     liveActivitiesEnabled?: boolean;
+    notificationsOnlyWhenNeeded?: boolean;
+    pinSoundsEnabled?: boolean;
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
@@ -299,18 +349,26 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     followUpBehavior?: FollowUpBehavior;
     reviewDefaultSection?: ReviewDefaultSection;
     streamingHapticsEnabled?: boolean;
+    resizeImageAttachments?: boolean;
     language?: string;
     microphones?: ReadonlyArray<MicrophoneEntry>;
+    dictationEnabled?: boolean;
+    rawAudioEnabled?: boolean;
     projectGroupingEnabled?: boolean;
     projectGroupingMode?: SidebarProjectGroupingMode;
     toolCallVisibility?: ToolCallVisibility;
+    openThreadsAtLastUserMessage?: boolean;
+    threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
+    threadRowLayoutSetAt?: string;
+    sidebarThreadGroupTint?: boolean;
     workingShelfEnabled?: boolean;
     backgroundedShelfEnabled?: boolean;
     reviewShelfEnabled?: boolean;
     threadCardDetails?: Readonly<Record<string, boolean>>;
     snoozeReasonPromptEnabled?: boolean;
     boringSidebarEnabled?: boolean;
+    labsWarningAccepted?: boolean;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -326,6 +384,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     pinChipPicked?: ReadonlyArray<string>;
     pinChipSeen?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadListCollapsedProjectFolders?: readonly string[];
+    threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
     threadSearchHistory?: ReadonlyArray<string>;
     pullRequestListFilters?: PullRequestListPreferences;
@@ -370,6 +429,12 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
 
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
     preferences.liveActivitiesEnabled = parsed.liveActivitiesEnabled;
+  }
+  if (typeof parsed.notificationsOnlyWhenNeeded === "boolean") {
+    preferences.notificationsOnlyWhenNeeded = parsed.notificationsOnlyWhenNeeded;
+  }
+  if (typeof parsed.pinSoundsEnabled === "boolean") {
+    preferences.pinSoundsEnabled = parsed.pinSoundsEnabled;
   }
   if (
     typeof parsed.themeId === "string" &&
@@ -469,7 +534,16 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.streamingHapticsEnabled === "boolean") {
     preferences.streamingHapticsEnabled = parsed.streamingHapticsEnabled;
   }
+  if (typeof parsed.resizeImageAttachments === "boolean") {
+    preferences.resizeImageAttachments = parsed.resizeImageAttachments;
+  }
   if (typeof parsed.language === "string") preferences.language = parsed.language;
+  if (typeof parsed.dictationEnabled === "boolean") {
+    preferences.dictationEnabled = parsed.dictationEnabled;
+  }
+  if (typeof parsed.rawAudioEnabled === "boolean") {
+    preferences.rawAudioEnabled = parsed.rawAudioEnabled;
+  }
   if (Array.isArray(parsed.microphones)) {
     preferences.microphones = parsed.microphones.flatMap((entry): MicrophoneEntry[] => {
       if (typeof entry !== "object" || entry === null || !isMicrophoneKind(entry.kind)) return [];
@@ -492,12 +566,24 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   if (isToolCallVisibility(parsed.toolCallVisibility)) {
     preferences.toolCallVisibility = parsed.toolCallVisibility;
   }
+  if (typeof parsed.openThreadsAtLastUserMessage === "boolean") {
+    preferences.openThreadsAtLastUserMessage = parsed.openThreadsAtLastUserMessage;
+  }
+  if (isThreadSwipePreferences(parsed.threadSwipes)) {
+    preferences.threadSwipes = parsed.threadSwipes;
+  }
   if (typeof parsed.threadRowLayout === "object" && parsed.threadRowLayout !== null) {
     preferences.threadRowLayout = Object.fromEntries(
       Object.entries(parsed.threadRowLayout).flatMap(([line, ids]) =>
         Array.isArray(ids) ? [[line, ids.filter((id) => typeof id === "string")]] : [],
       ),
     );
+  }
+  if (typeof parsed.threadRowLayoutSetAt === "string") {
+    preferences.threadRowLayoutSetAt = parsed.threadRowLayoutSetAt;
+  }
+  if (typeof parsed.sidebarThreadGroupTint === "boolean") {
+    preferences.sidebarThreadGroupTint = parsed.sidebarThreadGroupTint;
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
@@ -518,12 +604,16 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
         (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
       ),
     );
+    moveSwitchedOffRowItems(preferences);
   }
   if (typeof parsed.snoozeReasonPromptEnabled === "boolean") {
     preferences.snoozeReasonPromptEnabled = parsed.snoozeReasonPromptEnabled;
   }
   if (typeof parsed.boringSidebarEnabled === "boolean") {
     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
+  }
+  if (typeof parsed.labsWarningAccepted === "boolean") {
+    preferences.labsWarningAccepted = parsed.labsWarningAccepted;
   }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;
@@ -594,14 +684,16 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
       ),
     );
   }
+  const uniqueKeys = (keys: readonly unknown[]) => [
+    ...new Set(keys.filter((key): key is string => typeof key === "string" && key.length > 0)),
+  ];
   if (Array.isArray(parsed.threadListCollapsedProjectFolders)) {
-    preferences.threadListCollapsedProjectFolders = [
-      ...new Set(
-        parsed.threadListCollapsedProjectFolders.filter(
-          (key): key is string => typeof key === "string" && key.length > 0,
-        ),
-      ),
-    ];
+    preferences.threadListCollapsedProjectFolders = uniqueKeys(
+      parsed.threadListCollapsedProjectFolders,
+    );
+  }
+  if (Array.isArray(parsed.threadListToggledGroups)) {
+    preferences.threadListToggledGroups = uniqueKeys(parsed.threadListToggledGroups);
   }
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;

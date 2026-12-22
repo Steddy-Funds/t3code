@@ -42,9 +42,14 @@ describe("sanitizePreferences", () => {
       threadListReviewShelfExpanded: false,
       threadListReviewShelfFilter: "draft",
       threadListWorkingShelfSort: "burn",
-      threadCardDetails: { branch: false, agentLineage: true },
+      threadCardDetails: { agentLineage: true },
+      threadRowLayout: expect.objectContaining({
+        hidden: expect.arrayContaining(["branch:wide"]),
+      }),
       snoozeReasonPromptEnabled: false,
     });
+    // The switch moved into the row layout once; loading again changes nothing.
+    expect(sanitizePreferences(valid)).toEqual(valid);
 
     const malformed = sanitizePreferences({
       backgroundedShelfEnabled: "yes" as never,
@@ -55,7 +60,8 @@ describe("sanitizePreferences", () => {
       snoozeReasonPromptEnabled: null as never,
     });
     expect(malformed).toEqual({
-      threadCardDetails: { branch: false },
+      threadCardDetails: {},
+      threadRowLayout: valid.threadRowLayout,
     });
   });
 

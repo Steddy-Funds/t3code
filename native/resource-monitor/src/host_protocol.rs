@@ -430,6 +430,7 @@ mod tests {
             process_start_time: true,
             process_tree: true,
             process_identities: false,
+            process_footprints: false,
             host_processes: true,
             gpu_nvidia: false,
             gpu_intel: true,

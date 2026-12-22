@@ -1,5 +1,4 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { isCodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-intel";
 import {
   CodeIntelError,
@@ -10,6 +9,7 @@ import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import { type ActiveProjectTarget, useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
+import type { MessageResolver } from "~/i18n/messages";
 import { codeIntelEnvironment } from "~/state/codeIntel";
 import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
@@ -33,13 +33,13 @@ export type WorkspaceSymbolScope = "classes" | "symbols";
 
 const COPY = {
   classes: {
-    label: resolveMessage(msg("Go to class")),
-    placeholder: resolveMessage(msg("Search classes…")),
+    label: msg("Go to class"),
+    placeholder: msg("Search classes…"),
     noun: "classes",
   },
   symbols: {
-    label: resolveMessage(msg("Go to symbol")),
-    placeholder: resolveMessage(msg("Search symbols…")),
+    label: msg("Go to symbol"),
+    placeholder: msg("Search symbols…"),
     noun: "symbols",
   },
 } as const;
@@ -65,12 +65,18 @@ function projectFirst(
   ];
 }
 
-function failureMessage(failure: unknown, error: string | null): string | null {
+function failureMessage(
+  failure: unknown,
+  error: string | null,
+  resolve: MessageResolver,
+): string | null {
   if (isCodeIntelError(failure)) {
-    return codeIntelFailureMessage(failure.reason, failure.message, {
-      extension: "",
-      server: null,
-    });
+    return codeIntelFailureMessage(
+      failure.reason,
+      failure.message,
+      { extension: "", server: null },
+      resolve,
+    );
   }
   return error;
 }
@@ -82,6 +88,7 @@ function SymbolSearch(props: {
   readonly setOpen: (open: boolean) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
 
   const { scope, target } = props;
   const copy = COPY[scope];
@@ -116,7 +123,7 @@ function SymbolSearch(props: {
   const typing = query.trim() !== "";
   const failure =
     search.failure !== null && !isCodeIntelUnsupportedError(search.failure)
-      ? failureMessage(search.failure, search.error)
+      ? failureMessage(search.failure, search.error, messages)
       : null;
   const answer = typing && failure === null ? shown : null;
   // While the next query runs, the last answer keeps only the names that still match it.
@@ -150,15 +157,15 @@ function SymbolSearch(props: {
       ? failure
       : answer === null || stale || search.isPending
         ? busyServer
-          ? waitingMessage(busyServer)
+          ? waitingMessage(busyServer, messages)
           : `Searching ${copy.noun}…`
         : `No ${copy.noun} match`;
 
   return (
     <CodePicker
-      label={copy.label}
+      label={messages(copy.label)}
       testId={`code-${scope}-picker`}
-      placeholder={copy.placeholder}
+      placeholder={messages(copy.placeholder)}
       footerActionLabel={gt`Open`}
       escapeLabel={props.escapeLabel}
       query={query}
@@ -177,7 +184,9 @@ function SymbolSearch(props: {
             {gt`. Type more to narrow.`}
           </span>
         ) : busyServer && items.length > 0 ? (
-          <span className="text-muted-foreground text-xs">{waitingMessage(busyServer)}</span>
+          <span className="text-muted-foreground text-xs">
+            {waitingMessage(busyServer, messages)}
+          </span>
         ) : null
       }
       onExecute={(item) => {
@@ -194,15 +203,16 @@ export function WorkspaceSymbolPicker(props: {
   readonly setOpen: (open: boolean) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
 
   const target = useActiveProjectTarget();
   if (target === null) {
     const copy = COPY[props.scope];
     return (
       <CodePicker
-        label={copy.label}
+        label={messages(copy.label)}
         testId={`code-${props.scope}-picker`}
-        placeholder={copy.placeholder}
+        placeholder={messages(copy.placeholder)}
         footerActionLabel={gt`Open`}
         escapeLabel={props.escapeLabel}
         query=""

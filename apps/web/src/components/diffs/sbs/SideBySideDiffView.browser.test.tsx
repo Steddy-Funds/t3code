@@ -6,7 +6,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render, type Screen } from "../../../../test/render";
+import { act, render, type Screen } from "../../../../test/render";
 import { isMacPlatform } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 
@@ -760,6 +760,24 @@ describe("scrolling the panes together", () => {
       ),
     );
     expect(right.scrollTop).toBeGreaterThan(left.scrollTop);
+  });
+
+  it("follows a scroll back to where the pane was before a step, in the same frame", async () => {
+    await using screen = await mount({ fileDiff: withBlock() });
+    await vi.waitFor(() => expect(statusOf(screen)).toBe("1 of 1"));
+    const left = scrollerOf(screen, "deletions");
+    const right = scrollerOf(screen, "additions");
+    left.scrollTop = 5 * lineHeightOf(screen);
+    await vi.waitFor(() => expect(right.scrollTop).toBe(left.scrollTop));
+
+    const before = left.scrollTop;
+    const next = screen.getByRole("button", { name: "Next difference" }).element() as HTMLElement;
+    await act(() => {
+      next.click();
+      expect(right.scrollTop).toBeGreaterThan(before);
+      left.scrollTop = before;
+    });
+    await vi.waitFor(() => expect(right.scrollTop).toBe(before));
   });
 
   it("shows the same unchanged lines at the same height again after the block", async () => {
@@ -1556,8 +1574,8 @@ describe("folds", () => {
     });
     await vi.waitFor(() => expect(statusOf(screen)).toBe("No differences"));
 
+    await vi.waitFor(() => expect(rowsOf(screen, "additions")).toHaveLength(60));
     expect(foldsOf(screen, "additions")).toHaveLength(0);
-    expect(rowsOf(screen, "additions")).toHaveLength(60);
   });
 });
 
@@ -2216,7 +2234,12 @@ describe("copy", () => {
     const at = (line: number, column: number) =>
       textPointAt(one(rowByNumber(screen, "additions", line)!, ".sbs-code")!, column);
     const start = at(5, 2);
+    // The view notes a selection's start on this event, which the browser sends later.
+    const selected = new Promise((resolve) =>
+      document.addEventListener("selectionchange", resolve, { once: true }),
+    );
     window.getSelection()!.setBaseAndExtent(start.node, start.offset, start.node, start.offset + 3);
+    await selected;
     one(screen.container, ".sbs-diff")!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
 
     const right = scrollerOf(screen, "additions");

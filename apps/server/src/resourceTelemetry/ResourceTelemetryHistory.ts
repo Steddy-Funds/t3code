@@ -400,9 +400,9 @@ export function buildResourceTelemetryHistory(
 }
 
 /** One thread history point per window. */
-export const THREAD_HISTORY_STEP_MS = 30_000;
+const THREAD_HISTORY_STEP_MS = 30_000;
 /** Threads with history; those whose newest point is oldest go first. */
-export const THREAD_HISTORY_MAX_THREADS = 200;
+const THREAD_HISTORY_MAX_THREADS = 200;
 
 export interface ThreadUsage {
   readonly cpuPercent: number;

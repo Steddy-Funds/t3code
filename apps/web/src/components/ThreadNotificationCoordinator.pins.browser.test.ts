@@ -101,6 +101,8 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { getMessages } from "gt-react";
+
 import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
@@ -341,8 +343,11 @@ function setup() {
       stack.defer(stopOnce);
     },
     stop: stopOnce,
-    shells: (environmentId: string, ...threads: Array<ReturnType<typeof threadShell>>) =>
-      registry.set(shellAtom(environmentId), live(...threads)),
+    /** Resolves once an alert the update raised is out: alerts wait for the loaded texts. */
+    async shells(environmentId: string, ...threads: Array<ReturnType<typeof threadShell>>) {
+      registry.set(shellAtom(environmentId), live(...threads));
+      await getMessages();
+    },
     shellState: (environmentId: string, value: unknown) =>
       registry.set(shellAtom(environmentId), value),
     setEnvironmentIds: (ids: ReadonlyArray<string>) => registry.set(environmentIdsAtom, ids),
@@ -369,7 +374,7 @@ type App = ReturnType<typeof setup>;
 /** A pinned thread of `slug`, already waiting on the user when the service starts. */
 function owedPinned(app: App, pinClass: PinTagDefinition, environmentId = "one", ids = ["a"]) {
   app.catalog(environmentId, pinClass);
-  app.shells(
+  void app.shells(
     environmentId,
     ...ids.map((id) => threadShell(id, { phase: "asking", tags: [pinTagOf(pinClass.slug)] })),
   );
@@ -404,16 +409,16 @@ const soundCalls = () => state.sound.mock.calls.map(([sound]) => sound);
 const sentTitles = () => TestNotification.sent.map(({ title }) => title);
 
 describe("alerts by pin class", () => {
-  function raise(app: App, options: { tags?: ReadonlyArray<string>; pinned?: boolean }) {
-    app.shells("one", threadShell("t", { ...options, phase: "working" }));
+  async function raise(app: App, options: { tags?: ReadonlyArray<string>; pinned?: boolean }) {
+    await app.shells("one", threadShell("t", { ...options, phase: "working" }));
     app.start();
-    app.shells("one", threadShell("t", { ...options, phase: "asking" }));
+    await app.shells("one", threadShell("t", { ...options, phase: "asking" }));
   }
 
   it("alerts an unpinned thread as normal, with today's input sound", async () => {
     await using app = setup();
     state.mode = "notifications-and-sound";
-    raise(app, { pinned: false });
+    await raise(app, { pinned: false });
     expect(soundCalls()).toEqual(["input"]);
     expect(sentTitles()).toEqual(["Input needed"]);
   });
@@ -424,9 +429,9 @@ describe("alerts by pin class", () => {
     app.catalog("one", definition("hush", { alert: "quiet" }));
     app.catalog("two", definition("other", { alert: "normal" }));
     app.setEnvironmentIds(["one", "two"]);
-    app.shells("two", threadShell("t", { tags: [pinTagOf("hush")] }));
+    await app.shells("two", threadShell("t", { tags: [pinTagOf("hush")] }));
     app.start();
-    app.shells("two", threadShell("t", { phase: "asking", tags: [pinTagOf("hush")] }));
+    await app.shells("two", threadShell("t", { phase: "asking", tags: [pinTagOf("hush")] }));
     // `hush` is quiet on node one, but this thread lives on node two, which does not know it.
     expect(soundCalls()).toEqual(["input"]);
     expect(sentTitles()).toEqual(["Input needed"]);
@@ -436,7 +441,7 @@ describe("alerts by pin class", () => {
     await using app = setup();
     state.mode = "notifications-and-sound";
     app.catalog("two", definition("hush", { alert: "quiet" }));
-    raise(app, { tags: [pinTagOf("hush")] });
+    await raise(app, { tags: [pinTagOf("hush")] });
     expect(soundCalls()).toEqual(["input"]);
   });
 
@@ -447,12 +452,12 @@ describe("alerts by pin class", () => {
     app.catalog("two", definition("shared", { alert: "normal", sound: "knock" }));
     app.setEnvironmentIds(["one", "two"]);
     const tags = [pinTagOf("shared")];
-    app.shells("one", threadShell("t", { tags }));
-    app.shells("two", threadShell("t", { tags }));
+    await app.shells("one", threadShell("t", { tags }));
+    await app.shells("two", threadShell("t", { tags }));
     app.start();
-    app.shells("one", threadShell("t", { phase: "asking", tags }));
+    await app.shells("one", threadShell("t", { phase: "asking", tags }));
     expect(soundCalls()).toEqual([]);
-    app.shells("two", threadShell("t", { phase: "asking", tags }));
+    await app.shells("two", threadShell("t", { phase: "asking", tags }));
     expect(soundCalls()).toEqual(["knock"]);
   });
 
@@ -463,7 +468,7 @@ describe("alerts by pin class", () => {
       await using app = setup();
       state.mode = "notifications-and-sound";
       app.catalog("one", quiet);
-      raise(app, { tags: [pinTagOf("hush")] });
+      await raise(app, { tags: [pinTagOf("hush")] });
       expect(soundCalls()).toEqual([]);
       expect(TestNotification.sent).toEqual([]);
     });
@@ -474,7 +479,7 @@ describe("alerts by pin class", () => {
       state.inApp = true;
       focused = true;
       app.catalog("one", quiet);
-      raise(app, { tags: [pinTagOf("hush")] });
+      await raise(app, { tags: [pinTagOf("hush")] });
       expect(state.toast).not.toHaveBeenCalled();
     });
 
@@ -484,9 +489,9 @@ describe("alerts by pin class", () => {
       state.inApp = true;
       app.catalog("one", quiet);
       const tags = [pinTagOf("hush")];
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      await app.shells("one", threadShell("t", { phase: "completed", tags }));
       expect(soundCalls()).toEqual([]);
       expect(TestNotification.sent).toEqual([]);
       expect(state.toast).not.toHaveBeenCalled();
@@ -504,7 +509,7 @@ describe("alerts by pin class", () => {
       await using app = setup();
       state.mode = "sound";
       app.catalog("one", definition("ping", { alert: "normal", sound }));
-      raise(app, { tags: [pinTagOf("ping")] });
+      await raise(app, { tags: [pinTagOf("ping")] });
       expect(soundCalls()).toEqual([played]);
     });
 
@@ -513,9 +518,9 @@ describe("alerts by pin class", () => {
       state.mode = "sound";
       app.catalog("one", definition("ping", { alert: "normal", sound: "default" }));
       const tags = [pinTagOf("ping")];
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      await app.shells("one", threadShell("t", { phase: "completed", tags }));
       expect(soundCalls()).toEqual(["completion"]);
     });
 
@@ -524,9 +529,9 @@ describe("alerts by pin class", () => {
       state.mode = "sound";
       app.catalog("one", definition("ping", { alert: "normal", sound: "alarm" }));
       const tags = [pinTagOf("ping")];
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      await app.shells("one", threadShell("t", { phase: "completed", tags }));
       expect(soundCalls()).toEqual(["alarm"]);
     });
 
@@ -534,7 +539,7 @@ describe("alerts by pin class", () => {
       await using app = setup();
       state.mode = "notifications-and-sound";
       app.catalog("one", definition("ping", { alert: "normal", sound: "none" }));
-      raise(app, { tags: [pinTagOf("ping")] });
+      await raise(app, { tags: [pinTagOf("ping")] });
       expect(soundCalls()).toEqual([]);
       expect(sentTitles()).toEqual(["Input needed"]);
     });
@@ -545,7 +550,7 @@ describe("alerts by pin class", () => {
       state.inApp = true;
       focused = true;
       app.catalog("one", definition("ping", { alert: "normal", sound: "none" }));
-      raise(app, { tags: [pinTagOf("ping")] });
+      await raise(app, { tags: [pinTagOf("ping")] });
       expect(soundCalls()).toEqual([]);
       expect(state.toast).toHaveBeenCalledTimes(1);
     });
@@ -555,7 +560,7 @@ describe("alerts by pin class", () => {
       state.inApp = true;
       focused = true;
       app.catalog("one", definition("ping", { alert: "normal" }));
-      raise(app, { tags: [pinTagOf("ping")] });
+      await raise(app, { tags: [pinTagOf("ping")] });
       expect(state.toast).toHaveBeenCalledTimes(1);
       expect(state.toast.mock.calls[0]![0]).not.toHaveProperty("timeout");
     });
@@ -569,7 +574,7 @@ describe("alerts by pin class", () => {
         state.mode = "off";
         state.inApp = true;
         app.catalog("one", definition("ping", { alert, sound: "bell" }));
-        raise(app, { tags: [pinTagOf("ping")] });
+        await raise(app, { tags: [pinTagOf("ping")] });
         expect(soundCalls()).toEqual([]);
         expect(TestNotification.sent).toEqual([]);
       },
@@ -580,7 +585,7 @@ describe("alerts by pin class", () => {
       state.mode = "off";
       state.inApp = true;
       app.catalog("one", definition("ping", { alert: "urgent", sound: "bell" }));
-      raise(app, { tags: [pinTagOf("ping")] });
+      await raise(app, { tags: [pinTagOf("ping")] });
       expect(soundCalls()).toEqual([]);
       expect(TestNotification.sent).toEqual([]);
     });
@@ -591,7 +596,7 @@ describe("alerts by pin class", () => {
       state.inApp = true;
       focused = true;
       app.catalog("one", definition("ping", { alert: "urgent", sound: "bell" }));
-      raise(app, { tags: [pinTagOf("ping")] });
+      await raise(app, { tags: [pinTagOf("ping")] });
       expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
       expect(soundCalls()).toEqual([]);
     });
@@ -607,12 +612,12 @@ describe("urgent alerts", () => {
    * Starts with `t` working, then has it ask. The shell says whether it is owed: the request is
    * owed unless the thread was visited after it.
    */
-  function ask(app: App, options: { owed: boolean }) {
+  async function ask(app: App, options: { owed: boolean }) {
     app.catalog("one", urgent);
     app.chips(chip("incident", [owedKey]));
-    app.shells("one", threadShell("t", { tags }));
+    await app.shells("one", threadShell("t", { tags }));
     app.start();
-    app.shells(
+    await app.shells(
       "one",
       threadShell("t", {
         phase: "asking",
@@ -627,14 +632,14 @@ describe("urgent alerts", () => {
       await using app = setup();
       state.inApp = true;
       focused = true;
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       expect(state.toast).toHaveBeenCalledTimes(1);
       expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
     });
 
     it("shows a background desktop notification that requires interaction and counts in the badge", async () => {
       await using app = setup();
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       expect(TestNotification.sent).toHaveLength(1);
       expect(TestNotification.sent[0]!.options.requireInteraction).toBe(true);
       expect(state.badge).toHaveBeenLastCalledWith(1);
@@ -642,7 +647,7 @@ describe("urgent alerts", () => {
 
     it("keeps the desktop notification when the window gets focus", async () => {
       await using app = setup();
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       window.dispatchEvent(new Event("focus"));
       expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(1);
@@ -658,7 +663,7 @@ describe("urgent alerts", () => {
         },
         revealWindow: async () => undefined,
       });
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       clearBadge();
       expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(1);
@@ -666,7 +671,7 @@ describe("urgent alerts", () => {
 
     it("closes the desktop notification and drops the badge when it is clicked", async () => {
       await using app = setup();
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       const notification = TestNotification.sent[0]!;
       notification.dispatchEvent(new Event("click"));
       expect(notification.close).toHaveBeenCalled();
@@ -679,7 +684,7 @@ describe("urgent alerts", () => {
 
     it("closes the desktop notification and drops the badge when the route resolves to the thread", async () => {
       await using app = setup();
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       app.openThread("one", "other");
       expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
       app.openThread("one", "t");
@@ -692,23 +697,23 @@ describe("urgent alerts", () => {
       state.inApp = true;
       focused = true;
       state.toast.mockReturnValue("sticky-toast");
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       app.openThread("one", "t");
       expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
     });
 
     it("closes the desktop notification and drops the badge when the thread is visited on any device", async () => {
       await using app = setup();
-      ask(app, { owed: true });
-      app.shells("one", threadShell("t", { phase: "asking", tags, visitedAt: SEEN_AT }));
+      await ask(app, { owed: true });
+      await app.shells("one", threadShell("t", { phase: "asking", tags, visitedAt: SEEN_AT }));
       expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(0);
     });
 
     it("closes the desktop notification and drops the badge when the request resolves", async () => {
       await using app = setup();
-      ask(app, { owed: true });
-      app.shells("one", threadShell("t", { phase: "working", tags }));
+      await ask(app, { owed: true });
+      await app.shells("one", threadShell("t", { phase: "working", tags }));
       expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(0);
     });
@@ -717,9 +722,9 @@ describe("urgent alerts", () => {
       await using app = setup();
       app.catalog("one", urgent);
       app.chips(chip("incident", [owedKey]));
-      app.shells("one", threadShell("t", { tags, omitVisit: true }));
+      await app.shells("one", threadShell("t", { tags, omitVisit: true }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "asking", tags, omitVisit: true }));
+      await app.shells("one", threadShell("t", { phase: "asking", tags, omitVisit: true }));
       expect(TestNotification.sent).toHaveLength(1);
       using _visit = localVisit("one", "t", SEEN_AT);
       // A local visit alone wakes nothing: the next chip list or shell update sweeps.
@@ -730,7 +735,7 @@ describe("urgent alerts", () => {
 
     it("keeps the desktop notification when only this device visited but the server sends a visit", async () => {
       await using app = setup();
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       using _visit = localVisit("one", "t", SEEN_AT);
       app.chips(chip("incident", [owedKey]));
       expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
@@ -739,7 +744,7 @@ describe("urgent alerts", () => {
 
     it("keeps the desktop notification while a chip update leaves the thread owed on its shell", async () => {
       await using app = setup();
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       app.chips(chip("incident", [owedKey, key("one", "other")]));
       expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(1);
@@ -747,8 +752,8 @@ describe("urgent alerts", () => {
 
     it("keeps the desktop notification when another thread changes on the shell", async () => {
       await using app = setup();
-      ask(app, { owed: true });
-      app.shells(
+      await ask(app, { owed: true });
+      await app.shells(
         "one",
         threadShell("t", { phase: "asking", tags }),
         threadShell("other", { tags }),
@@ -762,9 +767,9 @@ describe("urgent alerts", () => {
       state.inApp = true;
       focused = true;
       state.toast.mockReturnValue("sticky-toast");
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       expect(state.closeToast).not.toHaveBeenCalled();
-      app.shells("one", threadShell("t", { phase: "asking", tags, visitedAt: SEEN_AT }));
+      await app.shells("one", threadShell("t", { phase: "asking", tags, visitedAt: SEEN_AT }));
       expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
     });
 
@@ -773,8 +778,8 @@ describe("urgent alerts", () => {
       state.inApp = true;
       focused = true;
       state.toast.mockReturnValue("sticky-toast");
-      ask(app, { owed: true });
-      app.shells("one", threadShell("t", { phase: "working", tags }));
+      await ask(app, { owed: true });
+      await app.shells("one", threadShell("t", { phase: "working", tags }));
       expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
     });
 
@@ -783,7 +788,7 @@ describe("urgent alerts", () => {
       state.inApp = true;
       focused = true;
       state.toast.mockReturnValue("sticky-toast");
-      ask(app, { owed: true });
+      await ask(app, { owed: true });
       app.chips(chip("incident", [owedKey]));
       expect(state.closeToast).not.toHaveBeenCalled();
     });
@@ -795,9 +800,9 @@ describe("urgent alerts", () => {
       app.catalog("one", urgent);
       // The chip list still shows the thread working, with nothing owed.
       app.chips(chip("incident", [owedKey], { working: [owedKey] }));
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "asking", tags }));
+      await app.shells("one", threadShell("t", { phase: "asking", tags }));
       expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
     });
 
@@ -805,9 +810,9 @@ describe("urgent alerts", () => {
       await using app = setup();
       app.catalog("one", urgent);
       app.chips(chip("incident", [owedKey], { working: [owedKey] }));
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "asking", tags }));
+      await app.shells("one", threadShell("t", { phase: "asking", tags }));
       expect(TestNotification.sent[0]!.options.requireInteraction).toBe(true);
       expect(state.badge).toHaveBeenLastCalledWith(1);
     });
@@ -820,9 +825,9 @@ describe("urgent alerts", () => {
       focused = true;
       app.catalog("one", urgent);
       app.chips(chip("incident", [owedKey]));
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      await app.shells("one", threadShell("t", { phase: "completed", tags }));
       expect(state.toast).toHaveBeenCalledTimes(1);
       expect(state.toast.mock.calls[0]![0]).not.toHaveProperty("timeout");
     });
@@ -831,7 +836,7 @@ describe("urgent alerts", () => {
       await using app = setup();
       state.inApp = true;
       focused = true;
-      ask(app, { owed: false });
+      await ask(app, { owed: false });
       expect(state.toast).toHaveBeenCalledTimes(1);
       expect(state.toast.mock.calls[0]![0]).not.toHaveProperty("timeout");
     });
@@ -840,9 +845,9 @@ describe("urgent alerts", () => {
       await using app = setup();
       app.catalog("one", urgent);
       app.chips(chip("incident", [owedKey]));
-      app.shells("one", threadShell("t", { tags }));
+      await app.shells("one", threadShell("t", { tags }));
       app.start();
-      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      await app.shells("one", threadShell("t", { phase: "completed", tags }));
       const notification = TestNotification.sent[0]!;
       expect(notification.options.requireInteraction).toBe(false);
       expect(state.badge).toHaveBeenLastCalledWith(1);
@@ -854,7 +859,7 @@ describe("urgent alerts", () => {
     it("plays the class sound like a normal alert", async () => {
       await using app = setup();
       state.mode = "sound";
-      ask(app, { owed: false });
+      await ask(app, { owed: false });
       expect(soundCalls()).toEqual(["alarm"]);
     });
   });
@@ -862,9 +867,9 @@ describe("urgent alerts", () => {
   it("closes a normal desktop notification on window focus, unlike an urgent one", async () => {
     await using app = setup();
     app.catalog("one", definition("ping", { alert: "normal" }));
-    app.shells("one", threadShell("t", { tags: [pinTagOf("ping")] }));
+    await app.shells("one", threadShell("t", { tags: [pinTagOf("ping")] }));
     app.start();
-    app.shells("one", threadShell("t", { phase: "asking", tags: [pinTagOf("ping")] }));
+    await app.shells("one", threadShell("t", { phase: "asking", tags: [pinTagOf("ping")] }));
     const notification = TestNotification.sent[0]!;
     expect(notification.options.requireInteraction).toBe(false);
     window.dispatchEvent(new Event("focus"));
@@ -944,7 +949,7 @@ describe("the pin reminder", () => {
     const first = key("one", "a");
     const second = key("one", "b");
     app.catalog("one", ping, definition("loud", { alert: "urgent", sound: "bell", remind: "5m" }));
-    app.shells(
+    await app.shells(
       "one",
       threadShell("a", { phase: "asking", tags: [pinTagOf("ping")] }),
       threadShell("b", { phase: "asking", tags: [pinTagOf("loud")] }),
@@ -965,7 +970,7 @@ describe("the pin reminder", () => {
     owedPinned(app, ping);
     app.start();
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
-    app.shells(
+    await app.shells(
       "one",
       threadShell("a", { phase: "asking", tags: [pinTagOf("ping")], visitedAt: SEEN_AT }),
     );
@@ -981,7 +986,7 @@ describe("the pin reminder", () => {
     owedPinned(app, ping);
     app.start();
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
-    app.shells("one", threadShell("a", { phase: "working", tags: [pinTagOf("ping")] }));
+    await app.shells("one", threadShell("a", { phase: "working", tags: [pinTagOf("ping")] }));
     await vi.advanceTimersByTimeAsync(11 * MINUTE);
     expect(soundCalls()).toEqual([]);
   });
@@ -995,7 +1000,7 @@ describe("the pin reminder", () => {
     app.start();
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(state.sound).toHaveBeenCalledTimes(1);
-    app.shells(
+    await app.shells(
       "one",
       threadShell("a", { phase: "asking", tags: [pinTagOf("ping")], visitedAt: SEEN_AT }),
     );
@@ -1033,11 +1038,11 @@ describe("the pin reminder", () => {
     const tags = [pinTagOf("ping")];
     app.catalog("one", bell);
     const owed = threadShell("a", { phase: "asking", tags });
-    app.shells("one", owed, threadShell("b", { tags }));
+    await app.shells("one", owed, threadShell("b", { tags }));
     app.chips(chip("ping", [key("one", "a"), key("one", "b")]));
     app.start();
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
-    app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
+    await app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
     await vi.advanceTimersByTimeAsync(0);
     expect(soundCalls()).toEqual(["bell"]);
     // Five minutes after the start would have been here; the alert moved it.
@@ -1057,12 +1062,12 @@ describe("the pin reminder", () => {
     const tags = [pinTagOf("ping")];
     app.catalog("one", ping);
     const owed = threadShell("a", { phase: "asking", tags });
-    app.shells("one", owed, threadShell("b", { tags }));
+    await app.shells("one", owed, threadShell("b", { tags }));
     app.chips(chip("ping", [key("one", "a"), key("one", "b")]));
     app.start();
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
     state.sound.mockImplementationOnce(async () => false);
-    app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
+    await app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
     await vi.advanceTimersByTimeAsync(0);
     expect(state.sound).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
@@ -1095,8 +1100,8 @@ describe("the pin reminder", () => {
       app.setEnvironmentIds(["one", "two"]);
       app.catalog("one", ping);
       app.catalog("two", ping);
-      app.shells("one", threadShell("a", { phase: "asking", tags }));
-      app.shells("two", threadShell("b", { phase: "asking", tags }));
+      await app.shells("one", threadShell("a", { phase: "asking", tags }));
+      await app.shells("two", threadShell("b", { phase: "asking", tags }));
       app.chips(chip("ping", [key("one", "a"), key("two", "b")]));
       app.start();
       app.shellState("one", {
@@ -1120,7 +1125,7 @@ describe("the pin reminder", () => {
         status: "cached",
       });
       await vi.advanceTimersByTimeAsync(6 * MINUTE);
-      app.shells("one", threadShell("a", { phase: "asking", tags }));
+      await app.shells("one", threadShell("a", { phase: "asking", tags }));
       await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
       expect(state.sound).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
@@ -1182,7 +1187,7 @@ describe("the pin reminder", () => {
       using _locks = stubNavigatorLocks(undefined);
       state.mode = "sound";
       app.catalog("one", ping);
-      app.shells(
+      await app.shells(
         "one",
         threadShell("a", {
           phase: "asking",
@@ -1208,7 +1213,7 @@ describe("the pin reminder", () => {
       using _locks = stubNavigatorLocks(undefined);
       state.mode = "sound";
       app.catalog("one", ping);
-      app.shells(
+      await app.shells(
         "one",
         threadShell("a", {
           phase: "working",
@@ -1229,7 +1234,7 @@ describe("the pin reminder", () => {
       using _locks = stubNavigatorLocks(undefined);
       state.mode = "sound";
       app.catalog("one", ping);
-      app.shells(
+      await app.shells(
         "one",
         threadShell("a", {
           phase: "asking",
@@ -1254,7 +1259,7 @@ describe("the pin reminder", () => {
       using timeouts = vi.spyOn(globalThis, "setTimeout");
       state.mode = "sound";
       app.catalog("one", ping);
-      app.shells(
+      await app.shells(
         "one",
         threadShell("a", {
           phase: "asking",
@@ -1283,7 +1288,7 @@ describe("the pin reminder", () => {
       using timeouts = vi.spyOn(globalThis, "setTimeout");
       state.mode = "sound";
       app.catalog("one", ping);
-      app.shells(
+      await app.shells(
         "one",
         threadShell("a", {
           phase: "asking",

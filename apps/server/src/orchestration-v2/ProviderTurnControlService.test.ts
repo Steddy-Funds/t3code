@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  ComposerContextId,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -24,8 +25,9 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -185,7 +187,6 @@ function layerProjectionStore(
     getRunningTurnContext: () => Effect.die("unused getRunningTurnContext"),
     getThreadProviderContext: () => Effect.die("unused getThreadProviderContext"),
     getRuntimeResponseContext: () => Effect.die("unused getRuntimeResponseContext"),
-    getPendingNativeUserInputs: () => Effect.die("unused getPendingNativeUserInputs"),
     getProviderControlContext,
     getCheckpointContext: () => Effect.die("not used"),
     getCheckpointRollbackContext: () => Effect.die("unused rollback context"),
@@ -206,7 +207,7 @@ function layerProjectionStore(
 
 function layerSessions(
   liveSessionId: ProviderSessionId,
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
 ) {
   return Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
     shutdown: Effect.void,
@@ -273,12 +274,12 @@ it.effect(
         status: "running" as const,
         cwd: "/workspace",
         model: modelSelection.model,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         createdAt: now,
         updatedAt: now,
         lastError: null,
       };
-      const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+      const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
         instanceId: providerInstanceId,
         driver,
         providerSessionId: oldSessionId,
@@ -394,14 +395,14 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
       providerSessionId: sessionId,
     } as OrchestrationV2ProviderThread;
     const projection = makeProjection({ now, threadId, providerThread, providerTurnId, attemptId });
-    const steered: Array<ProviderAdapter.ProviderAdapterV2SteerInput> = [];
+    const steered: Array<ProviderAdapter.ProviderAdapterSteerInput> = [];
     const runtime = {
       instanceId: providerInstanceId,
       driver,
       providerSessionId: sessionId,
-      steerTurn: (input: ProviderAdapter.ProviderAdapterV2SteerInput) =>
+      steerTurn: (input: ProviderAdapter.ProviderAdapterSteerInput) =>
         Effect.sync(() => void steered.push(input)),
-    } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
     const layerControl = ProviderTurnControlService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -468,5 +469,95 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
         updatedAt: "2026-11-23T14:02:17.000Z",
       },
     ]);
+  }),
+);
+
+it.effect("a steered review comment asks for an inline reply, as a started one does", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:steer-review");
+    const sessionId = ProviderSessionId.make("provider-session:steer-review");
+    const providerTurnId = ProviderTurnId.make("provider-turn:steer-review");
+    const attemptId = RunAttemptId.make("run-attempt:steer-review");
+    const providerThread = {
+      id: ProviderThreadId.make("provider-thread:steer-review"),
+      driver,
+      providerInstanceId,
+      providerSessionId: sessionId,
+    } as OrchestrationV2ProviderThread;
+    const projection = makeProjection({ now, threadId, providerThread, providerTurnId, attemptId });
+    const steered: Array<ProviderAdapter.ProviderAdapterSteerInput> = [];
+    const runtime = {
+      instanceId: providerInstanceId,
+      driver,
+      providerSessionId: sessionId,
+      steerTurn: (input: ProviderAdapter.ProviderAdapterSteerInput) =>
+        Effect.sync(() => void steered.push(input)),
+    } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
+    const layerControl = ProviderTurnControlService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          layerProjectionStore(() =>
+            Effect.succeed({
+              providerThread,
+              providerTurn: projection.providerTurns[0],
+              attempt: projection.attempts[0],
+              message: {
+                id: MessageId.make("message:steer-review"),
+                text: "Look at [client.ts +21](t3-context://v1/review-comment/ctx_retry)",
+                attachments: [],
+                createdBy: "user",
+                creationSource: "web",
+                context: {
+                  version: 1,
+                  records: [
+                    {
+                      version: 1,
+                      kind: "review-comment",
+                      contextId: ComposerContextId.make("ctx_retry"),
+                      label: "client.ts +21",
+                      sectionId: "turn:run-1",
+                      sectionTitle: "Turn 1",
+                      filePath: "src/client.ts",
+                      startIndex: 0,
+                      endIndex: 0,
+                      rangeLabel: "+21",
+                      text: "Only retry GETs.",
+                      diff: "@@ -21,1 +21,1 @@\n-  retries = 0,\n+  retries = 3,",
+                    },
+                  ],
+                },
+              } as unknown as NonNullable<
+                ProjectionStore.ProjectionProviderControlContext["message"]
+              >,
+              run: {
+                id: RunId.make("run:steer-review"),
+                status: "running",
+                activeAttemptId: attemptId,
+              } as OrchestrationV2Run,
+            }),
+          ),
+          layerSessions(sessionId, runtime),
+          Layer.mock(EventSink.EventSinkV2)({}),
+          McpAppModelContext.layerEmpty,
+          ServerSettings.layerTest({ agentReviewNotesEnabled: true }),
+        ),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      const control = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
+      yield* control.steer({
+        threadId,
+        providerSessionId: sessionId,
+        providerThreadId: providerThread.id,
+        providerTurnId,
+        messageId: MessageId.make("message:steer-review"),
+      });
+    }).pipe(Effect.provide(layerControl));
+
+    assert.equal(steered.length, 1);
+    assert.include(steered[0]!.message.text, "Only retry GETs.");
+    assert.include(steered[0]!.message.text, "Answer it inline: reply_to_review_comment");
   }),
 );

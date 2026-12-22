@@ -129,7 +129,6 @@ const renderList = (hasGpu: boolean | null, unavailable: string | null = null) =
     <RegistryContext value={state.registry}>
       <List hasGpu={hasGpu} unavailable={unavailable} />
     </RegistryContext>,
-    { router: false }, // no links
   );
 
 const lastRequest = () => state.requests.at(-1);

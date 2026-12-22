@@ -15,7 +15,6 @@ import {
   expandCompactServerConfig,
   expandProviderModelCapabilities,
   resolveEnvironmentMachineKind,
-  ServerConfig,
   ServerConfigProviderStatusDeltasPayload,
   ServerConfigStreamEvent,
   ServerProvider,
@@ -944,28 +943,5 @@ describe("sparse ServerSettings wire encoding", () => {
     if (fullSettings.type === "compactSnapshot") {
       expect(expandCompactServerConfig(fullSettings.config).settings.defaultAutoPull).toBe(true);
     }
-  });
-});
-
-describe("ServerConfig homeDirectory", () => {
-  const { cwd, homeDirectory } = ServerConfig.fields;
-  const decode = Schema.decodeUnknownSync(Schema.Struct({ cwd, homeDirectory }));
-  // A client built before the field: same struct without it.
-  const decodeStock = Schema.decodeUnknownSync(Schema.Struct({ cwd }));
-
-  it("is optional, trimmed and non-empty", () => {
-    expect(decode({ cwd: "/srv", homeDirectory: "/home/me" })).toEqual({
-      cwd: "/srv",
-      homeDirectory: "/home/me",
-    });
-    expect(decode({ cwd: "/srv", homeDirectory: " /home/me\n" }).homeDirectory).toBe("/home/me");
-    expect(decode({ cwd: "/srv" })).toEqual({ cwd: "/srv" });
-    for (const homeDirectory of ["", "   "]) {
-      expect(() => decode({ cwd: "/srv", homeDirectory })).toThrow();
-    }
-  });
-
-  it("does not break a client that predates it", () => {
-    expect(decodeStock({ cwd: "/srv", homeDirectory: "/home/me" })).toEqual({ cwd: "/srv" });
   });
 });

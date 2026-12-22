@@ -32,6 +32,7 @@ export function rankComposerModelMentions<T>(
       const haystack = [
         model.name,
         model.shortName,
+        model.slug,
         model.subProvider,
         model.driverKind,
         model.providerDisplayName,

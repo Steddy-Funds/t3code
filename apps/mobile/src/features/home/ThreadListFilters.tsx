@@ -40,18 +40,17 @@ export function ThreadListFilters(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
-      {props.onToggleCreatedView ? (
+      {/* While it is on, the bar below switches back. */}
+      {props.onToggleCreatedView && props.createdView !== true ? (
         <Pressable
-          accessibilityRole="switch"
+          accessibilityRole="button"
           accessibilityLabel={gt`List by date created`}
-          accessibilityState={{ checked: props.createdView === true }}
           hitSlop={6}
           onPress={props.onToggleCreatedView}
         >
           <Chip
             label={gt({ context: "thread list view: by date created" })`By date`}
             icon="calendar.badge.clock"
-            selected={props.createdView === true}
             glass
             colorScheme={themeAppearance}
           />

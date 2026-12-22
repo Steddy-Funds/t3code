@@ -1,149 +1,180 @@
-import { useAtomValue } from "@effect/atom-react";
-import { flattenAgentTree } from "@t3tools/client-runtime/state/thread-relationships";
-import { shortProjectDisplayNames } from "@t3tools/client-runtime/state/thread-shelves";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { formatTokens } from "@t3tools/shared/usageFormat";
-import { T, useGT } from "gt-react-native";
-import { useMemo } from "react";
+import { part, plural, useGT, useMessages } from "gt-react-native";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
-import { SymbolView } from "../../components/ui/AppSymbol";
+import { BurnRate } from "../../components/BurnRate";
 import { AppText as Text } from "../../components/ui/AppText";
+import { TreeRow } from "../../components/ui/TreeRow";
 import { cn } from "../../lib/cn";
-import { useProjects } from "../../state/entities";
-import { environmentThreadShells } from "../../state/threads";
-import { tokenBurnRates } from "../../state/tokenBurnRates";
-import { AgentSheetRow } from "./AgentSheetRow";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { useTreeBurnRate } from "../../state/tokenBurnRates";
+import { AgentPromotionMenu } from "./AgentPromotionMenu";
+import type { LineageAgentItem, LineageAgentStatus } from "./lineageAgents";
+import {
+  SubagentMetadataSegments,
+  type HoistedSubagentMetadataContext,
+  type SubagentProviderLookup,
+} from "./SubagentRow";
+import { SUBAGENT_TONE_TEXT_CLASS, SubagentStatusDot } from "./SubagentStatusDot";
+import type { SubagentRowTone } from "./threadAgentsPresentation";
+import { formatThreadCost, formatThreadUsageSummary } from "./threadUsageSummary";
 import type { OpenAgentThread } from "./useOpenAgentThread";
+import { useSubagentStop } from "./useSubagentStop";
 
-export function LineageAgentsView(props: {
-  readonly thread: ScopedThreadRef;
-  readonly scope: "active" | "lineage";
-  readonly openAgent: OpenAgentThread;
-}) {
-  const gt = useGT();
-  const tree = useAtomValue(environmentThreadShells.agentTreeAtom(props.thread));
-  const burnRates = useAtomValue(tokenBurnRates.treeRatesAtom);
-  const projects = useProjects();
+const STATUS_TONE = {
+  starting: "working",
+  approval: null,
+  input: null,
+  working: "working",
+  waiting: "working",
+  failed: "failed",
+  stopped: "stopped",
+  done: "completed",
+} as const satisfies Record<LineageAgentStatus, SubagentRowTone | null>;
 
-  const shortProjectNamesByKey = useMemo(() => {
-    const shortNames = shortProjectDisplayNames(projects.map((project) => project.title));
-    return new Map(
-      projects.map((project) => [
-        `${project.environmentId}:${project.id}`,
-        shortNames.get(project.title) ?? project.title,
-      ]),
-    );
-  }, [projects]);
-
-  if (tree === null) {
-    return (
-      <Text className="pt-6 text-center text-sm text-foreground-muted">
-        <T>No agents in this lineage.</T>
-      </Text>
-    );
-  }
-
-  const rows = flattenAgentTree(tree, props.scope, burnRates);
-  const rootProjectKey =
-    tree.node === null ? null : `${tree.node.environmentId}:${tree.node.thread.projectId}`;
-  const hasMultipleProjects = rows.some(
-    (row) =>
-      row.node !== null &&
-      `${row.node.environmentId}:${row.node.thread.projectId}` !== rootProjectKey,
+function useThreadUsage(thread: ScopedThreadRef | null) {
+  return useEnvironmentQuery(
+    thread === null
+      ? null
+      : serverEnvironment.threadUsage({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId },
+        }),
   );
+}
 
+/** What the whole family has used so far and burns now. */
+export function AgentsFamilySummary(props: { readonly thread: ScopedThreadRef }) {
+  const m = useMessages();
+  const rate = useTreeBurnRate(props.thread);
+  const summary = formatThreadUsageSummary(useThreadUsage(props.thread).data, m);
+  if (summary === null && rate <= 0) return null;
   return (
-    <View>
-      {rows.map((row) => {
-        const { node } = row;
-        const rate = node === null ? 0 : (burnRates.get(node.key) ?? 0);
-        const formattedRate = rate > 0 ? formatTokens(rate) : null;
-        const projectName =
-          hasMultipleProjects && node !== null
-            ? (shortProjectNamesByKey.get(`${node.environmentId}:${node.thread.projectId}`) ?? null)
-            : null;
-        const title = node?.thread.title ?? gt`Starting agent`;
-        const statusLabel = row.working
-          ? gt({ context: "agent status" })`Working`
-          : gt({ context: "agent status" })`Idle`;
+    <View className="min-h-9 flex-row items-center gap-3 rounded-xl border border-border bg-grouped-card px-3 py-2">
+      <Text className="min-w-0 flex-1 text-xs text-foreground-muted tabular-nums">
+        {summary?.line}
+      </Text>
+      <BurnRate rate={rate} strong />
+    </View>
+  );
+}
 
-        return (
-          <View key={row.key} className="border-b border-border">
-            <AgentSheetRow
-              thread={node?.thread ?? null}
-              target={
-                node === null
-                  ? null
-                  : { environmentId: node.environmentId, threadId: node.thread.id }
-              }
-              title={node?.thread.title ?? null}
-              onOpen={props.openAgent}
-              depth={row.depth}
-              readOnlyHint={gt`Starting agent. Its thread is not ready yet.`}
-              body={
-                <View
-                  className="min-w-0 flex-row items-center gap-2"
-                  accessibilityLabel={
-                    projectName
-                      ? gt`${{ title }}, ${{ project: projectName }}, ${{ status: statusLabel }}`
-                      : gt`${{ title }}, ${{ status: statusLabel }}`
-                  }
-                >
-                  <View
-                    className={cn(
-                      "h-2 w-2 shrink-0 rounded-full",
-                      row.working ? "bg-info-foreground" : "bg-foreground-muted/40",
-                    )}
-                  />
-                  <View className="min-w-0 flex-1">
-                    <Text
-                      className={cn(
-                        "text-sm",
-                        row.working ? "font-t3-medium text-foreground" : "text-foreground-muted",
-                      )}
-                      numberOfLines={1}
-                    >
-                      {title}
-                    </Text>
-                    {projectName ? (
-                      <Text className="text-xs text-foreground-tertiary" numberOfLines={1}>
-                        {projectName}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              }
-              trailing={
-                formattedRate ? (
-                  <View
-                    accessible
-                    accessibilityLabel={gt`${{ rate: formattedRate }} tokens per minute`}
-                    className="shrink-0 flex-row items-center gap-0.5"
-                  >
-                    <SymbolView
-                      name="flame"
-                      size={12}
-                      tintColorClassName="accent-warning-foreground"
-                      type="monochrome"
-                    />
-                    <Text className="text-xs tabular-nums text-foreground-muted">
-                      {`${formattedRate}/m`}
-                    </Text>
-                  </View>
-                ) : null
+export function LineageAgentRow(props: {
+  readonly item: LineageAgentItem;
+  readonly openAgent: OpenAgentThread;
+  readonly elapsed: ReactNode;
+  readonly sheetEnvironmentId: ScopedThreadRef["environmentId"];
+  readonly providerLookup: SubagentProviderLookup;
+  readonly projectsById: HoistedSubagentMetadataContext["projectsById"];
+  /** The sheet's own thread: a row names its project only where it differs from this one's. */
+  readonly sheetThread: HoistedSubagentMetadataContext["parentShell"];
+}) {
+  const { item } = props;
+  const gt = useGT();
+  const node = item.node;
+  const thread = node?.thread ?? null;
+  const target =
+    node === null ? null : { environmentId: node.environmentId, threadId: node.thread.id };
+  const usage = useThreadUsage(target).data;
+  const stop = useSubagentStop({
+    environmentId: node?.environmentId ?? props.sheetEnvironmentId,
+    subagent: null,
+    childThreadId: thread?.id ?? null,
+    childShell: thread,
+    active: item.level > 0 && item.status === "working",
+  });
+  const count = item.liveBelow;
+  const statusLabel = {
+    starting: gt({ context: "agent status" })`Starting`,
+    approval: gt({ context: "agent status" })`Waiting for approval`,
+    input: gt({ context: "agent status" })`Waiting for input`,
+    working: gt({ context: "agent status" })`Working`,
+    waiting: gt`${plural({ count }, { one: part`Waiting on ${{ count }} agent`, other: part`Waiting on ${{ count }} agents` })}`,
+    failed: gt({ context: "agent status" })`Failed`,
+    stopped: gt({ context: "agent status" })`Stopped`,
+    done: gt({ context: "agent status" })`Done`,
+  }[item.status];
+  const tone = STATUS_TONE[item.status];
+  const cost = formatThreadCost(usage);
+
+  const row = (
+    <TreeRow
+      level={item.level}
+      branch={item.branch}
+      stem={item.stem}
+      trunkLines={item.trunkLines}
+      leading={
+        tone === null ? (
+          <View className="h-2 w-2 rounded-full bg-warning-foreground" />
+        ) : (
+          <SubagentStatusDot tone={tone} placement="sheet" halo />
+        )
+      }
+      title={thread?.title ?? gt`Starting agent`}
+      meta={
+        <>
+          <Text
+            textRole="label"
+            className={cn(
+              "shrink-0 font-t3-medium",
+              tone === null ? "text-warning-foreground" : SUBAGENT_TONE_TEXT_CLASS[tone],
+            )}
+          >
+            {statusLabel}
+          </Text>
+          {props.elapsed}
+          {node !== null ? (
+            <SubagentMetadataSegments
+              environmentId={node.environmentId}
+              subagent={{
+                threadId: node.thread.lineage.parentThreadId ?? node.thread.id,
+                childThreadId: node.thread.id,
+                model: node.thread.modelSelection.model,
+                modelSelection: node.thread.modelSelection,
+                providerInstanceId: node.thread.providerInstanceId,
+                title: node.thread.title,
+                prompt: "",
+                status: "completed",
+                result: null,
+              }}
+              hoisted={
+                node.environmentId === props.sheetEnvironmentId
+                  ? {
+                      providerLookup: props.providerLookup,
+                      parentShell: props.sheetThread,
+                      childShell: node.thread,
+                      projectsById: props.projectsById,
+                    }
+                  : undefined
               }
             />
-          </View>
-        );
-      })}
-      {rows.length === 1 ? (
-        <Text className="pt-4 text-center text-xs text-foreground-muted">
-          {props.scope === "active"
-            ? gt`No active agents below this thread.`
-            : gt`No child agents in this lineage.`}
-        </Text>
-      ) : null}
+          ) : null}
+        </>
+      }
+      trailing={
+        <View className="shrink-0 items-end gap-0.5">
+          <BurnRate rate={item.burnRate} />
+          {cost === null ? null : (
+            <Text className="text-xs tabular-nums text-foreground-muted">{cost}</Text>
+          )}
+        </View>
+      }
+      onPress={target === null ? undefined : () => props.openAgent(target, thread?.title ?? null)}
+      accessibilityHint={
+        target === null
+          ? gt`Starting agent. Its thread is not ready yet.`
+          : gt`Opens this agent's thread`
+      }
+      stop={stop}
+    />
+  );
+  if (target === null || stop !== null) return row;
+  return (
+    <View className="flex-row items-center">
+      <View className="min-w-0 flex-1">{row}</View>
+      <AgentPromotionMenu target={target} thread={thread} />
     </View>
   );
 }

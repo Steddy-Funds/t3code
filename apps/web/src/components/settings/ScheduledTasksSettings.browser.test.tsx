@@ -32,6 +32,7 @@ const task: ScheduledTask = {
   schedule: { type: "interval", everyMs: 60_000 },
   projectId,
   threadId: ThreadId.make("older-thread"),
+  sendMode: "queue",
   workspaceStrategy: { type: "root" },
   modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
   runtimeMode: "full-access",
@@ -188,6 +189,7 @@ vi.mock(import("../../state/server"), async (original) => {
 
   return {
     ...actual,
+    providersIgnoringCheckedAtAtom: (() => state.providers) as never,
     serverEnvironment: {
       ...actual.serverEnvironment,
       configValueAtom: (() =>
@@ -204,7 +206,6 @@ vi.mock(import("../../state/server"), async (original) => {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
       },
-      providersValueAtom: (() => state.providers) as never,
       scheduledTasksLive: (({ environmentId }: { environmentId: string }) =>
         taskList(environmentId)) as never,
       upsertScheduledTask: {

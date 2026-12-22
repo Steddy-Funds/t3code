@@ -8,7 +8,7 @@ import "../../index.css";
 
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { captureAssistantTextSelection } from "~/lib/assistantTextSelection";
-import { chatMarkdownClipboardPayload } from "~/markdown-clipboard";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import ChatMarkdown from "../ChatMarkdown";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { MessageSwipeReply } from "./MessageSwipeReply";
@@ -283,6 +283,32 @@ describe("MarkdownDocBlock", () => {
     expect(copyButton.disabled).toBe(true);
     // Partial prefix matching the original "Billing Contacts" paragraph is held back.
     expect(card.textContent).not.toContain("All billing inquiries go to");
+  });
+
+  it("numbers a reply's doc cards alike while it streams and once it is done", async () => {
+    const fence = (title: string) => `\`\`\`doc title="${title}"\nBody of ${title}.\n\`\`\``;
+    const text = ["First:", fence("One"), "Second:", fence("Two"), "Third:", fence("Three")].join(
+      "\n\n",
+    );
+    const message = (shown: string, isStreaming: boolean) => (
+      <CurrentMessageIdContext value={MessageId.make("reply")}>
+        <ChatMarkdown text={shown} cwd={undefined} streamingId="reply" isStreaming={isStreaming} />
+      </CurrentMessageIdContext>
+    );
+    await using screen = await render(message("", true));
+    const docKeys = () =>
+      Array.from(screen.container.querySelectorAll("[data-doc-key]"), (card) =>
+        card.getAttribute("data-doc-key"),
+      );
+    for (let end = 20; end < text.length; end += 20) {
+      await screen.rerender(message(text.slice(0, end), true));
+    }
+    await screen.rerender(message(text, true));
+    const streamed = docKeys();
+    expect(new Set(streamed).size).toBe(3);
+
+    await screen.rerender(message(text, false));
+    expect(docKeys()).toEqual(streamed);
   });
 
   it("supports two-finger swipe-to-reply on individual blocks, bullets, and removed stubs inside a doc diff", async () => {

@@ -49,9 +49,15 @@ import {
   subtreeSnapshotRows,
   unbucketedSharePercent,
 } from "./HostProcesses.ts";
+import * as DesktopTelemetryReceiver from "./DesktopTelemetryReceiver.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
+import * as ResourceAttribution from "./ResourceAttribution.ts";
 import { type AttributedSample, hostOwnershipRows, ResourceSampler } from "./ResourceSampler.ts";
-import { ResourceTelemetry, ResourceTelemetryRefreshFailed } from "./ResourceTelemetry.ts";
+import {
+  layer as resourceTelemetryLayer,
+  ResourceTelemetry,
+  ResourceTelemetryRefreshFailed,
+} from "./ResourceTelemetry.ts";
 
 const EPOCH = DateTime.makeUnsafe(0);
 
@@ -1356,13 +1362,13 @@ function nativeHealth(
 function telemetryLayer(
   latest: Ref.Ref<ResourceTelemetrySnapshot>,
   holders: Ref.Ref<number>,
-  refresh: ResourceTelemetry["Service"]["refresh"] = Effect.die("unused"),
+  refresh?: ResourceTelemetry["Service"]["refresh"],
 ): Layer.Layer<ResourceTelemetry> {
-  return Layer.succeed(
+  return Layer.effect(
     ResourceTelemetry,
-    ResourceTelemetry.of({
+    Effect.map(Effect.service(ResourceTelemetry), (telemetry) => ({
+      ...telemetry,
       latest: Ref.get(latest),
-      changes: Stream.empty,
       subscribe: Effect.acquireRelease(
         Effect.flatMap(
           Ref.update(holders, (count) => count + 1),
@@ -1374,10 +1380,20 @@ function telemetryLayer(
         ),
         () => Ref.update(holders, (count) => count - 1),
       ),
-      readHistory: () => Effect.die("unused"),
-      refresh,
-      retry: Effect.die("unused"),
-    }),
+      ...(refresh === undefined ? {} : { refresh }),
+    })),
+  ).pipe(
+    Layer.provide(
+      resourceTelemetryLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NativeTelemetryClient.layerTest(),
+            DesktopTelemetryReceiver.layerTest(),
+            ResourceAttribution.layer,
+          ),
+        ),
+      ),
+    ),
   );
 }
 

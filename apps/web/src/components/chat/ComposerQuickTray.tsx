@@ -1,11 +1,4 @@
-import {
-  type CSSProperties,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 
@@ -18,12 +11,15 @@ const QUICK_COMPOSER_LIP_PX = 44;
  * Holds the quick composer below the timeline while the main composer is docked. It rests
  * mostly off-screen and floats in while the pointer is in the thread's column or it has focus.
  */
-export function ComposerQuickTray(props: {
-  children: ReactNode;
+export function ComposerQuickTray({
+  slotRef,
+  onHeightChange,
+}: {
+  /** Where the quick composer renders itself. */
+  slotRef: Ref<HTMLDivElement>;
   /** The tray's resting height, which the timeline reserves so the risen composer covers nothing. */
   onHeightChange: (height: number) => void;
 }) {
-  const { onHeightChange } = props;
   const trayRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [inThreadColumn, setInThreadColumn] = useState(false);
@@ -71,7 +67,7 @@ export function ComposerQuickTray(props: {
       >
         <ComposerSurface.Shell>
           <ComposerSurface.Host>
-            <div className="relative z-10">{props.children}</div>
+            <div ref={slotRef} className="relative z-10" />
           </ComposerSurface.Host>
         </ComposerSurface.Shell>
       </div>

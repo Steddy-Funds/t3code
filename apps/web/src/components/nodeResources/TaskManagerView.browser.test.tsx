@@ -115,15 +115,15 @@ vi.mock(import("~/state/use-atom-command"), () => ({
   }) as never,
 }));
 vi.mock(import("./charts/TimeSeriesCanvas"), () => ({
-  TimeSeriesCanvas: (() => {
+  TimeSeriesCanvas: (({ label, tripped }: { label: () => string; tripped?: boolean }) => {
     state.canvases += 1;
-    return null;
+    return <i data-chart={label()} data-chart-tripped={tripped || undefined} />;
   }) as never,
 }));
 vi.mock(import("./charts/CellGrid"), () => ({
-  CellGrid: (() => {
+  CellGrid: (({ label }: { label: () => string }) => {
     state.grids += 1;
-    return null;
+    return <i data-chart={label()} />;
   }) as never,
 }));
 vi.mock(import("~/state/entities"), async (original) => ({
@@ -308,6 +308,11 @@ async function renderView(focus: { focusThreadId?: ThreadId; onClearFocus?: () =
       [...screen.container.querySelectorAll("section[data-tripped] h3")].map(
         (title) => title.textContent,
       ),
+    /** The graphs and grids drawn, by the name before their value. */
+    charts: () =>
+      [...screen.container.querySelectorAll<HTMLElement>("[data-chart]")].map(chartName),
+    trippedCharts: () =>
+      [...screen.container.querySelectorAll<HTMLElement>("[data-chart-tripped]")].map(chartName),
     viewport: () =>
       screen.container.querySelector<HTMLElement>('[data-testid="terminal-viewport"]'),
     /** The detail text of the first section titled `title`. */
@@ -326,6 +331,9 @@ async function renderView(focus: { focusThreadId?: ThreadId; onClearFocus?: () =
       }),
   });
 }
+
+const chartName = (chart: HTMLElement) =>
+  chart.dataset.chart?.replace(/ [\d.]+%?(?: used)?$/, "") ?? "";
 
 const renders = () => ({ canvases: state.canvases, grids: state.grids, lists: state.lists.length });
 
@@ -361,9 +369,8 @@ describe("TaskManagerView", () => {
     using _setup = setup();
     await using screen = await renderView();
 
-    await vi.waitFor(() =>
-      expect(screen.sections()).toEqual(["CPU", "Memory", "Load / core", "Cores", "Memory"]),
-    );
+    await vi.waitFor(() => expect(screen.sections()).toEqual(["CPU & load", "Memory"]));
+    expect(screen.charts()).toEqual(["CPU", "Load per core", "4 cores", "Memory", "Memory"]);
     expect(screen.container.textContent).not.toMatch(/Stressed|No sample yet|Unreachable/);
     expect(screen.tripped()).toEqual([]);
   });
@@ -373,37 +380,37 @@ describe("TaskManagerView", () => {
     ["only unavailable devices", [{ ...GPU, status: "unavailable" }], []],
     ["a suspended device", [{ ...GPU, status: "suspended" }], ["GPU"]],
     ["an active device", [GPU], ["GPU", "VRAM"]],
-  ])("draws GPU sections for %s", async (_name, gpus, expected) => {
+  ])("draws GPU graphs for %s", async (_name, gpus, expected) => {
     using _setup = setup({ gpus });
     await using screen = await renderView();
 
-    await vi.waitFor(() => expect(screen.sections()).toContain("Cores"));
-    expect(screen.sections().filter((title) => title === "GPU" || title === "VRAM")).toEqual(
-      expected,
-    );
+    await vi.waitFor(() => expect(screen.charts()).toContain("4 cores"));
+    expect(screen.sections().includes("GPU")).toBe(expected.length > 0);
+    expect(screen.charts().filter((name) => name === "GPU" || name === "VRAM")).toEqual(expected);
   });
 
   it("draws no load graph on Windows", async () => {
     using _setup = setup({ os: "windows" });
     await using screen = await renderView();
 
-    await vi.waitFor(() => expect(screen.sections()).toContain("Cores"));
-    expect(screen.sections()).not.toContain("Load / core");
+    await vi.waitFor(() => expect(screen.charts()).toContain("4 cores"));
+    expect(screen.charts()).not.toContain("Load per core");
     expect(screen.sections()).toContain("CPU");
   });
 
-  it.each<[MachineVerdictReason["rule"], ReadonlyArray<string>]>([
-    ["cpu", ["CPU", "Cores"]],
-    ["load", ["Load / core", "Cores"]],
-    ["memory", ["Memory", "Memory"]],
-    ["memoryPressure", ["Memory", "Memory"]],
-    ["gpuUtil", ["GPU"]],
-    ["gpuVram", ["GPU", "VRAM"]],
-  ])("marks the sections the %s rule tripped", async (rule, expected) => {
+  it.each<[MachineVerdictReason["rule"], string, string]>([
+    ["cpu", "CPU & load", "CPU"],
+    ["load", "CPU & load", "Load per core"],
+    ["memory", "Memory", "Memory"],
+    ["memoryPressure", "Memory", "Memory"],
+    ["gpuUtil", "GPU", "GPU"],
+    ["gpuVram", "GPU", "GPU"],
+  ])("marks the section and graph the %s rule tripped", async (rule, section, chart) => {
     using _setup = setup({ indicator: { verdict: "stressed", reason: reason(rule) }, gpus: [GPU] });
     await using screen = await renderView();
 
-    await vi.waitFor(() => expect(screen.tripped()).toEqual(expected));
+    await vi.waitFor(() => expect(screen.tripped()).toEqual([section]));
+    expect(screen.trippedCharts()).toEqual([chart]);
   });
 
   it("streams the tick with the range as history, and re-keys on each toggle", async () => {
@@ -442,8 +449,8 @@ describe("TaskManagerView", () => {
   it("renders the overview, graphs and grids only when a value they draw changes", async () => {
     using _setup = setup();
     await using screen = await renderView();
-    await vi.waitFor(() => expect(screen.detail("CPU")).toBe("25%"));
-    const cpu = screen.detail("CPU");
+    await vi.waitFor(() => expect(screen.detail("CPU & load")).toBe("25% · 0.5/core"));
+    const cpu = screen.detail("CPU & load");
     const memory = screen.detail("Memory");
     const before = renders();
 
@@ -455,8 +462,8 @@ describe("TaskManagerView", () => {
       sample: { perCore: [90, 80, 70, 60] },
     });
 
-    await vi.waitFor(() => expect(screen.detail("CPU")).not.toBe(cpu));
-    expect(screen.detail("CPU")).toBe("75%");
+    await vi.waitFor(() => expect(screen.detail("CPU & load")).not.toBe(cpu));
+    expect(screen.detail("CPU & load")).toBe("75% · 0.5/core");
     expect(screen.detail("Memory")).not.toBe(memory);
     expect(renders()).toEqual(before);
   });
@@ -464,13 +471,13 @@ describe("TaskManagerView", () => {
   it("draws the GPU graph once a sample shows a readable GPU", async () => {
     using _setup = setup();
     await using screen = await renderView();
-    await vi.waitFor(() => expect(screen.sections()).toContain("Cores"));
+    await vi.waitFor(() => expect(screen.charts()).toContain("4 cores"));
     expect(screen.sections()).not.toContain("GPU");
 
     await screen.push(snapshot([GPU]));
 
     await vi.waitFor(() => expect(screen.sections()).toContain("GPU"));
-    expect(screen.sections()).toContain("VRAM");
+    expect(screen.charts()).toContain("VRAM");
   });
 
   it("closes the machine and process streams while the tab is hidden, keeping the lists", async () => {
@@ -536,7 +543,7 @@ describe("TaskManagerView", () => {
       using _setup = setup({ sessions: [{ state: { status: "running" } }] });
       await using screen = await renderView();
 
-      await vi.waitFor(() => expect(screen.sections()).toContain("CPU"));
+      await vi.waitFor(() => expect(screen.sections()).toContain("CPU & load"));
       expect(screen.getByRole("button", { name: "Open terminal" }).query()).toBeNull();
       expect(screen.viewport()).toBeNull();
     });
@@ -576,7 +583,7 @@ describe("TaskManagerView", () => {
       using _setup = setup({ scopes: ["terminal:operate"], sessions });
       await using screen = await renderView();
 
-      await vi.waitFor(() => expect(screen.sections()).toContain("CPU"));
+      await vi.waitFor(() => expect(screen.sections()).toContain("CPU & load"));
       expect(screen.viewport() !== null).toBe(open);
       expect(screen.getByRole("button", { name: "Open terminal" }).query() === null).toBe(open);
       // A reattached shell leaves focus where the user had it.

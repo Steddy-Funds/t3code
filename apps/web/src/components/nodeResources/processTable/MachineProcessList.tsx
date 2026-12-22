@@ -1,14 +1,16 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { type Msg, msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { formatPercent, formatProcessMemory } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
 import { AuthDiagnosticsReadScope, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 
+import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { machineResources } from "~/state/machineResources";
@@ -31,10 +33,12 @@ import {
   rowsHaveOwners,
 } from "../ownership/processOwners";
 import { type ColumnOption, ColumnsMenu } from "../primitives/ColumnsMenu";
-import { MachineSection, MachineSectionMessage } from "../primitives/MachineSection";
+import { MachineListCard } from "../primitives/MachineListCard";
+import { MachineSectionMessage } from "../primitives/MachineSection";
 import { OwnerChip } from "../primitives/OwnerChip";
 import { ownerLabel } from "../primitives/OwnerLabel";
 import { type ProcessViewMode, ProcessViewToggle } from "../primitives/ProcessViewToggle";
+import { Unmeasured } from "../primitives/Unmeasured";
 import type { TaskManagerTick } from "../taskManagerPreferences";
 import { machineProcessGroupOf } from "./machineProcessGroups";
 import {
@@ -67,7 +71,11 @@ type Column = ProcessColumn<MachineProcessRow> & { readonly id: ColumnId };
 const idCell = (id: string | null | undefined) =>
   id ? <span className="font-mono text-muted-foreground">{id}</span> : null;
 
-function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyArray<Column> {
+function columnsFor(
+  names: MachineOwnerNames,
+  palette: OwnerPalette,
+  m: MessageResolver,
+): ReadonlyArray<Column> {
   return [
     {
       id: "pid",
@@ -87,41 +95,41 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "user",
-      label: resolveMessage(msg("User")),
+      label: m(msg("User")),
       width: "6rem",
       sortValue: (row) => row.user,
       render: (row) => row.user,
     },
     {
       id: "owner",
-      label: resolveMessage(msg("Owner")),
-      width: "9rem",
-      sortValue: (row) => (row.owner ? ownerLabel(row.owner, names).text : ""),
+      label: m(msg("Owner")),
+      width: "minmax(7rem, 1fr)",
+      sortValue: (row) => (row.owner ? ownerLabel(row.owner, names, m).text : ""),
       render: (row) =>
         row.owner ? (
           <OwnerChip
-            label={ownerLabel(row.owner, names)}
+            label={ownerLabel(row.owner, names, m)}
             color={ownerColor(palette, ownerKey(row.owner))}
           />
         ) : null,
     },
     {
       id: "thread",
-      label: resolveMessage(msg("Thread")),
+      label: m(msg("Thread")),
       width: "6rem",
       sortValue: (row) => ownerThreadId(row.owner) ?? "",
       render: (row) => idCell(ownerThreadId(row.owner)),
     },
     {
       id: "project",
-      label: resolveMessage(msg("Project")),
+      label: m(msg("Project")),
       width: "6rem",
       sortValue: (row) => projectOf(row, names) ?? "",
       render: (row) => idCell(projectOf(row, names)),
     },
     {
       id: "bucket",
-      label: resolveMessage(msg("Bucket")),
+      label: m(msg("Bucket")),
       width: "6rem",
       sortValue: (row) => ownerBucketId(row.owner) ?? "",
       render: (row) => idCell(ownerBucketId(row.owner)),
@@ -137,7 +145,7 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "memory",
-      label: resolveMessage(msg("Memory")),
+      label: m(msg("Memory")),
       width: "4.5rem",
       align: "end",
       sortValue: (row) => row.rss,
@@ -150,7 +158,7 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
       width: "4rem",
       align: "end",
       sortValue: (row) => row.gpuUtil ?? -1,
-      render: (row) => (row.gpuUtil == null ? null : formatPercent(row.gpuUtil)),
+      render: (row) => (row.gpuUtil == null ? <Unmeasured /> : formatPercent(row.gpuUtil)),
       total: (rows) => {
         const total = measuredSum(rows, (row) => row.gpuUtil);
         return total === null ? null : formatPercent(total);
@@ -162,7 +170,7 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
       width: "4.5rem",
       align: "end",
       sortValue: (row) => row.vram ?? -1,
-      render: (row) => (row.vram == null ? null : formatProcessMemory(row.vram)),
+      render: (row) => (row.vram == null ? <Unmeasured /> : formatProcessMemory(row.vram)),
       total: (rows) => {
         const total = measuredSum(rows, (row) => row.vram);
         return total === null ? null : formatProcessMemory(total);
@@ -170,9 +178,14 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "command",
-      label: resolveMessage(msg("Command")),
-      width: "minmax(10rem, 3fr)",
-      render: (row) => <span className="font-mono text-muted-foreground">{row.command}</span>,
+      label: m(msg("Command")),
+      width: "0",
+      inName: true,
+      render: (row) => (
+        <bdi dir="ltr" className="font-mono text-muted-foreground">
+          {row.command}
+        </bdi>
+      ),
     },
   ];
 }
@@ -190,13 +203,20 @@ function projectOf(row: MachineProcessRow, names: MachineOwnerNames) {
 const GPU_COLUMNS: ReadonlySet<ColumnId> = new Set(["gpu", "vram"]);
 const HOST_COLUMNS: ReadonlySet<ColumnId> = new Set(["user"]);
 const OWNER_COLUMNS: ReadonlySet<ColumnId> = new Set(["owner", "thread", "project", "bucket"]);
-const DEFAULT_HIDDEN: ReadonlySet<ColumnId> = new Set(["ppid", "thread", "project", "bucket"]);
+const DEFAULT_HIDDEN: ReadonlySet<ColumnId> = new Set([
+  "pid",
+  "ppid",
+  "user",
+  "thread",
+  "project",
+  "bucket",
+]);
 const DEFAULT_SORT: ProcessTableSort = { columnId: "cpu", descending: true };
 
-const GROUP_BY: ReadonlyArray<{ readonly value: ProcessGroupBy; readonly label: string }> = [
-  { value: "thread", label: resolveMessage(msg("Thread")) },
-  { value: "bucket", label: resolveMessage(msg("Bucket")) },
-  { value: "provider", label: resolveMessage(msg("Provider")) },
+const GROUP_BY: ReadonlyArray<{ readonly value: ProcessGroupBy; readonly label: string | Msg }> = [
+  { value: "thread", label: msg("Thread") },
+  { value: "bucket", label: msg("Bucket") },
+  { value: "provider", label: msg("Provider") },
 ];
 
 /** The task manager's list tabs. Only Threads leaves the process stream unread. */
@@ -259,6 +279,7 @@ export function machineProcessesSource(input: {
  * whole frames reach React, so the list repaints at most once a second.
  */
 export function MachineProcessList({
+  tabs,
   environmentId,
   focus = null,
   processes,
@@ -268,6 +289,8 @@ export function MachineProcessList({
   viewMode,
   onViewModeChange,
 }: {
+  /** The task manager's list tabs, at the start of the card's header. */
+  readonly tabs?: ReactNode;
   readonly environmentId: EnvironmentId;
   /** A focused thread's lineage, whose processes are picked out and listed first. */
   readonly focus?: ReadonlySet<ThreadId> | null;
@@ -281,6 +304,7 @@ export function MachineProcessList({
   readonly onViewModeChange: (mode: ProcessViewMode) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
 
   const canReadDiagnostics = useEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
   const { hidden, setHidden, filter, setFilter, groupBy, setGroupBy } = state;
@@ -292,8 +316,8 @@ export function MachineProcessList({
   const rows = table?.rows ?? [];
   const hasOwners = rowsHaveOwners(rows);
   const shownRows =
-    filter.trim() === "" ? rows : rows.filter((row) => processMatches(row, filter, names));
-  const available = columnsFor(names, palette).filter(
+    filter.trim() === "" ? rows : rows.filter((row) => processMatches(row, filter, names, m));
+  const available = columnsFor(names, palette, m).filter(
     (column) =>
       (hasGpu === true || !GPU_COLUMNS.has(column.id)) &&
       (table?.source === "host" || !HOST_COLUMNS.has(column.id)) &&
@@ -307,8 +331,8 @@ export function MachineProcessList({
     viewMode !== "grouped"
       ? undefined
       : effectiveGroupBy === "provider"
-        ? machineProcessGroupOf(rows)
-        : ownerGroupOf(effectiveGroupBy, names);
+        ? machineProcessGroupOf(rows, m)
+        : ownerGroupOf(effectiveGroupBy, names, m);
 
   const killTarget = (row: MachineProcessRow) => ({
     pid: row.pid,
@@ -316,13 +340,20 @@ export function MachineProcessList({
     name: row.name,
     command: row.command,
     summary: gt`${{ formatPercent: formatPercent(row.cpu) }} CPU · ${{ formatProcessMemory: formatProcessMemory(row.rss) }}`,
+    ...(row.owner
+      ? {
+          owner: {
+            label: ownerLabel(row.owner, names, m),
+            color: ownerColor(palette, ownerKey(row.owner)),
+          },
+        }
+      : {}),
     childCount: rows.filter((other) => other.ppid === row.pid && other.pid !== row.pid).length,
   });
 
   return (
-    <MachineSection
-      title={gt`Processes`}
-      detail={table && rows.length > 0 ? rows.length : undefined}
+    <MachineListCard
+      tabs={tabs}
       actions={
         <>
           <Input
@@ -346,7 +377,7 @@ export function MachineProcessList({
             >
               {GROUP_BY.map((option) => (
                 <ToggleGroupItem key={option.value} value={option.value}>
-                  {option.label}
+                  {m(option.label)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -357,18 +388,26 @@ export function MachineProcessList({
       }
     >
       {!canReadDiagnostics ? (
-        <MachineSectionMessage>{gt`Process list needs diagnostics access`}</MachineSectionMessage>
+        <ListMessage>{gt`Process list needs diagnostics access`}</ListMessage>
       ) : table === null ? (
         hasGpu === null && unavailable !== null ? (
-          <MachineSectionMessage tone="error">{unavailable}</MachineSectionMessage>
+          <ListMessage tone="error">{unavailable}</ListMessage>
         ) : AsyncResult.isFailure(result) ? (
-          <MachineSectionMessage tone="error">{errorMessage(result.cause)}</MachineSectionMessage>
+          <ListMessage tone="error">{errorMessage(result.cause, m)}</ListMessage>
         ) : (
-          <MachineSectionMessage>{gt`Loading processes…`}</MachineSectionMessage>
+          <ListMessage>{gt`Loading processes…`}</ListMessage>
         )
       ) : rows.length === 0 ? (
         // The T3 subtree always holds the server itself, so an empty table means no monitor.
-        <MachineSectionMessage>{gt`Process list needs the resource monitor`}</MachineSectionMessage>
+        <ListMessage
+          action={
+            <Button variant="outline" size="xs" render={<Link to="/settings/diagnostics" />}>
+              {gt`Diagnostics`}
+            </Button>
+          }
+        >
+          {gt`Process list needs the resource monitor`}
+        </ListMessage>
       ) : (
         <>
           <ProcessTable
@@ -378,6 +417,7 @@ export function MachineProcessList({
             groupOf={groupOf}
             defaultSort={DEFAULT_SORT}
             state={state.table}
+            groupColor={(id) => ownerColor(palette, id)}
             pinned={focus === null ? undefined : (row) => processInFocus(row, focus)}
             kill={
               signal.canSignal
@@ -391,13 +431,25 @@ export function MachineProcessList({
             empty="No matching processes"
           />
           {table.truncated ? (
-            <MachineSectionMessage>{gt`Showing the busiest processes only`}</MachineSectionMessage>
+            <div className="border-t">
+              <ListMessage>
+                {gt`Showing the busiest ${{ shown: rows.length }} of ${{ total: rows.length + table.truncated }} processes`}
+              </ListMessage>
+            </div>
           ) : null}
         </>
       )}
       {/* Outside the states above, so a confirm open when the table goes away closes with it. */}
       {signal.dialog}
-    </MachineSection>
+    </MachineListCard>
+  );
+}
+
+function ListMessage(props: ComponentProps<typeof MachineSectionMessage>) {
+  return (
+    <div className="px-3 py-0.5">
+      <MachineSectionMessage {...props} />
+    </div>
   );
 }
 
@@ -419,9 +471,9 @@ function measuredSum(
   return total;
 }
 
-function errorMessage(cause: Cause.Cause<unknown>): string {
+function errorMessage(cause: Cause.Cause<unknown>, m: MessageResolver): string {
   const error = Cause.squash(cause);
   return error instanceof Error && error.message
     ? error.message
-    : resolveMessage(msg("Process list unavailable"));
+    : m(msg("Process list unavailable"));
 }

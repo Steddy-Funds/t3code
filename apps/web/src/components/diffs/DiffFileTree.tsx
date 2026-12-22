@@ -1,11 +1,12 @@
 import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
+import type { MessageResolver } from "~/i18n/messages";
 import { usePaintedThemeEditorColors } from "~/lib/paintedThemeEditorColors";
 import { cn } from "~/lib/utils";
 import {
@@ -24,7 +25,6 @@ import { Button } from "../ui/button";
 import {
   buildDiffFileTreeUpdates,
   compareDiffFileTreeEntries,
-  collectDirectoryPaths,
   diffFileTreeModel,
   type DiffFileTreeEntry,
 } from "./diffFileTree.logic";
@@ -66,13 +66,14 @@ export function DiffFileTree({
   agentCommentCounts = NO_COUNTS,
 }: DiffFileTreeProps) {
   const gt = useGT();
+  const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const fileStatusColors = usePaintedThemeEditorColors()?.fileStatus;
   const paths = entries.map((entry) => entry.path);
   const presented = diffFileTreeModel(paths);
   const modelPaths = presented.paths;
   const icons = presented.icons;
-  const directoryPaths = collectDirectoryPaths(modelPaths);
+  const directoryPaths = presented.directoryPaths;
   const positions = diffFileTreePositions(modelPaths);
   const [ordering] = useState(() => {
     let currentPositions: ReadonlyMap<string, number> = new Map();
@@ -93,21 +94,24 @@ export function DiffFileTree({
     let counts = agentCommentCounts;
     let shown = presented;
     let shownKey = "";
+    let resolve = messages;
     return {
       of: (modelPath: string) => {
         const count = counts.get(shown.selectionPath(modelPath)) ?? 0;
-        return count > 0 ? agentCommentsDecoration(count) : null;
+        return count > 0 ? agentCommentsDecoration(count, resolve) : null;
       },
-      /** True when a count changed, so the rows need redrawing. */
+      /** True when a count or the language changed, so the rows need redrawing. */
       update: (
         nextCounts: ReadonlyMap<string, number>,
         nextShown: typeof presented,
         key: string,
+        nextResolve: MessageResolver,
       ) => {
         counts = nextCounts;
         shown = nextShown;
-        const changed = key !== shownKey;
+        const changed = key !== shownKey || nextResolve !== resolve;
         shownKey = key;
+        resolve = nextResolve;
         return changed;
       },
     };
@@ -171,10 +175,10 @@ export function DiffFileTree({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- makes the Pierre tree model re-render row decorations when the comment counts change
   useEffect(() => {
-    if (decorations.update(agentCommentCounts, presented, countsKey)) {
+    if (decorations.update(agentCommentCounts, presented, countsKey, messages)) {
       model.setComposition(model.getComposition());
     }
-  }, [agentCommentCounts, countsKey, decorations, model, presented]);
+  }, [agentCommentCounts, countsKey, decorations, messages, model, presented]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the icon set into the imperative Pierre file tree model
   useEffect(() => {
     model.setIcons(icons);

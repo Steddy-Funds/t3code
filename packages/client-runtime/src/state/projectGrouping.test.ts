@@ -1,10 +1,5 @@
-import { mFallback, type M } from "gt-i18n";
-import {
-  EnvironmentId,
-  type MachineStatusSnapshot,
-  ProjectId,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, SourceControlProviderKind } from "@t3tools/contracts";
+import { mSource, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentProject } from "./models.ts";
@@ -82,83 +77,22 @@ describe("load balancing shared project machines", () => {
     expect(chooseLoadBalancedEnvironment([candidate], now + 15_001)).toBeNull();
   });
 
-  const status: MachineStatusSnapshot = {
-    sequence: 1,
-    verdict: "ok",
-    verdictAgeMs: 0,
-    reason: null,
-    sampleAgeMs: 0,
-    totals: {
-      cpuUtilization: 0.2,
-      cpuCount: 8,
-      load: null,
-      memoryTotalBytes: 16_000,
-      memoryAvailableBytes: 8_000,
-      swapTotalBytes: 0,
-      swapUsedBytes: 0,
-      memoryPressure: null,
-    },
-  };
-  const machine = (overrides: Partial<MachineStatusSnapshot> = {}, receivedAt = now) => ({
-    status: { ...status, ...overrides },
-    receivedAt,
-  });
-
-  it.each([
-    { label: "stressed", machine: machine({ verdict: "stressed" }) },
-    { label: "unknown", machine: machine({ verdict: "unknown" }) },
-    { label: "stale", machine: machine({}, now - 75_001) },
-    { label: "no status", machine: { status: null, receivedAt: now } },
-    { label: "no totals", machine: machine({ totals: null }) },
-    {
-      label: "no CPU sample",
-      machine: machine({ totals: { ...status.totals!, cpuUtilization: null } }),
-    },
-  ])("skips a verdict machine that is $label", ({ machine }) => {
-    // Healthy host resources do not rescue a machine whose verdict rules it out.
-    expect(
-      chooseLoadBalancedEnvironment([{ environmentId: "m", weight: 1, resources, machine }], now),
-    ).toBeNull();
-  });
-
-  it("prefers a healthy always-on host until its verdict is stale or overloaded", () => {
-    const fast = { environmentId: "fast", weight: 100, machine: machine(), alwaysOn: false };
-    const host = { environmentId: "host", weight: 1, machine: machine(), alwaysOn: true };
+  it("prefers a healthy always-on host until it is stale or overloaded", () => {
+    const fast = { environmentId: "fast", weight: 100, resources, alwaysOn: false };
+    const host = { environmentId: "host", weight: 1, resources, alwaysOn: true };
     expect(chooseLoadBalancedEnvironment([fast, host], now)).toBe("host");
     expect(
-      chooseLoadBalancedEnvironment([{ ...host, machine: machine({}, now - 75_001) }, fast], now),
-    ).toBe("fast");
-    expect(
       chooseLoadBalancedEnvironment(
-        [fast, { ...host, machine: machine({ verdict: "stressed" }) }],
+        [{ ...host, resources: { ...resources, sampledAt: now - 15_001 } }, fast],
         now,
       ),
     ).toBe("fast");
-  });
-  it("scores a verdict machine from its totals and trusts the verdict over CPU cut-offs", () => {
-    const busy = machine({ totals: { ...status.totals!, cpuUtilization: 0.96 } });
-    expect(
-      chooseLoadBalancedEnvironment([{ environmentId: "busy-ok", weight: 1, machine: busy }], now),
-    ).toBe("busy-ok");
-    // Verdict machine: 1 × 8 × 0.8 × 0.5 = 3.2; host-resources machine with 4 cores: 1.6.
     expect(
       chooseLoadBalancedEnvironment(
-        [
-          { environmentId: "legacy", weight: 1, resources: { ...resources, cpuCount: 4 } },
-          { environmentId: "verdict", weight: 1, machine: machine() },
-        ],
+        [fast, { ...host, resources: { ...resources, cpuUtilization: 0.95 } }],
         now,
       ),
-    ).toBe("verdict");
-    expect(
-      chooseLoadBalancedEnvironment(
-        [
-          { environmentId: "legacy", weight: 3, resources: { ...resources, cpuCount: 4 } },
-          { environmentId: "verdict", weight: 1, machine: machine() },
-        ],
-        now,
-      ),
-    ).toBe("legacy");
+    ).toBe("fast");
   });
 });
 const repositoryIdentity = {
@@ -261,7 +195,7 @@ describe("buildProjectGroups", () => {
 
   it("translates default scratch names in separate groups and keeps custom titles", () => {
     const bracketed: M = (encodedMsg, options) => {
-      const english = mFallback(encodedMsg, options);
+      const english = mSource(encodedMsg, options);
       return `[${english}]` as typeof english;
     };
     const groups = buildProjectGroups(

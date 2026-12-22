@@ -544,7 +544,7 @@ describe("FileBrowserPanel", () => {
     await screen.rerender(panel(latest));
     findTreeRow("README.md")!.click();
 
-    await vi.waitFor(() => expect(latest).toHaveBeenCalledExactlyOnceWith("README.md"));
+    await vi.waitFor(() => expect(latest).toHaveBeenCalledExactlyOnceWith("README.md", "preview"));
     expect(first).not.toHaveBeenCalled();
   });
 

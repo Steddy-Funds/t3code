@@ -41,6 +41,7 @@ import {
   type TspBlockLanguage,
   type TspChipView,
   type TspHeaderView,
+  tspMarksAt,
   tspBlockAtCaret,
   tspLanguageOf,
 } from "~/composer-tsp-intel";
@@ -201,6 +202,7 @@ function ComposerTspIntelHost(props: {
   // Asked again each time a block opens: a path's place changes only when files do.
   const [anchors] = useState(() => new Map<string, CodeScopeAnchor | null>());
   const [scopesWanted, setScopesWanted] = useState(0);
+  const [retryAt, setRetryAt] = useState(Infinity);
   const problemsRef = useRef<Pick<TspHeaderView, "errors" | "warnings" | "tabCompletion">>({
     errors: 0,
     warnings: 0,
@@ -215,6 +217,7 @@ function ComposerTspIntelHost(props: {
   const chipsRef = useRef<ReadonlyArray<ScopeChip>>([]);
   const sectionsRef = useRef<ReadonlyArray<CodeScopeSection>>([]);
   const marksRef = useRef<ReadonlyArray<Marker>>([]);
+  const answerRef = useRef(0);
   const drawnRef = useRef<string | null>(null);
   const lastDocRef = useRef<ProseMirrorNode | null>(null);
   const generationRef = useRef(0);
@@ -222,7 +225,6 @@ function ComposerTspIntelHost(props: {
   const scopesAsked = useRef<string | null>(null);
   const scopesRequest = useRef<AbortController | null>(null);
   const lookups = useRef(new Map<number, ScopeLookup>());
-  const retryTimer = useRef<{ at: number; id: number } | null>(null);
   const cardTimer = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
 
@@ -311,7 +313,10 @@ function ComposerTspIntelHost(props: {
         start: marker.start,
         end: marker.end,
         severity: marker.severity,
+        message: marker.message,
+        ...(marker.source === undefined ? {} : { source: marker.source }),
       })),
+      answer: answerRef.current,
       header:
         errors > 0 || warnings > 0 || serverFailed || tabCompletion !== null
           ? { errors, warnings, serverFailed, onNextProblem, tabCompletion }
@@ -368,7 +373,16 @@ function ComposerTspIntelHost(props: {
         scopesAsked.current = null;
       }
     }
-    scheduleRetry(comments);
+    setRetryAt(
+      Math.min(
+        ...comments.map((comment) => {
+          const resolution = resolvedFor(comment);
+          return resolution?._tag === "paused" && pickedFor(comment) === undefined
+            ? (resolution.retryAt ?? Infinity)
+            : Infinity;
+        }),
+      ),
+    );
     const chips = scopeChips(
       comments,
       blockLines(raw).lineCount,
@@ -495,8 +509,12 @@ function ComposerTspIntelHost(props: {
 
   const view: CodeView = {
     surface: () => editor.view.dom,
-    editor: () =>
-      currentBlock() === null ? null : (blockHandleRef.current ??= delegatingHandle()),
+    editor: () => {
+      if (currentBlock() === null) return null;
+      const blockHandle = blockHandleRef.current ?? delegatingHandle();
+      blockHandleRef.current = blockHandle;
+      return blockHandle;
+    },
     anchorAt: rectAt,
     caret: caretPosition,
     hint: (position, message) => setPopup({ kind: "hint", anchor: rectAt(position), message }),
@@ -566,6 +584,7 @@ function ComposerTspIntelHost(props: {
     },
     setMarkers: (markers) => {
       marksRef.current = markers;
+      answerRef.current += 1;
       draw();
     },
     hasEditPrediction: prediction.showing,
@@ -669,6 +688,7 @@ function ComposerTspIntelHost(props: {
       setLowered(null);
       sectionsRef.current = [];
       marksRef.current = [];
+      answerRef.current += 1;
       setBlock(next);
       return;
     }
@@ -704,7 +724,14 @@ function ComposerTspIntelHost(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a block entered, or its server's status arrived: the server is sent the block's text
   useEffect(() => {
-    if (path !== null && bufferUsable && generation !== undefined) openBlock();
+    if (path === null || !bufferUsable || generation === undefined) return;
+    let current = true;
+    queueMicrotask(() => {
+      if (current) openBlock();
+    });
+    return () => {
+      current = false;
+    };
   }, [path, bufferUsable, generation]);
 
   const resumeScopes = useEffectEvent((through = Infinity) => {
@@ -720,29 +747,18 @@ function ComposerTspIntelHost(props: {
     refresh(null);
   });
   // A touch screen has no prediction session to signal the end of backoff.
-  function scheduleRetry(comments: ReadonlyArray<ScopeComment>) {
-    let at = Infinity;
-    for (const comment of comments) {
-      const resolution = resolvedFor(comment);
-      if (resolution?._tag === "paused" && pickedFor(comment) === undefined) {
-        at = Math.min(at, resolution.retryAt ?? Infinity);
-      }
-    }
-    if ((retryTimer.current?.at ?? Infinity) === at) return;
-    if (retryTimer.current !== null) window.clearTimeout(retryTimer.current.id);
-    if (at === Infinity) {
-      retryTimer.current = null;
-      return;
-    }
-    const id = window.setTimeout(
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits on the clock for the model's backoff to end
+  useEffect(() => {
+    if (retryAt === Infinity) return;
+    const timer = window.setTimeout(
       () => {
-        retryTimer.current = null;
-        resumeScopes(Math.max(at, Date.now()));
+        setRetryAt(Infinity);
+        resumeScopes(Math.max(retryAt, Date.now()));
       },
-      Math.max(0, at - Date.now()),
+      Math.max(0, retryAt - Date.now()),
     );
-    retryTimer.current = { at, id };
-  }
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
   const modelPaused = prediction.tabCompletion !== null;
   const wasPaused = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the server's copy when model access changes or a paused session resumes
@@ -812,12 +828,7 @@ function ComposerTspIntelHost(props: {
     const offset = found.pos - (current.at.pos + 1);
     if (offset < 0 || offset > current.node.content.size) return;
     const position = blockLines(current.node.textContent).positionAt(offset);
-    const inside = (marker: Marker) =>
-      (marker.start.line < position.line ||
-        (marker.start.line === position.line && marker.start.character <= position.character)) &&
-      (marker.end.line > position.line ||
-        (marker.end.line === position.line && marker.end.character >= position.character));
-    const problems = marksRef.current.filter(inside);
+    const problems = tspMarksAt(editor.state, found.pos);
     const asked = loweredRef.current ?? "";
     const hover = await executeAtomQuery(
       appAtomRegistry,
@@ -909,8 +920,6 @@ function ComposerTspIntelHost(props: {
       dom.removeEventListener("keydown", onKeyDown);
       if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
       if (cardTimer.current !== null) window.clearTimeout(cardTimer.current);
-      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current.id);
-      retryTimer.current = null;
       scopesRequest.current?.abort();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the editor's DOM lives as long as the editor.

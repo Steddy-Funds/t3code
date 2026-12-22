@@ -1,4 +1,4 @@
-import { pinAsTag } from "./threadActionMenu.logic";
+import { pinAsTag } from "./threadMenuForkEntries";
 import { type ContextMenuItem, DEFAULT_PIN_TAG, type ScopedThreadRef } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
@@ -64,7 +64,11 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 // The palette has its own rows for these, and no inline title editor for rename.
-const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set(["rename", "project-settings"]);
+const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
+  "rename",
+  "project-settings",
+  "copy-thread",
+]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
   promote: ["promote", "top-level", "lineage"],

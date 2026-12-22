@@ -30,7 +30,7 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "bufferutil",
   "utf-8-validate",
   // The platform packages that hold the TypeScript language server binary.
-  "@typescript/",
+  "@typescript/typescript-",
 ] as const;
 
 // Its getExePath.js finds the platform binary beside the package on disk. An exact name, so
@@ -92,7 +92,7 @@ export function findInlinedExternalPackages(modulePaths: Iterable<string>): {
     moduleCount += 1;
     for (const candidate of modulePath.matchAll(packagePattern)) {
       const name = candidate[1];
-      if (name === undefined || name === ".pnpm") continue;
+      if (name === undefined || name === ".pnpm" || inlinedPackages.has(name)) continue;
       inlinedPackages.add(name);
       if (isExternalCliDependency(name)) inlined.add(name);
     }

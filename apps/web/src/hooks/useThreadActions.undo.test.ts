@@ -1,7 +1,14 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  type ClientSettings,
+  DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useThreadActions } from "./useThreadActions";
+import { answerSnoozeReason, useSnoozeReasonPrompt } from "../components/SnoozeReasonPrompt.logic";
+import { orchestrationEnvironment } from "../state/orchestration";
 import { threadEnvironment } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
@@ -18,6 +25,7 @@ const commands = vi.hoisted(() => ({
   snooze: vi.fn(),
   unsnooze: vi.fn(),
   reorderActive: vi.fn(),
+  recordSnooze: vi.fn(),
 }));
 const router = vi.hoisted(() => {
   const listeners = new Set<(event: { action: { type: string } }) => void>();
@@ -33,6 +41,10 @@ const router = vi.hoisted(() => {
     },
   };
 });
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("../state/session", async (original) => ({
   ...(await original<typeof import("../state/session")>()),
@@ -45,7 +57,11 @@ vi.mock("react", async (original) => ({
   useRef: (value: unknown) => ({ current: value }),
 }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => router }));
-vi.mock("./useSettings", () => ({ useClientSettings: () => false }));
+const settings = vi.hoisted(() => ({ current: null as ClientSettings | null }));
+vi.mock("./useSettings", () => ({
+  useClientSettings: (select: (current: ClientSettings) => unknown) =>
+    settings.current === null ? false : select(settings.current),
+}));
 vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => {
     router.state.location.href = "/draft/project";
@@ -107,6 +123,8 @@ vi.mock("../state/use-atom-command", () => ({
         return commands.unsnooze;
       case threadEnvironment.reorderActive:
         return commands.reorderActive;
+      case orchestrationEnvironment.recordSnooze:
+        return commands.recordSnooze;
       default:
         return vi.fn();
     }
@@ -137,11 +155,13 @@ beforeEach(() => {
   threadShell.unsettledAt = null;
   threadShell.snoozedUntil = null;
   shellLoaded.current = true;
+  settings.current = null;
 });
 afterEach(() => {
   vi.runAllTimers();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("unpin Undo", () => {
@@ -285,6 +305,29 @@ describe("settle and snooze Undo", () => {
     expect(commands.unsnooze).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, reason: "user" },
+    });
+  });
+});
+
+describe("snooze reason", () => {
+  it("stores the answered reason with the snooze it belongs to", async () => {
+    settings.current = DEFAULT_CLIENT_SETTINGS;
+    vi.stubGlobal("document", { querySelector: () => null });
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    await useThreadActions().snoozeThread(target, "2100-01-01T00:00:00.000Z");
+    await vi.waitFor(() => expect(useSnoozeReasonPrompt.getState().open).not.toBeNull());
+    expect(commands.recordSnooze).not.toHaveBeenCalled();
+    answerSnoozeReason({ id: "later", label: "Later" });
+    await vi.waitFor(() => expect(commands.recordSnooze).toHaveBeenCalledOnce());
+    const { commandId } = commands.snooze.mock.calls[0]![0].input;
+    expect(commandId).toBeTruthy();
+    expect(commands.recordSnooze).toHaveBeenCalledWith({
+      environmentId: target.environmentId,
+      input: {
+        threadId: target.threadId,
+        snoozeId: commandId,
+        reason: { id: "later", label: "Later" },
+      },
     });
   });
 });

@@ -3,7 +3,7 @@ import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerCodeBlockExtension } from "./composer-rich-text-doc";
+import { ComposerCodeBlockExtension } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import {
   composerTspGhostOf,
   composerTspGhostPlugin,

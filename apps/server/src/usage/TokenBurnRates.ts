@@ -13,8 +13,6 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
-
 export const TOKEN_BURN_SAMPLE_INTERVAL_MS = 60_000;
 /** Five one-minute intervals: the newest sample plus the five before it. */
 const TOKEN_BURN_WINDOW_SAMPLES = 6;
@@ -127,6 +125,10 @@ export class TokenBurnRatesService extends Context.Service<
   {
     /** The latest rates, then each minute's. */
     readonly changes: Stream.Stream<TokenBurnRates>;
+    /** A turn's running counters, straight from the provider: stored ones lag on unviewed threads. */
+    readonly recordTurn: (
+      ...args: Parameters<ReturnType<typeof makeTokenBurnMeter>["record"]>
+    ) => Effect.Effect<void>;
     readonly recordSubagentRequest: (
       ...args: Parameters<ReturnType<typeof makeTokenBurnMeter>["recordSubagentRequest"]>
     ) => Effect.Effect<void>;
@@ -134,25 +136,11 @@ export class TokenBurnRatesService extends Context.Service<
 >()("t3/usage/TokenBurnRates/TokenBurnRatesService") {}
 
 const make = Effect.gen(function* () {
-  const eventSink = yield* EventSinkV2;
   const meter = makeTokenBurnMeter();
   const latest = yield* SubscriptionRef.make<TokenBurnRates>({
     sampledAt: DateTime.formatIso(yield* DateTime.now),
     threads: [],
   });
-
-  const afterSequence = yield* eventSink.latestSequence();
-  yield* eventSink.stream({ afterSequence, eventType: "provider-turn.updated" }).pipe(
-    Stream.runForEach((stored) =>
-      Effect.sync(() => {
-        if (stored.event.type === "provider-turn.updated") {
-          meter.record(stored.event.threadId, stored.event.payload);
-        }
-      }),
-    ),
-    Effect.ignoreCause({ log: true }),
-    Effect.forkScoped,
-  );
 
   yield* Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
@@ -164,6 +152,7 @@ const make = Effect.gen(function* () {
 
   return {
     changes: SubscriptionRef.changes(latest),
+    recordTurn: (threadId, turn) => Effect.sync(() => meter.record(threadId, turn)),
     recordSubagentRequest: (threadId, request) =>
       Effect.sync(() => meter.recordSubagentRequest(threadId, request)),
   } satisfies TokenBurnRatesService["Service"];

@@ -1,16 +1,19 @@
 import {
   formatPercent,
   type MachineIndicatorView,
+  memoryUsedBytes,
 } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
 import type {
   EnvironmentId,
   GpuDeviceSample,
+  MachineStatusSnapshot,
   MachineTotalsSummary,
   PeerLinkName,
 } from "@t3tools/contracts";
 
 import { totalsBy } from "../ownership/processOwners";
+import type { BytePool, FleetRowProps } from "./FleetRow";
 
 /** Every row's core grid has this many cells, so the columns line up across machines. */
 export const CORE_GRID_CELLS = 20;
@@ -129,13 +132,10 @@ export function resampleSeries(
   });
 }
 
-export interface VramTotal {
-  readonly usedBytes: number;
-  readonly totalBytes: number;
-}
-
 /** Dedicated VRAM summed over active devices; null when no device reports it. */
-export function vramTotal(gpus: ReadonlyArray<GpuDeviceSample> | undefined): VramTotal | null {
+export function vramTotal(
+  gpus: ReadonlyArray<GpuDeviceSample> | undefined,
+): Omit<BytePool, "tripped"> | null {
   let usedBytes = 0;
   let totalBytes = 0;
   for (const gpu of gpus ?? []) {
@@ -160,6 +160,26 @@ export function topOwnerShare(
     if (top === null || totals.cpu > top.cpu) top = { key, cpu: totals.cpu };
   }
   return top === null ? null : { key: top.key, text: `≥${formatPercent(top.cpu)}` };
+}
+
+/** What a row draws of a machine's verdict and newest snapshot, whichever stream they came from. */
+export function machineReadings(
+  view: MachineIndicatorView,
+  snapshot: MachineStatusSnapshot | null,
+): Pick<FleetRowProps, "tone" | "memory" | "vram"> {
+  if (view.unreachable) return { tone: "stale", memory: null, vram: null };
+  const rule = view.reason?.rule;
+  const totals = snapshot?.totals ?? null;
+  const vram = vramTotal(snapshot?.sample?.gpus);
+  return {
+    tone: view.verdict === "ok" ? "ok" : view.verdict === "stressed" ? "stressed" : "stale",
+    memory: totals && {
+      usedBytes: memoryUsedBytes(totals),
+      totalBytes: totals.memoryTotalBytes,
+      tripped: rule === "memory" || rule === "memoryPressure",
+    },
+    vram: vram && { ...vram, tripped: rule === "gpuVram" },
+  };
 }
 
 export interface LinkedMachine {

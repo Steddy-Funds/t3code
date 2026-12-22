@@ -1,5 +1,5 @@
-import { msg } from "gt-react";
-import { m } from "../i18n/messages";
+import { getMessages, msg, mSource } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
@@ -9,17 +9,12 @@ import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import {
-  effectivePinClass,
   type EnvironmentId,
   isBackgroundedThread,
   type OrchestrationV2ThreadShell,
-  type PinTagDefinition,
-  PLAIN_PIN_TAG_DEFINITION,
   type ThreadId,
 } from "@t3tools/contracts";
-import { type PinChip, resolvePinChips } from "@t3tools/client-runtime/state/pin-chips";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
@@ -46,24 +41,22 @@ import {
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
-import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import { useUiStateStore } from "../uiStateStore";
-import {
-  resolveThreadListStatus,
-  type ThreadListStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import { type ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import {
-  createPinReminder,
+  createPinReminderClock,
   createThreadNotificationGate,
+  isPinnedThreadOwed,
   isSnoozedForNotification,
+  observeThreadForNotification,
+  ownPinClass,
   pinClassReminds,
-  type PinReminderMember,
-  resolveThreadAlertPresentation,
   resolveThreadAlertSound,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
-} from "./ThreadNotificationCoordinator.logic";
+} from "@t3tools/client-runtime/state/thread-notifications";
+import { resolveThreadAlertPresentation } from "./ThreadNotificationCoordinator.logic";
 import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
@@ -217,33 +210,19 @@ export function startThreadNotifications(
     updateBadge();
   };
 
-  // The thread's class, read against its own environment's catalog; unpinned threads have none.
-  const ownPinClass = (
-    environmentId: EnvironmentId,
-    thread: Pick<OrchestrationV2ThreadShell, "pinnedAt" | "tags">,
-  ): PinTagDefinition | null => {
-    const catalog = registry.get(pinTagCatalogsAtom).get(environmentId);
-    const slug = effectivePinClass(thread, catalog);
-    if (slug === null) return null;
-    return catalog?.find((definition) => definition.slug === slug) ?? PLAIN_PIN_TAG_DEFINITION;
-  };
-  /**
-   * Whether this thread waits on the user now, judged from the shell this coordinator just
-   * observed: the shared chip list can trail it by an update.
-   */
   const isOwedNow = (thread: EnvironmentThreadShell, now: number) =>
-    resolvePinChips([thread], registry.get(pinTagCatalogsAtom), thread.environmentId, {
-      now: new Date(now).toISOString(),
-      hiddenThreadKeys: new Set(),
-      backgroundedShelfEnabled: false,
-      lastVisitedAt: (candidate) => {
+    isPinnedThreadOwed(
+      thread,
+      registry.get(pinTagCatalogsAtom),
+      (candidate) => {
         const local =
           useUiStateStore.getState().threadLastVisitedAtById[
             scopedThreadKey({ environmentId: candidate.environmentId, threadId: candidate.id })
           ];
         return resolveThreadLastVisitedAt(candidate.lastVisitedAt, local) ?? null;
       },
-    }).some((chip) => chip.owed.length > 0);
+      now,
+    );
   const isOwedKey = (key: string, now: number) => {
     const { environmentId, threadId } = parseThreadKey(key);
     const entry = watched.get(environmentId);
@@ -263,6 +242,7 @@ export function startThreadNotifications(
     environmentId: EnvironmentId,
     state: NotificationState,
     kind: ThreadNotificationKind,
+    m: MessageResolver,
   ) => {
     const { thread, status } = state;
     const threadRef = { environmentId, threadId: thread.id };
@@ -278,7 +258,7 @@ export function startThreadNotifications(
       sidebarBackgroundedShelfEnabled,
     } = getClientSettings();
     if (sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw)) return;
-    const pinClass = ownPinClass(environmentId, state.raw);
+    const pinClass = ownPinClass(registry.get(pinTagCatalogsAtom), thread);
     // Urgent keeps its alerts until answered, so it applies only while the thread waits on the user.
     const alert =
       pinClass?.alert === "urgent" && !isOwedNow(thread, Date.now())
@@ -421,36 +401,11 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
-      let status = resolveThreadListStatus(thread);
-      if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
-      const needsAttention =
-        status === "input" ||
-        status === "request" ||
-        status === "approval" ||
-        status === "failed" ||
-        status === "limited";
-      const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
-      // Queued messages become the latest run while a request stays pending, so a request
-      // with an id is keyed by that id alone and announces once.
-      const attention = !needsAttention
-        ? null
-        : requestId !== null
-          ? `${status}:${requestId}`
-          : `${thread.latestRun?.runId ?? ""}:${status}`;
-      const completed = status === "ready" && thread.latestRun?.status === "completed";
-      const settled = completed && !monitorHoldsWakeCompletion(rawThread);
-      const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
-      const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {
         raw: rawThread,
         subagentRequest,
         thread,
-        status,
-        attention,
-        requestId,
-        settled,
-        completedAt: settled ? completedAt : null,
-        backgroundWake: rawThread.latestRunBackgroundWake === true,
+        ...observeThreadForNotification(thread),
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
@@ -470,7 +425,9 @@ export function startThreadNotifications(
       entry.gate.observe(state.thread.id, prior, state, {
         archived: state.thread.archivedAt !== null,
         quiet:
-          state.raw.latestRunStopRequested === true || !inProjectScope(environmentId, state.thread),
+          state.raw.latestRunStopRequested === true ||
+          state.raw.latestRunQuiet === true ||
+          !inProjectScope(environmentId, state.thread),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
@@ -483,23 +440,36 @@ export function startThreadNotifications(
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
-        if (state) present(environmentId, state, kind);
+        if (!state) return;
+        void getMessages().then((m) => {
+          if (watched.get(environmentId) !== entry) return;
+          const current = entry.previous.get(threadId);
+          if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
+            present(environmentId, state, kind, m);
+          }
+        });
       }),
     };
     let threads: ReadonlyArray<OrchestrationV2ThreadShell> | null = null;
     const unsubscribeShell = registry.subscribe(
       environmentShell.stateValueAtom(environmentId),
       (shell) => {
-        threads =
+        const nextThreads =
           shell.status === "live" && Option.isSome(shell.snapshot)
             ? shell.snapshot.value.threads
             : null;
-        if (threads !== null) {
+        if (nextThreads !== null) {
+          // Cursor and project events keep the thread snapshot. Requests and delegated
+          // visibility are subscribed separately, so changes there still get observed.
+          if (threads === nextThreads) return;
+          threads = nextThreads;
           const wasStale = entry.reconnecting;
           observeThreads(environmentId, entry, threads);
           if (wasStale) reminder.schedule();
           return;
         }
+        // Clear the comparison on disconnect so a reconnect observes even the same rows.
+        threads = null;
         entry.reconnecting = true;
         entry.gate.pause();
         reminder.schedule();
@@ -578,7 +548,7 @@ export function startThreadNotifications(
     if (hasNotificationSound(nextMode)) {
       const unlock = () => {
         unlockNotificationAudio();
-        reminder.requestLock();
+        lock.request();
       };
       // Electron's default autoplay policy needs no gesture, unlike browsers.
       if (window.desktopBridge) unlock();
@@ -594,20 +564,26 @@ export function startThreadNotifications(
     };
   };
 
-  const reminder = createReminderClock({
+  const lock = createReminderLock(() => reminder.schedule());
+  const hasSound = () => hasNotificationSound(getClientSettings().notificationMode);
+  const reminder = createPinReminderClock({
+    armed: () => lock.held() && hasSound(),
+    chips: () => registry.get(pinChipsAtom),
     // A stale environment drops only its own members; the rest keep the clock running.
     liveThread: (key) => {
       const ref = parseScopedThreadKey(key);
       if (ref === null) return null;
       const entry = watched.get(ref.environmentId);
       if (entry === undefined || entry.reconnecting) return null;
-      return entry.previous.get(ref.threadId) ?? null;
+      const state = entry.previous.get(ref.threadId);
+      if (state === undefined) return null;
+      const silenced =
+        getClientSettings().sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw);
+      return silenced ? null : state.thread;
     },
-    chips: () => registry.get(pinChipsAtom),
-    ownPinClass,
-    silenced: (state) =>
-      getClientSettings().sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw),
-    owed: (state, now) => isOwedNow(state.thread, now),
+    pinClass: (thread) => ownPinClass(registry.get(pinTagCatalogsAtom), thread),
+    owed: isOwedNow,
+    play: (sound) => playNotificationSound(sound, () => !lock.disposed() && hasSound()),
   });
   const unsubscribePinChips = registry.subscribe(pinChipsAtom, () => {
     closeNoLongerOwed();
@@ -617,13 +593,16 @@ export function startThreadNotifications(
 
   const syncProjectScope = () => {
     const settings = selectProjectGroupingSettings(getClientSettings());
-    const groups = buildSidebarProjectSnapshots({
-      projects: registry.get(environmentProjects.projectsAtom),
-      settings,
-      groupScratchProjects: true,
-      primaryEnvironmentId: registry.get(primaryEnvironmentIdAtom),
-      resolveEnvironmentLabel: () => null,
-    });
+    const groups = buildSidebarProjectSnapshots(
+      {
+        projects: registry.get(environmentProjects.projectsAtom),
+        settings,
+        groupScratchProjects: true,
+        primaryEnvironmentId: registry.get(primaryEnvironmentIdAtom),
+        resolveEnvironmentLabel: () => null,
+      },
+      mSource,
+    );
     const scope = resolveSidebarProjectScope({
       groups,
       keys: useUiStateStore.getState().sidebarProjectScopeKeys,
@@ -663,6 +642,7 @@ export function startThreadNotifications(
 
   return () => {
     reminder.dispose();
+    lock.dispose();
     unsubscribePinChips();
     unsubscribePinCatalogs();
     unsubscribeSettings();
@@ -680,135 +660,40 @@ export function startThreadNotifications(
 }
 
 const REMINDER_LOCK = "t3-pin-reminder";
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
-/**
- * The one reminder clock of this client: a sound again while a pinned thread of a reminding
- * class waits on the user. Only the tab holding the reminder lock rings.
- */
-function createReminderClock(input: {
-  readonly liveThread: (scopedKey: string) => NotificationState | null;
-  readonly chips: () => ReadonlyArray<PinChip>;
-  readonly ownPinClass: (
-    environmentId: EnvironmentId,
-    thread: Pick<OrchestrationV2ThreadShell, "pinnedAt" | "tags">,
-  ) => PinTagDefinition | null;
-  /** Judged against the clock from the observed shell, so a snooze that just ended counts. */
-  readonly owed: (state: NotificationState, now: number) => boolean;
-  /** Threads whose alerts are off here never remind either. */
-  readonly silenced: (state: NotificationState) => boolean;
-}) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let wakeAt: number | null = null;
-  let since = Date.now();
-  let lastSoundAt: number | null = null;
-  let hadOwed = false;
-  let playing = false;
-  let disposed = false;
+/** Only the tab holding the reminder lock rings. */
+function createReminderLock(onHeld: () => void) {
   // Without Web Locks (a plain-HTTP origin) every tab reminds on its own.
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  let holdsLock = locks === undefined;
-  let lockRequested = false;
-  const lockAbort = new AbortController();
-  let releaseLock: (() => void) | null = null;
-
-  const members = (now: number): PinReminderMember[] => {
-    const list: PinReminderMember[] = [];
-    for (const chip of input.chips()) {
-      for (const key of chip.members) {
-        const state = input.liveThread(key);
-        if (state === null || input.silenced(state)) continue;
-        const definition = input.ownPinClass(state.thread.environmentId, state.raw);
-        if (definition === null) continue;
-        const snoozedUntil = Date.parse(state.thread.snoozedUntil ?? "");
-        list.push({
-          definition,
-          owed: input.owed(state, now),
-          snoozedUntil: snoozedUntil > now ? snoozedUntil : null,
-        });
-      }
-    }
-    return list;
-  };
-
-  const plan = (now: number) => {
-    const armed =
-      !disposed && holdsLock && hasNotificationSound(getClientSettings().notificationMode);
-    const current = armed ? members(now) : [];
-    const owed = current.some((member) => member.owed && pinClassReminds(member.definition));
-    // The clock starts when something becomes owed, so nothing rings at once after a quiet spell.
-    if (owed && !hadOwed) since = now;
-    hadOwed = owed;
-    return armed ? createPinReminder({ now, since, lastSoundAt, members: current }) : null;
-  };
-
-  const fire = () => {
-    timer = undefined;
-    wakeAt = null;
-    const now = Date.now();
-    const due = plan(now);
-    const sound = due !== null && due.wakeAt <= now && due.sound !== null ? due.sound : null;
-    const id = sound === null ? null : resolveThreadAlertSound("input", sound);
-    if (id === null) {
-      schedule();
-      return;
-    }
-    playing = true;
-    void playNotificationSound(
-      id,
-      () => !disposed && hasNotificationSound(getClientSettings().notificationMode),
-    ).then((played) => {
-      playing = false;
-      // A sound that could not play starts the interval again instead of retrying at once.
-      if (played) lastSoundAt = Date.now();
-      else since = Date.now();
-      schedule();
-    });
-  };
-
-  const schedule = () => {
-    if (playing) return;
-    const now = Date.now();
-    const next = plan(now)?.wakeAt ?? null;
-    if (next === wakeAt) return;
-    clearTimeout(timer);
-    timer = undefined;
-    wakeAt = next;
-    // A delay past setTimeout's 32-bit limit fires at once; an early wake derives again.
-    if (next !== null)
-      timer = setTimeout(fire, Math.min(MAX_TIMER_DELAY_MS, Math.max(0, next - now)));
-  };
-
+  let held = locks === undefined;
+  let requested = false;
+  let disposed = false;
+  const abort = new AbortController();
+  let release: (() => void) | null = null;
   return {
-    schedule,
-    /** A first alert from a reminding class counts as its latest sound. */
-    soundPlayed() {
-      lastSoundAt = Date.now();
-      schedule();
-    },
+    held: () => held,
+    disposed: () => disposed,
     /** Asked on the first audio unlock and held for this tab's life; closing it passes the lock on. */
-    requestLock() {
-      if (lockRequested || locks === undefined || disposed) return;
-      lockRequested = true;
+    request() {
+      if (requested || locks === undefined || disposed) return;
+      requested = true;
       void locks
         .request(
           REMINDER_LOCK,
-          { signal: lockAbort.signal },
+          { signal: abort.signal },
           () =>
             new Promise<void>((resolve) => {
-              releaseLock = resolve;
-              holdsLock = true;
-              schedule();
+              release = resolve;
+              held = true;
+              onHeld();
             }),
         )
         .catch(() => undefined);
     },
     dispose() {
       disposed = true;
-      clearTimeout(timer);
-      timer = undefined;
-      lockAbort.abort();
-      releaseLock?.();
+      abort.abort();
+      release?.();
     },
   };
 }

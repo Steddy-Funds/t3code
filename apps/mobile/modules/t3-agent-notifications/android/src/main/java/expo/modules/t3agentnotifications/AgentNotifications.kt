@@ -46,6 +46,8 @@ object AgentNotifications {
   private const val STORE = "t3-agent-notifications"
   private const val ACTIVITY_CHANNEL = "agent-activity"
   private const val ALERT_CHANNEL = "agent-alerts"
+  // setSilent would also drop a grouped alert's banner, so an alert without a sound has a channel.
+  private const val QUIET_ALERT_CHANNEL = "agent-alerts-quiet"
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
@@ -98,6 +100,13 @@ object AgentNotifications {
 
   fun setThreadOnScreen(path: String?) {
     threadOnScreen = path
+  }
+
+  // Threads the app rings for itself while it is in front; their alerts are posted without a sound.
+  @Volatile private var threadsRingingHere: Set<String> = emptySet()
+
+  fun setThreadsRingingHere(paths: Set<String>) {
+    threadsRingingHere = paths
   }
 
   @Synchronized
@@ -163,7 +172,13 @@ object AgentNotifications {
       val onScreen = resumed && visibleThread != null && data["alert_path"] == visibleThread
       val current = advanceThreadAlert(prefs, data)
       if (!onScreen && current) {
-        postAlert(context, scheme, data, alertId)
+        postAlert(
+          context,
+          scheme,
+          data,
+          alertId,
+          silent = resumed && data["alert_path"] in threadsRingingHere
+        )
       }
       prefs.edit().remove("seenAlerts").putString(
         "seenAlertsOrdered",
@@ -183,7 +198,8 @@ object AgentNotifications {
     context: Context,
     scheme: String,
     data: Map<String, String>,
-    alertId: String
+    alertId: String,
+    silent: Boolean = false
   ) {
     val title = data["alert_title"].orEmpty().take(120)
     // Grouped alerts list up to five 120-character thread titles.
@@ -194,7 +210,7 @@ object AgentNotifications {
     val tag = threadGroup?.let { "$ALERT_THREAD_TAG$it" } ?: ALERT_TAG
     val id = if (threadGroup != null) 0 else alertId.hashCode()
     val group = threadGroup ?: ALERT_TAG
-    val notification = base(context, ALERT_CHANNEL)
+    val notification = base(context, if (silent) QUIET_ALERT_CHANNEL else ALERT_CHANNEL)
       .setContentTitle(title).setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setAutoCancel(true)
@@ -395,6 +411,11 @@ object AgentNotifications {
         listOf(
           NotificationChannel(ALERT_CHANNEL, "Agent alerts", NotificationManager.IMPORTANCE_HIGH),
           NotificationChannel(
+            QUIET_ALERT_CHANNEL,
+            "Agent alerts the app plays a sound for",
+            NotificationManager.IMPORTANCE_HIGH
+          ).apply { setSound(null, null) },
+          NotificationChannel(
             ACTIVITY_CHANNEL,
             "Ongoing agent activity",
             NotificationManager.IMPORTANCE_LOW
@@ -407,12 +428,10 @@ object AgentNotifications {
   private fun base(context: Context, channel: String): NotificationCompat.Builder =
     NotificationCompat.Builder(context, channel)
       .setPriority(
-        if (channel ==
-          ALERT_CHANNEL
-        ) {
-          NotificationCompat.PRIORITY_HIGH
-        } else {
+        if (channel == ACTIVITY_CHANNEL) {
           NotificationCompat.PRIORITY_LOW
+        } else {
+          NotificationCompat.PRIORITY_HIGH
         }
       )
       .setDefaults(if (channel == ALERT_CHANNEL) Notification.DEFAULT_ALL else 0)

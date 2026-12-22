@@ -1,13 +1,37 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  CommandId,
+  MessageId,
   NodeId,
   type OrchestrationV2ProviderTurn,
+  ProjectId,
+  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
 } from "@t3tools/contracts";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
-import { makeTokenBurnMeter, TOKEN_BURN_SAMPLE_INTERVAL_MS } from "./TokenBurnRates.ts";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../../testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import {
+  layer as tokenBurnRatesLayer,
+  makeTokenBurnMeter,
+  TOKEN_BURN_SAMPLE_INTERVAL_MS,
+  TokenBurnRatesService,
+} from "./TokenBurnRates.ts";
 
 const MINUTE = TOKEN_BURN_SAMPLE_INTERVAL_MS;
 const threadA = ThreadId.make("thread-a");
@@ -85,3 +109,106 @@ describe("token burn meter", () => {
     expect(meter.sample(7 * MINUTE)).toEqual([{ threadId: threadA, tokensPerMinute: 2_000 }]);
   });
 });
+
+const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "test-model" };
+
+it.effect("counts every request of a thread nobody has open, stored or not", () =>
+  Effect.gen(function* () {
+    const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const codex = makeCapturingCodexAdapter(capturedTurns, {
+      response: "ok",
+      modelSelection,
+      holdTurn: Effect.void,
+    });
+    const adapter = {
+      ...codex,
+      openSession: (input: Parameters<typeof codex.openSession>[0]) =>
+        codex.openSession(input).pipe(
+          Effect.map((session) => ({
+            ...session,
+            // Three model requests at once, so storage holds the second back and never writes it.
+            events: session.events.pipe(
+              Stream.flatMap((event) =>
+                Stream.fromIterable<ProviderAdapterEvent>(
+                  event.type === "provider_turn.updated" && event.providerTurn.status === "running"
+                    ? [1_000, 2_000, 3_000].map((inputTokens) => ({
+                        ...event,
+                        providerTurn: {
+                          ...event.providerTurn,
+                          tokenUsage: {
+                            usedTokens: inputTokens + 10,
+                            inputTokens,
+                            outputTokens: 10,
+                            updatedAt: "2026-11-11T00:00:00.000Z",
+                          },
+                        },
+                      }))
+                    : [event],
+                ),
+              ),
+            ),
+          })),
+        ),
+    };
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const burnRates = yield* TokenBurnRatesService;
+      const storedInputs = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.takeUntil(
+          (event) => event.type === "run.updated" && event.payload.status === "completed",
+        ),
+        Stream.runFold(
+          () => new Set<number | undefined>(),
+          (inputs, event) =>
+            event.type === "provider-turn.updated"
+              ? inputs.add(event.payload.tokenUsage?.inputTokens)
+              : inputs,
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId: threadA,
+        projectId: ProjectId.make("project:burn-rate"),
+        title: "Background thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("send"),
+        threadId: threadA,
+        messageId: MessageId.make("message:send"),
+        text: "go",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      expect((yield* Fiber.join(storedInputs)).has(2_000)).toBe(false);
+
+      yield* TestClock.adjust(MINUTE);
+      const [rates] = yield* burnRates.changes.pipe(
+        Stream.filter((sample) => sample.threads.length > 0),
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      expect(rates?.threads).toEqual([{ threadId: threadA, tokensPerMinute: 6_030 }]);
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "burn-rate-unviewed" },
+          ProviderAdapterRegistry.layerSingle(adapter),
+        ).pipe(Layer.provideMerge(tokenBurnRatesLayer)),
+      ),
+    );
+  }),
+);

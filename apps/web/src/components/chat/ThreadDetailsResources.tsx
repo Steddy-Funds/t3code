@@ -12,19 +12,23 @@ import {
   type ThreadResourcePoint,
   type ThreadResources,
 } from "@t3tools/contracts";
+import { ChevronRightIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
-import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
+import { useAgentTreeSummary, useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { machineResources } from "../../state/machineResources";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import { useTreeBurnRate } from "../../state/tokenBurnRates";
 import { SeriesRing } from "../nodeResources/charts/SeriesRing";
 import { documentVisibleAtom } from "../nodeResources/documentVisible";
+import { ActivitySummary } from "../nodeResources/primitives/ActivitySummary";
 import { Sparkline } from "../nodeResources/primitives/Sparkline";
 import { Unmeasured } from "../nodeResources/primitives/Unmeasured";
 import { seedSparkline } from "../nodeResources/primitives/SparklineSeries";
+import { Skeleton } from "../ui/skeleton";
 import {
   idleSummary,
   RESOURCE_STEP_MS,
@@ -85,7 +89,13 @@ function ResourcesSection({
   const resources = query.data;
   const body =
     resources === null ? (
-      query.error === null ? null : (
+      query.error === null ? (
+        <div className="flex flex-col gap-1.5 px-2.5 py-1">
+          <Skeleton className="h-3 w-3/5" />
+          <Skeleton className="h-3.5" />
+          <Skeleton className="h-3.5" />
+        </div>
+      ) : (
         <p role="alert" className="px-2.5 text-xs text-error-foreground">
           {gt`Could not read this thread's resources.`}
         </p>
@@ -95,6 +105,7 @@ function ResourcesSection({
         resources={resources}
         updatedAt={query.dataUpdatedAt}
         cursor={driver === "cursor"}
+        activity={<ThreadActivity environmentId={environmentId} threadId={threadId} />}
         onOpen={openMachine}
       />
     );
@@ -109,15 +120,29 @@ function ResourcesSection({
   );
 }
 
+/** What the thread's agent tree burns and how many of its agents work now. */
+function ThreadActivity(threadRef: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const agents = useAgentTreeSummary(threadRef);
+  const tokensPerMinute = useTreeBurnRate(threadRef);
+  return (
+    <ActivitySummary tokensPerMinute={agents.live > 0 ? tokensPerMinute : 0} agents={agents.live} />
+  );
+}
+
 function ResourcesBody({
   resources,
   updatedAt,
   cursor,
+  activity,
   onOpen,
 }: {
   readonly resources: ThreadResources;
   readonly updatedAt: number;
   readonly cursor: boolean;
+  readonly activity: ReactNode;
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
@@ -130,7 +155,7 @@ function ResourcesBody({
   if (cursor && (current === null || current.processCount === 0)) {
     return (
       <OpenMachineButton summary={gt`No processes`} onOpen={onOpen}>
-        <span className="text-muted-foreground">
+        <span className="flex-1 text-muted-foreground">
           {gt`Cursor runs inside the T3 server, so only the shells it starts are counted. None are running now. To count a dev server it started, ask the agent to claim it.`}
         </span>
       </OpenMachineButton>
@@ -146,11 +171,16 @@ function ResourcesBody({
         : `peak ${formatPercent(idle.peakCpuPercent)} CPU, ${formatProcessMemory(idle.peakMemoryBytes)}`,
     ].filter((part) => part !== null);
     return (
-      <OpenMachineButton summary={parts.join(", ")} onOpen={onOpen}>
-        <span className="text-muted-foreground">{parts.join(" · ")}</span>
-        {resources.history.length > 0 ? (
-          <Sparkline ring={ring} idle label={() => parts.join(", ")} />
-        ) : null}
+      <OpenMachineButton
+        summary={parts.join(", ")}
+        onOpen={onOpen}
+        graph={
+          resources.history.length > 0 ? (
+            <Sparkline ring={ring} idle label={() => parts.join(", ")} />
+          ) : null
+        }
+      >
+        <span className="min-w-0 flex-1 text-muted-foreground">{parts.join(" · ")}</span>
       </OpenMachineButton>
     );
   }
@@ -173,12 +203,20 @@ function ResourcesBody({
     ...metrics.map((metric) => `${metric.label} ${metric.value ?? "unmeasured"}`),
   ].join(", ");
   return (
-    <OpenMachineButton summary={summary} onOpen={onOpen}>
-      <span className="text-muted-foreground">{count}</span>
-      <span className="grid grid-cols-[2.25rem_minmax(0,1fr)_3.25rem] items-center gap-x-2 gap-y-1">
-        {metrics.map((metric) => (
-          <MetricRow key={metric.label} ring={ring} {...metric} />
-        ))}
+    <OpenMachineButton
+      summary={summary}
+      onOpen={onOpen}
+      graph={
+        <span className="grid grid-cols-[2.25rem_minmax(0,1fr)_3.25rem] items-center gap-x-2 gap-y-1">
+          {metrics.map((metric) => (
+            <MetricRow key={metric.label} ring={ring} {...metric} />
+          ))}
+        </span>
+      }
+    >
+      {activity}
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        <bdi>{count}</bdi>
       </span>
     </OpenMachineButton>
   );
@@ -188,10 +226,12 @@ function ResourcesBody({
 function OpenMachineButton({
   summary,
   onOpen,
+  graph = null,
   children,
 }: {
   readonly summary: string;
   readonly onOpen: () => void;
+  readonly graph?: ReactNode;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -201,9 +241,16 @@ function OpenMachineButton({
       type="button"
       aria-label={gt`${{ summary }}. Show on the machine tab`}
       onClick={onOpen}
-      className="flex w-full flex-col gap-1 rounded-md px-2.5 py-1 text-start text-xs tabular-nums outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="flex w-full flex-col gap-1.5 rounded-lg bg-foreground/[0.035] px-2.5 py-2 text-start text-xs tabular-nums outline-none hover:bg-foreground/[0.07] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      {children}
+      <span className="flex min-w-0 items-start gap-2">
+        {children}
+        <ChevronRightIcon
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+        />
+      </span>
+      {graph}
     </button>
   );
 }
@@ -224,7 +271,9 @@ function MetricRow({
     <>
       <span className="text-muted-foreground">{label}</span>
       <Sparkline ring={ring} column={column} label={() => `${label} ${value ?? "unmeasured"}`} />
-      <span className="text-end">{value ?? <Unmeasured />}</span>
+      <bdi dir="ltr" className="text-end">
+        {value ?? <Unmeasured />}
+      </bdi>
     </>
   );
 }

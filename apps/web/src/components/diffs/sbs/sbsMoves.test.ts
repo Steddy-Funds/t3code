@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { parseDiffFromFile } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import { describe, expect, it } from "vite-plus/test";
@@ -34,6 +35,7 @@ describe("sbsMovesForFile", () => {
       sbsDiffMovesOf([{ filePath: "a.ts", fileDiff }]),
       "a.ts",
       shownPath,
+      mSource,
     );
     expect(
       moves.map(({ side, startLine, endLine, label }) => [side, startLine, endLine, label]),
@@ -65,6 +67,7 @@ describe("sbsMovesForFile", () => {
         sbsDiffMovesOf([{ filePath: "a.ts", fileDiff: spacedDiff }]),
         "a.ts",
         shownPath,
+        mSource,
       ),
     );
     expect(spacedDocument.changes).toHaveLength(3);
@@ -95,11 +98,11 @@ describe("sbsMovesForFile", () => {
       { filePath: "src/importer.ts", fileDiff: importer! },
       { filePath: "src/amounts.ts", fileDiff: amounts! },
     ]);
-    const outgoing = sbsMovesForFile(diffMoves, "src/importer.ts", shownPath);
+    const outgoing = sbsMovesForFile(diffMoves, "src/importer.ts", shownPath, mSource);
     expect(outgoing.map(({ startLine, endLine, label }) => [startLine, endLine, label])).toEqual([
       [10, 13, "→ src/amounts.ts:2"],
     ]);
-    expect(sbsMovesForFile(diffMoves, "src/amounts.ts", shownPath)[0]?.label).toBe(
+    expect(sbsMovesForFile(diffMoves, "src/amounts.ts", shownPath, mSource)[0]?.label).toBe(
       "← from src/importer.ts:10",
     );
 

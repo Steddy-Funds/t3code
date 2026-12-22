@@ -15,9 +15,10 @@ import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { Unmeasured } from "../nodeResources/primitives/Unmeasured";
+import { Skeleton } from "../ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { readCachedThreadUsage, saveCachedThreadUsage } from "./threadUsageCache";
 
 /** List-price cost, tokens, and activity summed over the thread's whole lineage, root included. */
 export function ThreadDetailsCost({
@@ -31,20 +32,32 @@ export function ThreadDetailsCost({
   const query = useEnvironmentQuery(
     serverEnvironment.threadUsage({ environmentId, input: { threadId } }),
   );
-  const completedAt = useQuietThreadShell({ environmentId, threadId })?.latestRun?.completedAt;
+  const latestRun = useQuietThreadShell({ environmentId, threadId })?.latestRun;
+  const completedAt = latestRun?.completedAt;
   const { refresh } = query;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refetch server totals when a run settles
   useEffect(() => {
     if (completedAt) refresh();
   }, [completedAt, refresh]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- write each fresh pull to localStorage
-  useEffect(() => {
-    if (query.data) saveCachedThreadUsage(environmentId, threadId, query.data);
-  }, [environmentId, threadId, query.data]);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  // The last pull paints at once; the live query replaces it when it answers.
-  const usage = query.data ?? readCachedThreadUsage(environmentId, threadId);
+  const usage = query.data;
+  // Only a thread that has run gets placeholders, so a fresh one shows no strip that then vanishes.
+  if (!usage && latestRun && query.isPending) {
+    return (
+      <ThreadDetailsSection
+        headingId="thread-details-cost-heading"
+        title={gt`Cost and activity`}
+        showHeading={false}
+      >
+        <div className="flex h-6 items-center gap-2 px-2.5">
+          <Skeleton className="h-3.5 w-11" />
+          <Skeleton className="h-3.5 w-11" />
+          <Skeleton className="h-3.5 w-9" />
+        </div>
+      </ThreadDetailsSection>
+    );
+  }
   if (!usage || usage.lineage.providerTurns === 0) return null;
   const scope = usage.lineage;
   const pricingKnown = usage.pricing.status !== "unavailable";
@@ -125,7 +138,13 @@ function CostSegment({
   return (
     <Segment
       label={label}
-      value={priced ? formatCompactUsd(scope.costUsd) : gt`Unpriced`}
+      value={
+        priced ? (
+          <span className="text-foreground">{formatCompactUsd(scope.costUsd)}</span>
+        ) : (
+          <Unmeasured />
+        )
+      }
       ariaValue={priced ? gt`about ${{ cost }}` : gt`no price available`}
       tooltip={
         <>
@@ -140,8 +159,14 @@ function CostSegment({
             </span>
           ) : null}
           {scope.models.map((model) => (
-            <span key={model.model} className="text-muted-foreground tabular-nums">
-              {model.model}: {model.costUsd === null ? gt`unpriced` : formatUsd(model.costUsd)}
+            <span
+              key={model.model}
+              className="flex justify-between gap-4 text-muted-foreground tabular-nums"
+            >
+              <span className="font-mono">{model.model}</span>
+              <span className="text-foreground">
+                {model.costUsd === null ? gt`unpriced` : formatUsd(model.costUsd)}
+              </span>
             </span>
           ))}
           {scope.unpricedTurns > 0 ? (

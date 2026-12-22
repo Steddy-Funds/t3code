@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { type ReviewNote, type ReviewReply, reviewNoteSectionId } from "@t3tools/shared/reviewNote";
 import { BotMessageSquareIcon, FileDiffIcon, FileTextIcon, ReplyIcon } from "lucide-react";
@@ -187,13 +187,14 @@ function RepliableReviewNote({
   onSend: SendReviewComments | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
 
   const sectionId = reviewNoteSectionId(note.id);
   const replies = useReviewCommentDrafts<ReviewNote>({
     composerDraftTarget: draftTarget,
     onSend,
     buildComment: ({ id, range, text, selectedText }) =>
-      withQuotedSelection(buildReviewNoteReply({ id, note: range, text }), selectedText),
+      withQuotedSelection(buildReviewNoteReply({ id, note: range, text }, messages), selectedText),
     ownsComment: (comment) => comment.sectionId === sectionId,
   });
   const replying = replies.annotations.some((annotation) => annotation.kind === "draft");

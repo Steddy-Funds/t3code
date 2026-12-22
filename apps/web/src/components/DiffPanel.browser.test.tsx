@@ -58,6 +58,7 @@ const state = vi.hoisted(() => ({
   contentsUnreadable: false,
   checkpointDiffReads: 0,
   turnItemDetailReads: 0,
+  turnItemFollows: 0,
   editorOpens: [] as string[],
 }));
 
@@ -86,10 +87,16 @@ vi.mock("~/state/vcs", () => ({
   },
 }));
 vi.mock("~/state/entities", () => ({
-  useQuietThreadShell: () => state.thread,
+  useThreadWorkspace: () =>
+    state.thread === null
+      ? null
+      : { projectId: state.thread.projectId, worktreePath: state.thread.worktreePath },
   useProject: () => state.project,
   useThreadCheckpointSummaries: () => state.checkpoints,
-  useQuietThreadVisibleTurnItems: () => state.turnItems,
+  useQuietThreadVisibleTurnItems: (ref: ScopedThreadRef | null) => {
+    if (ref !== null) state.turnItemFollows += 1;
+    return state.turnItems;
+  },
   useQuietThreadProjection: () => null,
 }));
 vi.mock("~/state/filesystem", () => ({
@@ -260,6 +267,7 @@ function setup(failedBaseRef: string | null) {
   state.contentsUnreadable = false;
   state.checkpointDiffReads = 0;
   state.turnItemDetailReads = 0;
+  state.turnItemFollows = 0;
   state.editorOpens = [];
   const patch = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewSource, Error>>(
     AsyncResult.initial(),
@@ -564,9 +572,16 @@ it("opens a tool call diff expanded and uses the path its agent recorded", async
       </div>
     </RegistryContext.Provider>,
   );
-  await expect
-    .element(screen.getByRole("button", { name: "Collapse src/a.ts", exact: true }))
-    .toHaveAttribute("aria-expanded", "true");
+  const header = screen.getByRole("button", { name: "Collapse src/a.ts", exact: true });
+  await expect.element(header).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Show file tree", exact: true }));
+  // The tree stands left of the diff.
+  const tree = screen.getByLabelText("File explorer");
+  await expect.element(tree).toBeInTheDocument();
+  expect(tree.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    header.element().getBoundingClientRect().left,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Hide file tree", exact: true }));
   await userEvent.click(screen.getByText("src/a.ts", { exact: true }));
   await vi.waitFor(() =>
     expect(
@@ -694,6 +709,8 @@ it("skips diff, patch, status, checkpoint, and ref queries while hidden and load
   await act(() => {
     useDiffPanelStore.getState().selectTurn(context.threadRef, RunId.make("run-1"));
   });
+  // Review notes come from the timeline; a selected tool call follows it even while hidden.
+  expect(state.turnItemFollows).toBe(0);
   await act(() => {
     useDiffPanelStore.getState().selectToolCall(context.threadRef, {
       threadId: context.threadRef.threadId,

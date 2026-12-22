@@ -24,7 +24,7 @@ import {
   type TspGhostView,
 } from "~/composer-tsp-ghost";
 import { blockLines, editTspBlock, tspLanguageOf } from "~/composer-tsp-intel";
-import { markAsOwnUndoStep } from "~/composer-undo-grouping";
+import { markAsOwnUndoStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import type { CodeEdit } from "../code/useCodeBuffer";
 import {

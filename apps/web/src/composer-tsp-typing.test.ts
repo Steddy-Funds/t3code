@@ -7,13 +7,13 @@ import type { EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { indentCodeBlock } from "./composer-code-block";
-import { ComposerCodeBlockExtension } from "./composer-rich-text-doc";
+import { indentCodeBlock } from "@t3tools/client-runtime/composer-editor/code-block";
+import { ComposerCodeBlockExtension } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
   groupUndoByChangeKind,
-} from "./composer-undo-grouping";
+} from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import {
   codeBlockIndentUnit,
   composerTspTypingKey,

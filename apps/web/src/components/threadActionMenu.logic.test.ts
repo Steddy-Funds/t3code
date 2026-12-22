@@ -6,10 +6,10 @@ import type { ContextMenuItem } from "@t3tools/contracts";
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
-  pinAsTag,
   threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
+import { pinAsTag } from "./threadMenuForkEntries";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,

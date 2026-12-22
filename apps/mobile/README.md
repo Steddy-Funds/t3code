@@ -98,6 +98,9 @@ previous directory.
 If your Xcode account only has a Personal Team, use a bundle identifier you control and opt into the
 reduced-capability local build. Personal Team builds omit the widget and share extensions, push
 entitlement, and native Sign in with Apple entitlement; builds without this opt-in are unchanged.
+In this fork, Personal Team builds are also branded **Akiva Bot**: the app name, the permission
+prompts, and the tree icon from `assets/akiva-bot` and `apps/mobile/assets/akiva-bot-*`. Official
+variants keep the T3 Code name and icons.
 
 ```bash
 T3CODE_IOS_PERSONAL_TEAM=1 \

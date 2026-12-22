@@ -7,7 +7,7 @@ import {
 import { pinTagCatalogs, type PinTagCatalogs } from "@t3tools/client-runtime/state/pin-chips";
 import { Atom } from "effect/reactivity";
 
-import type { PinTagMenuState } from "../components/threadActionMenu.logic";
+import type { PinTagMenuState } from "../components/threadMenuForkEntries";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "./server";
 
